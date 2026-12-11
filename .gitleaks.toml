@@ -1,0 +1,23 @@
+# Gitleaks configuration (ADR-0017, ADR-0026). Picked up automatically from the repository root.
+title = "Luigi gitleaks config"
+
+[extend]
+useDefault = true
+
+# Three generic-api-key false positives in the knowledge base. Each is prose or an illustrative
+# placeholder in a defensive plan, not a credential. Scoped by path and by the matched text.
+[[allowlists]]
+description = "Documentation examples in docs/attacks plans: prose and placeholder passphrase, not secrets"
+targetRules = ["generic-api-key"]
+regexTarget = "match"
+condition = "AND"
+paths = [
+  '''docs/attacks/05-os-kernel/07-container-escape\.md''',
+  '''docs/attacks/09-authentication-session/06-broken-authentication\.md''',
+  '''docs/attacks/15-cryptography-data/01-weak-cipher-crypto\.md''',
+]
+regexes = [
+  '''API audit logs, Falco/Tetragon/EDR ''',
+  '''password": "N3w-long-passphrase"''',
+  '''keysets, XChaCha20-Poly1305 ''',
+]

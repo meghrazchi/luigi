@@ -13,6 +13,7 @@ sandboxed, repeatable verification scenarios. You can use it from the CLI, over 
 | [Platform coverage](platform-coverage.md) | Which categories are verified in the sandbox, with stand-ins, live, later (Windows) or not at all. |
 | [Cloud provider testing rules](cloud-provider-testing-rules.md) | AWS, Azure and GCP testing rules, and how Luigi enforces them. |
 | [Engineering standards](engineering-standards.md) | Naming, Rust practices, lint and hook configuration, testing, security, performance, UX and git flow. |
+| [Contributing](../../CONTRIBUTING.md) | Toolchain setup, hooks, the local quality gate, git flow, DCO sign-off and the definition of done. |
 | [Architecture decision records](../adr/README.md) | One ADR per decision, including the owner's decisions. |
 
 Project skills for implementing the plan are in `.claude/skills/` at the repository root.

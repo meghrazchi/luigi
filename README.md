@@ -150,6 +150,7 @@ python3 scripts/validate_docs.py
 
 ## License, terms and security
 
+- **Contributing:** [CONTRIBUTING.md](CONTRIBUTING.md) covers setup, the local quality gate, git flow and the DCO sign-off.
 - **License:** [MIT](LICENSE).
 - **Terms of use:** [TERMS.md](TERMS.md). Use Luigi only on systems you are authorized to test, and follow your cloud providers' testing rules.
 - **Security:** report vulnerabilities privately as described in [SECURITY.md](SECURITY.md).

@@ -52,16 +52,19 @@ gantt
 
 - [x] `git init`; `main` and `develop` created (2026-12-11).
 - [ ] Push to the remote and protect `main` and `develop` (PR only, green CI, 1 review, linear history).
-- [ ] Cargo workspace with the crate skeletons from the [plan](implementation-plan.md#21-workspace-layout); `rust-toolchain.toml` pinned.
-- [ ] Workspace lints in `Cargo.toml`, `clippy.toml`, `rustfmt.toml`, `deny.toml`, `typos.toml`, `.editorconfig`.
-- [ ] `lefthook.yml` with pre-commit, commit-msg and pre-push hooks; `commitlint`; `gitleaks`.
-- [ ] CI: fmt → clippy → deny → **parallel** tests (nextest, also in shuffled order) → llvm-cov (100%) → docs validate → build.
-- [ ] `compose.yaml` with PostgreSQL 17+; PostgreSQL service container in CI.
-- [ ] `cliff.toml`, PR template with the definition-of-done checklist, `CODEOWNERS` with at least two safety owners, DCO check.
+- [x] Cargo workspace with the crate skeletons from the [plan](implementation-plan.md#21-workspace-layout); `rust-toolchain.toml` pinned.
+- [x] Workspace lints in `Cargo.toml`, `clippy.toml`, `rustfmt.toml`, `deny.toml`, `typos.toml`, `.editorconfig`.
+- [x] `lefthook.yml` with pre-commit, commit-msg and pre-push hooks; `commitlint`; `gitleaks` ([ADR-0049](../adr/0049-phase-0-tooling-conventions.md)).
+- [x] CI: fmt → clippy → deny → **parallel** tests (nextest, also in shuffled order) → llvm-cov (100%) → docs validate → build.
+- [x] `compose.yaml` with PostgreSQL 17+; PostgreSQL service container in CI.
+- [x] `cliff.toml`, PR template with the definition-of-done checklist, DCO check (see [CONTRIBUTING.md](../../CONTRIBUTING.md)).
+- [ ] `CODEOWNERS` with at least two safety owners. A file with commented-out placeholders exists; this stays open until the real GitHub handles are known ([ADR-0037](../adr/0037-code-ownership-and-contributions.md)).
 - [x] `LICENSE` (MIT), `TERMS.md` (draft), `SECURITY.md`.
-- [x] All ADRs (0001–0048) accepted by the owner (2026-12-11).
+- [x] ADRs 0001–0048 accepted by the owner (2026-12-11). [ADR-0049](../adr/0049-phase-0-tooling-conventions.md) (Phase 0 tooling) is proposed and awaits approval.
 
 **Exit:** a no-op commit passes all hooks and CI; `let x = 1;` is rejected by clippy.
+
+> **Note (2026-12-11):** the exit criterion is verified locally (hooks and the full local gate). It awaits CI once a remote exists.
 
 ## Phase 1: Core, catalog and AI probe model (M) · `v0.2.0`
 

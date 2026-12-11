@@ -1,0 +1,11 @@
+[package]
+name = "luigi-integrations"
+description = "SIEM, notifications, Jira and report exports, each behind a port."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

@@ -8,6 +8,7 @@
 | [guides/](guides/defensive-principles.md) | **Cross-cutting guidance.** Defensive principles, a layer-to-threat quick map, the defender's checklist with an implementation quick-start, and the core defensive themes. Also [testing your real LLM apps with Luigi](guides/testing-real-llm-apps.md). |
 | [program/](program/implementation-and-defense-plan.md) | **Security program.** Phased implementation roadmap (baseline → quick wins → harden → detect and respond → assure), ownership, metrics, and the standing defense plan. |
 | [engineering/](engineering/README.md) | **Luigi engine plan.** Implementation plan, roadmap and engineering standards for the Rust verification engine (CLI, MCP, web UI, sandbox). |
+| [CONTRIBUTING.md](../CONTRIBUTING.md) | **Contributor guide.** Toolchain setup, hooks, the local quality gate, git flow, DCO sign-off and the definition of done. |
 | [adr/](adr/README.md) | **Architecture decision records.** One ADR per decision, including the owner's. |
 | [templates/](templates/attack-plan-template.md) | **Authoring template.** The 11-section structure every attack plan follows. Copy it to add a new plan. |
 

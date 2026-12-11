@@ -1,0 +1,52 @@
+# Spell-check configuration. CI runs plain `typos` over the whole repository (ADR-0017).
+# The docs are not excluded: every allowlist entry below is deliberate.
+
+[files]
+# Generated or vendored files only.
+extend-exclude = ["pnpm-lock.yaml", "Cargo.lock", "target/", "node_modules/"]
+
+[default]
+# Well-defined patterns only: long hex digests and base64 blobs.
+extend-ignore-re = ["\\b[0-9a-fA-F]{32,}\\b", "[A-Za-z0-9+/]{40,}={0,2}"]
+
+[default.extend-words]
+# Acronyms and abbreviations used in the knowledge-base plans.
+ot = "ot"     # operational technology
+aks = "aks"   # Azure Kubernetes Service
+ba = "ba"     # broken authentication shorthand / business analyst
+brin = "brin" # PostgreSQL BRIN index
+hpe = "hpe"   # vendor name
+hsi = "hsi"   # acronym
+mor = "mor"   # acronym
+pn = "pn"     # acronym
+rto = "rto"   # recovery time objective
+scap = "scap" # Security Content Automation Protocol
+tme = "tme"   # acronym
+rhe = "rhe"   # Red Hat Enterprise abbreviation
+sie = "sie"   # acronym
+sme = "sme"   # subject matter expert
+mis = "mis"   # prefix or acronym used in plans
+nd = "nd"     # ordinal suffix or acronym
+iif = "iif"   # Linux network interface name field
+oif = "oif"   # Linux output interface name field
+fo = "fo"     # short identifier in an example
+# Product, tool and technical names.
+exportfs = "exportfs"           # NFS command
+snet = "snet"                   # network name
+thumbnailers = "thumbnailers"   # Linux thumbnail generator services
+signins = "signins"             # Entra ID sign-in log term
+criticals = "criticals"         # severity bucket wording
+clonable = "clonable"           # accepted spelling variant
+crypted = "crypted"             # crypt(3) hash terminology
+intoto = "intoto"               # in-toto supply-chain framework
+hashi = "hashi"                 # HashiCorp shorthand
+helo = "helo"                   # SMTP HELO command
+agos = "agos"                   # proper name in a source reference
+mata = "mata"                   # proper name in a source reference
+autorize = "autorize"           # Burp extension name
+transcripting = "transcripting" # wording in a plan
+# Intentional misspellings used as typosquatting or example strings inside plans.
+exmaple = "exmaple"
+programmin = "programmin"
+meshe = "meshe"
+unexcepted = "unexcepted"
