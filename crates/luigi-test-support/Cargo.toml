@@ -1,0 +1,15 @@
+[package]
+name = "luigi-test-support"
+description = "Fixtures, builders and fake adapters (dev-dependency only)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+luigi-core = { workspace = true }
+ulid = { workspace = true }

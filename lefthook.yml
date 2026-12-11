@@ -1,0 +1,49 @@
+# Local hooks mirror CI and never replace it (ADR-0017).
+# Run `lefthook install` once after cloning (see CONTRIBUTING.md).
+pre-commit:
+  parallel: true
+  commands:
+    rust-format:
+      glob: "*.rs"
+      run: cargo +nightly fmt --all -- --check
+    rust-lint:
+      glob: "*.rs"
+      run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+    typos:
+      run: typos --force-exclude {staged_files}
+    secrets:
+      run: gitleaks git --pre-commit --staged --redact --no-banner
+    ui-lint:
+      root: "ui/"
+      glob: "*.{ts,tsx}"
+      skip:
+        - run: test ! -d ui
+      run: pnpm eslint {staged_files} && pnpm prettier --check {staged_files}
+    markdown:
+      glob: "*.md"
+      run: markdownlint-cli2 {staged_files} && python3 scripts/validate_docs.py
+    toml:
+      glob: "*.toml"
+      run: taplo fmt --check {staged_files}
+
+commit-msg:
+  commands:
+    conventional:
+      run: pnpm commitlint --edit {1}
+
+pre-push:
+  parallel: false
+  commands:
+    deny:
+      run: cargo deny check
+    unused-deps:
+      run: cargo machete
+    tests-and-coverage:
+      run: cargo coverage
+    doc-tests:
+      run: cargo test --doc --workspace --locked
+    ui-tests:
+      root: "ui/"
+      skip:
+        - run: test ! -d ui
+      run: pnpm vitest run --coverage

@@ -1,0 +1,204 @@
+---
+source: crates/luigi-catalog/tests/catalog_snapshots.rs
+expression: plan
+---
+{
+  "plan_id": "01-memory-corruption/01-stack-buffer-overflow",
+  "title": "Stack buffer overflow",
+  "category": {
+    "category_id": "01-memory-corruption",
+    "name": "Memory corruption"
+  },
+  "part": "LowLevel",
+  "severity": "critical",
+  "related_plan_ids": [
+    "01-memory-corruption/02-heap-overflow",
+    "01-memory-corruption/07-off-by-one-null-byte-overflow",
+    "02-exploitation-techniques/04-stack-canary-bypass",
+    "02-exploitation-techniques/01-return-oriented-programming-rop-and-jump-oriented-programmin"
+  ],
+  "standards": [
+    {
+      "text": "CWE-121 (Stack-based Buffer Overflow)",
+      "references": [
+        {
+          "standard": "cwe",
+          "id": 121
+        }
+      ]
+    },
+    {
+      "text": "CWE-787 (Out-of-bounds Write)",
+      "references": [
+        {
+          "standard": "cwe",
+          "id": 787
+        }
+      ]
+    },
+    {
+      "text": "CAPEC-100",
+      "references": [
+        {
+          "standard": "capec",
+          "id": 100
+        }
+      ]
+    },
+    {
+      "text": "MITRE ATT&CK T1203 (Exploitation for Client Execution)",
+      "references": [
+        {
+          "standard": "attack",
+          "id": "T1203"
+        }
+      ]
+    },
+    {
+      "text": "OWASP Top 10 for C/C++",
+      "references": []
+    }
+  ],
+  "controls": [
+    {
+      "control_id": "bounds-checked-apis-length-limits-ban-unbounded",
+      "plan_id": "01-memory-corruption/01-stack-buffer-overflow",
+      "layer": "Code",
+      "description": "Bounds-checked APIs, length limits, ban unbounded copies",
+      "control_types": [
+        "Prevent"
+      ],
+      "priority": "Priority1"
+    },
+    {
+      "control_id": "stack-canaries-fstack-protector-strong",
+      "plan_id": "01-memory-corruption/01-stack-buffer-overflow",
+      "layer": "Compiler",
+      "description": "Stack canaries (`-fstack-protector-strong`)",
+      "control_types": [
+        "Detect"
+      ],
+      "priority": "Priority1"
+    },
+    {
+      "control_id": "fortify-source-bounds-checks",
+      "plan_id": "01-memory-corruption/01-stack-buffer-overflow",
+      "layer": "Compiler",
+      "description": "FORTIFY_SOURCE bounds checks",
+      "control_types": [
+        "Prevent",
+        "Detect"
+      ],
+      "priority": "Priority1"
+    },
+    {
+      "control_id": "non-executable-stack-nx-dep",
+      "plan_id": "01-memory-corruption/01-stack-buffer-overflow",
+      "layer": "OS/Loader",
+      "description": "Non-executable stack (NX/DEP)",
+      "control_types": [
+        "Prevent"
+      ],
+      "priority": "Priority1"
+    },
+    {
+      "control_id": "aslr-pie-high-entropy",
+      "plan_id": "01-memory-corruption/01-stack-buffer-overflow",
+      "layer": "OS/Loader",
+      "description": "ASLR + PIE (high entropy)",
+      "control_types": [
+        "Prevent"
+      ],
+      "priority": "Priority1"
+    },
+    {
+      "control_id": "intel-cet-shadow-stack-ibt-arm-pac-bti",
+      "plan_id": "01-memory-corruption/01-stack-buffer-overflow",
+      "layer": "Hardware",
+      "description": "Intel CET shadow stack / IBT, ARM PAC/BTI",
+      "control_types": [
+        "Prevent"
+      ],
+      "priority": "Priority2"
+    },
+    {
+      "control_id": "memory-safe-languages-for-new-code",
+      "plan_id": "01-memory-corruption/01-stack-buffer-overflow",
+      "layer": "Language",
+      "description": "Memory-safe languages for new code",
+      "control_types": [
+        "Prevent"
+      ],
+      "priority": "Priority2"
+    },
+    {
+      "control_id": "alert-on-stack-smashing-aborts",
+      "plan_id": "01-memory-corruption/01-stack-buffer-overflow",
+      "layer": "Monitoring",
+      "description": "Alert on stack-smashing aborts",
+      "control_types": [
+        "Detect",
+        "Respond"
+      ],
+      "priority": "Priority2"
+    }
+  ],
+  "sections": [
+    {
+      "number": 1,
+      "title": "Summary",
+      "content_hash": "blake3:76dbcbee074e71f7f7fd56da4c7c4fc3894b6439474c4d75bbadfb81f4eeec40"
+    },
+    {
+      "number": 2,
+      "title": "How the attack works",
+      "content_hash": "blake3:19c5dd262e2093a2ceddced5cc8ef538dba57339b93fe5cc534a450e039936ef"
+    },
+    {
+      "number": 3,
+      "title": "Attack and defense diagram",
+      "content_hash": "blake3:08fb83411d1617cf684b95eb02a23a3e25ac3736d48da07a0f17ff24012cabea"
+    },
+    {
+      "number": 4,
+      "title": "Threat model",
+      "content_hash": "blake3:15d06810e68f5f892dbb428a436b3f3b6b846ea1b7f4a852a0370c1c3cfb2ec2"
+    },
+    {
+      "number": 5,
+      "title": "Defensive controls",
+      "content_hash": "blake3:d984993040523d992ea44d5fd3dccaed250cba7f1c4603e8f897a6b1b8baf722"
+    },
+    {
+      "number": 6,
+      "title": "Implementation plan",
+      "content_hash": "blake3:26ac7fe5375f6e91d306ede5bfb6e6cb0be4e7593077faac6bbbd88f626c47cd"
+    },
+    {
+      "number": 7,
+      "title": "Verification and testing",
+      "content_hash": "blake3:b72c973a088ee3d693cdfe83789e290c0f77f3388732288aac1f8e61297c9f43"
+    },
+    {
+      "number": 8,
+      "title": "Detection and monitoring",
+      "content_hash": "blake3:9c73e6d9441a1aa7c67d829cfc5d0b09c5a5465fd9d5834f48c99116ae0a7c8e"
+    },
+    {
+      "number": 9,
+      "title": "Incident response playbook",
+      "content_hash": "blake3:fad108c371de0356d4f1b692abaff202bc6c3ed662e833b99a01f4e38e2601fb"
+    },
+    {
+      "number": 10,
+      "title": "Implementation checklist",
+      "content_hash": "blake3:ea0822e37cd63f9172f0a5e63f9d1bcf202818a92307f2345b3cf3ce1f6bcbe4"
+    },
+    {
+      "number": 11,
+      "title": "References",
+      "content_hash": "blake3:5300490fca8ac137e6cb02d8b36f77501fa55a49366e7eedd7a8c8d02d94e179"
+    }
+  ],
+  "content_hash": "blake3:9ad9cd38c1536c3c379e3a6be543b87672f4cc3ebaf87875b9bf01b6404aa53d"
+}

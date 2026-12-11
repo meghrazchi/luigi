@@ -1,0 +1,79 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:recommended",
+    "helpers:pinGitHubActionDigests",
+    ":semanticCommits"
+  ],
+  "semanticCommitType": "build",
+  "dependencyDashboard": true,
+  "labels": [
+    "dependencies"
+  ],
+  "minimumReleaseAge": "3 days",
+  "timezone": "UTC",
+  "schedule": [
+    "before 6am on Monday"
+  ],
+  "lockFileMaintenance": {
+    "enabled": true,
+    "schedule": [
+      "before 6am on Monday"
+    ]
+  },
+  "packageRules": [
+    {
+      "description": "Rust toolchain and cargo crates",
+      "matchManagers": [
+        "cargo"
+      ],
+      "groupName": "rust toolchain and crates"
+    },
+    {
+      "matchDepNames": [
+        "rust"
+      ],
+      "matchDatasources": [
+        "github-releases",
+        "docker"
+      ],
+      "groupName": "rust toolchain and crates"
+    },
+    {
+      "description": "GitHub Actions use the ci commit type",
+      "matchManagers": [
+        "github-actions"
+      ],
+      "groupName": "github actions",
+      "semanticCommitType": "ci"
+    },
+    {
+      "description": "npm development dependencies",
+      "matchManagers": [
+        "npm"
+      ],
+      "matchDepTypes": [
+        "devDependencies"
+      ],
+      "groupName": "npm dev dependencies"
+    },
+    {
+      "description": "Docker images; PostgreSQL stays on major 17 unless a human approves",
+      "matchManagers": [
+        "docker-compose",
+        "dockerfile"
+      ],
+      "groupName": "docker images"
+    },
+    {
+      "matchManagers": [
+        "docker-compose",
+        "github-actions"
+      ],
+      "matchPackageNames": [
+        "postgres"
+      ],
+      "allowedVersions": "<18"
+    }
+  ]
+}

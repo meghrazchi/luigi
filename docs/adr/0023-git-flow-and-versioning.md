@@ -28,3 +28,4 @@ More merges and branches; clear release stabilization window, which [ADR-0024](0
 ## History
 
 - 2026-12-11: Created.
+- 2026-12-12: First release. Phase 0 was never tagged on its own, so `v0.2.0` is the first tag and contains Phases 0 and 1; `v0.1.0` is skipped. Tags are annotated, not signed, until the owner sets up a signing key; then they become signed (`git tag -s`). Branch protection is not yet enabled on GitHub.

@@ -1,0 +1,23 @@
+[package]
+name = "luigi-core"
+description = "Domain types, policies and orchestrator logic (no I/O, no async runtime)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+serde = { workspace = true }
+ulid = { workspace = true }
+jiff = { workspace = true }
+schemars = { workspace = true }
+blake3 = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+proptest = { workspace = true }
+serde_json = { workspace = true }

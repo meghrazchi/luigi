@@ -24,7 +24,7 @@ Phase 0 of the [roadmap](roadmap.md) creates the configuration files shown here.
 | Files (TS) | `PascalCase.tsx` components, `camelCase.ts` modules | `FindingsTable.tsx` | `ft.tsx` |
 | Branches | `feature/<issue>-<slug>`, `release/<semver>`, `hotfix/<semver>` | `feature/42-sandbox-pool` | `wip`, `test2` |
 
-Allowed short names: only the well-known ones listed in `clippy.toml` (`id`, `io`, `ui`, `db`, `os`).
+Allowed short names: only the well-known ones listed in `clippy.toml` (`id`, `io`, `ui`, `db`, `os`, `ok`). The clippy threshold is inclusive: `min-ident-chars-threshold = 2` rejects names of 2 characters or fewer (except the allowlist), so 3-character names such as `run` pass.
 Clippy enforces this with `min_ident_chars`, `many_single_char_names` and `disallowed_names`.
 
 ## 2. Rust practices
@@ -70,7 +70,7 @@ missing_errors_doc = "deny"
 ### `clippy.toml`
 
 ```toml
-min-ident-chars-threshold = 3
+min-ident-chars-threshold = 2
 allowed-idents-below-min-chars = ["id", "io", "ui", "db", "os", "ok"]
 disallowed-names = ["foo", "bar", "baz", "tmp", "data", "temp", "val", "obj"]
 allow-unwrap-in-tests = true
@@ -110,6 +110,10 @@ group_imports = "StdExternalCrate"
 UI: Vitest `coverage.thresholds = { lines: 100, functions: 100, branches: 100, statements: 100 }`.
 The only allowed exclusions are generated code and `main()` shims of under 10 lines. Each one is listed in
 `coverage-exclusions.toml` with a reason and reviewed in the PR.
+
+In the workspace, run the gate as `cargo coverage`, a cargo alias in `.cargo/config.toml` for the command above. It
+applies the exclusions only through `--ignore-filename-regex`, mirrored by `coverage-exclusions.toml`
+([ADR-0049](../adr/0049-phase-0-tooling-conventions.md)).
 
 Test naming: `<unit>_<condition>_<expected>`, e.g. `validate_manifest_with_shell_action_is_rejected`.
 Tests use the Arrange / Act / Assert structure, and every test has one reason to fail.
@@ -161,6 +165,10 @@ pre-push:
       root: "ui/"
       run: pnpm vitest run --coverage
 ```
+
+The canonical config is the root `lefthook.yml`, adapted per [ADR-0049](../adr/0049-phase-0-tooling-conventions.md):
+gitleaks 8.30 syntax (`gitleaks git --pre-commit --staged`), UI jobs skipped until `ui/` exists, `cargo coverage`
+for the coverage gate, and doc tests on pre-push. If the example above and the root file differ, the root file wins.
 
 Hooks are a fast local mirror of CI. They are never a replacement for it: CI runs the same checks plus mutation,
 fuzz, canary, E2E and benchmark jobs.

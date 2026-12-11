@@ -1,0 +1,16 @@
+# TODO: ADR-0037 requires at least two named safety owners. The real GitHub handles
+# are not known yet, so every entry below is commented out. Replace the placeholders
+# and uncomment before enabling "Require review from Code Owners".
+#
+# Default owner:
+# *  <default-owner>
+#
+# Safety-critical paths:
+# /crates/luigi-sandbox/            <safety-owner-1> <safety-owner-2>
+# /crates/luigi-sandbox/**/live*    <safety-owner-1> <safety-owner-2>
+# /crates/luigi-core/src/actions*   <safety-owner-1> <safety-owner-2>
+# /crates/luigi-core/src/safety*    <safety-owner-1> <safety-owner-2>
+# /crates/luigi-core/src/scope*     <safety-owner-1> <safety-owner-2>
+# /crates/luigi-auth/               <safety-owner-1> <safety-owner-2>
+# /deny.toml                        <safety-owner-1> <safety-owner-2>
+# /.github/                         <safety-owner-1> <safety-owner-2>

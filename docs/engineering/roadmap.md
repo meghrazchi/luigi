@@ -2,7 +2,7 @@
 
 [← Engineering docs](README.md) · [Implementation plan](implementation-plan.md) · [Engineering standards](engineering-standards.md) · [ADRs](../adr/README.md)
 
-> **Status:** Proposed · **Last updated:** 2026-12-11
+> **Status:** Proposed · **Last updated:** 2026-12-12
 
 The roadmap has two tracks:
 
@@ -50,28 +50,35 @@ gantt
 
 **Goal:** an empty but fully gated repository, so all later code is born compliant.
 
-- [ ] `git init`; create `main` and `develop`; protect both (PR only, green CI, 1 review, linear history).
-- [ ] Cargo workspace with the crate skeletons from the [plan](implementation-plan.md#21-workspace-layout); `rust-toolchain.toml` pinned.
-- [ ] Workspace lints in `Cargo.toml`, `clippy.toml`, `rustfmt.toml`, `deny.toml`, `typos.toml`, `.editorconfig`.
-- [ ] `lefthook.yml` with pre-commit, commit-msg and pre-push hooks; `commitlint`; `gitleaks`.
-- [ ] CI: fmt → clippy → deny → **parallel** tests (nextest, also in shuffled order) → llvm-cov (100%) → docs validate → build.
-- [ ] `compose.yaml` with PostgreSQL 17+; PostgreSQL service container in CI.
-- [ ] `cliff.toml`, PR template with the definition-of-done checklist, `CODEOWNERS` with at least two safety owners, DCO check.
+- [x] `git init`; `main` and `develop` created (2026-12-11).
+- [x] Push to the remote (2026-12-11).
+- [ ] Protect `main` and `develop` on GitHub (PR only, green CI, 1 review, linear history). Awaits the owner.
+- [x] Cargo workspace with the crate skeletons from the [plan](implementation-plan.md#21-workspace-layout); `rust-toolchain.toml` pinned.
+- [x] Workspace lints in `Cargo.toml`, `clippy.toml`, `rustfmt.toml`, `deny.toml`, `typos.toml`, `.editorconfig`.
+- [x] `lefthook.yml` with pre-commit, commit-msg and pre-push hooks; `commitlint`; `gitleaks` ([ADR-0049](../adr/0049-phase-0-tooling-conventions.md)).
+- [x] CI: fmt → clippy → deny → **parallel** tests (nextest, also in shuffled order) → llvm-cov (100%) → docs validate → build.
+- [x] `compose.yaml` with PostgreSQL 17+; PostgreSQL service container in CI.
+- [x] `cliff.toml`, PR template with the definition-of-done checklist, DCO check (see [CONTRIBUTING.md](../../CONTRIBUTING.md)).
+- [ ] `CODEOWNERS` with at least two safety owners. A file with commented-out placeholders exists; this stays open until the real GitHub handles are known ([ADR-0037](../adr/0037-code-ownership-and-contributions.md)).
 - [x] `LICENSE` (MIT), `TERMS.md` (draft), `SECURITY.md`.
-- [x] All ADRs (0001–0048) accepted by the owner (2026-12-11).
+- [x] ADRs 0001–0048 accepted by the owner (2026-12-11). [ADR-0049](../adr/0049-phase-0-tooling-conventions.md) (Phase 0 tooling) is proposed and awaits approval.
 
 **Exit:** a no-op commit passes all hooks and CI; `let x = 1;` is rejected by clippy.
 
+> **Note (2026-12-11):** the exit criterion is verified locally (hooks and the full local gate). It awaits CI once a remote exists.
+
 ## Phase 1: Core, catalog and AI probe model (M) · `v0.2.0`
 
-- [ ] `luigi-core`: domain types, `Outcome` enum (including `Interrupted`), ULID IDs, `SafetyPolicy`, action allowlist, `ClockPort` with UTC everywhere.
-- [ ] `luigi-catalog`: parse all 458 plans (header, sections, controls, related links, standards).
-- [ ] Scenario manifest schema v1, extended for AI ([ADR-0045](../adr/0045-ai-probe-design.md)): probe templates, variants, `technique_id`, OWASP LLM and ATLAS mapping, canary objective, `trials`, sampling parameters, benign control set, defense-switch matrix.
-- [ ] Attempt-matrix expansion (probes × variants × trials × defense settings × targets) as a pure, property-tested function.
-- [ ] Versioning: `schema_version`, plan content hash, `needs-review`; accuracy-review fields ([ADR-0035](../adr/0035-versioning-and-compatibility.md), [ADR-0041](../adr/0041-knowledge-base-accuracy-review.md)).
-- [ ] Property tests, fuzzing of the markdown and manifest parsers, catalog snapshot tests.
+- [x] `luigi-core`: domain types, `Outcome` enum (including `Interrupted`), ULID IDs, `SafetyPolicy`, action allowlist, `ClockPort` with UTC everywhere.
+- [x] `luigi-catalog`: parse all 458 plans (header, sections, controls, related links, standards).
+- [x] Scenario manifest schema v1, extended for AI ([ADR-0045](../adr/0045-ai-probe-design.md)): probe templates, variants, `technique_id`, OWASP LLM and ATLAS mapping, canary objective, `trials`, sampling parameters, benign control set, defense-switch matrix.
+- [x] Attempt-matrix expansion (probes × variants × trials × defense settings × targets) as a pure, property-tested function.
+- [x] Versioning: `schema_version`, plan content hash, `needs-review`; accuracy-review fields ([ADR-0035](../adr/0035-versioning-and-compatibility.md), [ADR-0041](../adr/0041-knowledge-base-accuracy-review.md)).
+- [x] Property tests, fuzzing of the markdown and manifest parsers, catalog snapshot tests.
 
 **Exit:** the full catalog parses in < 50 ms with zero errors; matrix expansion is property-tested (count, uniqueness, deterministic for a given seed); 10 min of fuzzing finds no crash.
+
+> **Note (2026-12-12):** exit criteria met and released in `v0.2.0`: the 458 plans parse in under the 50 ms budget with zero errors, matrix property tests pass, both fuzz targets ran 10 minutes without a crash (3.4M runs on plans, 7.6M on manifests), CI is green and `cargo coverage` holds 100%. [ADR-0050](../adr/0050-phase-1-dependency-and-data-format-choices.md) still awaits owner acceptance.
 
 ## Phase 2: Sandbox and AI targets (L) · `v0.3.0`
 
@@ -243,8 +250,8 @@ Starts only after Windows licensing for guest images is in place ([ADR-0028](../
 
 | Phase | Version | Status |
 | --- | --- | --- |
-| P0 Foundation | 0.1.0 | In progress (license, terms, security policy done) |
-| P1 Core, catalog, AI probe model | 0.2.0 | Not started |
+| P0 Foundation | 0.1.0 | Done, released in 0.2.0 (open: branch protection, CODEOWNERS handles, ADR-0049 acceptance) |
+| P1 Core, catalog, AI probe model | 0.2.0 | Done, released 2026-12-12 (ADR-0050 awaits acceptance) |
 | P2 Sandbox + AI targets | 0.3.0 | Not started |
 | P3 Parallel engine, DB logging, rule judge | 0.4.0 | Not started |
 | P4 Stats engine + CLI | 0.5.0 | Not started |

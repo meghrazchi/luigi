@@ -1,0 +1,13 @@
+# Files excluded from the 100% coverage gate (ADR-0016).
+# Only generated code and main() shims under 10 lines may be listed here.
+# The regex in the `coverage` alias (.cargo/config.toml) must match this list.
+
+[[exclusion]]
+path = "crates/luigi-cli/src/main.rs"
+reason = "main() shim under 10 lines; logic lives in luigi_cli::execute, which is unit tested"
+mechanism = "cargo llvm-cov --ignore-filename-regex (alias `cargo coverage` in .cargo/config.toml)"
+
+[[exclusion]]
+path = "crates/luigi-worker/src/main.rs"
+reason = "main() shim under 10 lines; logic lives in luigi_worker::execute, which is unit tested"
+mechanism = "cargo llvm-cov --ignore-filename-regex (alias `cargo coverage` in .cargo/config.toml)"

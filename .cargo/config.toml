@@ -1,0 +1,17 @@
+[alias]
+# Coverage gate (ADR-0016). Excluded files are listed in coverage-exclusions.toml and the
+# regex below must match that list exactly.
+coverage = [
+  "llvm-cov",
+  "nextest",
+  "--workspace",
+  "--locked",
+  "--ignore-filename-regex",
+  '(^|/)crates/luigi-(cli|worker)/src/main\.rs$',
+  "--fail-under-lines",
+  "100",
+  "--fail-under-functions",
+  "100",
+  "--fail-under-regions",
+  "100",
+]

@@ -1,0 +1,2754 @@
+---
+source: crates/luigi-catalog/tests/catalog_snapshots.rs
+expression: summary
+---
+[
+  {
+    "plan_id": "01-memory-corruption/01-stack-buffer-overflow",
+    "severity": "Critical",
+    "control_count": 8,
+    "related_count": 4
+  },
+  {
+    "plan_id": "01-memory-corruption/02-heap-overflow",
+    "severity": "Critical",
+    "control_count": 7,
+    "related_count": 4
+  },
+  {
+    "plan_id": "01-memory-corruption/03-use-after-free-uaf",
+    "severity": "Critical",
+    "control_count": 7,
+    "related_count": 4
+  },
+  {
+    "plan_id": "01-memory-corruption/04-double-free",
+    "severity": "High",
+    "control_count": 6,
+    "related_count": 3
+  },
+  {
+    "plan_id": "01-memory-corruption/05-format-string",
+    "severity": "High",
+    "control_count": 6,
+    "related_count": 4
+  },
+  {
+    "plan_id": "01-memory-corruption/06-integer-overflow-underflow",
+    "severity": "High",
+    "control_count": 6,
+    "related_count": 3
+  },
+  {
+    "plan_id": "01-memory-corruption/07-off-by-one-null-byte-overflow",
+    "severity": "High",
+    "control_count": 5,
+    "related_count": 3
+  },
+  {
+    "plan_id": "01-memory-corruption/08-type-confusion",
+    "severity": "Critical",
+    "control_count": 6,
+    "related_count": 3
+  },
+  {
+    "plan_id": "01-memory-corruption/09-out-of-bounds-read",
+    "severity": "High",
+    "control_count": 7,
+    "related_count": 4
+  },
+  {
+    "plan_id": "01-memory-corruption/10-uninitialized-memory-use",
+    "severity": "High",
+    "control_count": 5,
+    "related_count": 3
+  },
+  {
+    "plan_id": "01-memory-corruption/11-null-pointer-dereference",
+    "severity": "Medium",
+    "control_count": 8,
+    "related_count": 5
+  },
+  {
+    "plan_id": "01-memory-corruption/12-stack-clash",
+    "severity": "High",
+    "control_count": 7,
+    "related_count": 6
+  },
+  {
+    "plan_id": "01-memory-corruption/13-memory-leak-and-resource-leak",
+    "severity": "Medium",
+    "control_count": 8,
+    "related_count": 5
+  },
+  {
+    "plan_id": "01-memory-corruption/14-heap-spraying",
+    "severity": "High",
+    "control_count": 8,
+    "related_count": 6
+  },
+  {
+    "plan_id": "02-exploitation-techniques/01-return-oriented-programming-rop-and-jump-oriented-programmin",
+    "severity": "Critical",
+    "control_count": 5,
+    "related_count": 4
+  },
+  {
+    "plan_id": "02-exploitation-techniques/02-ret2libc",
+    "severity": "Critical",
+    "control_count": 6,
+    "related_count": 4
+  },
+  {
+    "plan_id": "02-exploitation-techniques/03-defeating-aslr-with-info-leaks",
+    "severity": "Critical",
+    "control_count": 7,
+    "related_count": 4
+  },
+  {
+    "plan_id": "02-exploitation-techniques/04-stack-canary-bypass",
+    "severity": "High",
+    "control_count": 6,
+    "related_count": 3
+  },
+  {
+    "plan_id": "02-exploitation-techniques/05-got-plt-overwrite",
+    "severity": "High",
+    "control_count": 6,
+    "related_count": 4
+  },
+  {
+    "plan_id": "02-exploitation-techniques/06-heap-grooming-feng-shui",
+    "severity": "High",
+    "control_count": 6,
+    "related_count": 3
+  },
+  {
+    "plan_id": "02-exploitation-techniques/07-stack-pivoting",
+    "severity": "High",
+    "control_count": 5,
+    "related_count": 4
+  },
+  {
+    "plan_id": "02-exploitation-techniques/08-sigreturn-oriented-programming-srop",
+    "severity": "High",
+    "control_count": 5,
+    "related_count": 3
+  },
+  {
+    "plan_id": "03-cpu-side-channels/01-spectre-meltdown",
+    "severity": "High",
+    "control_count": 9,
+    "related_count": 5
+  },
+  {
+    "plan_id": "03-cpu-side-channels/02-rowhammer",
+    "severity": "High",
+    "control_count": 8,
+    "related_count": 5
+  },
+  {
+    "plan_id": "03-cpu-side-channels/03-cache-timing-attacks-flush-reload-prime-probe",
+    "severity": "Medium",
+    "control_count": 8,
+    "related_count": 5
+  },
+  {
+    "plan_id": "03-cpu-side-channels/04-branch-prediction-port-contention-channels",
+    "severity": "Medium",
+    "control_count": 8,
+    "related_count": 4
+  },
+  {
+    "plan_id": "03-cpu-side-channels/05-hertzbleed-frequency-side-channel",
+    "severity": "Medium",
+    "control_count": 7,
+    "related_count": 4
+  },
+  {
+    "plan_id": "03-cpu-side-channels/06-tlbleed",
+    "severity": "Medium",
+    "control_count": 7,
+    "related_count": 4
+  },
+  {
+    "plan_id": "03-cpu-side-channels/07-load-value-injection-lvi",
+    "severity": "Medium",
+    "control_count": 6,
+    "related_count": 4
+  },
+  {
+    "plan_id": "04-firmware-hardware/01-uefi-bios-implants-and-firmware-rootkits",
+    "severity": "Critical",
+    "control_count": 10,
+    "related_count": 5
+  },
+  {
+    "plan_id": "04-firmware-hardware/02-bootloader-attacks-defeating-secure-boot",
+    "severity": "Critical",
+    "control_count": 9,
+    "related_count": 4
+  },
+  {
+    "plan_id": "04-firmware-hardware/03-jtag-swd-debug-port-access",
+    "severity": "High",
+    "control_count": 9,
+    "related_count": 4
+  },
+  {
+    "plan_id": "04-firmware-hardware/04-chip-glitching-fault-injection",
+    "severity": "High",
+    "control_count": 10,
+    "related_count": 4
+  },
+  {
+    "plan_id": "04-firmware-hardware/05-dma-attacks",
+    "severity": "High",
+    "control_count": 9,
+    "related_count": 4
+  },
+  {
+    "plan_id": "04-firmware-hardware/06-cold-boot-attacks",
+    "severity": "High",
+    "control_count": 9,
+    "related_count": 4
+  },
+  {
+    "plan_id": "04-firmware-hardware/07-system-management-mode-smm-attacks",
+    "severity": "Critical",
+    "control_count": 11,
+    "related_count": 5
+  },
+  {
+    "plan_id": "04-firmware-hardware/08-power-em-side-channel-analysis-spa-dpa",
+    "severity": "High",
+    "control_count": 9,
+    "related_count": 5
+  },
+  {
+    "plan_id": "04-firmware-hardware/09-evil-maid-attack",
+    "severity": "High",
+    "control_count": 9,
+    "related_count": 6
+  },
+  {
+    "plan_id": "04-firmware-hardware/10-badusb-malicious-peripheral",
+    "severity": "High",
+    "control_count": 9,
+    "related_count": 6
+  },
+  {
+    "plan_id": "05-os-kernel/01-kernel-buffer-overflows-and-use-after-free",
+    "severity": "Critical",
+    "control_count": 9,
+    "related_count": 5
+  },
+  {
+    "plan_id": "05-os-kernel/02-race-conditions-toctou",
+    "severity": "High",
+    "control_count": 9,
+    "related_count": 4
+  },
+  {
+    "plan_id": "05-os-kernel/03-syscall-ioctl-fuzzing-and-abuse",
+    "severity": "High",
+    "control_count": 10,
+    "related_count": 5
+  },
+  {
+    "plan_id": "05-os-kernel/04-driver-vulnerabilities",
+    "severity": "High",
+    "control_count": 9,
+    "related_count": 5
+  },
+  {
+    "plan_id": "05-os-kernel/05-ebpf-abuse",
+    "severity": "High",
+    "control_count": 9,
+    "related_count": 5
+  },
+  {
+    "plan_id": "05-os-kernel/06-suid-sudo-privilege-escalation-misconfiguration",
+    "severity": "High",
+    "control_count": 8,
+    "related_count": 4
+  },
+  {
+    "plan_id": "05-os-kernel/07-container-escape",
+    "severity": "Critical",
+    "control_count": 8,
+    "related_count": 5
+  },
+  {
+    "plan_id": "05-os-kernel/08-dll-search-order-hijacking-and-side-loading",
+    "severity": "High",
+    "control_count": 8,
+    "related_count": 6
+  },
+  {
+    "plan_id": "05-os-kernel/09-path-and-ld-preload-hijacking",
+    "severity": "High",
+    "control_count": 7,
+    "related_count": 6
+  },
+  {
+    "plan_id": "05-os-kernel/10-token-impersonation-potato-class",
+    "severity": "High",
+    "control_count": 7,
+    "related_count": 5
+  },
+  {
+    "plan_id": "05-os-kernel/11-uac-bypass",
+    "severity": "Medium",
+    "control_count": 7,
+    "related_count": 5
+  },
+  {
+    "plan_id": "05-os-kernel/12-scheduled-task-and-cron-abuse",
+    "severity": "High",
+    "control_count": 7,
+    "related_count": 5
+  },
+  {
+    "plan_id": "05-os-kernel/13-linux-capabilities-misconfiguration",
+    "severity": "High",
+    "control_count": 7,
+    "related_count": 5
+  },
+  {
+    "plan_id": "05-os-kernel/14-writable-service-binaries-and-unquoted-service-paths",
+    "severity": "High",
+    "control_count": 8,
+    "related_count": 5
+  },
+  {
+    "plan_id": "06-protocol-link-layer/01-arp-spoofing-poisoning",
+    "severity": "High",
+    "control_count": 8,
+    "related_count": 5
+  },
+  {
+    "plan_id": "06-protocol-link-layer/02-mac-flooding-cam-table-overflow",
+    "severity": "Medium",
+    "control_count": 8,
+    "related_count": 5
+  },
+  {
+    "plan_id": "06-protocol-link-layer/03-dhcp-starvation-rogue-dhcp",
+    "severity": "High",
+    "control_count": 8,
+    "related_count": 5
+  },
+  {
+    "plan_id": "06-protocol-link-layer/04-tcp-sequence-prediction-session-hijacking",
+    "severity": "Medium",
+    "control_count": 7,
+    "related_count": 5
+  },
+  {
+    "plan_id": "06-protocol-link-layer/05-packet-injection-and-fragmentation-attacks",
+    "severity": "Medium",
+    "control_count": 7,
+    "related_count": 5
+  },
+  {
+    "plan_id": "06-protocol-link-layer/06-dns-cache-poisoning-spoofing",
+    "severity": "High",
+    "control_count": 8,
+    "related_count": 5
+  },
+  {
+    "plan_id": "06-protocol-link-layer/07-vlan-hopping",
+    "severity": "Medium",
+    "control_count": 8,
+    "related_count": 4
+  },
+  {
+    "plan_id": "06-protocol-link-layer/08-icmp-redirect",
+    "severity": "Medium",
+    "control_count": 7,
+    "related_count": 4
+  },
+  {
+    "plan_id": "06-protocol-link-layer/09-ipv6-ra-slaac-spoofing",
+    "severity": "High",
+    "control_count": 9,
+    "related_count": 6
+  },
+  {
+    "plan_id": "07-embedded-iot-radio/01-serial-uart-console-access",
+    "severity": "High",
+    "control_count": 9,
+    "related_count": 4
+  },
+  {
+    "plan_id": "07-embedded-iot-radio/02-firmware-dumping-via-spi-i-c-flash",
+    "severity": "High",
+    "control_count": 8,
+    "related_count": 5
+  },
+  {
+    "plan_id": "07-embedded-iot-radio/03-rf-replay-jamming-signal-injection",
+    "severity": "High",
+    "control_count": 7,
+    "related_count": 4
+  },
+  {
+    "plan_id": "07-embedded-iot-radio/04-bus-sniffing-can-i-c-spi",
+    "severity": "High",
+    "control_count": 8,
+    "related_count": 4
+  },
+  {
+    "plan_id": "07-embedded-iot-radio/05-bluetooth-ble-attacks",
+    "severity": "High",
+    "control_count": 8,
+    "related_count": 4
+  },
+  {
+    "plan_id": "07-embedded-iot-radio/06-wi-fi-attacks-deauth-evil-twin-krack",
+    "severity": "High",
+    "control_count": 7,
+    "related_count": 5
+  },
+  {
+    "plan_id": "07-embedded-iot-radio/07-gps-spoofing",
+    "severity": "High",
+    "control_count": 7,
+    "related_count": 3
+  },
+  {
+    "plan_id": "07-embedded-iot-radio/08-nfc-rfid-relay",
+    "severity": "Medium",
+    "control_count": 7,
+    "related_count": 4
+  },
+  {
+    "plan_id": "08-web-application/01-sql-injection",
+    "severity": "Critical",
+    "control_count": 10,
+    "related_count": 5
+  },
+  {
+    "plan_id": "08-web-application/02-blind-sql-injection",
+    "severity": "High",
+    "control_count": 8,
+    "related_count": 4
+  },
+  {
+    "plan_id": "08-web-application/03-reflected-xss",
+    "severity": "High",
+    "control_count": 8,
+    "related_count": 5
+  },
+  {
+    "plan_id": "08-web-application/04-stored-xss",
+    "severity": "Critical",
+    "control_count": 9,
+    "related_count": 5
+  },
+  {
+    "plan_id": "08-web-application/05-dom-based-xss",
+    "severity": "High",
+    "control_count": 8,
+    "related_count": 5
+  },
+  {
+    "plan_id": "08-web-application/06-cross-site-request-forgery-csrf",
+    "severity": "High",
+    "control_count": 9,
+    "related_count": 5
+  },
+  {
+    "plan_id": "08-web-application/07-server-side-request-forgery-ssrf",
+    "severity": "High",
+    "control_count": 10,
+    "related_count": 5
+  },
+  {
+    "plan_id": "08-web-application/08-xml-external-entity-xxe",
+    "severity": "High",
+    "control_count": 8,
+    "related_count": 5
+  },
+  {
+    "plan_id": "08-web-application/09-os-command-injection",
+    "severity": "Critical",
+    "control_count": 9,
+    "related_count": 5
+  },
+  {
+    "plan_id": "08-web-application/10-path-traversal",
+    "severity": "High",
+    "control_count": 9,
+    "related_count": 5
+  },
+  {
+    "plan_id": "08-web-application/11-local-file-inclusion-lfi",
+    "severity": "High",
+    "control_count": 9,
+    "related_count": 4
+  },
+  {
+    "plan_id": "08-web-application/12-remote-file-inclusion-rfi",
+    "severity": "Critical",
+    "control_count": 8,
+    "related_count": 4
+  },
+  {
+    "plan_id": "08-web-application/13-insecure-direct-object-reference-idor",
+    "severity": "High",
+    "control_count": 8,
+    "related_count": 4
+  },
+  {
+    "plan_id": "08-web-application/14-broken-access-control",
+    "severity": "Critical",
+    "control_count": 8,
+    "related_count": 5
+  },
+  {
+    "plan_id": "08-web-application/15-insecure-deserialization",
+    "severity": "Critical",
+    "control_count": 9,
+    "related_count": 5
+  },
+  {
+    "plan_id": "08-web-application/16-server-side-template-injection-ssti",
+    "severity": "Critical",
+    "control_count": 10,
+    "related_count": 4
+  },
+  {
+    "plan_id": "08-web-application/17-open-redirect",
+    "severity": "Medium",
+    "control_count": 9,
+    "related_count": 4
+  },
+  {
+    "plan_id": "08-web-application/18-http-request-smuggling",
+    "severity": "High",
+    "control_count": 10,
+    "related_count": 4
+  },
+  {
+    "plan_id": "08-web-application/19-clickjacking",
+    "severity": "Medium",
+    "control_count": 8,
+    "related_count": 4
+  },
+  {
+    "plan_id": "08-web-application/20-cors-misconfiguration",
+    "severity": "High",
+    "control_count": 10,
+    "related_count": 4
+  },
+  {
+    "plan_id": "08-web-application/21-web-cache-poisoning",
+    "severity": "High",
+    "control_count": 10,
+    "related_count": 5
+  },
+  {
+    "plan_id": "08-web-application/22-web-cache-deception",
+    "severity": "High",
+    "control_count": 9,
+    "related_count": 5
+  },
+  {
+    "plan_id": "08-web-application/23-prototype-pollution",
+    "severity": "High",
+    "control_count": 10,
+    "related_count": 5
+  },
+  {
+    "plan_id": "08-web-application/24-host-header-injection",
+    "severity": "High",
+    "control_count": 9,
+    "related_count": 5
+  },
+  {
+    "plan_id": "08-web-application/25-crlf-injection-and-response-splitting",
+    "severity": "Medium",
+    "control_count": 9,
+    "related_count": 6
+  },
+  {
+    "plan_id": "08-web-application/26-unrestricted-file-upload",
+    "severity": "Critical",
+    "control_count": 11,
+    "related_count": 5
+  },
+  {
+    "plan_id": "08-web-application/27-nosql-injection",
+    "severity": "High",
+    "control_count": 10,
+    "related_count": 5
+  },
+  {
+    "plan_id": "08-web-application/28-ldap-injection",
+    "severity": "High",
+    "control_count": 10,
+    "related_count": 5
+  },
+  {
+    "plan_id": "08-web-application/29-xpath-injection",
+    "severity": "High",
+    "control_count": 9,
+    "related_count": 5
+  },
+  {
+    "plan_id": "08-web-application/30-websocket-hijacking-cswsh",
+    "severity": "High",
+    "control_count": 9,
+    "related_count": 5
+  },
+  {
+    "plan_id": "08-web-application/31-http-parameter-pollution",
+    "severity": "Medium",
+    "control_count": 9,
+    "related_count": 5
+  },
+  {
+    "plan_id": "08-web-application/32-email-header-injection",
+    "severity": "Medium",
+    "control_count": 9,
+    "related_count": 5
+  },
+  {
+    "plan_id": "09-authentication-session/01-credential-stuffing",
+    "severity": "High",
+    "control_count": 8,
+    "related_count": 5
+  },
+  {
+    "plan_id": "09-authentication-session/02-password-brute-force",
+    "severity": "High",
+    "control_count": 8,
+    "related_count": 5
+  },
+  {
+    "plan_id": "09-authentication-session/03-password-spraying",
+    "severity": "High",
+    "control_count": 8,
+    "related_count": 4
+  },
+  {
+    "plan_id": "09-authentication-session/04-session-hijacking",
+    "severity": "High",
+    "control_count": 9,
+    "related_count": 7
+  },
+  {
+    "plan_id": "09-authentication-session/05-session-fixation",
+    "severity": "Medium",
+    "control_count": 8,
+    "related_count": 4
+  },
+  {
+    "plan_id": "09-authentication-session/06-broken-authentication",
+    "severity": "Critical",
+    "control_count": 9,
+    "related_count": 5
+  },
+  {
+    "plan_id": "09-authentication-session/07-jwt-attacks",
+    "severity": "Critical",
+    "control_count": 9,
+    "related_count": 5
+  },
+  {
+    "plan_id": "09-authentication-session/08-oauth-misconfiguration",
+    "severity": "High",
+    "control_count": 10,
+    "related_count": 6
+  },
+  {
+    "plan_id": "09-authentication-session/09-mfa-bypass",
+    "severity": "High",
+    "control_count": 10,
+    "related_count": 6
+  },
+  {
+    "plan_id": "09-authentication-session/10-pass-the-hash",
+    "severity": "Critical",
+    "control_count": 10,
+    "related_count": 5
+  },
+  {
+    "plan_id": "09-authentication-session/11-kerberoasting",
+    "severity": "High",
+    "control_count": 8,
+    "related_count": 4
+  },
+  {
+    "plan_id": "09-authentication-session/12-default-credentials",
+    "severity": "Critical",
+    "control_count": 9,
+    "related_count": 5
+  },
+  {
+    "plan_id": "09-authentication-session/13-password-reset-poisoning",
+    "severity": "High",
+    "control_count": 9,
+    "related_count": 5
+  },
+  {
+    "plan_id": "09-authentication-session/14-saml-signature-wrapping",
+    "severity": "Critical",
+    "control_count": 10,
+    "related_count": 5
+  },
+  {
+    "plan_id": "09-authentication-session/15-adversary-in-the-middle-phishing",
+    "severity": "Critical",
+    "control_count": 10,
+    "related_count": 6
+  },
+  {
+    "plan_id": "09-authentication-session/16-account-enumeration",
+    "severity": "Medium",
+    "control_count": 9,
+    "related_count": 6
+  },
+  {
+    "plan_id": "09-authentication-session/17-pass-the-cookie",
+    "severity": "High",
+    "control_count": 10,
+    "related_count": 6
+  },
+  {
+    "plan_id": "09-authentication-session/18-remember-me-and-persistent-token-weaknesses",
+    "severity": "High",
+    "control_count": 10,
+    "related_count": 5
+  },
+  {
+    "plan_id": "09-authentication-session/19-weak-password-policy",
+    "severity": "High",
+    "control_count": 10,
+    "related_count": 6
+  },
+  {
+    "plan_id": "09-authentication-session/20-single-sign-on-misconfiguration",
+    "severity": "Critical",
+    "control_count": 10,
+    "related_count": 6
+  },
+  {
+    "plan_id": "10-network/01-man-in-the-middle",
+    "severity": "High",
+    "control_count": 10,
+    "related_count": 7
+  },
+  {
+    "plan_id": "10-network/02-arp-spoofing",
+    "severity": "High",
+    "control_count": 9,
+    "related_count": 6
+  },
+  {
+    "plan_id": "10-network/03-dns-cache-poisoning",
+    "severity": "High",
+    "control_count": 9,
+    "related_count": 5
+  },
+  {
+    "plan_id": "10-network/04-dns-tunneling",
+    "severity": "High",
+    "control_count": 9,
+    "related_count": 5
+  },
+  {
+    "plan_id": "10-network/05-dhcp-spoofing",
+    "severity": "High",
+    "control_count": 8,
+    "related_count": 5
+  },
+  {
+    "plan_id": "10-network/06-port-scanning-recon",
+    "severity": "Low",
+    "control_count": 8,
+    "related_count": 5
+  },
+  {
+    "plan_id": "10-network/07-packet-sniffing",
+    "severity": "Medium",
+    "control_count": 8,
+    "related_count": 6
+  },
+  {
+    "plan_id": "10-network/08-syn-flood",
+    "severity": "Medium",
+    "control_count": 8,
+    "related_count": 5
+  },
+  {
+    "plan_id": "10-network/09-volumetric-ddos",
+    "severity": "High",
+    "control_count": 8,
+    "related_count": 6
+  },
+  {
+    "plan_id": "10-network/10-dns-ntp-amplification",
+    "severity": "High",
+    "control_count": 8,
+    "related_count": 5
+  },
+  {
+    "plan_id": "10-network/11-ssl-stripping",
+    "severity": "High",
+    "control_count": 8,
+    "related_count": 6
+  },
+  {
+    "plan_id": "10-network/12-bgp-hijacking",
+    "severity": "High",
+    "control_count": 8,
+    "related_count": 5
+  },
+  {
+    "plan_id": "10-network/13-vlan-hopping",
+    "severity": "Medium",
+    "control_count": 8,
+    "related_count": 5
+  },
+  {
+    "plan_id": "10-network/14-smb-relay",
+    "severity": "High",
+    "control_count": 9,
+    "related_count": 6
+  },
+  {
+    "plan_id": "10-network/15-ntlm-relay",
+    "severity": "Critical",
+    "control_count": 10,
+    "related_count": 5
+  },
+  {
+    "plan_id": "10-network/16-snmp-weak-community-strings",
+    "severity": "High",
+    "control_count": 9,
+    "related_count": 5
+  },
+  {
+    "plan_id": "10-network/17-exposed-rdp",
+    "severity": "Critical",
+    "control_count": 10,
+    "related_count": 6
+  },
+  {
+    "plan_id": "10-network/18-vpn-appliance-exploitation",
+    "severity": "Critical",
+    "control_count": 10,
+    "related_count": 6
+  },
+  {
+    "plan_id": "10-network/19-network-device-compromise-routers-firewalls",
+    "severity": "Critical",
+    "control_count": 10,
+    "related_count": 6
+  },
+  {
+    "plan_id": "10-network/20-routing-protocol-injection-ospf-eigrp",
+    "severity": "High",
+    "control_count": 10,
+    "related_count": 6
+  },
+  {
+    "plan_id": "10-network/21-ssh-weak-configuration",
+    "severity": "High",
+    "control_count": 10,
+    "related_count": 6
+  },
+  {
+    "plan_id": "10-network/22-ipv6-attacks-on-ipv4-only-networks",
+    "severity": "High",
+    "control_count": 10,
+    "related_count": 5
+  },
+  {
+    "plan_id": "10-network/23-ldap-and-smb-null-sessions",
+    "severity": "Medium",
+    "control_count": 10,
+    "related_count": 6
+  },
+  {
+    "plan_id": "10-network/24-spanning-tree-protocol-manipulation",
+    "severity": "High",
+    "control_count": 9,
+    "related_count": 6
+  },
+  {
+    "plan_id": "10-network/25-802-1x-and-nac-bypass",
+    "severity": "High",
+    "control_count": 9,
+    "related_count": 6
+  },
+  {
+    "plan_id": "10-network/26-cdp-and-lldp-discovery-protocol-information-leakage",
+    "severity": "Medium",
+    "control_count": 8,
+    "related_count": 6
+  },
+  {
+    "plan_id": "10-network/27-hsrp-and-vrrp-first-hop-redundancy-takeover",
+    "severity": "High",
+    "control_count": 8,
+    "related_count": 6
+  },
+  {
+    "plan_id": "10-network/28-overlay-network-and-tunnel-injection-gre-vxlan",
+    "severity": "High",
+    "control_count": 8,
+    "related_count": 6
+  },
+  {
+    "plan_id": "10-network/29-icmp-and-http-covert-channels",
+    "severity": "High",
+    "control_count": 8,
+    "related_count": 6
+  },
+  {
+    "plan_id": "10-network/30-network-pivoting-and-port-forwarding-through-compromised-hos",
+    "severity": "High",
+    "control_count": 9,
+    "related_count": 6
+  },
+  {
+    "plan_id": "10-network/31-cleartext-management-protocols-telnet-ftp-tftp",
+    "severity": "High",
+    "control_count": 9,
+    "related_count": 6
+  },
+  {
+    "plan_id": "10-network/32-exposed-ipmi-and-bmc-interfaces",
+    "severity": "Critical",
+    "control_count": 9,
+    "related_count": 6
+  },
+  {
+    "plan_id": "10-network/33-smtp-open-relay-and-mail-server-abuse",
+    "severity": "High",
+    "control_count": 9,
+    "related_count": 6
+  },
+  {
+    "plan_id": "10-network/34-ntp-time-spoofing-and-manipulation",
+    "severity": "Medium",
+    "control_count": 9,
+    "related_count": 6
+  },
+  {
+    "plan_id": "10-network/35-flat-networks-and-segmentation-bypass",
+    "severity": "High",
+    "control_count": 9,
+    "related_count": 6
+  },
+  {
+    "plan_id": "10-network/36-firewall-rule-drift-and-overly-permissive-network-acls",
+    "severity": "High",
+    "control_count": 11,
+    "related_count": 6
+  },
+  {
+    "plan_id": "10-network/37-wpad-and-proxy-auto-config-abuse",
+    "severity": "High",
+    "control_count": 10,
+    "related_count": 6
+  },
+  {
+    "plan_id": "10-network/38-encrypted-dns-doh-bypass-of-dns-security-controls",
+    "severity": "Medium",
+    "control_count": 10,
+    "related_count": 6
+  },
+  {
+    "plan_id": "10-network/39-quic-and-http-3-visibility-gaps",
+    "severity": "Medium",
+    "control_count": 8,
+    "related_count": 6
+  },
+  {
+    "plan_id": "10-network/40-vpn-split-tunneling-and-remote-access-risks",
+    "severity": "High",
+    "control_count": 11,
+    "related_count": 6
+  },
+  {
+    "plan_id": "10-network/41-ipsec-and-ike-misconfiguration",
+    "severity": "High",
+    "control_count": 11,
+    "related_count": 6
+  },
+  {
+    "plan_id": "10-network/42-sd-wan-and-sase-misconfiguration",
+    "severity": "High",
+    "control_count": 11,
+    "related_count": 6
+  },
+  {
+    "plan_id": "10-network/43-exposed-vnc-and-remote-support-tools",
+    "severity": "High",
+    "control_count": 11,
+    "related_count": 6
+  },
+  {
+    "plan_id": "10-network/44-open-nfs-and-network-file-share-exposure",
+    "severity": "High",
+    "control_count": 9,
+    "related_count": 6
+  },
+  {
+    "plan_id": "10-network/45-rogue-and-unmanaged-devices-on-the-network",
+    "severity": "Medium",
+    "control_count": 10,
+    "related_count": 6
+  },
+  {
+    "plan_id": "10-network/46-network-visibility-and-east-west-monitoring-gaps",
+    "severity": "High",
+    "control_count": 10,
+    "related_count": 6
+  },
+  {
+    "plan_id": "11-malware-endpoint/01-ransomware",
+    "severity": "Critical",
+    "control_count": 8,
+    "related_count": 5
+  },
+  {
+    "plan_id": "11-malware-endpoint/02-trojan",
+    "severity": "High",
+    "control_count": 7,
+    "related_count": 5
+  },
+  {
+    "plan_id": "11-malware-endpoint/03-worm",
+    "severity": "Critical",
+    "control_count": 7,
+    "related_count": 5
+  },
+  {
+    "plan_id": "11-malware-endpoint/04-rootkit",
+    "severity": "High",
+    "control_count": 7,
+    "related_count": 5
+  },
+  {
+    "plan_id": "11-malware-endpoint/05-keylogger",
+    "severity": "High",
+    "control_count": 6,
+    "related_count": 5
+  },
+  {
+    "plan_id": "11-malware-endpoint/06-spyware",
+    "severity": "High",
+    "control_count": 6,
+    "related_count": 5
+  },
+  {
+    "plan_id": "11-malware-endpoint/07-botnet-c2",
+    "severity": "High",
+    "control_count": 6,
+    "related_count": 5
+  },
+  {
+    "plan_id": "11-malware-endpoint/08-fileless-malware",
+    "severity": "High",
+    "control_count": 6,
+    "related_count": 5
+  },
+  {
+    "plan_id": "11-malware-endpoint/09-logic-bomb",
+    "severity": "High",
+    "control_count": 6,
+    "related_count": 4
+  },
+  {
+    "plan_id": "11-malware-endpoint/10-backdoor",
+    "severity": "Critical",
+    "control_count": 6,
+    "related_count": 5
+  },
+  {
+    "plan_id": "11-malware-endpoint/11-cryptojacking",
+    "severity": "Medium",
+    "control_count": 6,
+    "related_count": 5
+  },
+  {
+    "plan_id": "11-malware-endpoint/12-macro-document-malware",
+    "severity": "High",
+    "control_count": 6,
+    "related_count": 5
+  },
+  {
+    "plan_id": "11-malware-endpoint/13-infostealer",
+    "severity": "High",
+    "control_count": 9,
+    "related_count": 6
+  },
+  {
+    "plan_id": "11-malware-endpoint/14-remote-access-trojan-rat",
+    "severity": "High",
+    "control_count": 8,
+    "related_count": 6
+  },
+  {
+    "plan_id": "11-malware-endpoint/15-wiper",
+    "severity": "Critical",
+    "control_count": 8,
+    "related_count": 6
+  },
+  {
+    "plan_id": "11-malware-endpoint/16-bootkit",
+    "severity": "High",
+    "control_count": 8,
+    "related_count": 5
+  },
+  {
+    "plan_id": "11-malware-endpoint/17-living-off-the-land-binaries-lolbins",
+    "severity": "High",
+    "control_count": 10,
+    "related_count": 6
+  },
+  {
+    "plan_id": "11-malware-endpoint/18-loaders-and-droppers",
+    "severity": "High",
+    "control_count": 10,
+    "related_count": 6
+  },
+  {
+    "plan_id": "11-malware-endpoint/19-adware-and-potentially-unwanted-programs",
+    "severity": "Medium",
+    "control_count": 9,
+    "related_count": 5
+  },
+  {
+    "plan_id": "11-malware-endpoint/20-polymorphic-and-packed-malware",
+    "severity": "High",
+    "control_count": 9,
+    "related_count": 6
+  },
+  {
+    "plan_id": "12-social-engineering/01-phishing",
+    "severity": "High",
+    "control_count": 6,
+    "related_count": 6
+  },
+  {
+    "plan_id": "12-social-engineering/02-spear-phishing",
+    "severity": "High",
+    "control_count": 6,
+    "related_count": 5
+  },
+  {
+    "plan_id": "12-social-engineering/03-whaling",
+    "severity": "High",
+    "control_count": 6,
+    "related_count": 4
+  },
+  {
+    "plan_id": "12-social-engineering/04-vishing",
+    "severity": "High",
+    "control_count": 5,
+    "related_count": 5
+  },
+  {
+    "plan_id": "12-social-engineering/05-smishing",
+    "severity": "Medium",
+    "control_count": 5,
+    "related_count": 4
+  },
+  {
+    "plan_id": "12-social-engineering/06-pretexting",
+    "severity": "Medium",
+    "control_count": 5,
+    "related_count": 5
+  },
+  {
+    "plan_id": "12-social-engineering/07-baiting-usb-drop",
+    "severity": "Medium",
+    "control_count": 6,
+    "related_count": 4
+  },
+  {
+    "plan_id": "12-social-engineering/08-business-email-compromise-bec",
+    "severity": "Critical",
+    "control_count": 6,
+    "related_count": 5
+  },
+  {
+    "plan_id": "12-social-engineering/09-watering-hole",
+    "severity": "High",
+    "control_count": 6,
+    "related_count": 5
+  },
+  {
+    "plan_id": "12-social-engineering/10-tailgating-impersonation",
+    "severity": "Medium",
+    "control_count": 7,
+    "related_count": 5
+  },
+  {
+    "plan_id": "12-social-engineering/11-qr-code-phishing-quishing",
+    "severity": "High",
+    "control_count": 10,
+    "related_count": 5
+  },
+  {
+    "plan_id": "12-social-engineering/12-deepfake-voice-and-video-impersonation",
+    "severity": "High",
+    "control_count": 10,
+    "related_count": 5
+  },
+  {
+    "plan_id": "12-social-engineering/13-callback-phishing",
+    "severity": "High",
+    "control_count": 10,
+    "related_count": 5
+  },
+  {
+    "plan_id": "12-social-engineering/14-help-desk-social-engineering",
+    "severity": "Critical",
+    "control_count": 11,
+    "related_count": 5
+  },
+  {
+    "plan_id": "12-social-engineering/15-fake-recruitment-and-job-scams",
+    "severity": "High",
+    "control_count": 10,
+    "related_count": 5
+  },
+  {
+    "plan_id": "12-social-engineering/16-social-media-and-angler-phishing",
+    "severity": "Medium",
+    "control_count": 10,
+    "related_count": 5
+  },
+  {
+    "plan_id": "13-wireless/01-evil-twin-ap",
+    "severity": "High",
+    "control_count": 7,
+    "related_count": 6
+  },
+  {
+    "plan_id": "13-wireless/02-wi-fi-deauthentication",
+    "severity": "Medium",
+    "control_count": 6,
+    "related_count": 4
+  },
+  {
+    "plan_id": "13-wireless/03-wpa-wpa2-handshake-cracking",
+    "severity": "High",
+    "control_count": 7,
+    "related_count": 5
+  },
+  {
+    "plan_id": "13-wireless/04-wps-pin-attack",
+    "severity": "High",
+    "control_count": 6,
+    "related_count": 4
+  },
+  {
+    "plan_id": "13-wireless/05-bluetooth-attacks",
+    "severity": "High",
+    "control_count": 6,
+    "related_count": 4
+  },
+  {
+    "plan_id": "13-wireless/06-rogue-access-point",
+    "severity": "High",
+    "control_count": 6,
+    "related_count": 5
+  },
+  {
+    "plan_id": "13-wireless/07-krack-and-fragattacks",
+    "severity": "High",
+    "control_count": 10,
+    "related_count": 5
+  },
+  {
+    "plan_id": "13-wireless/08-pmkid-attack",
+    "severity": "High",
+    "control_count": 9,
+    "related_count": 5
+  },
+  {
+    "plan_id": "13-wireless/09-karma-and-probe-request-attacks",
+    "severity": "Medium",
+    "control_count": 10,
+    "related_count": 5
+  },
+  {
+    "plan_id": "13-wireless/10-wpa3-dragonblood",
+    "severity": "Medium",
+    "control_count": 9,
+    "related_count": 5
+  },
+  {
+    "plan_id": "13-wireless/11-captive-portal-bypass",
+    "severity": "Medium",
+    "control_count": 10,
+    "related_count": 5
+  },
+  {
+    "plan_id": "13-wireless/12-zigbee-and-z-wave-attacks",
+    "severity": "High",
+    "control_count": 10,
+    "related_count": 6
+  },
+  {
+    "plan_id": "14-cloud-container/01-exposed-storage-bucket",
+    "severity": "High",
+    "control_count": 8,
+    "related_count": 4
+  },
+  {
+    "plan_id": "14-cloud-container/02-over-permissioned-iam",
+    "severity": "High",
+    "control_count": 8,
+    "related_count": 6
+  },
+  {
+    "plan_id": "14-cloud-container/03-exposed-secrets-keys",
+    "severity": "Critical",
+    "control_count": 8,
+    "related_count": 5
+  },
+  {
+    "plan_id": "14-cloud-container/04-ssrf-to-cloud-metadata",
+    "severity": "Critical",
+    "control_count": 7,
+    "related_count": 5
+  },
+  {
+    "plan_id": "14-cloud-container/05-container-escape",
+    "severity": "Critical",
+    "control_count": 8,
+    "related_count": 5
+  },
+  {
+    "plan_id": "14-cloud-container/06-kubernetes-misconfiguration",
+    "severity": "High",
+    "control_count": 8,
+    "related_count": 6
+  },
+  {
+    "plan_id": "14-cloud-container/07-serverless-injection",
+    "severity": "High",
+    "control_count": 8,
+    "related_count": 6
+  },
+  {
+    "plan_id": "14-cloud-container/08-supply-chain-dependency-attack",
+    "severity": "Critical",
+    "control_count": 8,
+    "related_count": 6
+  },
+  {
+    "plan_id": "14-cloud-container/09-cross-tenant-confused-deputy",
+    "severity": "High",
+    "control_count": 9,
+    "related_count": 5
+  },
+  {
+    "plan_id": "14-cloud-container/10-cloud-logging-tampering",
+    "severity": "High",
+    "control_count": 9,
+    "related_count": 5
+  },
+  {
+    "plan_id": "14-cloud-container/11-public-snapshots-and-machine-images",
+    "severity": "High",
+    "control_count": 9,
+    "related_count": 5
+  },
+  {
+    "plan_id": "14-cloud-container/12-kubernetes-rbac-escalation",
+    "severity": "High",
+    "control_count": 9,
+    "related_count": 5
+  },
+  {
+    "plan_id": "14-cloud-container/13-ci-cd-oidc-trust-misconfiguration",
+    "severity": "High",
+    "control_count": 9,
+    "related_count": 5
+  },
+  {
+    "plan_id": "14-cloud-container/14-cloud-ransomware",
+    "severity": "Critical",
+    "control_count": 10,
+    "related_count": 6
+  },
+  {
+    "plan_id": "14-cloud-container/15-cloud-resource-hijacking",
+    "severity": "High",
+    "control_count": 10,
+    "related_count": 5
+  },
+  {
+    "plan_id": "14-cloud-container/16-exposed-infrastructure-as-code-state",
+    "severity": "High",
+    "control_count": 10,
+    "related_count": 5
+  },
+  {
+    "plan_id": "14-cloud-container/17-iam-privilege-escalation-paths",
+    "severity": "Critical",
+    "control_count": 9,
+    "related_count": 6
+  },
+  {
+    "plan_id": "14-cloud-container/18-cross-account-role-trust-misconfiguration",
+    "severity": "High",
+    "control_count": 9,
+    "related_count": 6
+  },
+  {
+    "plan_id": "14-cloud-container/19-long-lived-access-key-compromise",
+    "severity": "High",
+    "control_count": 8,
+    "related_count": 6
+  },
+  {
+    "plan_id": "14-cloud-container/20-root-and-console-account-takeover",
+    "severity": "Critical",
+    "control_count": 9,
+    "related_count": 6
+  },
+  {
+    "plan_id": "14-cloud-container/21-cloud-identity-federation-trust-abuse",
+    "severity": "Critical",
+    "control_count": 8,
+    "related_count": 6
+  },
+  {
+    "plan_id": "14-cloud-container/22-managed-identity-and-service-account-token-theft",
+    "severity": "High",
+    "control_count": 9,
+    "related_count": 6
+  },
+  {
+    "plan_id": "14-cloud-container/23-cloud-persistence-mechanisms",
+    "severity": "High",
+    "control_count": 9,
+    "related_count": 6
+  },
+  {
+    "plan_id": "14-cloud-container/24-publicly-accessible-managed-databases",
+    "severity": "High",
+    "control_count": 9,
+    "related_count": 6
+  },
+  {
+    "plan_id": "14-cloud-container/25-overly-permissive-security-groups-and-firewall-rules",
+    "severity": "High",
+    "control_count": 9,
+    "related_count": 6
+  },
+  {
+    "plan_id": "14-cloud-container/26-kms-key-policy-and-encryption-misconfiguration",
+    "severity": "High",
+    "control_count": 9,
+    "related_count": 6
+  },
+  {
+    "plan_id": "14-cloud-container/27-presigned-url-and-sas-token-abuse",
+    "severity": "High",
+    "control_count": 9,
+    "related_count": 6
+  },
+  {
+    "plan_id": "14-cloud-container/28-unauthenticated-api-gateways-and-function-urls",
+    "severity": "High",
+    "control_count": 9,
+    "related_count": 5
+  },
+  {
+    "plan_id": "14-cloud-container/29-message-queue-and-pub-sub-exposure",
+    "severity": "High",
+    "control_count": 10,
+    "related_count": 6
+  },
+  {
+    "plan_id": "14-cloud-container/30-kubernetes-api-server-and-kubelet-exposure",
+    "severity": "Critical",
+    "control_count": 9,
+    "related_count": 6
+  },
+  {
+    "plan_id": "14-cloud-container/31-kubernetes-secrets-exposure",
+    "severity": "High",
+    "control_count": 9,
+    "related_count": 6
+  },
+  {
+    "plan_id": "14-cloud-container/32-kubernetes-workload-identity-misconfiguration",
+    "severity": "High",
+    "control_count": 9,
+    "related_count": 6
+  },
+  {
+    "plan_id": "14-cloud-container/33-missing-east-west-segmentation-in-clusters-and-service-meshe",
+    "severity": "High",
+    "control_count": 9,
+    "related_count": 6
+  },
+  {
+    "plan_id": "14-cloud-container/34-disabling-cloud-security-services-and-unused-region-abuse",
+    "severity": "High",
+    "control_count": 8,
+    "related_count": 5
+  },
+  {
+    "plan_id": "14-cloud-container/35-cloud-application-and-service-principal-credential-abuse",
+    "severity": "High",
+    "control_count": 10,
+    "related_count": 5
+  },
+  {
+    "plan_id": "14-cloud-container/36-malicious-community-machine-images-and-marketplace-templates",
+    "severity": "High",
+    "control_count": 9,
+    "related_count": 5
+  },
+  {
+    "plan_id": "14-cloud-container/37-vpc-peering-and-private-endpoint-over-exposure",
+    "severity": "High",
+    "control_count": 9,
+    "related_count": 5
+  },
+  {
+    "plan_id": "14-cloud-container/38-cloud-organization-guardrail-gaps-scp-and-org-policy",
+    "severity": "High",
+    "control_count": 10,
+    "related_count": 5
+  },
+  {
+    "plan_id": "15-cryptography-data/01-weak-cipher-crypto",
+    "severity": "High",
+    "control_count": 8,
+    "related_count": 5
+  },
+  {
+    "plan_id": "15-cryptography-data/02-hardcoded-secrets",
+    "severity": "High",
+    "control_count": 7,
+    "related_count": 5
+  },
+  {
+    "plan_id": "15-cryptography-data/03-padding-oracle",
+    "severity": "High",
+    "control_count": 8,
+    "related_count": 5
+  },
+  {
+    "plan_id": "15-cryptography-data/04-hash-cracking",
+    "severity": "High",
+    "control_count": 8,
+    "related_count": 6
+  },
+  {
+    "plan_id": "15-cryptography-data/05-tls-downgrade",
+    "severity": "High",
+    "control_count": 8,
+    "related_count": 6
+  },
+  {
+    "plan_id": "15-cryptography-data/06-replay-attack",
+    "severity": "Medium",
+    "control_count": 8,
+    "related_count": 6
+  },
+  {
+    "plan_id": "15-cryptography-data/07-data-exfiltration",
+    "severity": "Critical",
+    "control_count": 8,
+    "related_count": 6
+  },
+  {
+    "plan_id": "15-cryptography-data/08-weak-random-number-generation",
+    "severity": "High",
+    "control_count": 9,
+    "related_count": 5
+  },
+  {
+    "plan_id": "15-cryptography-data/09-certificate-validation-flaws",
+    "severity": "High",
+    "control_count": 9,
+    "related_count": 5
+  },
+  {
+    "plan_id": "15-cryptography-data/10-key-management-failures",
+    "severity": "Critical",
+    "control_count": 9,
+    "related_count": 5
+  },
+  {
+    "plan_id": "15-cryptography-data/11-nonce-reuse",
+    "severity": "High",
+    "control_count": 9,
+    "related_count": 5
+  },
+  {
+    "plan_id": "15-cryptography-data/12-timing-attacks-on-crypto-comparisons",
+    "severity": "Medium",
+    "control_count": 10,
+    "related_count": 5
+  },
+  {
+    "plan_id": "15-cryptography-data/13-hash-length-extension",
+    "severity": "High",
+    "control_count": 10,
+    "related_count": 6
+  },
+  {
+    "plan_id": "15-cryptography-data/14-hash-collision-attacks-md5-sha-1",
+    "severity": "High",
+    "control_count": 10,
+    "related_count": 6
+  },
+  {
+    "plan_id": "16-denial-of-service/01-slowloris-slow-dos",
+    "severity": "Medium",
+    "control_count": 9,
+    "related_count": 5
+  },
+  {
+    "plan_id": "16-denial-of-service/02-redos-regular-expression-dos",
+    "severity": "Medium",
+    "control_count": 8,
+    "related_count": 3
+  },
+  {
+    "plan_id": "16-denial-of-service/03-resource-exhaustion",
+    "severity": "High",
+    "control_count": 10,
+    "related_count": 6
+  },
+  {
+    "plan_id": "16-denial-of-service/04-enumeration-rate-limit-abuse",
+    "severity": "Medium",
+    "control_count": 8,
+    "related_count": 6
+  },
+  {
+    "plan_id": "16-denial-of-service/05-http-application-layer-flood",
+    "severity": "High",
+    "control_count": 10,
+    "related_count": 6
+  },
+  {
+    "plan_id": "16-denial-of-service/06-http-2-rapid-reset",
+    "severity": "High",
+    "control_count": 8,
+    "related_count": 5
+  },
+  {
+    "plan_id": "16-denial-of-service/07-xml-bomb-billion-laughs",
+    "severity": "Medium",
+    "control_count": 8,
+    "related_count": 5
+  },
+  {
+    "plan_id": "16-denial-of-service/08-zip-bomb-and-decompression-bomb",
+    "severity": "Medium",
+    "control_count": 8,
+    "related_count": 5
+  },
+  {
+    "plan_id": "16-denial-of-service/09-hash-collision-dos",
+    "severity": "Medium",
+    "control_count": 9,
+    "related_count": 6
+  },
+  {
+    "plan_id": "16-denial-of-service/10-dns-water-torture",
+    "severity": "High",
+    "control_count": 10,
+    "related_count": 6
+  },
+  {
+    "plan_id": "16-denial-of-service/11-account-lockout-dos",
+    "severity": "Medium",
+    "control_count": 9,
+    "related_count": 6
+  },
+  {
+    "plan_id": "16-denial-of-service/12-legacy-packet-attacks-ping-of-death-teardrop",
+    "severity": "Low",
+    "control_count": 9,
+    "related_count": 6
+  },
+  {
+    "plan_id": "17-other/01-local-privilege-escalation",
+    "severity": "High",
+    "control_count": 7,
+    "related_count": 5
+  },
+  {
+    "plan_id": "17-other/02-malicious-package-typosquatting",
+    "severity": "High",
+    "control_count": 7,
+    "related_count": 4
+  },
+  {
+    "plan_id": "17-other/03-insider-threat",
+    "severity": "High",
+    "control_count": 7,
+    "related_count": 5
+  },
+  {
+    "plan_id": "17-other/04-api-key-token-abuse",
+    "severity": "High",
+    "control_count": 8,
+    "related_count": 5
+  },
+  {
+    "plan_id": "17-other/05-application-race-condition-toctou",
+    "severity": "High",
+    "control_count": 7,
+    "related_count": 4
+  },
+  {
+    "plan_id": "17-other/06-email-spoofing",
+    "severity": "High",
+    "control_count": 8,
+    "related_count": 4
+  },
+  {
+    "plan_id": "17-other/07-security-logging-and-monitoring-failures",
+    "severity": "High",
+    "control_count": 11,
+    "related_count": 6
+  },
+  {
+    "plan_id": "17-other/08-security-misconfiguration",
+    "severity": "High",
+    "control_count": 10,
+    "related_count": 6
+  },
+  {
+    "plan_id": "17-other/09-use-of-components-with-known-vulnerabilities",
+    "severity": "High",
+    "control_count": 10,
+    "related_count": 6
+  },
+  {
+    "plan_id": "17-other/10-unsafe-software-update-and-patching-gaps",
+    "severity": "High",
+    "control_count": 10,
+    "related_count": 6
+  },
+  {
+    "plan_id": "17-other/11-shadow-admin-and-orphaned-accounts",
+    "severity": "High",
+    "control_count": 10,
+    "related_count": 6
+  },
+  {
+    "plan_id": "18-active-directory-identity/01-as-rep-roasting",
+    "severity": "High",
+    "control_count": 9,
+    "related_count": 5
+  },
+  {
+    "plan_id": "18-active-directory-identity/02-dcsync",
+    "severity": "Critical",
+    "control_count": 8,
+    "related_count": 5
+  },
+  {
+    "plan_id": "18-active-directory-identity/03-dcshadow",
+    "severity": "Critical",
+    "control_count": 9,
+    "related_count": 5
+  },
+  {
+    "plan_id": "18-active-directory-identity/04-golden-ticket-forgery",
+    "severity": "Critical",
+    "control_count": 9,
+    "related_count": 5
+  },
+  {
+    "plan_id": "18-active-directory-identity/05-silver-ticket-forgery",
+    "severity": "High",
+    "control_count": 10,
+    "related_count": 5
+  },
+  {
+    "plan_id": "18-active-directory-identity/06-pass-the-ticket",
+    "severity": "High",
+    "control_count": 9,
+    "related_count": 5
+  },
+  {
+    "plan_id": "18-active-directory-identity/07-llmnr-nbt-ns-mdns-poisoning",
+    "severity": "High",
+    "control_count": 9,
+    "related_count": 5
+  },
+  {
+    "plan_id": "18-active-directory-identity/08-ad-cs-certificate-template-abuse",
+    "severity": "Critical",
+    "control_count": 10,
+    "related_count": 5
+  },
+  {
+    "plan_id": "18-active-directory-identity/09-kerberos-delegation-abuse",
+    "severity": "Critical",
+    "control_count": 9,
+    "related_count": 5
+  },
+  {
+    "plan_id": "18-active-directory-identity/10-shadow-credentials",
+    "severity": "High",
+    "control_count": 8,
+    "related_count": 5
+  },
+  {
+    "plan_id": "18-active-directory-identity/11-gpo-abuse",
+    "severity": "Critical",
+    "control_count": 10,
+    "related_count": 5
+  },
+  {
+    "plan_id": "18-active-directory-identity/12-golden-saml",
+    "severity": "Critical",
+    "control_count": 10,
+    "related_count": 5
+  },
+  {
+    "plan_id": "18-active-directory-identity/13-primary-refresh-token-and-cloud-token-theft",
+    "severity": "High",
+    "control_count": 10,
+    "related_count": 5
+  },
+  {
+    "plan_id": "18-active-directory-identity/14-acl-dacl-abuse-in-ad",
+    "severity": "Critical",
+    "control_count": 10,
+    "related_count": 6
+  },
+  {
+    "plan_id": "19-api-security/01-broken-object-level-authorization-bola",
+    "severity": "Critical",
+    "control_count": 8,
+    "related_count": 5
+  },
+  {
+    "plan_id": "19-api-security/02-broken-function-level-authorization-bfla",
+    "severity": "High",
+    "control_count": 8,
+    "related_count": 5
+  },
+  {
+    "plan_id": "19-api-security/03-mass-assignment",
+    "severity": "High",
+    "control_count": 7,
+    "related_count": 5
+  },
+  {
+    "plan_id": "19-api-security/04-excessive-data-exposure",
+    "severity": "High",
+    "control_count": 8,
+    "related_count": 5
+  },
+  {
+    "plan_id": "19-api-security/05-unrestricted-resource-consumption",
+    "severity": "High",
+    "control_count": 9,
+    "related_count": 5
+  },
+  {
+    "plan_id": "19-api-security/06-graphql-abuse-introspection-batching-depth",
+    "severity": "High",
+    "control_count": 10,
+    "related_count": 5
+  },
+  {
+    "plan_id": "19-api-security/07-shadow-and-zombie-apis",
+    "severity": "High",
+    "control_count": 8,
+    "related_count": 5
+  },
+  {
+    "plan_id": "19-api-security/08-unsafe-consumption-of-third-party-apis",
+    "severity": "High",
+    "control_count": 9,
+    "related_count": 5
+  },
+  {
+    "plan_id": "19-api-security/09-webhook-spoofing-and-abuse",
+    "severity": "High",
+    "control_count": 10,
+    "related_count": 5
+  },
+  {
+    "plan_id": "19-api-security/10-api-key-leakage-in-clients",
+    "severity": "High",
+    "control_count": 9,
+    "related_count": 5
+  },
+  {
+    "plan_id": "20-mobile/01-insecure-local-data-storage",
+    "severity": "High",
+    "control_count": 10,
+    "related_count": 6
+  },
+  {
+    "plan_id": "20-mobile/02-insecure-network-communication-and-missing-pinning",
+    "severity": "High",
+    "control_count": 9,
+    "related_count": 6
+  },
+  {
+    "plan_id": "20-mobile/03-app-reverse-engineering-and-repackaging",
+    "severity": "Medium",
+    "control_count": 8,
+    "related_count": 6
+  },
+  {
+    "plan_id": "20-mobile/04-insecure-deep-links-and-intents",
+    "severity": "High",
+    "control_count": 9,
+    "related_count": 6
+  },
+  {
+    "plan_id": "20-mobile/05-exported-android-components",
+    "severity": "High",
+    "control_count": 9,
+    "related_count": 6
+  },
+  {
+    "plan_id": "20-mobile/06-webview-vulnerabilities",
+    "severity": "High",
+    "control_count": 10,
+    "related_count": 6
+  },
+  {
+    "plan_id": "20-mobile/07-overlay-and-accessibility-service-malware",
+    "severity": "High",
+    "control_count": 10,
+    "related_count": 6
+  },
+  {
+    "plan_id": "20-mobile/08-insecure-biometric-and-local-authentication",
+    "severity": "High",
+    "control_count": 10,
+    "related_count": 6
+  },
+  {
+    "plan_id": "20-mobile/09-runtime-tampering-and-hooking",
+    "severity": "Medium",
+    "control_count": 9,
+    "related_count": 5
+  },
+  {
+    "plan_id": "20-mobile/10-mobile-device-management-gaps",
+    "severity": "High",
+    "control_count": 9,
+    "related_count": 6
+  },
+  {
+    "plan_id": "21-ai-ml-llm/01-direct-prompt-injection",
+    "severity": "High",
+    "control_count": 10,
+    "related_count": 5
+  },
+  {
+    "plan_id": "21-ai-ml-llm/02-indirect-prompt-injection",
+    "severity": "High",
+    "control_count": 10,
+    "related_count": 6
+  },
+  {
+    "plan_id": "21-ai-ml-llm/03-training-data-poisoning",
+    "severity": "High",
+    "control_count": 10,
+    "related_count": 5
+  },
+  {
+    "plan_id": "21-ai-ml-llm/04-model-theft-and-extraction",
+    "severity": "High",
+    "control_count": 10,
+    "related_count": 6
+  },
+  {
+    "plan_id": "21-ai-ml-llm/05-membership-inference-and-training-data-extraction",
+    "severity": "High",
+    "control_count": 10,
+    "related_count": 5
+  },
+  {
+    "plan_id": "21-ai-ml-llm/06-adversarial-examples-and-model-evasion",
+    "severity": "High",
+    "control_count": 10,
+    "related_count": 6
+  },
+  {
+    "plan_id": "21-ai-ml-llm/07-insecure-llm-output-handling",
+    "severity": "High",
+    "control_count": 10,
+    "related_count": 6
+  },
+  {
+    "plan_id": "21-ai-ml-llm/08-excessive-agency-in-ai-agents",
+    "severity": "High",
+    "control_count": 10,
+    "related_count": 6
+  },
+  {
+    "plan_id": "21-ai-ml-llm/09-sensitive-information-disclosure-via-llms",
+    "severity": "High",
+    "control_count": 10,
+    "related_count": 6
+  },
+  {
+    "plan_id": "21-ai-ml-llm/10-malicious-model-files-and-ml-supply-chain",
+    "severity": "Critical",
+    "control_count": 10,
+    "related_count": 6
+  },
+  {
+    "plan_id": "21-ai-ml-llm/11-retrieval-rag-data-poisoning",
+    "severity": "High",
+    "control_count": 10,
+    "related_count": 6
+  },
+  {
+    "plan_id": "21-ai-ml-llm/12-ai-generated-content-abuse-and-deepfakes",
+    "severity": "High",
+    "control_count": 10,
+    "related_count": 6
+  },
+  {
+    "plan_id": "21-ai-ml-llm/13-jailbreaking-and-guardrail-bypass",
+    "severity": "High",
+    "control_count": 9,
+    "related_count": 6
+  },
+  {
+    "plan_id": "21-ai-ml-llm/14-system-prompt-leakage",
+    "severity": "Medium",
+    "control_count": 9,
+    "related_count": 6
+  },
+  {
+    "plan_id": "21-ai-ml-llm/15-tool-and-mcp-server-poisoning",
+    "severity": "High",
+    "control_count": 10,
+    "related_count": 6
+  },
+  {
+    "plan_id": "21-ai-ml-llm/16-agent-memory-poisoning",
+    "severity": "High",
+    "control_count": 10,
+    "related_count": 6
+  },
+  {
+    "plan_id": "21-ai-ml-llm/17-multi-agent-and-agent-to-agent-trust-attacks",
+    "severity": "High",
+    "control_count": 10,
+    "related_count": 6
+  },
+  {
+    "plan_id": "21-ai-ml-llm/18-model-denial-of-service-and-denial-of-wallet",
+    "severity": "Medium",
+    "control_count": 10,
+    "related_count": 6
+  },
+  {
+    "plan_id": "21-ai-ml-llm/19-backdoored-and-trojaned-models",
+    "severity": "High",
+    "control_count": 10,
+    "related_count": 6
+  },
+  {
+    "plan_id": "21-ai-ml-llm/20-fine-tuning-abuse-and-safety-alignment-removal",
+    "severity": "High",
+    "control_count": 9,
+    "related_count": 6
+  },
+  {
+    "plan_id": "21-ai-ml-llm/21-model-inversion-and-attribute-inference",
+    "severity": "Medium",
+    "control_count": 9,
+    "related_count": 6
+  },
+  {
+    "plan_id": "21-ai-ml-llm/22-embedding-inversion-and-vector-database-leakage",
+    "severity": "High",
+    "control_count": 10,
+    "related_count": 6
+  },
+  {
+    "plan_id": "21-ai-ml-llm/23-hallucinated-package-names-slopsquatting",
+    "severity": "High",
+    "control_count": 10,
+    "related_count": 6
+  },
+  {
+    "plan_id": "21-ai-ml-llm/24-overreliance-and-ai-misinformation",
+    "severity": "Medium",
+    "control_count": 11,
+    "related_count": 6
+  },
+  {
+    "plan_id": "21-ai-ml-llm/25-multimodal-prompt-injection",
+    "severity": "High",
+    "control_count": 9,
+    "related_count": 5
+  },
+  {
+    "plan_id": "21-ai-ml-llm/26-shadow-ai-and-data-leakage-to-public-ai-tools",
+    "severity": "High",
+    "control_count": 10,
+    "related_count": 6
+  },
+  {
+    "plan_id": "21-ai-ml-llm/27-insecure-ai-generated-code-and-coding-assistant-risks",
+    "severity": "High",
+    "control_count": 10,
+    "related_count": 6
+  },
+  {
+    "plan_id": "21-ai-ml-llm/28-federated-learning-poisoning",
+    "severity": "High",
+    "control_count": 10,
+    "related_count": 5
+  },
+  {
+    "plan_id": "21-ai-ml-llm/29-llmjacking-and-stolen-ai-api-credentials",
+    "severity": "High",
+    "control_count": 10,
+    "related_count": 6
+  },
+  {
+    "plan_id": "21-ai-ml-llm/30-cross-session-and-cross-tenant-context-leakage",
+    "severity": "High",
+    "control_count": 11,
+    "related_count": 6
+  },
+  {
+    "plan_id": "22-ot-ics-scada/01-unauthenticated-industrial-protocol-commands-modbus-dnp3",
+    "severity": "Critical",
+    "control_count": 10,
+    "related_count": 5
+  },
+  {
+    "plan_id": "22-ot-ics-scada/02-plc-logic-and-firmware-manipulation",
+    "severity": "Critical",
+    "control_count": 9,
+    "related_count": 5
+  },
+  {
+    "plan_id": "22-ot-ics-scada/03-hmi-compromise",
+    "severity": "High",
+    "control_count": 9,
+    "related_count": 6
+  },
+  {
+    "plan_id": "22-ot-ics-scada/04-it-to-ot-lateral-movement",
+    "severity": "Critical",
+    "control_count": 10,
+    "related_count": 6
+  },
+  {
+    "plan_id": "22-ot-ics-scada/05-safety-instrumented-system-attacks",
+    "severity": "Critical",
+    "control_count": 10,
+    "related_count": 5
+  },
+  {
+    "plan_id": "22-ot-ics-scada/06-engineering-workstation-compromise",
+    "severity": "Critical",
+    "control_count": 10,
+    "related_count": 6
+  },
+  {
+    "plan_id": "22-ot-ics-scada/07-third-party-remote-access-abuse",
+    "severity": "Critical",
+    "control_count": 10,
+    "related_count": 6
+  },
+  {
+    "plan_id": "22-ot-ics-scada/08-historian-and-data-diode-bypass",
+    "severity": "High",
+    "control_count": 9,
+    "related_count": 6
+  },
+  {
+    "plan_id": "22-ot-ics-scada/09-ot-ransomware-and-wipers",
+    "severity": "Critical",
+    "control_count": 10,
+    "related_count": 6
+  },
+  {
+    "plan_id": "23-supply-chain-cicd/01-dependency-confusion",
+    "severity": "High",
+    "control_count": 10,
+    "related_count": 5
+  },
+  {
+    "plan_id": "23-supply-chain-cicd/02-poisoned-pipeline-execution",
+    "severity": "Critical",
+    "control_count": 10,
+    "related_count": 5
+  },
+  {
+    "plan_id": "23-supply-chain-cicd/03-ci-cd-secret-theft",
+    "severity": "Critical",
+    "control_count": 11,
+    "related_count": 6
+  },
+  {
+    "plan_id": "23-supply-chain-cicd/04-code-signing-key-compromise",
+    "severity": "Critical",
+    "control_count": 9,
+    "related_count": 5
+  },
+  {
+    "plan_id": "23-supply-chain-cicd/05-compromised-software-update-mechanism",
+    "severity": "Critical",
+    "control_count": 9,
+    "related_count": 5
+  },
+  {
+    "plan_id": "23-supply-chain-cicd/06-malicious-ide-extensions-and-plugins",
+    "severity": "High",
+    "control_count": 9,
+    "related_count": 5
+  },
+  {
+    "plan_id": "23-supply-chain-cicd/07-container-image-and-registry-poisoning",
+    "severity": "High",
+    "control_count": 9,
+    "related_count": 5
+  },
+  {
+    "plan_id": "23-supply-chain-cicd/08-repository-and-package-takeover-repojacking",
+    "severity": "High",
+    "control_count": 9,
+    "related_count": 5
+  },
+  {
+    "plan_id": "23-supply-chain-cicd/09-compromised-build-system-or-artifact-tampering",
+    "severity": "Critical",
+    "control_count": 9,
+    "related_count": 5
+  },
+  {
+    "plan_id": "23-supply-chain-cicd/10-managed-service-provider-msp-compromise",
+    "severity": "Critical",
+    "control_count": 9,
+    "related_count": 4
+  },
+  {
+    "plan_id": "24-browser-client-side/01-web-skimming-magecart",
+    "severity": "Critical",
+    "control_count": 9,
+    "related_count": 5
+  },
+  {
+    "plan_id": "24-browser-client-side/02-malicious-browser-extensions",
+    "severity": "High",
+    "control_count": 9,
+    "related_count": 5
+  },
+  {
+    "plan_id": "24-browser-client-side/03-browser-in-the-browser-phishing",
+    "severity": "High",
+    "control_count": 9,
+    "related_count": 5
+  },
+  {
+    "plan_id": "24-browser-client-side/04-reverse-tabnabbing",
+    "severity": "Medium",
+    "control_count": 7,
+    "related_count": 5
+  },
+  {
+    "plan_id": "24-browser-client-side/05-cross-site-leaks-xs-leaks",
+    "severity": "Medium",
+    "control_count": 8,
+    "related_count": 6
+  },
+  {
+    "plan_id": "24-browser-client-side/06-postmessage-abuse",
+    "severity": "High",
+    "control_count": 9,
+    "related_count": 6
+  },
+  {
+    "plan_id": "24-browser-client-side/07-session-cookie-theft-by-infostealers",
+    "severity": "Critical",
+    "control_count": 10,
+    "related_count": 6
+  },
+  {
+    "plan_id": "24-browser-client-side/08-third-party-script-and-cdn-compromise",
+    "severity": "High",
+    "control_count": 9,
+    "related_count": 6
+  },
+  {
+    "plan_id": "25-dns-domain/01-subdomain-takeover",
+    "severity": "High",
+    "control_count": 10,
+    "related_count": 6
+  },
+  {
+    "plan_id": "25-dns-domain/02-domain-and-registrar-account-hijacking",
+    "severity": "Critical",
+    "control_count": 11,
+    "related_count": 6
+  },
+  {
+    "plan_id": "25-dns-domain/03-lookalike-and-typosquatted-domains",
+    "severity": "High",
+    "control_count": 10,
+    "related_count": 5
+  },
+  {
+    "plan_id": "25-dns-domain/04-dangling-dns-records",
+    "severity": "High",
+    "control_count": 9,
+    "related_count": 6
+  },
+  {
+    "plan_id": "25-dns-domain/05-dns-rebinding",
+    "severity": "High",
+    "control_count": 10,
+    "related_count": 4
+  },
+  {
+    "plan_id": "25-dns-domain/06-expired-domain-reuse",
+    "severity": "High",
+    "control_count": 9,
+    "related_count": 5
+  },
+  {
+    "plan_id": "25-dns-domain/07-certificate-mis-issuance-and-rogue-certificates",
+    "severity": "High",
+    "control_count": 9,
+    "related_count": 5
+  },
+  {
+    "plan_id": "25-dns-domain/08-dns-zone-transfer-and-data-leakage",
+    "severity": "Medium",
+    "control_count": 10,
+    "related_count": 5
+  },
+  {
+    "plan_id": "26-virtualization/01-vm-escape",
+    "severity": "Critical",
+    "control_count": 9,
+    "related_count": 5
+  },
+  {
+    "plan_id": "26-virtualization/02-hypervisor-management-plane-compromise-esxi-vcenter",
+    "severity": "Critical",
+    "control_count": 12,
+    "related_count": 5
+  },
+  {
+    "plan_id": "26-virtualization/03-hypervisor-ransomware",
+    "severity": "Critical",
+    "control_count": 9,
+    "related_count": 5
+  },
+  {
+    "plan_id": "26-virtualization/04-vm-snapshot-and-disk-image-theft",
+    "severity": "High",
+    "control_count": 11,
+    "related_count": 5
+  },
+  {
+    "plan_id": "26-virtualization/05-cross-vm-side-channels",
+    "severity": "Medium",
+    "control_count": 8,
+    "related_count": 5
+  },
+  {
+    "plan_id": "26-virtualization/06-rogue-and-unmanaged-vms",
+    "severity": "High",
+    "control_count": 9,
+    "related_count": 5
+  },
+  {
+    "plan_id": "26-virtualization/07-virtual-network-and-vswitch-attacks",
+    "severity": "High",
+    "control_count": 9,
+    "related_count": 5
+  },
+  {
+    "plan_id": "27-physical-security/01-badge-cloning",
+    "severity": "High",
+    "control_count": 10,
+    "related_count": 5
+  },
+  {
+    "plan_id": "27-physical-security/02-dumpster-diving",
+    "severity": "Medium",
+    "control_count": 9,
+    "related_count": 5
+  },
+  {
+    "plan_id": "27-physical-security/03-shoulder-surfing",
+    "severity": "Medium",
+    "control_count": 10,
+    "related_count": 5
+  },
+  {
+    "plan_id": "27-physical-security/04-rogue-network-implants-drop-boxes",
+    "severity": "High",
+    "control_count": 11,
+    "related_count": 6
+  },
+  {
+    "plan_id": "27-physical-security/05-lost-or-stolen-devices",
+    "severity": "High",
+    "control_count": 11,
+    "related_count": 6
+  },
+  {
+    "plan_id": "27-physical-security/06-physical-access-control-system-compromise",
+    "severity": "High",
+    "control_count": 10,
+    "related_count": 6
+  },
+  {
+    "plan_id": "27-physical-security/07-lock-and-door-bypass",
+    "severity": "High",
+    "control_count": 10,
+    "related_count": 5
+  },
+  {
+    "plan_id": "27-physical-security/08-unattended-unlocked-workstations",
+    "severity": "Medium",
+    "control_count": 9,
+    "related_count": 6
+  },
+  {
+    "plan_id": "28-saas-collaboration/01-oauth-illicit-consent-grant",
+    "severity": "High",
+    "control_count": 8,
+    "related_count": 6
+  },
+  {
+    "plan_id": "28-saas-collaboration/02-malicious-mailbox-rules-and-forwarding",
+    "severity": "High",
+    "control_count": 8,
+    "related_count": 5
+  },
+  {
+    "plan_id": "28-saas-collaboration/03-public-sharing-link-exposure",
+    "severity": "High",
+    "control_count": 8,
+    "related_count": 5
+  },
+  {
+    "plan_id": "28-saas-collaboration/04-third-party-saas-integration-abuse",
+    "severity": "High",
+    "control_count": 9,
+    "related_count": 6
+  },
+  {
+    "plan_id": "28-saas-collaboration/05-adversary-in-the-middle-session-theft-for-saas",
+    "severity": "Critical",
+    "control_count": 10,
+    "related_count": 6
+  },
+  {
+    "plan_id": "28-saas-collaboration/06-chat-platform-phishing-teams-slack",
+    "severity": "High",
+    "control_count": 10,
+    "related_count": 5
+  },
+  {
+    "plan_id": "28-saas-collaboration/07-shadow-it-and-unsanctioned-saas",
+    "severity": "Medium",
+    "control_count": 10,
+    "related_count": 5
+  },
+  {
+    "plan_id": "28-saas-collaboration/08-saas-tenant-misconfiguration",
+    "severity": "High",
+    "control_count": 10,
+    "related_count": 6
+  },
+  {
+    "plan_id": "29-business-logic-fraud/01-business-logic-abuse-and-price-manipulation",
+    "severity": "High",
+    "control_count": 10,
+    "related_count": 6
+  },
+  {
+    "plan_id": "29-business-logic-fraud/02-sim-swap-account-takeover",
+    "severity": "High",
+    "control_count": 9,
+    "related_count": 6
+  },
+  {
+    "plan_id": "29-business-logic-fraud/03-card-testing-and-payment-fraud",
+    "severity": "High",
+    "control_count": 10,
+    "related_count": 6
+  },
+  {
+    "plan_id": "29-business-logic-fraud/04-promo-coupon-and-referral-abuse",
+    "severity": "Medium",
+    "control_count": 10,
+    "related_count": 6
+  },
+  {
+    "plan_id": "29-business-logic-fraud/05-fake-account-creation-and-bot-sign-ups",
+    "severity": "Medium",
+    "control_count": 9,
+    "related_count": 5
+  },
+  {
+    "plan_id": "29-business-logic-fraud/06-scalping-and-inventory-hoarding-bots",
+    "severity": "Medium",
+    "control_count": 9,
+    "related_count": 5
+  },
+  {
+    "plan_id": "29-business-logic-fraud/07-gift-card-fraud",
+    "severity": "High",
+    "control_count": 11,
+    "related_count": 5
+  },
+  {
+    "plan_id": "29-business-logic-fraud/08-account-takeover-via-password-reset-flaws",
+    "severity": "High",
+    "control_count": 11,
+    "related_count": 5
+  },
+  {
+    "plan_id": "30-privacy-data/01-web-scraping-and-data-harvesting",
+    "severity": "Medium",
+    "control_count": 11,
+    "related_count": 5
+  },
+  {
+    "plan_id": "30-privacy-data/02-re-identification-of-anonymized-data",
+    "severity": "High",
+    "control_count": 10,
+    "related_count": 5
+  },
+  {
+    "plan_id": "30-privacy-data/03-browser-fingerprinting-and-tracking",
+    "severity": "Medium",
+    "control_count": 10,
+    "related_count": 5
+  },
+  {
+    "plan_id": "30-privacy-data/04-pii-leakage-in-logs-and-telemetry",
+    "severity": "High",
+    "control_count": 10,
+    "related_count": 5
+  },
+  {
+    "plan_id": "30-privacy-data/05-backup-and-data-store-exposure",
+    "severity": "Critical",
+    "control_count": 10,
+    "related_count": 6
+  },
+  {
+    "plan_id": "30-privacy-data/06-excessive-data-retention",
+    "severity": "Medium",
+    "control_count": 10,
+    "related_count": 5
+  },
+  {
+    "plan_id": "30-privacy-data/07-cross-border-and-third-party-data-sharing-leaks",
+    "severity": "High",
+    "control_count": 10,
+    "related_count": 6
+  },
+  {
+    "plan_id": "31-blockchain-web3/01-smart-contract-reentrancy",
+    "severity": "Critical",
+    "control_count": 10,
+    "related_count": 5
+  },
+  {
+    "plan_id": "31-blockchain-web3/02-oracle-manipulation-and-flash-loan-attacks",
+    "severity": "Critical",
+    "control_count": 10,
+    "related_count": 5
+  },
+  {
+    "plan_id": "31-blockchain-web3/03-wallet-private-key-and-seed-phrase-theft",
+    "severity": "Critical",
+    "control_count": 10,
+    "related_count": 6
+  },
+  {
+    "plan_id": "31-blockchain-web3/04-wallet-drainer-phishing",
+    "severity": "High",
+    "control_count": 10,
+    "related_count": 6
+  },
+  {
+    "plan_id": "31-blockchain-web3/05-cross-chain-bridge-compromise",
+    "severity": "Critical",
+    "control_count": 10,
+    "related_count": 6
+  },
+  {
+    "plan_id": "31-blockchain-web3/06-front-running-and-mev-extraction",
+    "severity": "High",
+    "control_count": 10,
+    "related_count": 5
+  },
+  {
+    "plan_id": "31-blockchain-web3/07-smart-contract-access-control-flaws",
+    "severity": "Critical",
+    "control_count": 10,
+    "related_count": 6
+  },
+  {
+    "plan_id": "32-kubernetes/01-privileged-and-hostpath-pod-abuse",
+    "severity": "Critical",
+    "control_count": 8,
+    "related_count": 6
+  },
+  {
+    "plan_id": "32-kubernetes/02-container-runtime-socket-exposure",
+    "severity": "Critical",
+    "control_count": 8,
+    "related_count": 6
+  },
+  {
+    "plan_id": "32-kubernetes/03-service-account-token-abuse-and-automounting",
+    "severity": "High",
+    "control_count": 8,
+    "related_count": 6
+  },
+  {
+    "plan_id": "32-kubernetes/04-node-compromise-and-kubelet-credential-abuse",
+    "severity": "Critical",
+    "control_count": 8,
+    "related_count": 6
+  },
+  {
+    "plan_id": "32-kubernetes/05-admission-controller-bypass-and-policy-gaps",
+    "severity": "High",
+    "control_count": 8,
+    "related_count": 6
+  },
+  {
+    "plan_id": "32-kubernetes/06-malicious-or-compromised-admission-webhooks",
+    "severity": "Critical",
+    "control_count": 8,
+    "related_count": 6
+  },
+  {
+    "plan_id": "32-kubernetes/07-etcd-compromise-and-backup-exposure",
+    "severity": "Critical",
+    "control_count": 8,
+    "related_count": 5
+  },
+  {
+    "plan_id": "32-kubernetes/08-kubernetes-certificate-and-csr-api-abuse",
+    "severity": "High",
+    "control_count": 7,
+    "related_count": 6
+  },
+  {
+    "plan_id": "32-kubernetes/09-kubernetes-dashboard-and-management-ui-exposure",
+    "severity": "High",
+    "control_count": 8,
+    "related_count": 6
+  },
+  {
+    "plan_id": "32-kubernetes/10-ingress-controller-vulnerabilities-and-annotation-injection",
+    "severity": "Critical",
+    "control_count": 8,
+    "related_count": 6
+  },
+  {
+    "plan_id": "32-kubernetes/11-service-exposure-via-nodeport-loadbalancer-and-externalips",
+    "severity": "High",
+    "control_count": 7,
+    "related_count": 6
+  },
+  {
+    "plan_id": "32-kubernetes/12-cluster-dns-spoofing-and-coredns-abuse",
+    "severity": "High",
+    "control_count": 8,
+    "related_count": 6
+  },
+  {
+    "plan_id": "32-kubernetes/13-weak-namespace-multi-tenancy-isolation",
+    "severity": "High",
+    "control_count": 10,
+    "related_count": 6
+  },
+  {
+    "plan_id": "32-kubernetes/14-resource-exhaustion-and-missing-quotas",
+    "severity": "Medium",
+    "control_count": 9,
+    "related_count": 6
+  },
+  {
+    "plan_id": "32-kubernetes/15-operator-and-controller-over-privilege",
+    "severity": "High",
+    "control_count": 10,
+    "related_count": 6
+  },
+  {
+    "plan_id": "32-kubernetes/16-gitops-controller-compromise-argo-cd-flux",
+    "severity": "Critical",
+    "control_count": 10,
+    "related_count": 6
+  },
+  {
+    "plan_id": "32-kubernetes/17-helm-chart-and-manifest-supply-chain-risks",
+    "severity": "High",
+    "control_count": 10,
+    "related_count": 6
+  },
+  {
+    "plan_id": "32-kubernetes/18-image-pull-secret-and-registry-credential-exposure",
+    "severity": "High",
+    "control_count": 10,
+    "related_count": 6
+  },
+  {
+    "plan_id": "32-kubernetes/19-kubernetes-persistence-mechanisms",
+    "severity": "High",
+    "control_count": 9,
+    "related_count": 6
+  },
+  {
+    "plan_id": "32-kubernetes/20-malicious-workload-execution-and-runtime-drift",
+    "severity": "High",
+    "control_count": 8,
+    "related_count": 6
+  },
+  {
+    "plan_id": "32-kubernetes/21-ephemeral-container-exec-and-debug-abuse",
+    "severity": "High",
+    "control_count": 8,
+    "related_count": 6
+  },
+  {
+    "plan_id": "32-kubernetes/22-kubernetes-audit-logging-gaps",
+    "severity": "High",
+    "control_count": 8,
+    "related_count": 6
+  },
+  {
+    "plan_id": "32-kubernetes/23-outdated-clusters-and-unpatched-kubernetes-components",
+    "severity": "High",
+    "control_count": 8,
+    "related_count": 6
+  }
+]

@@ -1,0 +1,15 @@
+include = ["**/*.toml"]
+exclude = [
+  "target/**",
+  "fuzz/target/**",
+  "**/node_modules/**",
+  "fuzz/corpus/**",
+  "fuzz/artifacts/**",
+]
+
+[formatting]
+align_entries = false
+reorder_keys = false
+array_trailing_comma = true
+column_width = 100
+indent_string = "  "

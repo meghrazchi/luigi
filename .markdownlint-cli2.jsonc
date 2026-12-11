@@ -1,0 +1,23 @@
+{
+  // CI runs `markdownlint-cli2 "**/*.md"`, so no "globs" key here (ADR-0017).
+  // Rules are disabled only where they fire on the existing 458-plan knowledge base.
+  "config": {
+    "default": true,
+    "MD013": false, // line length: plans use long prose lines and wide tables
+    "MD060": false, // table column style: wide hand-written tables
+    "MD029": false, // ordered list prefix style
+    "MD032": false, // blank lines around lists
+    "MD022": false, // blank lines around headings
+    "MD031": false, // blank lines around fences
+    "MD058": false, // blank lines around tables
+    "MD040": false, // fence language: many existing plan fences are untagged
+    "MD036": false, // emphasis as heading: plans use bold labels
+    "MD033": false, // inline HTML: templates use placeholder tags such as <Attack>
+    "MD025": false, // single H1: roadmap and program plan have several parts
+    "MD007": false, // ul indent: nested list style in a few plans
+    "MD056": false, // table column count: one existing plan table
+    "MD012": false, // multiple blank lines: one existing skill file
+    "MD010": { "code_blocks": false } // hard tabs allowed inside code blocks only
+  },
+  "ignores": ["**/node_modules/**", "target/**"]
+}

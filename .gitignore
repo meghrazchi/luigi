@@ -27,3 +27,9 @@ luigi-scope.local.toml
 # Python
 __pycache__/
 *.pyc
+
+# Coverage and test reports
+lcov.info
+*.profraw
+*.profdata
+junit.xml
