@@ -2,7 +2,7 @@
 
 [← Engineering docs](README.md) · [Implementation plan](implementation-plan.md) · [Engineering standards](engineering-standards.md) · [ADRs](../adr/README.md)
 
-> **Status:** Proposed · **Last updated:** 2026-12-11
+> **Status:** Proposed · **Last updated:** 2026-12-12
 
 The roadmap has two tracks:
 
@@ -51,7 +51,8 @@ gantt
 **Goal:** an empty but fully gated repository, so all later code is born compliant.
 
 - [x] `git init`; `main` and `develop` created (2026-12-11).
-- [ ] Push to the remote and protect `main` and `develop` (PR only, green CI, 1 review, linear history).
+- [x] Push to the remote (2026-12-11).
+- [ ] Protect `main` and `develop` on GitHub (PR only, green CI, 1 review, linear history). Awaits the owner.
 - [x] Cargo workspace with the crate skeletons from the [plan](implementation-plan.md#21-workspace-layout); `rust-toolchain.toml` pinned.
 - [x] Workspace lints in `Cargo.toml`, `clippy.toml`, `rustfmt.toml`, `deny.toml`, `typos.toml`, `.editorconfig`.
 - [x] `lefthook.yml` with pre-commit, commit-msg and pre-push hooks; `commitlint`; `gitleaks` ([ADR-0049](../adr/0049-phase-0-tooling-conventions.md)).
@@ -77,7 +78,7 @@ gantt
 
 **Exit:** the full catalog parses in < 50 ms with zero errors; matrix expansion is property-tested (count, uniqueness, deterministic for a given seed); 10 min of fuzzing finds no crash.
 
-> **Note (2026-12-11):** verified locally on `feature/1-core-catalog-ai-probe-model` (not merged): the 458 plans parse in under the 50 ms budget with zero errors, matrix property tests pass, and both fuzz targets ran 120 s without a crash in the QA round (the 10-minute exit run is still to be repeated). `cargo coverage` holds 100%.
+> **Note (2026-12-12):** exit criteria met and released in `v0.2.0`: the 458 plans parse in under the 50 ms budget with zero errors, matrix property tests pass, both fuzz targets ran 10 minutes without a crash (3.4M runs on plans, 7.6M on manifests), CI is green and `cargo coverage` holds 100%. [ADR-0050](../adr/0050-phase-1-dependency-and-data-format-choices.md) still awaits owner acceptance.
 
 ## Phase 2: Sandbox and AI targets (L) · `v0.3.0`
 
@@ -249,8 +250,8 @@ Starts only after Windows licensing for guest images is in place ([ADR-0028](../
 
 | Phase | Version | Status |
 | --- | --- | --- |
-| P0 Foundation | 0.1.0 | In progress (license, terms, security policy done) |
-| P1 Core, catalog, AI probe model | 0.2.0 | In progress (feature branch, not merged; set to Done once the full gate is green and ADR-0050 is accepted) |
+| P0 Foundation | 0.1.0 | Done, released in 0.2.0 (open: branch protection, CODEOWNERS handles, ADR-0049 acceptance) |
+| P1 Core, catalog, AI probe model | 0.2.0 | Done, released 2026-12-12 (ADR-0050 awaits acceptance) |
 | P2 Sandbox + AI targets | 0.3.0 | Not started |
 | P3 Parallel engine, DB logging, rule judge | 0.4.0 | Not started |
 | P4 Stats engine + CLI | 0.5.0 | Not started |

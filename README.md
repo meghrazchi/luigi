@@ -23,7 +23,8 @@
 
 > [!IMPORTANT]
 > **Project status.** The **knowledge base** (458 defensive implementation plans) is complete and usable today.
-> The **Luigi engine** is in early development: the foundation (Phase 0) is done, and the MVP, **AI and LLM penetration
+> The **Luigi engine** is in early development: the foundation (Phase 0) and the core domain, plan catalog and AI probe model (Phase 1) are done
+> (`v0.2.0`), and the MVP, **AI and LLM penetration
 > testing**, is being built. Commands shown under [Using Luigi](#using-luigi) describe the planned MVP and are marked as
 > such. See the [roadmap](docs/engineering/roadmap.md).
 
@@ -342,8 +343,8 @@ More: [implementation plan](docs/engineering/implementation-plan.md) · [enginee
 | Track | Phase | Status |
 | --- | --- | --- |
 | **MVP: AI pen testing** | P0 Foundation: workspace, quality gate, CI | ✅ Done |
-| | P1 Core, catalog and AI probe model | ⏳ Next |
-| | P2 Sandbox and AI targets | Planned |
+| | P1 Core, catalog and AI probe model | ✅ Done (v0.2.0) |
+| | P2 Sandbox and AI targets | ⏳ Next |
 | | P3 Parallel engine, database logging, judge | Planned |
 | | P4 Statistics and CLI, P4b real-app testing | Planned |
 | | P5 MCP server, P6 dashboard | Planned |

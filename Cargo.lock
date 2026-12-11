@@ -339,15 +339,15 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
 name = "luigi-api"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "luigi-auth"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "luigi-catalog"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "insta",
  "luigi-core",
@@ -363,11 +363,11 @@ dependencies = [
 
 [[package]]
 name = "luigi-cli"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "luigi-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "blake3",
  "jiff",
@@ -381,31 +381,31 @@ dependencies = [
 
 [[package]]
 name = "luigi-integrations"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "luigi-judge"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "luigi-mcp"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "luigi-sandbox"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "luigi-store"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "luigi-telemetry"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "luigi-test-support"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "luigi-core",
  "ulid",
@@ -413,7 +413,7 @@ dependencies = [
 
 [[package]]
 name = "luigi-worker"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "memchr"
