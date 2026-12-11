@@ -7,6 +7,7 @@ extend-exclude = [
   "pnpm-lock.yaml",
   "Cargo.lock",
   "target/",
+  "fuzz/target/",
   "node_modules/",
   # Binary assets (images, icons).
   "*.png",

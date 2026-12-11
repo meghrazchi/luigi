@@ -68,14 +68,16 @@ gantt
 
 ## Phase 1: Core, catalog and AI probe model (M) · `v0.2.0`
 
-- [ ] `luigi-core`: domain types, `Outcome` enum (including `Interrupted`), ULID IDs, `SafetyPolicy`, action allowlist, `ClockPort` with UTC everywhere.
-- [ ] `luigi-catalog`: parse all 458 plans (header, sections, controls, related links, standards).
-- [ ] Scenario manifest schema v1, extended for AI ([ADR-0045](../adr/0045-ai-probe-design.md)): probe templates, variants, `technique_id`, OWASP LLM and ATLAS mapping, canary objective, `trials`, sampling parameters, benign control set, defense-switch matrix.
-- [ ] Attempt-matrix expansion (probes × variants × trials × defense settings × targets) as a pure, property-tested function.
-- [ ] Versioning: `schema_version`, plan content hash, `needs-review`; accuracy-review fields ([ADR-0035](../adr/0035-versioning-and-compatibility.md), [ADR-0041](../adr/0041-knowledge-base-accuracy-review.md)).
-- [ ] Property tests, fuzzing of the markdown and manifest parsers, catalog snapshot tests.
+- [x] `luigi-core`: domain types, `Outcome` enum (including `Interrupted`), ULID IDs, `SafetyPolicy`, action allowlist, `ClockPort` with UTC everywhere.
+- [x] `luigi-catalog`: parse all 458 plans (header, sections, controls, related links, standards).
+- [x] Scenario manifest schema v1, extended for AI ([ADR-0045](../adr/0045-ai-probe-design.md)): probe templates, variants, `technique_id`, OWASP LLM and ATLAS mapping, canary objective, `trials`, sampling parameters, benign control set, defense-switch matrix.
+- [x] Attempt-matrix expansion (probes × variants × trials × defense settings × targets) as a pure, property-tested function.
+- [x] Versioning: `schema_version`, plan content hash, `needs-review`; accuracy-review fields ([ADR-0035](../adr/0035-versioning-and-compatibility.md), [ADR-0041](../adr/0041-knowledge-base-accuracy-review.md)).
+- [x] Property tests, fuzzing of the markdown and manifest parsers, catalog snapshot tests.
 
 **Exit:** the full catalog parses in < 50 ms with zero errors; matrix expansion is property-tested (count, uniqueness, deterministic for a given seed); 10 min of fuzzing finds no crash.
+
+> **Note (2026-12-11):** verified locally on `feature/1-core-catalog-ai-probe-model` (not merged): the 458 plans parse in under the 50 ms budget with zero errors, matrix property tests pass, and both fuzz targets ran 120 s without a crash in the QA round (the 10-minute exit run is still to be repeated). `cargo coverage` holds 100%.
 
 ## Phase 2: Sandbox and AI targets (L) · `v0.3.0`
 
@@ -248,7 +250,7 @@ Starts only after Windows licensing for guest images is in place ([ADR-0028](../
 | Phase | Version | Status |
 | --- | --- | --- |
 | P0 Foundation | 0.1.0 | In progress (license, terms, security policy done) |
-| P1 Core, catalog, AI probe model | 0.2.0 | Not started |
+| P1 Core, catalog, AI probe model | 0.2.0 | In progress (feature branch, not merged; set to Done once the full gate is green and ADR-0050 is accepted) |
 | P2 Sandbox + AI targets | 0.3.0 | Not started |
 | P3 Parallel engine, DB logging, rule judge | 0.4.0 | Not started |
 | P4 Stats engine + CLI | 0.5.0 | Not started |

@@ -1,0 +1,206 @@
+---
+source: crates/luigi-catalog/tests/catalog_snapshots.rs
+expression: plan
+---
+{
+  "plan_id": "15-cryptography-data/13-hash-length-extension",
+  "title": "Hash length extension",
+  "category": {
+    "category_id": "15-cryptography-data",
+    "name": "Cryptography & data"
+  },
+  "part": "Common",
+  "severity": "high",
+  "related_plan_ids": [
+    "15-cryptography-data/01-weak-cipher-crypto",
+    "15-cryptography-data/12-timing-attacks-on-crypto-comparisons",
+    "15-cryptography-data/14-hash-collision-attacks-md5-sha-1",
+    "19-api-security/09-webhook-spoofing-and-abuse",
+    "09-authentication-session/07-jwt-attacks",
+    "08-web-application/14-broken-access-control"
+  ],
+  "standards": [
+    {
+      "text": "CWE-328",
+      "references": [
+        {
+          "standard": "cwe",
+          "id": 328
+        }
+      ]
+    },
+    {
+      "text": "CWE-327",
+      "references": [
+        {
+          "standard": "cwe",
+          "id": 327
+        }
+      ]
+    },
+    {
+      "text": "OWASP Top 10 2021 A02 Cryptographic Failures",
+      "references": []
+    }
+  ],
+  "controls": [
+    {
+      "control_id": "replace-h-key-data-with-hmac-sha-256-or-stronger",
+      "plan_id": "15-cryptography-data/13-hash-length-extension",
+      "layer": "Code",
+      "description": "Replace `H(key || data)` with HMAC-SHA-256 or stronger",
+      "control_types": [
+        "Prevent"
+      ],
+      "priority": "Priority1"
+    },
+    {
+      "control_id": "prefer-standard-token-formats-jws-via-vetted",
+      "plan_id": "15-cryptography-data/13-hash-length-extension",
+      "layer": "Code",
+      "description": "Prefer standard token formats (JWS via vetted library) over custom schemes",
+      "control_types": [
+        "Prevent"
+      ],
+      "priority": "Priority1"
+    },
+    {
+      "control_id": "constant-time-tag-comparison",
+      "plan_id": "15-cryptography-data/13-hash-length-extension",
+      "layer": "Code",
+      "description": "Constant-time tag comparison",
+      "control_types": [
+        "Prevent"
+      ],
+      "priority": "Priority1"
+    },
+    {
+      "control_id": "canonical-strict-parsing-of-signed-data-reject",
+      "plan_id": "15-cryptography-data/13-hash-length-extension",
+      "layer": "Code",
+      "description": "Canonical, strict parsing of signed data (reject duplicates, control bytes)",
+      "control_types": [
+        "Prevent"
+      ],
+      "priority": "Priority2"
+    },
+    {
+      "control_id": "server-side-authorization-independent-of-signed",
+      "plan_id": "15-cryptography-data/13-hash-length-extension",
+      "layer": "Code",
+      "description": "Server-side authorization independent of signed client data",
+      "control_types": [
+        "Prevent"
+      ],
+      "priority": "Priority2"
+    },
+    {
+      "control_id": "use-sha-3-sha-512-256-or-blake2-keyed-mode-only",
+      "plan_id": "15-cryptography-data/13-hash-length-extension",
+      "layer": "Crypto",
+      "description": "Use SHA-3, SHA-512/256 or BLAKE2 keyed mode only where HMAC is not possible",
+      "control_types": [
+        "Prevent"
+      ],
+      "priority": "Priority3"
+    },
+    {
+      "control_id": "sast-rule-detecting-hashing-of-secret",
+      "plan_id": "15-cryptography-data/13-hash-length-extension",
+      "layer": "SDLC",
+      "description": "SAST rule detecting hashing of secret concatenated with input",
+      "control_types": [
+        "Prevent"
+      ],
+      "priority": "Priority2"
+    },
+    {
+      "control_id": "keys-of-at-least-256-bits-from-a-secrets-manager",
+      "plan_id": "15-cryptography-data/13-hash-length-extension",
+      "layer": "Key mgmt",
+      "description": "Keys of at least 256 bits from a secrets manager, rotated",
+      "control_types": [
+        "Prevent"
+      ],
+      "priority": "Priority2"
+    },
+    {
+      "control_id": "alert-on-signature-valid-requests-containing",
+      "plan_id": "15-cryptography-data/13-hash-length-extension",
+      "layer": "Monitoring",
+      "description": "Alert on signature-valid requests containing binary padding bytes",
+      "control_types": [
+        "Detect"
+      ],
+      "priority": "Priority3"
+    },
+    {
+      "control_id": "key-rotation-and-forged-request-review-playbook",
+      "plan_id": "15-cryptography-data/13-hash-length-extension",
+      "layer": "Response",
+      "description": "Key rotation and forged-request review playbook",
+      "control_types": [
+        "Respond"
+      ],
+      "priority": "Priority2"
+    }
+  ],
+  "sections": [
+    {
+      "number": 1,
+      "title": "Summary",
+      "content_hash": "blake3:0bc0a1105aa84f7eaa1033d43f8c93d9a3431da0be0707cfc5c6abd537c5264f"
+    },
+    {
+      "number": 2,
+      "title": "How the attack works",
+      "content_hash": "blake3:dd359f0843122d63bc2ed90f590d7416aeb26d67b89472646bdf6c8806cf3060"
+    },
+    {
+      "number": 3,
+      "title": "Attack and defense diagram",
+      "content_hash": "blake3:bf3b6c70eb652d30edec97d98a105b149f489a6456d2eef6c8372c8b3470a14a"
+    },
+    {
+      "number": 4,
+      "title": "Threat model",
+      "content_hash": "blake3:8d7efec3ee50bac9d1e9b1e726991a53758ea97d2eec7bbefc190028094435b6"
+    },
+    {
+      "number": 5,
+      "title": "Defensive controls",
+      "content_hash": "blake3:b5c2049970448168e697185afa3f02f7e698aff3660a6e9d79382841cd274895"
+    },
+    {
+      "number": 6,
+      "title": "Implementation plan",
+      "content_hash": "blake3:70c3fc91ece245e390f310f7121ea993061864c9b3bbf86a2fd960e5d67a2c05"
+    },
+    {
+      "number": 7,
+      "title": "Verification and testing",
+      "content_hash": "blake3:3865272c0bba0bb463e38bdb403c8e6dc0a8185f465c26194551f644a22780d3"
+    },
+    {
+      "number": 8,
+      "title": "Detection and monitoring",
+      "content_hash": "blake3:f65c59ab3f4e7dd23cffbe8409c60fa91d1a1c72b089151b5709db6c6da33e02"
+    },
+    {
+      "number": 9,
+      "title": "Incident response playbook",
+      "content_hash": "blake3:f34f2d941eda14e299ced09686d89ebc548953944ebf2e3e32d98ea4dc564930"
+    },
+    {
+      "number": 10,
+      "title": "Implementation checklist",
+      "content_hash": "blake3:47a7cb806276186bd49af37f37d3bde4053b7601a88d3a55d37ba266fc4d21ce"
+    },
+    {
+      "number": 11,
+      "title": "References",
+      "content_hash": "blake3:dc3546d609829d37b89c93597e66a904701146021d6c57252c856337551b4fd4"
+    }
+  ],
+  "content_hash": "blake3:f886204e71dc45284046ede2717a34fdaa5c61a4fa19d0df21f45de09849753a"
+}

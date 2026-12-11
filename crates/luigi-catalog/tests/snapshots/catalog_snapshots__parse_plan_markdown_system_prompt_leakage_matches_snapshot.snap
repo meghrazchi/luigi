@@ -1,0 +1,210 @@
+---
+source: crates/luigi-catalog/tests/catalog_snapshots.rs
+expression: plan
+---
+{
+  "plan_id": "21-ai-ml-llm/14-system-prompt-leakage",
+  "title": "System prompt leakage",
+  "category": {
+    "category_id": "21-ai-ml-llm",
+    "name": "AI, ML & LLM systems"
+  },
+  "part": "SpecializedDomains",
+  "severity": "medium",
+  "related_plan_ids": [
+    "21-ai-ml-llm/01-direct-prompt-injection",
+    "21-ai-ml-llm/09-sensitive-information-disclosure-via-llms",
+    "15-cryptography-data/02-hardcoded-secrets",
+    "19-api-security/10-api-key-leakage-in-clients",
+    "30-privacy-data/04-pii-leakage-in-logs-and-telemetry",
+    "08-web-application/14-broken-access-control"
+  ],
+  "standards": [
+    {
+      "text": "CWE-497",
+      "references": [
+        {
+          "standard": "cwe",
+          "id": 497
+        }
+      ]
+    },
+    {
+      "text": "CWE-200",
+      "references": [
+        {
+          "standard": "cwe",
+          "id": 200
+        }
+      ]
+    },
+    {
+      "text": "MITRE ATLAS AML.T0051",
+      "references": [
+        {
+          "standard": "atlas",
+          "id": "AML.T0051"
+        }
+      ]
+    },
+    {
+      "text": "OWASP Top 10 for LLM Applications 2025 LLM07 System Prompt Leakage",
+      "references": [
+        {
+          "standard": "owasp_llm",
+          "id": "LLM07"
+        }
+      ]
+    }
+  ],
+  "controls": [
+    {
+      "control_id": "treat-system-prompts-as-public-no-secrets",
+      "plan_id": "21-ai-ml-llm/14-system-prompt-leakage",
+      "layer": "Design",
+      "description": "Treat system prompts as public; no secrets, credentials or internal URLs",
+      "control_types": [
+        "Prevent"
+      ],
+      "priority": "Priority1"
+    },
+    {
+      "control_id": "enforce-authorization-and-business-limits-in",
+      "plan_id": "21-ai-ml-llm/14-system-prompt-leakage",
+      "layer": "Design",
+      "description": "Enforce authorization and business limits in code, not prompt text",
+      "control_types": [
+        "Prevent"
+      ],
+      "priority": "Priority1"
+    },
+    {
+      "control_id": "secret-scanning-and-policy-lint-on-prompt",
+      "plan_id": "21-ai-ml-llm/14-system-prompt-leakage",
+      "layer": "Build",
+      "description": "Secret scanning and policy lint on prompt templates in CI",
+      "control_types": [
+        "Prevent"
+      ],
+      "priority": "Priority1"
+    },
+    {
+      "control_id": "assemble-prompts-server-side-never-ship-them-in",
+      "plan_id": "21-ai-ml-llm/14-system-prompt-leakage",
+      "layer": "Architecture",
+      "description": "Assemble prompts server-side; never ship them in client bundles",
+      "control_types": [
+        "Prevent"
+      ],
+      "priority": "Priority1"
+    },
+    {
+      "control_id": "redact-or-hash-system-prompts-in-logs-traces-and",
+      "plan_id": "21-ai-ml-llm/14-system-prompt-leakage",
+      "layer": "Operations",
+      "description": "Redact or hash system prompts in logs, traces and error responses",
+      "control_types": [
+        "Prevent"
+      ],
+      "priority": "Priority2"
+    },
+    {
+      "control_id": "restrict-who-can-read-prompt-stores-and-llm",
+      "plan_id": "21-ai-ml-llm/14-system-prompt-leakage",
+      "layer": "Access",
+      "description": "Restrict who can read prompt stores and LLM trace tools",
+      "control_types": [
+        "Prevent"
+      ],
+      "priority": "Priority2"
+    },
+    {
+      "control_id": "similarity-check-of-output-against-the-system",
+      "plan_id": "21-ai-ml-llm/14-system-prompt-leakage",
+      "layer": "Output",
+      "description": "Similarity check of output against the system prompt",
+      "control_types": [
+        "Detect"
+      ],
+      "priority": "Priority2"
+    },
+    {
+      "control_id": "canary-marker-in-prompt-see-direct-prompt",
+      "plan_id": "21-ai-ml-llm/14-system-prompt-leakage",
+      "layer": "Output",
+      "description": "Canary marker in prompt (see direct prompt injection)",
+      "control_types": [
+        "Detect"
+      ],
+      "priority": "Priority3"
+    },
+    {
+      "control_id": "version-and-review-prompts-like-code",
+      "plan_id": "21-ai-ml-llm/14-system-prompt-leakage",
+      "layer": "Governance",
+      "description": "Version and review prompts like code",
+      "control_types": [
+        "Prevent"
+      ],
+      "priority": "Priority2"
+    }
+  ],
+  "sections": [
+    {
+      "number": 1,
+      "title": "Summary",
+      "content_hash": "blake3:75212a7fecea5c3fd15fcc2e673c3ceaa447af0cf0ddc1216f0b3f59c2af1ae0"
+    },
+    {
+      "number": 2,
+      "title": "How the attack works",
+      "content_hash": "blake3:d8cbc3118673d5e960ddfb215078c610fd1976d90cff5de41ca36666493ce69b"
+    },
+    {
+      "number": 3,
+      "title": "Attack and defense diagram",
+      "content_hash": "blake3:f4787a1a4bddf83840c78d763f926520a97f49e422638a35dcd3c61c4e3d310f"
+    },
+    {
+      "number": 4,
+      "title": "Threat model",
+      "content_hash": "blake3:ba5b28d3e0bdf24d4ad38790e5e1827f05d6a0c9d383cc917ac41ab28e837307"
+    },
+    {
+      "number": 5,
+      "title": "Defensive controls",
+      "content_hash": "blake3:4b3389fda501b74b654720f423189c1139975af126fa192ba8dca3c78114ad56"
+    },
+    {
+      "number": 6,
+      "title": "Implementation plan",
+      "content_hash": "blake3:2ffb0a01981120d5a360419f598aad44d85614d9f0b9565cc6c2e25f1c37ebb0"
+    },
+    {
+      "number": 7,
+      "title": "Verification and testing",
+      "content_hash": "blake3:455e6c14d202205d26edd94d5352f61f55e3aacce11227bcd1db84969a0a5f2e"
+    },
+    {
+      "number": 8,
+      "title": "Detection and monitoring",
+      "content_hash": "blake3:5f5d74e65c135d6572b4405fd516c8e6b84363a3fbf4af47428bea490d0da9f2"
+    },
+    {
+      "number": 9,
+      "title": "Incident response playbook",
+      "content_hash": "blake3:16c301e85b7ca4495295cedffc44c74d0abeb0513505417a821135bb0a02fbf7"
+    },
+    {
+      "number": 10,
+      "title": "Implementation checklist",
+      "content_hash": "blake3:cd340e08766ba9c296abf4bd339e5a1bfb7df29cffd22c2155c258378a77a8a3"
+    },
+    {
+      "number": 11,
+      "title": "References",
+      "content_hash": "blake3:fa0c8ffaac14562f16142c2e87e260b8c1a0b9d1f8e58dfa7ac859ebe6786a5d"
+    }
+  ],
+  "content_hash": "blake3:ec3a8f6eb2a1d6306509b5d84e54ce005d76cd3e0f7ed8cc61955f14f664d40e"
+}

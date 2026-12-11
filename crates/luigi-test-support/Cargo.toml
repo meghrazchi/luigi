@@ -9,3 +9,7 @@ publish.workspace = true
 
 [lints]
 workspace = true
+
+[dependencies]
+luigi-core = { workspace = true }
+ulid = { workspace = true }
