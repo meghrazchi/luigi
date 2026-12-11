@@ -10,7 +10,7 @@ pre-commit:
       glob: "*.rs"
       run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
     typos:
-      run: typos {staged_files}
+      run: typos --force-exclude {staged_files}
     secrets:
       run: gitleaks git --pre-commit --staged --redact --no-banner
     ui-lint:

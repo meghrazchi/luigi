@@ -302,6 +302,8 @@ Stack in [ADR-0014](../adr/0014-web-ui-stack.md); UX rules in [ADR-0015](../adr/
 | **Settings** | Sandbox worker health (`doctor`), SSO and roles, scope files, integrations, retention, time zone. Admin only. |
 | **Setup wizard and demo tour** | First-run setup, and the guided tour in demo mode. |
 
+The UI uses the eagle logo from [`docs/assets/brand/`](../assets/brand/README.md) as its app icon, favicon and header logo.
+
 ---
 
 ## 5. Statistics ([ADR-0013](../adr/0013-statistics-model.md))

@@ -3,7 +3,18 @@
 
 [files]
 # Generated or vendored files only.
-extend-exclude = ["pnpm-lock.yaml", "Cargo.lock", "target/", "node_modules/"]
+extend-exclude = [
+  "pnpm-lock.yaml",
+  "Cargo.lock",
+  "target/",
+  "node_modules/",
+  # Binary assets (images, icons).
+  "*.png",
+  "*.webp",
+  "*.jpg",
+  "*.ico",
+  "*.icns",
+]
 
 [default]
 # Well-defined patterns only: long hex digests and base64 blobs.
