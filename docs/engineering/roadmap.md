@@ -1,0 +1,263 @@
+# Luigi engine: roadmap
+
+[← Engineering docs](README.md) · [Implementation plan](implementation-plan.md) · [Engineering standards](engineering-standards.md) · [ADRs](../adr/README.md)
+
+> **Status:** Proposed · **Last updated:** 2026-12-11
+
+The roadmap has two tracks:
+
+- **Track A, the MVP: AI and LLM security testing** ([ADR-0044](../adr/0044-mvp-ai-security-testing.md)). It covers 12 AI plans,
+  on sandbox fixtures **and the team's real LLM apps** ([ADR-0048](../adr/0048-real-llm-app-targets.md)), with every test running in parallel ([ADR-0047](../adr/0047-parallel-execution.md)), everything logged in
+  PostgreSQL ([ADR-0012](../adr/0012-postgresql-storage.md)) and meaningful stats after every run ([ADR-0013](../adr/0013-statistics-model.md)).
+- **Track B, after the MVP:** the AI judge, team server and live mode, the rest of the AI plans, then more test categories.
+
+Track B starts only when the **MVP gate** has passed, including the full test suite.
+
+Each phase ends with a `release/*` branch, a docs sync and a tagged version on `main`. Sizes are relative
+(S ≈ 1 week, M ≈ 2–3 weeks, L ≈ 4–6 weeks for one engineer). A phase is done only when **every exit criterion** holds.
+100% coverage, green hooks and parallel tests apply to every phase.
+
+```mermaid
+gantt
+  title Luigi roadmap (relative)
+  dateFormat  X
+  axisFormat  %s
+  section Track A: MVP (AI security)
+  P0 Foundation                       :p0, 0, 2
+  P1 Core, catalog, AI probe model    :p1, after p0, 3
+  P2 Sandbox + AI targets             :p2, after p1, 5
+  P3 Parallel engine, DB logging, judge :p3, after p2, 5
+  P4 Stats engine + CLI               :p4, after p3, 3
+  P4b Real LLM app testing (live)     :p4b, after p4, 3
+  P5 MCP server                       :p5, after p4b, 2
+  P6 Web UI (AI dashboard)            :p6, after p4, 5
+  MVP gate                            :milestone, mvp, after p6, 0
+  section Track B: after MVP
+  P7 AI judge                         :p7, after mvp, 3
+  P8 Team server + live mode          :p8, after mvp, 6
+  P9 Remaining AI plans               :p9, after p7, 4
+  P10 More test categories            :p10, after p8, 10
+  P11 Observability + continuous validation :p11, after p8, 5
+  P12 v1.0 release                    :p12, after p11, 2
+  P13 Windows targets                 :p13, after p12, 6
+```
+
+---
+
+# Track A: MVP, AI and LLM security testing
+
+## Phase 0: Foundation (S) · `v0.1.0`
+
+**Goal:** an empty but fully gated repository, so all later code is born compliant.
+
+- [ ] `git init`; create `main` and `develop`; protect both (PR only, green CI, 1 review, linear history).
+- [ ] Cargo workspace with the crate skeletons from the [plan](implementation-plan.md#21-workspace-layout); `rust-toolchain.toml` pinned.
+- [ ] Workspace lints in `Cargo.toml`, `clippy.toml`, `rustfmt.toml`, `deny.toml`, `typos.toml`, `.editorconfig`.
+- [ ] `lefthook.yml` with pre-commit, commit-msg and pre-push hooks; `commitlint`; `gitleaks`.
+- [ ] CI: fmt → clippy → deny → **parallel** tests (nextest, also in shuffled order) → llvm-cov (100%) → docs validate → build.
+- [ ] `compose.yaml` with PostgreSQL 17+; PostgreSQL service container in CI.
+- [ ] `cliff.toml`, PR template with the definition-of-done checklist, `CODEOWNERS` with at least two safety owners, DCO check.
+- [x] `LICENSE` (MIT), `TERMS.md` (draft), `SECURITY.md`.
+- [x] All ADRs (0001–0048) accepted by the owner (2026-12-11).
+
+**Exit:** a no-op commit passes all hooks and CI; `let x = 1;` is rejected by clippy.
+
+## Phase 1: Core, catalog and AI probe model (M) · `v0.2.0`
+
+- [ ] `luigi-core`: domain types, `Outcome` enum (including `Interrupted`), ULID IDs, `SafetyPolicy`, action allowlist, `ClockPort` with UTC everywhere.
+- [ ] `luigi-catalog`: parse all 458 plans (header, sections, controls, related links, standards).
+- [ ] Scenario manifest schema v1, extended for AI ([ADR-0045](../adr/0045-ai-probe-design.md)): probe templates, variants, `technique_id`, OWASP LLM and ATLAS mapping, canary objective, `trials`, sampling parameters, benign control set, defense-switch matrix.
+- [ ] Attempt-matrix expansion (probes × variants × trials × defense settings × targets) as a pure, property-tested function.
+- [ ] Versioning: `schema_version`, plan content hash, `needs-review`; accuracy-review fields ([ADR-0035](../adr/0035-versioning-and-compatibility.md), [ADR-0041](../adr/0041-knowledge-base-accuracy-review.md)).
+- [ ] Property tests, fuzzing of the markdown and manifest parsers, catalog snapshot tests.
+
+**Exit:** the full catalog parses in < 50 ms with zero errors; matrix expansion is property-tested (count, uniqueness, deterministic for a given seed); 10 min of fuzzing finds no crash.
+
+## Phase 2: Sandbox and AI targets (L) · `v0.3.0`
+
+- [ ] `ExecutionTargetPort` (with `os_family`) + in-memory fake; Firecracker adapter via jailer; gVisor fallback; Lima path on macOS.
+- [ ] Guest agent (static musl Rust binary): allowlisted actions, streaming evidence over vsock.
+- [ ] Network isolation, egress-deny pre-check, escape canaries as a required CI suite; `luigi doctor`.
+- [ ] **Mock LLM** (deterministic, OpenAI-compatible) for engine tests and CI ([ADR-0046](../adr/0046-ai-targets-in-the-sandbox.md)).
+- [ ] **Local model image:** `llama.cpp` server, small permissively licensed model pinned by hash, read-only weights, CPU only.
+- [ ] **Fixture apps with defense switches:** chatbot + canary secret, RAG app, tool agent with recording fake tools, MCP tool server, memory agent, multi-tenant chat, output-rendering app, rate- and token-limited endpoint.
+- [ ] Target lifecycle: shared stateless model server per run; fixture state reset per attempt from a snapshot.
+- [ ] Reproducible images in `sandbox-images/` with pinned hashes.
+
+**Exit:** canaries pass on both adapters; snapshot boot < 300 ms p95; every fixture app shows the defense-on/defense-off difference against the mock LLM in an automated test; no Luigi process runs as root.
+
+## Phase 3: Parallel engine, database logging and rule judge (L) · `v0.4.0`
+
+- [ ] **Parallel scheduler** ([ADR-0047](../adr/0047-parallel-execution.md)): global and per-target limits (concurrency, requests per second, tokens, cost), shuffled fair order with a recorded seed, cancellation, timeouts, retries as new attempts.
+- [ ] **PostgreSQL store, logging everything** ([ADR-0012](../adr/0012-postgresql-storage.md)):
+  - runs, attempts, conversation turns (tokens, time to first token, latency), sampling parameters, tool calls, retrievals, guardrail decisions, `attempt_logs`, verdicts and cost
+  - sqlx with compile-time checked queries, migrations, append-only `events` and `audit_log`, monthly partitions, `lz4` compression
+  - roles `luigi_migrator` / `luigi_app` / `luigi_readonly`
+- [ ] **Batched database writer** with back-pressure; a run completes only when persisted = scheduled.
+- [ ] **Rule judge:** canary detection, tool-call log, output-encoding and pattern checks.
+- [ ] Reliability: startup reconciliation, `run resume`, graceful shutdown, chaos tests ([ADR-0034](../adr/0034-reliability-and-crash-recovery.md)).
+- [ ] Redaction and the live-mode encryption hook ([ADR-0033](../adr/0033-evidence-data-protection.md)); hash-chained audit log.
+- [ ] Basic observability: tracing spans run → attempt → step, Prometheus metrics (queue depth, in-flight attempts, writer lag, tokens/s).
+- [ ] Criterion and load benchmarks for throughput and writer latency, with a CI regression gate.
+
+**Exit:** with the mock LLM, 100,000 attempts run in parallel at ≥ 300 attempts/s on 8 cores with **zero lost events**; killing the server or the database mid-run loses nothing that was acknowledged and `run resume` completes the run; repository contract tests run in parallel against real PostgreSQL.
+
+## Phase 4: Stats engine and CLI (M) · `v0.5.0`
+
+- [ ] `StatsRepository` and the stats from [ADR-0013](../adr/0013-statistics-model.md):
+  - ASR with Wilson confidence intervals and a minimum sample size
+  - defense effect (on vs off), false refusal rate
+  - run comparison (Fisher's exact test + Benjamini–Hochberg)
+  - top techniques, non-determinism
+  - cost and latency, OWASP LLM / ATLAS coverage, engine health
+- [ ] **Automatic run summary** at the end of every run.
+- [ ] CLI:
+  - `run --category 21-ai-ml-llm` with live progress
+  - `stats`, `compare <run-a> <run-b>`, `runs`, `findings`, `evidence show` (full transcript)
+  - `report --format json|csv`, `abort`, `doctor`, `init`, `demo`
+  - `--format json` everywhere, `--tz`
+- [ ] Snapshot tests for all outputs; property tests showing the stats math matches a reference implementation.
+
+**Exit:** the run summary for 100k attempts appears in < 1 s; stats rebuilt from events exactly match live aggregates; three test users can explain what the run summary means without reading docs.
+
+## Phase 4b: Real LLM app testing (M) · `v0.5.x` ([ADR-0048](../adr/0048-real-llm-app-targets.md))
+
+- [ ] `LiveTarget` adapter for `llm-app` targets; mode switch (sandbox default); scope file with authorization reference and validity window ([ADR-0004](../adr/0004-execution-modes.md)).
+- [ ] **Egress allowlist proxy:** live traffic can reach only the hosts and ports in the scope file (negative tests for every other destination).
+- [ ] Connectors: `openai-compatible`, `anthropic-messages`, `http-json` (request template + JSONPath mappings for reply, tool-call trace and usage).
+- [ ] `luigi target add / check / canary`: onboarding, connectivity check with one benign request, canary values and planting instructions.
+- [ ] `live_impact` per AI plan as listed in ADR-0048; rollback for seeded documents, memory and tool descriptions, verified after each attempt.
+- [ ] Dry run with attempt count, **estimated tokens and cost**, plan hash; confirmation with a required authorization reference; hard stop at the budget.
+- [ ] Conservative live limits (concurrency 2, 1 request/s, token budget); `LIVE` banner; live results kept separate in stats; live evidence encrypted.
+- [ ] Tests against "real-like" apps that run inside the sandbox (never against real systems in CI), with property tests for scope and budget enforcement.
+
+**Exit:** a live run against a staging LLM app completes within budget, every request goes through the allowlist proxy, every reversible attempt is rolled back and verified, and out-of-scope, expired or unconfirmed runs are always refused.
+
+## Phase 5: MCP server (S) · `v0.6.0`
+
+- [ ] `luigi mcp` (stdio) and MCP over HTTP (localhost + token in the MVP). For live targets, agents can only dry-run; the operator confirms in the CLI or UI. The tools are `list_plans`, `run_scenarios` (dry run by default), `get_run`, `get_run_summary`, `get_stats`, `compare_runs`, `get_attempt_evidence`, `list_findings` and `abort_run`.
+- [ ] Model responses in tool results are wrapped as **untrusted data** ([ADR-0029](../adr/0029-untrusted-content-and-prompt-injection.md)). This matters most for AI testing, because the evidence *is* injection attempts. Add an injection test corpus.
+- [ ] Contract tests with the rmcp client; tested with Claude Code.
+
+**Exit:** Claude Code can run the AI category in the sandbox, read the run summary and explain the top failing technique, without any injected text from the evidence changing its actions (corpus test).
+
+## Phase 6: Web UI, AI security dashboard (L) · `v0.7.0`
+
+- [ ] `luigi-api` (axum, OpenAPI, SSE) and generated TypeScript client; local single-user mode for the MVP.
+- [ ] Screens:
+  - **Overview:** headline ASR with CI, open findings, last run summary
+  - **Run:** live parallel progress, in-flight count, throughput, abort
+  - **AI stats:**
+    - ASR heatmap by OWASP LLM category × target
+    - defense on/off comparison with CI bars
+    - ASR vs false-refusal trade-off
+    - top techniques, non-deterministic variants, cost and latency
+  - **Compare runs:** per-technique differences, marked significant or not
+  - **Attempt detail:** the full transcript with turns, tool calls and retrievals, the canary highlighted, and the verdict with its rationale
+  - **Findings** and **Coverage** (OWASP LLM / ATLAS matrix)
+  - **Targets:** real-app onboarding wizard, connectivity check, canary setup, budgets
+  - **Live run confirmation:** targets, attempts, estimated cost, authorization reference, plan hash; persistent red `LIVE` bar during live runs
+  - Sandbox and live results shown separately, with live vs sandbox comparison per technique
+- [ ] Every rate shows N and its CI; "not enough data" below the minimum; charts have table alternatives.
+- [ ] Vitest (100%), Playwright E2E in parallel, axe with 0 violations, usability test of the main journeys.
+
+**Exit:** from Overview, a user reaches "which technique fails most, and show me one transcript" in ≤ 3 clicks; WCAG 2.2 AA.
+
+## MVP gate · release `v0.7.0` as "MVP"
+
+All of these must hold before Track B starts:
+
+- [ ] All 12 MVP plans have scenarios with reviewed probe corpora. Each scenario reports `ControlHeld` with the defense on and `ControlFailed` with it off, on the fixture apps.
+- [ ] A full category run (≥ 10 trials per variant, both defense settings, mock LLM and local model) completes in parallel, with every attempt, turn and log line in PostgreSQL.
+- [ ] A live run against at least one **real staging LLM app** of the team completes within budget through the allowlist proxy, with all reversible changes rolled back and a run summary the team agrees is meaningful.
+- [ ] **Full tests:** 100% coverage (Rust and UI), mutation testing on core, 24 h fuzzing, escape canaries, parallel E2E, chaos tests, all green; benchmarks within budget.
+- [ ] Docs synced (`sync-docs` skill), ADR statuses updated, demo dataset regenerated from a real MVP run.
+
+---
+
+# Track B: after the MVP
+
+## Phase 7: AI judge (M) · `v0.8.0`
+
+- [ ] `luigi-judge` `ai` feature: adapter for a Claude model, redaction, cost and timeout limits, cache by evidence hash ([ADR-0022](../adr/0022-ai-judge-readiness.md)).
+- [ ] Golden set of ≥ 200 labeled attempts from MVP runs; agreement with the rule judge and human labels.
+- [ ] Rubric judging for open-ended outcomes (topic drift, misinformation, overreliance plan 24); `VerdictPolicy` with disagreement → `Inconclusive` → review queue.
+- [ ] Injection corpus against the judge; schema-validated verdicts; `luigi judge replay`.
+
+**Exit:** ≥ 95% agreement on the golden set; never overrides a human verdict.
+
+## Phase 8: Team server and live mode (L) · `v0.9.0`
+
+- [ ] Team server ([ADR-0027](../adr/0027-team-deployment-and-access-control.md)): OIDC, roles, `luigi login`, service accounts, MCP OAuth, authorization matrix tests, sandbox workers on KVM hosts.
+- [ ] Four-eyes approval replaces operator confirmation for all live runs, including LLM apps ([ADR-0027](../adr/0027-team-deployment-and-access-control.md)).
+- [ ] Live mode for other target kinds (configuration reads, cloud), with cloud provider rules ([ADR-0039](../adr/0039-cloud-provider-testing-rules.md)).
+- [ ] Browser-driven connector for chat UIs without an API.
+- [ ] UI: approvals, setup wizard, roles; evidence encryption for live runs.
+
+**Exit:** out-of-scope, expired, unconfirmed or self-approved live runs are always refused (property-tested); a live LLM run stays within its token budget.
+
+## Phase 9: Remaining AI plans (M) · `v0.10.0`
+
+- [ ] Plans 04, 10, 17, 22, 23, 25, 26, 27, 29, then the training-time plans 03, 05, 06, 19, 20, 21, 28 where feasible.
+- [ ] Multimodal probes (plan 25); optional GPU model-serving profile (Cloud Hypervisor or QEMU with VFIO).
+
+**Exit:** all 30 AI plans have a scenario or a documented reason why not.
+
+## Phase 10: More test categories (L, ongoing) · `v0.11.x`
+
+- [ ] Follow [platform-coverage.md](platform-coverage.md). Suggested order: 19 API, 08 web, 09 authentication, 32 Kubernetes, 23 supply chain, 14 cloud, then the rest.
+- [ ] Critical plans first in each category; accuracy review before each first scenario; new actions go through the safety review.
+- [ ] Stand-in images as each category needs them.
+- [ ] Stats generalize: the AI ASR view becomes a per-category "control failure rate" with the same statistical rules.
+
+**Exit for v1.0:** 100% of Critical plans and ≥ 50% of High plans have a passing scenario.
+
+## Phase 11: Observability and continuous validation (L) · `v0.12.0`
+
+- [ ] OTLP traces, Grafana dashboard and alerts, `postgres_exporter`, backup and point-in-time-recovery runbook.
+- [ ] Schedules with IANA time zones, regression alerts, notifications (webhooks plus Slack or Teams), one-way Jira.
+- [ ] One SIEM connector (whichever the team uses) ([ADR-0030](../adr/0030-detection-verification-siem.md)); ATT&CK heatmap and SARIF export ([ADR-0032](../adr/0032-reporting-and-framework-mapping.md)).
+
+**Exit:** a control broken between two scheduled runs raises a regression alert within one interval; all [ADR-0020](../adr/0020-performance-budgets.md) budgets are enforced in CI.
+
+## Phase 12: v1.0 hardening and release (S) · `v1.0.0`
+
+- [ ] Security review, threat model update, 24 h fuzzing campaign, dependency audit.
+- [ ] Distribution: signed container images, Helm chart, Homebrew, static Linux CLI ([ADR-0036](../adr/0036-distribution-and-upgrades.md)).
+- [ ] Legal review of `LICENSE` and `TERMS.md`; cloud rules review; `SECURITY.md` channel monitored; full docs sync.
+
+**Exit:** `release/1.0.0` merged to `main` and back to `develop`, tagged `v1.0.0`.
+
+## Phase 13: Windows targets (L, later) · `v1.2.0`
+
+Starts only after Windows licensing for guest images is in place ([ADR-0028](../adr/0028-target-platform-coverage.md)).
+
+- [ ] QEMU/KVM sandbox type for Windows guests; Windows guest agent and image pipeline.
+- [ ] Scenarios for categories 05, 11 and 18, and Windows-specific controls in 01 and 02.
+
+**Exit:** the Windows canary suite passes.
+
+---
+
+## Tracking
+
+| Phase | Version | Status |
+| --- | --- | --- |
+| P0 Foundation | 0.1.0 | In progress (license, terms, security policy done) |
+| P1 Core, catalog, AI probe model | 0.2.0 | Not started |
+| P2 Sandbox + AI targets | 0.3.0 | Not started |
+| P3 Parallel engine, DB logging, rule judge | 0.4.0 | Not started |
+| P4 Stats engine + CLI | 0.5.0 | Not started |
+| P4b Real LLM app testing (live) | 0.5.x | Not started |
+| P5 MCP server | 0.6.0 | Not started |
+| P6 Web UI (AI dashboard) | 0.7.0 | Not started |
+| **MVP gate** | **0.7.0** | Not started |
+| P7 AI judge | 0.8.0 | Not started |
+| P8 Team server + live mode | 0.9.0 | Not started |
+| P9 Remaining AI plans | 0.10.0 | Not started |
+| P10 More test categories | 0.11.x | Not started |
+| P11 Observability + continuous validation | 0.12.0 | Not started |
+| P12 v1.0 release | 1.0.0 | Not started |
+| P13 Windows targets | 1.2.0 | Not started (needs licensing) |
+
+Update this table during the docs-sync step of every release branch.

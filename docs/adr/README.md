@@ -1,0 +1,61 @@
+# Architecture decision records
+
+[← Documentation](../README.md) · [Engineering docs](../engineering/README.md)
+
+Every decision for the Luigi engine is recorded here, including the project owner's own decisions
+([ADR-0001](0001-record-architecture-decisions.md)).
+
+- **Owner** decisions came from the project owner and are `Accepted`.
+- **Engineering** decisions were proposed while writing the plan and have been accepted by the owner. New engineering proposals start as `Proposed` until the owner accepts them.
+- Until a decision is implemented, change its ADR in place and add a dated line to its History section. After it is implemented, add a new ADR that supersedes it ([ADR-0001](0001-record-architecture-decisions.md)). For a new decision, copy [template.md](template.md) and use the next number.
+
+| ADR | Decision | Status | Source |
+| --- | --- | --- | --- |
+| [ADR-0001](0001-record-architecture-decisions.md) | Record architecture decisions | Accepted | Owner |
+| [ADR-0002](0002-rust-primary-language.md) | Rust as the primary language | Accepted | Owner |
+| [ADR-0003](0003-defensive-only-scope.md) | Defensive-only scope: verification, not attack tooling | Accepted | Engineering |
+| [ADR-0004](0004-execution-modes.md) | Execution modes: sandbox by default, opt-in live mode | Accepted | Owner |
+| [ADR-0005](0005-sandbox-technology.md) | Sandbox technology: Firecracker microVM, gVisor fallback | Accepted | Engineering |
+| [ADR-0006](0006-network-isolation-model.md) | Network isolation model | Accepted | Engineering |
+| [ADR-0007](0007-cli-and-mcp-first-class-interfaces.md) | CLI and MCP as first-class interfaces over one core | Accepted | Owner |
+| [ADR-0008](0008-cli-framework.md) | CLI framework: clap (derive) | Accepted | Engineering |
+| [ADR-0009](0009-mcp-implementation.md) | MCP server: official Rust SDK (rmcp), stdio + streamable HTTP | Accepted | Engineering |
+| [ADR-0010](0010-hexagonal-architecture-and-workspace.md) | Hexagonal architecture in a Cargo workspace | Accepted | Engineering |
+| [ADR-0011](0011-async-runtime.md) | Async runtime: tokio, at the edges only | Accepted | Engineering |
+| [ADR-0012](0012-postgresql-storage.md) | Storage: PostgreSQL with an append-only event log | Accepted | Owner |
+| [ADR-0013](0013-statistics-model.md) | Statistics model: runs, attempts, outcomes, findings | Accepted | Owner |
+| [ADR-0014](0014-web-ui-stack.md) | Web UI stack: React + TypeScript, served by the Rust API | Accepted | Engineering |
+| [ADR-0015](0015-ux-principles.md) | UX principles: clear and simple | Accepted | Owner |
+| [ADR-0016](0016-test-coverage-policy.md) | Test policy: 100% coverage plus quality signals | Accepted | Owner |
+| [ADR-0017](0017-linting-and-pre-commit.md) | Linting and pre-commit hooks with Lefthook | Accepted | Owner |
+| [ADR-0018](0018-naming-conventions.md) | Naming conventions: descriptive names, no single characters | Accepted | Owner |
+| [ADR-0019](0019-security-baseline.md) | Security baseline | Accepted | Owner |
+| [ADR-0020](0020-performance-budgets.md) | Performance budgets | Accepted | Owner |
+| [ADR-0021](0021-observability.md) | Observability: tracing, OpenTelemetry, Prometheus, audit log | Accepted | Owner |
+| [ADR-0022](0022-ai-judge-readiness.md) | Prepare for an AI judge from day one | Accepted | Owner |
+| [ADR-0023](0023-git-flow-and-versioning.md) | Git flow, Conventional Commits and SemVer | Accepted | Owner |
+| [ADR-0024](0024-docs-sync-after-stabilization.md) | Sync docs with code after stabilization | Accepted | Owner |
+| [ADR-0025](0025-catalog-and-scenario-manifests.md) | Markdown plans as the catalog; TOML scenario manifests | Accepted | Engineering |
+| [ADR-0026](0026-supply-chain-security.md) | Supply-chain security for Luigi itself | Accepted | Engineering |
+| [ADR-0027](0027-team-deployment-and-access-control.md) | Team deployment, SSO and role-based access control | Accepted | Owner |
+| [ADR-0028](0028-target-platform-coverage.md) | Target platform coverage: Linux sandbox and emulators first, Windows later | Accepted | Owner |
+| [ADR-0029](0029-untrusted-content-and-prompt-injection.md) | Treat evidence as untrusted: prompt-injection defences | Accepted | Engineering |
+| [ADR-0030](0030-detection-verification-siem.md) | Detection verification through SIEM connectors | Accepted | Engineering |
+| [ADR-0031](0031-continuous-validation-and-integrations.md) | Scheduled runs, regression alerts and integrations | Accepted | Engineering |
+| [ADR-0032](0032-reporting-and-framework-mapping.md) | Reports, framework mapping and risk scoring | Accepted | Engineering |
+| [ADR-0033](0033-evidence-data-protection.md) | Evidence data protection: encryption, redaction, retention | Accepted | Engineering |
+| [ADR-0034](0034-reliability-and-crash-recovery.md) | Reliability and crash recovery | Accepted | Engineering |
+| [ADR-0035](0035-versioning-and-compatibility.md) | Versioning and compatibility policy | Accepted | Engineering |
+| [ADR-0036](0036-distribution-and-upgrades.md) | Distribution and upgrades | Accepted | Engineering |
+| [ADR-0037](0037-code-ownership-and-contributions.md) | Ownership of safety-critical code and contribution policy | Accepted | Engineering |
+| [ADR-0038](0038-license-and-terms.md) | MIT license and terms of use | Accepted | Owner |
+| [ADR-0039](0039-cloud-provider-testing-rules.md) | Cloud provider penetration-testing rules | Accepted | Owner |
+| [ADR-0040](0040-vulnerability-disclosure-policy.md) | Security policy and vulnerability disclosure | Accepted | Owner |
+| [ADR-0041](0041-knowledge-base-accuracy-review.md) | Accuracy review before writing a scenario | Accepted | Engineering |
+| [ADR-0042](0042-first-run-setup-and-demo.md) | First-run setup wizard and demo mode | Accepted | Owner |
+| [ADR-0043](0043-time-zones.md) | Time zones: store UTC, display local | Accepted | Owner |
+| [ADR-0044](0044-mvp-ai-security-testing.md) | MVP scope: AI and LLM security testing first | Accepted | Owner |
+| [ADR-0045](0045-ai-probe-design.md) | AI probe design: canary objectives, techniques and repeated trials | Accepted | Engineering |
+| [ADR-0046](0046-ai-targets-in-the-sandbox.md) | AI targets in the sandbox: mock LLM, local models and fixture apps | Accepted | Engineering |
+| [ADR-0047](0047-parallel-execution.md) | Parallel execution of all tests | Accepted | Owner |
+| [ADR-0048](0048-real-llm-app-targets.md) | Testing real LLM apps in the MVP | Accepted | Owner |

@@ -1,0 +1,29 @@
+# OS and editors
+.DS_Store
+.idea/
+.vscode/
+*.swp
+
+# Rust
+/target/
+**/*.rs.bk
+
+# UI
+node_modules/
+ui/dist/
+coverage/
+playwright-report/
+test-results/
+
+# Local config and secrets (never commit)
+.env
+.env.*
+!.env.example
+.claude/settings.local.json
+luigi-scope.local.toml
+*.pem
+*.key
+
+# Python
+__pycache__/
+*.pyc

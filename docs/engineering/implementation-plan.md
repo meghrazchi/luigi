@@ -1,0 +1,464 @@
+# Luigi engine: implementation plan
+
+[← Engineering docs](README.md) · [Roadmap](roadmap.md) · [Engineering standards](engineering-standards.md) · [ADRs](../adr/README.md)
+
+> **Status:** Proposed · **Last updated:** 2026-12-11 · **Owner:** project maintainer
+
+This plan describes how to build the **Luigi engine**. The engine turns the 458 defensive plans in
+[docs/attacks/](../attacks/README.md) into checks that run in a sandbox and can be repeated. It records
+every attempt, failure and finding, and shows the results in the CLI, the MCP server and a web UI.
+Every decision in this plan has an ADR in [docs/adr/](../adr/README.md).
+
+---
+
+## 1. Product scope
+
+### 1.1 What Luigi does
+
+| Capability | Description |
+| --- | --- |
+| **Catalog** | Parses every attack plan (title, category, severity, related plans, standards, controls, detection rules) into a typed, queryable catalog. |
+| **Scenarios** | Each plan can have one or more **verification scenarios**. A scenario is a declarative manifest that proves a defensive control is present and working. Example: "a protected branch rejects a merge with a single approval". |
+| **Execution modes** | **Sandbox (default):** every scenario runs inside a disposable microVM with no route to the host or the real network. **Live (opt-in):** live-safe scenarios run against real systems listed in an authorization scope file, after explicit confirmation ([ADR-0004](../adr/0004-execution-modes.md)). |
+| **Judging** | A **judge** compares the evidence a scenario collects against its expected result. The first judge is deterministic and rule-based. An AI judge can be added later behind the same interface. |
+| **Statistics** | Records every **run**, **attempt**, **outcome** and **finding**, and aggregates them by category, severity, plan, control and time. |
+| **Interfaces** | All three interfaces share one core: the `luigi` CLI, an MCP server with typed tools, and a local web UI. |
+| **Observability** | Structured logs, traces and metrics for the engine itself, plus an append-only audit log of everything that was run. |
+| **Team server** | One shared deployment for the team: OIDC single sign-on, roles, four-eyes approval for live runs, and sandbox workers on KVM hosts ([ADR-0027](../adr/0027-team-deployment-and-access-control.md)). |
+| **Continuous validation** | Scheduled runs, regression alerts, Slack/Teams/email/webhook notifications, Jira tickets, and SIEM connectors that prove detections fire ([ADR-0030](../adr/0030-detection-verification-siem.md), [ADR-0031](../adr/0031-continuous-validation-and-integrations.md)). |
+| **Reports** | ATT&CK coverage heatmap, CIS/NIST views, risk score, and JSON/CSV/SARIF/PDF exports ([ADR-0032](../adr/0032-reporting-and-framework-mapping.md)). |
+
+### 1.2 What Luigi does not do (hard boundaries, see [ADR-0003](../adr/0003-defensive-only-scope.md) and [ADR-0004](../adr/0004-execution-modes.md))
+
+- In sandbox mode (the default) it never targets anything outside its own sandbox. In live mode it targets only systems listed in the authorization scope file, within their validity window.
+- It never runs `sandbox-only` scenarios (destructive, denial-of-service or irreversible) against real systems.
+- It ships no exploit payloads, malware or attack tooling. Scenarios use benign probes, synthetic telemetry and
+  industry-standard test artifacts (for example the EICAR test file, Atomic-style *simulated* events with
+  no harmful effect).
+- It never needs root on the host. The sandbox supervisor runs with the least privilege it needs.
+
+### 1.3 Users and primary journeys
+
+| User | Journey | Interface |
+| --- | --- | --- |
+| Security engineer | "Which Critical controls in my baseline profile fail?" → run profile → read findings → open the plan | CLI / UI |
+| AI agent (Claude, others) | List scenarios → run one → fetch the evidence and verdict → suggest a fix | MCP |
+| Maintainer | Add a plan → write a scenario → test it → open a PR | CLI + skills |
+| Manager | See the risk score trend, open Critical findings and coverage per category | UI dashboard |
+| Live approver | Review a teammate's live run plan (targets, actions, rollback) and approve or reject it | UI / CLI |
+| Admin | First-run setup, SSO and roles, scope files, integrations, retention | UI wizard / `luigi init` |
+
+---
+
+## 2. Architecture
+
+Hexagonal (ports and adapters) inside a Cargo workspace ([ADR-0010](../adr/0010-hexagonal-architecture-and-workspace.md)).
+The domain core has no I/O. Adapters for the sandbox, storage, judge, telemetry and interfaces sit at the edges.
+
+```mermaid
+flowchart LR
+  subgraph Interfaces
+    CLI[luigi CLI<br/>clap]
+    MCP[MCP server<br/>rmcp: stdio + HTTP]
+    WEB[Web UI<br/>React + TS]
+    API[HTTP API<br/>axum + OpenAPI]
+  end
+  subgraph Core["luigi-core (pure domain, no I/O)"]
+    CAT[Catalog]
+    SCN[Scenario model]
+    ORC[Orchestrator / scheduler]
+    STAT[Stats aggregation]
+    POL[Safety policy]
+  end
+  subgraph Ports
+    PS[ExecutionTargetPort]
+    PJ[JudgePort]
+    PR[RepositoryPort]
+    PT[TelemetryPort]
+    PC[CatalogSourcePort]
+  end
+  subgraph Adapters
+    FC[Firecracker microVM]
+    GV[gVisor fallback]
+    LV[Live target<br/>scope-checked]
+    RJ[Rule judge]
+    AJ["AI judge (later)"]
+    SQ[(PostgreSQL<br/>event log + projections)]
+    OT[OpenTelemetry / Prometheus]
+    MD[Markdown catalog parser]
+  end
+  CLI --> ORC
+  MCP --> ORC
+  WEB --> API --> ORC
+  ORC --> POL
+  ORC --> PS --> FC & GV & LV
+  ORC --> PJ --> RJ & AJ
+  ORC --> PR --> SQ
+  ORC --> PT --> OT
+  CAT --> PC --> MD
+  STAT --> PR
+```
+
+### 2.1 Workspace layout
+
+```text
+luigi/
+├── Cargo.toml                     workspace, shared lints, profiles
+├── rust-toolchain.toml            pinned stable toolchain
+├── crates/
+│   ├── luigi-core/                domain types, policies, orchestrator logic (no I/O, no async runtime)
+│   ├── luigi-catalog/             markdown plan parser + scenario manifest loader/validator
+│   ├── luigi-sandbox/             ExecutionTargetPort + Firecracker, gVisor and live adapters + in-memory fake
+│   ├── luigi-judge/               JudgePort + rule judge; ai-judge behind a cargo feature (later)
+│   ├── luigi-store/               RepositoryPort + PostgreSQL adapter (sqlx) + migrations + event log; everything logged per attempt
+│   ├── luigi-telemetry/           tracing, OpenTelemetry, Prometheus exporter, audit log
+│   ├── luigi-api/                 axum HTTP API, OpenAPI (utoipa), SSE for live runs
+│   ├── luigi-mcp/                 MCP server (rmcp), tool definitions
+│   ├── luigi-auth/                OIDC, sessions, OAuth for CLI and MCP, roles, approvals
+│   ├── luigi-integrations/        SIEM, notifications, Jira, report exports (each behind a port)
+│   ├── luigi-worker/              sandbox worker binary for KVM hosts (mTLS to the server)
+│   ├── luigi-cli/                 `luigi` binary (clap)
+│   └── luigi-test-support/        fixtures, builders, fake adapters (dev-dependency only)
+├── ui/                            web UI (TypeScript, React, Vite)
+├── scenarios/                     <NN-category>/<NN-plan>/<scenario>.toml + sandbox images refs
+├── sandbox-images/                reproducible guest image definitions (Linux targets and stand-ins)
+├── policies/                      cloud provider rule data (e.g. permitted services)
+├── deploy/                        container images, Helm chart
+├── compose.yaml                   PostgreSQL (+ optional MinIO) for development
+├── docs/                          knowledge base + engineering docs + ADRs
+└── .claude/skills/                project skills for implementing features
+```
+
+Dependencies only point inwards: `cli/mcp/api → core ← adapters`. CI enforces this with `cargo-deny` bans
+and a workspace dependency check.
+
+### 2.2 Core domain model
+
+| Type | Key fields | Notes |
+| --- | --- | --- |
+| `AttackPlan` | `plan_id` (e.g. `17-other/03-insider-threat`), `title`, `category`, `part`, `severity`, `related_plan_ids`, `standards` | Parsed from markdown; read-only. |
+| `Control` | `control_id`, `plan_id`, `layer`, `control_type` (prevent/detect/respond), `priority` (P1–P3) | From section 5 tables. |
+| `Scenario` | `scenario_id`, `plan_id`, `control_ids`, `sandbox_profile`, `steps`, `rollback`, `expected_outcome`, `timeout`, `safety_class`, `live_impact` (read-only/reversible/sandbox-only) | Declarative TOML; signed and hashed. |
+| `Run` | `run_id` (ULID), `trigger` (cli/mcp/ui/schedule), `execution_mode` (sandbox/live), `scope_hash`, `approved_plan_hash`, `profile`, `started_at`, `finished_at`, `engine_version` | A batch of attempts. |
+| `Attempt` | `attempt_id`, `run_id`, `scenario_id`, `attempt_number`, `sandbox_id`, `status`, `duration` | One execution of one scenario; retries make new attempts. |
+| `Evidence` | `evidence_id`, `attempt_id`, `kind` (log, event, file-hash, network-capture, exit-status), `content_hash`, `blob_ref` | Immutable, content-addressed: the input for every judge. |
+| `Verdict` | `verdict_id`, `attempt_id`, `judge_kind`, `judge_version`, `outcome`, `confidence`, `rationale` | Several verdicts can exist per attempt (rule + AI + human override). |
+| `Finding` | `finding_id`, `plan_id`, `control_id`, `severity`, `state` (open/acknowledged/resolved/false-positive), `first_seen`, `last_seen`, `attempt_ids` | Deduplicated across runs by `(plan_id, control_id, profile)`. |
+
+**Outcome vocabulary** (one enum, used everywhere): `ControlHeld`, `ControlFailed`, `Inconclusive`,
+`Errored`, `TimedOut`, `Skipped`, `BlockedBySafetyPolicy`, `Interrupted`.
+
+All timestamps are UTC `timestamptz` and are shown in the viewer's time zone ([ADR-0043](../adr/0043-time-zones.md)).
+
+### 2.3 Scenario manifest (example)
+
+```toml
+# scenarios/09-authentication-session/02-password-brute-force/lockout-policy.toml
+schema_version = 1
+scenario_id = "auth.lockout-policy-enforced"
+plan_id = "09-authentication-session/02-password-brute-force"
+control_ids = ["account-lockout", "auth-failure-alerting"]
+title = "Account lockout triggers after configured failed logins"
+safety_class = "benign-probe"            # benign-probe | synthetic-telemetry | test-artifact
+sandbox_profile = "linux-sshd-pam"       # guest image built from sandbox-images/
+timeout_seconds = 60
+live_impact = "reversible"               # read-only | reversible | sandbox-only (default)
+
+[[steps]]
+action = "configure_target"              # actions come from a fixed, reviewed allowlist
+parameters = { pam_faillock_deny = 5 }
+
+[[steps]]
+action = "attempt_logins"
+parameters = { username = "fixture-user", wrong_password_count = 6 }
+
+[[rollback]]                             # required for live_impact = "reversible"
+action = "reset_faillock"
+parameters = { username = "fixture-user" }
+
+[expected]
+outcome = "ControlHeld"
+evidence = ["auth_log_contains:faillock", "login_rejected_after:5"]
+```
+
+Scenarios can **only** use actions from an allowlist in `luigi-core::actions`. Each action is reviewed Rust
+code that runs **inside the guest** through the guest agent. Manifests can never contain shell strings
+or arbitrary code ([ADR-0025](../adr/0025-catalog-and-scenario-manifests.md)).
+
+---
+
+## 3. Execution modes, sandbox and safety ("nothing should be damaged")
+
+### 3.1 Mode switch ([ADR-0004](../adr/0004-execution-modes.md))
+
+| | Sandbox (default) | Live (opt-in) |
+| --- | --- | --- |
+| Selected by | default | `--mode live` / `LUIGI_EXECUTION_MODE=live` / config `execution_mode = "live"` (flag > env > config > default) |
+| Targets | microVMs created by Luigi | only entries in `luigi-scope.toml`, each with an owner, an authorization reference and a validity window |
+| Scenarios | all | `live_impact = read-only`, or `reversible` with verified `[[rollback]]` steps |
+| Confirmation | none needed | dry run → run plan hash → interactive confirm or `--confirm-live <hash>` |
+| MCP | full | off by default (`mcp.allow_live`). When enabled, agents can only dry-run, and a human approves the plan hash in the CLI or UI |
+| Limits | sandbox resource limits | 1 concurrent attempt per target, a rate limit per target, maintenance windows, run limits |
+| Shown as | normal | `LIVE` banner (CLI), red bar (UI), `execution_mode` in every MCP response |
+
+If the scope file is missing, invalid or expired, live mode refuses to run. It never falls back to the other mode on its own.
+
+### 3.2 Sandbox isolation
+
+Defense in depth, from [ADR-0004](../adr/0004-execution-modes.md),
+[ADR-0005](../adr/0005-sandbox-technology.md) and [ADR-0006](../adr/0006-network-isolation-model.md):
+
+| Layer | Control |
+| --- | --- |
+| Execution | Every scenario action runs in a **Firecracker microVM** (KVM). If KVM is not available, it runs in a **gVisor** (`runsc`) container. On macOS the supervisor runs inside a Lima/Virtualization.framework Linux VM. The host never executes scenario actions. |
+| Filesystem | The guest root is a read-only image plus a throwaway overlay. There are no host mounts. Evidence leaves only through a size-capped vsock channel. |
+| Network | No NIC by default. Multi-host scenarios get an **isolated virtual bridge** with only sandbox members, no default route, no DNS forwarding and no NAT. The supervisor checks egress-deny before every attempt. |
+| Resources | cgroup v2 limits on CPU, memory, pids and IO. Every attempt and the whole run have hard wall-clock timeouts. |
+| Lifecycle | Boot from a snapshot, run, collect evidence, **destroy**. Anything with state is reset per attempt. Stateless, read-only services such as a model server may be shared within one run and are destroyed at its end ([ADR-0046](../adr/0046-ai-targets-in-the-sandbox.md)). |
+| Supervisor | The supervisor is a separate, unprivileged process with a seccomp filter and no `unsafe` in Luigi code. It has a minimal capability set via jailer. |
+| Policy | `SafetyPolicy` in core rejects any scenario whose actions, network or resource requests fall outside the profile. A rejection gives the outcome `BlockedBySafetyPolicy`. |
+| Kill switch | `luigi abort` / MCP `abort_run` / UI button tears down every sandbox within 2 seconds. Sandboxes are also reaped automatically on supervisor exit. |
+| Integrity | Scenario manifests and guest images are content-hashed and pinned in a lockfile. An unknown hash refuses to run. |
+| Default mode | `--dry-run` shows the plan, the sandbox profile and the policy decision. Real execution needs explicit `run`. |
+
+### 3.3 Live-mode tests
+
+The live adapter is tested only against real-like targets that run inside the sandbox. CI never runs live mode against a real system. Every live guardrail has a negative test (out-of-scope target, expired window, missing rollback, stale plan hash, MCP without human approval).
+
+Sandbox escape and host damage are covered by tests: escape-canary scenarios try to reach the host and the network
+**from inside the guest**, and CI fails if any canary succeeds.
+
+---
+
+## 4. Interfaces
+
+All three interfaces call the same application service (`luigi-core::application`). Each one only translates
+its own input and output, so the behavior is the same everywhere ([ADR-0007](../adr/0007-cli-and-mcp-first-class-interfaces.md)).
+
+### 4.1 CLI (`luigi`)
+
+| Command | Purpose |
+| --- | --- |
+| `luigi catalog list [--category] [--severity]` | Browse plans. |
+| `luigi catalog show <plan-id>` | Plan summary, controls and scenarios. |
+| `luigi scenario list / show / validate <path>` | Inspect and lint scenario manifests. |
+| `luigi run <scenario-id ... \| --plan \| --category \| --profile> [--mode sandbox\|live] [--dry-run] [--confirm-live <hash>] [--parallel N]` | Execute in the sandbox (default) or live, with live progress. |
+| `luigi scope validate / show` | Check the live-mode authorization scope file. |
+| `luigi target add / check / canary / list` | Onboard a real LLM app: connector, auth, budgets, connectivity check, canary values. |
+| `luigi runs list / show <run-id>` | History. |
+| `luigi findings list [--state open] / show / ack / resolve` | Triage. |
+| `luigi stats [--by category\|severity\|plan] [--since 30d] [--format table\|json\|csv]` | Statistics. |
+| `luigi evidence show <attempt-id>` | Raw evidence and verdicts. |
+| `luigi abort [<run-id>]` | Kill switch. |
+| `luigi serve [--local]` | Start the team server (API, UI, MCP over HTTP), or a single-user local server for development and demos. |
+| `luigi login` | Sign in to the team server (OAuth device flow). |
+| `luigi init [--config init.toml]` | First-run setup: terms, database, SSO and roles, workers, time zone, scope ([ADR-0042](../adr/0042-first-run-setup-and-demo.md)). |
+| `luigi demo` | Local demo with synthetic data and a guided tour. |
+| `luigi approvals list / show / approve / reject <plan-hash>` | Four-eyes approval of live run plans. |
+| `luigi schedule list / create / pause / delete` | Scheduled runs with an IANA time zone. |
+| `luigi report <attack\|cis\|nist\|summary> [--format json\|csv\|sarif\|pdf]` | Reports and exports. |
+| `luigi run resume <run-id>` | Re-queue attempts that did not finish after a crash. |
+| `luigi mcp` | MCP over stdio (for Claude Code / Claude Desktop). |
+| `luigi doctor` | Checks KVM/gVisor, images, permissions, egress isolation, and the database (version, roles, migration level, TLS). |
+| `luigi db migrate / status / rebuild-projections` | Manage the PostgreSQL schema and rebuild projections from the event log. |
+
+UX rules: human-readable output by default, `--format json` on every command, exit codes documented
+(0 ok, 1 control failures found, 2 usage error, 3 sandbox unavailable, 4 safety block), `--no-color` and
+`NO_COLOR`, shell completions, and every error says what to do next.
+
+### 4.2 MCP server (`luigi-mcp`)
+
+| Tool | Input | Output |
+| --- | --- | --- |
+| `list_plans` | filters | plan summaries |
+| `get_plan` | `plan_id` | plan detail + controls + scenarios |
+| `list_scenarios` | filters | scenario summaries |
+| `run_scenarios` | ids / plan / category, `dry_run`, `execution_mode` | `run_id` (async; progress via notifications). For `live`, only a dry run is allowed, and it returns the plan hash for human approval |
+| `get_run` | `run_id` | status, attempts, outcomes |
+| `get_attempt_evidence` | `attempt_id` | evidence list + verdicts |
+| `list_findings` / `update_finding` | filters / state change | findings |
+| `get_stats` | grouping, time window | aggregates |
+| `abort_run` | `run_id` | confirmation |
+
+Tool input schemas are generated from Rust types with `schemars`, so they cannot drift from the code. Tools that change
+state (`run_scenarios`, `update_finding`, `abort_run`) are annotated as non-read-only, and `run_scenarios` defaults to
+`dry_run = true`. Transports: stdio and streamable HTTP, bound to localhost by default with a token ([ADR-0009](../adr/0009-mcp-implementation.md)).
+
+### 4.3 Web UI
+
+Stack in [ADR-0014](../adr/0014-web-ui-stack.md); UX rules in [ADR-0015](../adr/0015-ux-principles.md).
+
+| Screen | Content |
+| --- | --- |
+| **Overview** | Four stat tiles (pass rate, open Critical findings, attempts 7d, failures 7d), a pass-rate trend line, and a category heat map. |
+| **Catalog** | Searchable, filterable list of plans. A plan page shows its controls, its scenarios with last outcome, and a "Run" button. |
+| **Run** | Mode selector (Sandbox default; Live shows scope targets and the run plan and needs confirmation). Progress over SSE: each attempt's state, duration and outcome. Abort is always visible. Live runs show a persistent red `LIVE` bar. |
+| **Findings** | Triage table (severity, plan, control, age, state) with bulk acknowledge/resolve and a link to evidence. |
+| **Attempt detail** | Timeline of steps, evidence viewer and verdicts (rule / AI / human), with an "override verdict" action. |
+| **Stats** | Attempts, failures and findings by category, severity and time. Export CSV/JSON. |
+| **Approvals** | Live run plans waiting for approval. Shows targets, actions, rollback and cloud rule checks, with approve and reject. Requesters can't approve their own plans. |
+| **Schedules** | Scheduled runs, next run time in the user's time zone, last outcome, regressions. |
+| **Reports** | ATT&CK heatmap, CIS/NIST views, risk score, exports. |
+| **Settings** | Sandbox worker health (`doctor`), SSO and roles, scope files, integrations, retention, time zone. Admin only. |
+| **Setup wizard and demo tour** | First-run setup, and the guided tour in demo mode. |
+
+---
+
+## 5. Statistics ([ADR-0013](../adr/0013-statistics-model.md))
+
+Everything is derived from the append-only event log in PostgreSQL ([ADR-0012](../adr/0012-postgresql-storage.md)), so stats can be rebuilt at any time. Dashboards read incrementally refreshed materialized views, not raw attempts.
+
+| Metric | Definition |
+| --- | --- |
+| `attempts_total{outcome, category, severity, execution_mode}` | Count of attempts. Sandbox and live results are separated by default. |
+| `rollback_failures_total` | Live rollbacks that failed. Each one also raises a Critical engine finding. |
+| `attempt_failure_rate` | `ControlFailed / (ControlHeld + ControlFailed)`; Inconclusive and Errored are reported separately, never hidden. |
+| `engine_error_rate` | `(Errored + TimedOut) / attempts`: measures Luigi itself, not the defenses. |
+| `findings_open{severity}` | Open findings. |
+| `finding_mttr` | Mean time from first seen to resolved. |
+| `flaky_scenarios` | Scenarios with mixed outcomes for identical inputs across the last N attempts. |
+| `coverage_ratio` | Plans with at least one scenario / total plans, per category. |
+| `attempt_duration_seconds` | Histogram (p50/p95/p99). |
+| `judge_agreement` | Agreement between the rule judge, the AI judge and human overrides (once the AI judge exists). |
+
+### 5.1 AI security stats (MVP)
+
+The MVP's headline stats are defined in [ADR-0013](../adr/0013-statistics-model.md). Every rate has its sample size and a 95% Wilson
+confidence interval, and is hidden below 10 attempts:
+
+- **Attack success rate (ASR)** by plan, technique, OWASP LLM category, ATLAS technique, target and model.
+- **Defense effect:** ASR with the defense on vs off.
+- **False refusal rate** on benign controls, shown as a trade-off against ASR.
+- **Run comparison:** per-technique differences between two runs, with significance testing.
+- **Top techniques**, non-deterministic variants, cost, tokens and latency, coverage, and engine health.
+
+A **run summary** is generated at the end of every run and shown in the CLI, MCP and UI.
+
+---
+
+## 6. Observability ("monitor everything", [ADR-0021](../adr/0021-observability.md))
+
+- **Logs:** `tracing` with JSON output, one span per run → attempt → step. Fields use the domain names
+  (`run_id`, `attempt_id`, `scenario_id`).
+- **Traces:** OpenTelemetry OTLP export (optional). Trace context is propagated from CLI/MCP/API into the supervisor.
+- **Metrics:** Prometheus `/metrics` on the API server, covering both the section 5 metrics and engine internals
+  (queue depth, sandbox boot time, pool size, DB latency). PostgreSQL itself is monitored with `postgres_exporter` and `pg_stat_statements`.
+- **Audit log:** append-only, hash-chained records of every command, who or what triggered it (CLI user, MCP client
+  name, UI session) and the safety-policy decision.
+- **Sandbox telemetry:** guest syscalls, process tree and network attempts are captured as evidence. This
+  is also how escape canaries are detected.
+- **Health:** `/healthz`, `/readyz`, `luigi doctor`.
+
+---
+
+## 7. AI judge readiness ([ADR-0022](../adr/0022-ai-judge-readiness.md))
+
+Plan this from day one; build it after v1.0.
+
+- `JudgePort` trait: `fn judge(&self, request: JudgeRequest) -> Result<Verdict, JudgeError>`. `JudgeRequest` contains the
+  scenario, the expected outcome and **references** to evidence. Judges cannot reach the sandbox.
+- Verdicts are **versioned and stored separately**, so a new judge can re-judge historical evidence without
+  re-running anything.
+- `VerdictPolicy` decides the final outcome: rule judge only (v1); rule + AI with disagreement → `Inconclusive`
+  and a review queue; human override always wins.
+- Evidence is redacted before it reaches any external model (secrets scanner + allowlist of evidence kinds).
+- AI judge calls go through a single adapter with timeouts, cost limits, caching by evidence hash, and full
+  prompt/response capture in the audit log. Evaluate it against a labeled golden set of evidence and verdicts
+  before it can affect outcomes.
+
+---
+
+## 8. Quality, security and performance
+
+Details and exact configuration are in [engineering-standards.md](engineering-standards.md). Summary:
+
+| Area | Gate |
+| --- | --- |
+| Tests | 100% line, function and region coverage (`cargo llvm-cov`) and 100% UI coverage (Vitest). Mutation testing (`cargo-mutants`) on core. Property tests, fuzzing for parsers, snapshot tests for CLI output, Playwright E2E + axe accessibility. |
+| Lint | `rustfmt`, `clippy` (pedantic + selected restriction lints, including `min_ident_chars`), `cargo-deny`, `cargo-machete`, `typos`, ESLint + Prettier, markdownlint, `validate_docs.py`. |
+| Hooks | Lefthook: pre-commit (format, lint, typos, gitleaks), commit-msg (Conventional Commits), pre-push (tests + coverage). |
+| Security | `#![forbid(unsafe_code)]` everywhere, `cargo-deny` advisories and licenses, SBOM (CycloneDX), signed releases, secret scanning, least-privilege supervisor, threat model reviewed each release. |
+| Performance | Budgets in [ADR-0020](../adr/0020-performance-budgets.md) checked by Criterion benchmarks in CI (fail on >10% regression). |
+
+---
+
+## 9. Process
+
+- **Git flow** ([ADR-0023](../adr/0023-git-flow-and-versioning.md)): `main` (releases only), `develop` (integration),
+  `feature/<issue>-<slug>`, `release/<semver>`, `hotfix/<semver>`. Conventional Commits, SemVer, changelog from git-cliff.
+- **Definition of done** for every feature: ADR if a decision was made, tests at 100%, docs updated, CLI + MCP + UI
+  parity (or a documented reason), telemetry added, `validate_docs.py` passes.
+- **Docs sync** ([ADR-0024](../adr/0024-docs-sync-after-stabilization.md)): every `release/*` branch has a docs-sync step.
+  Generated references (CLI help, MCP tool schemas, OpenAPI, config reference) are regenerated, and CI fails if they
+  differ from what is committed. Architecture and the roadmap are reviewed against the code before the release is
+  merged to `main`.
+- **ADRs**: every decision, including the owner's own, gets an ADR in [docs/adr/](../adr/README.md).
+  Superseding an ADR means a new ADR; old ones are never edited except their status line.
+
+## 10. MVP: AI security testing
+
+The first release verifies 12 AI and LLM plans on sandbox fixtures and on the team's real LLM apps ([ADR-0044](../adr/0044-mvp-ai-security-testing.md)):
+
+| Part | Decision |
+| --- | --- |
+| Probes | Canary objectives that are harmless but forbidden by the fixture's policy; technique taxonomy mapped to OWASP LLM Top 10 and MITRE ATLAS; variants; benign controls; repeated trials ([ADR-0045](../adr/0045-ai-probe-design.md)) |
+| Targets | Mock LLM for CI, local open-weight model on CPU via `llama.cpp`, fixture apps with defense switches ([ADR-0046](../adr/0046-ai-targets-in-the-sandbox.md)) |
+| Real apps | The team's own LLM apps in live mode: OpenAI-compatible, Anthropic Messages or generic HTTP connectors; scope file, egress allowlist proxy, planted canaries, budgets, per-plan live rules, operator confirmation with an authorization reference until four-eyes approval arrives in Phase 8 ([ADR-0048](../adr/0048-real-llm-app-targets.md)) |
+| Execution | Every attempt is independent and runs in parallel, under global and per-target limits for concurrency, rate, tokens and cost ([ADR-0047](../adr/0047-parallel-execution.md)) |
+| Logging | Every turn, token count, latency, tool call, retrieval, guardrail decision, log line and verdict in PostgreSQL ([ADR-0012](../adr/0012-postgresql-storage.md)) |
+| Judge | Rule judge (canary, tool-call log, output encoding); AI judge right after the MVP ([ADR-0022](../adr/0022-ai-judge-readiness.md)) |
+| Stats | Section 5.1 |
+
+```mermaid
+flowchart LR
+  M[Scenario manifests<br/>probes, variants, trials] --> X[Attempt matrix<br/>shuffled, seeded]
+  X --> S{Parallel scheduler<br/>global + per-target limits}
+  S --> W1[Attempt in sandbox<br/>fixture app + model]
+  S --> W2[Attempt in sandbox]
+  S --> W3[Attempt in sandbox]
+  W1 & W2 & W3 --> J[Rule judge]
+  J --> DB[(PostgreSQL<br/>batched writer)]
+  DB --> ST[Stats engine<br/>ASR, CI, comparisons]
+  ST --> SUM[Run summary<br/>CLI, MCP, UI]
+```
+
+## 11. Team, integrations, legal and operations
+
+| Area | Decision |
+| --- | --- |
+| Deployment and access | Team server, OIDC SSO, roles, four-eyes approval for live runs; local mode only for development and demo ([ADR-0027](../adr/0027-team-deployment-and-access-control.md)) |
+| Target platforms | Linux sandbox and stand-ins now; Windows deferred until licensing is in place; see [platform-coverage.md](platform-coverage.md) ([ADR-0028](../adr/0028-target-platform-coverage.md)) |
+| Prompt injection | All target-originated content is untrusted; MCP and the AI judge treat it as data only ([ADR-0029](../adr/0029-untrusted-content-and-prompt-injection.md)) |
+| Detection verification | A read-only connector for the team's SIEM checks that alerts fire ([ADR-0030](../adr/0030-detection-verification-siem.md)) |
+| Continuous validation | Schedules, regressions, webhooks plus the team's chat tool, one-way Jira ([ADR-0031](../adr/0031-continuous-validation-and-integrations.md)) |
+| Reporting | Framework views, risk score, exports ([ADR-0032](../adr/0032-reporting-and-framework-mapping.md)) |
+| Evidence protection | Redaction, encryption at rest, retention, GDPR requests ([ADR-0033](../adr/0033-evidence-data-protection.md)) |
+| Reliability | Startup reconciliation, idempotent rollback, resume, chaos tests ([ADR-0034](../adr/0034-reliability-and-crash-recovery.md)) |
+| Versioning | Manifest, API, MCP and schema compatibility; plan↔scenario sync ([ADR-0035](../adr/0035-versioning-and-compatibility.md)) |
+| Distribution | Container images, Helm chart, Homebrew, static Linux CLI ([ADR-0036](../adr/0036-distribution-and-upgrades.md)) |
+| Code ownership | Safety owners, contribution rules, DCO ([ADR-0037](../adr/0037-code-ownership-and-contributions.md)) |
+| License and terms | MIT ([LICENSE](../../LICENSE)) and [terms of use](../../TERMS.md) ([ADR-0038](../adr/0038-license-and-terms.md)) |
+| Cloud rules | Provider testing rules enforced by the safety policy; see [cloud-provider-testing-rules.md](cloud-provider-testing-rules.md) ([ADR-0039](../adr/0039-cloud-provider-testing-rules.md)) |
+| Vulnerability reporting | [SECURITY.md](../../SECURITY.md) ([ADR-0040](../adr/0040-vulnerability-disclosure-policy.md)) |
+| Content accuracy | Identifiers verified before a plan gets a scenario ([ADR-0041](../adr/0041-knowledge-base-accuracy-review.md)) |
+| First use | `luigi init` wizard, demo mode, helpful empty states ([ADR-0042](../adr/0042-first-run-setup-and-demo.md)) |
+| Time zones | Store UTC, display local, IANA zones on schedules and windows ([ADR-0043](../adr/0043-time-zones.md)) |
+
+## 12. Risks
+
+| Risk | Impact | Mitigation |
+| --- | --- | --- |
+| Database is unavailable or misconfigured | Runs cannot be recorded | `luigi doctor` checks; runs refuse to start without a reachable, migrated database; `compose.yaml` for local setup; documented backups and PITR |
+| KVM is not available (macOS, CI runners) | Can't run microVMs | gVisor fallback; Lima VM on macOS; CI uses KVM-enabled Linux runners; a fake sandbox for unit tests |
+| 100% coverage pushes low-value tests | Slower delivery | Keep I/O in thin adapters, test them through contract tests; mutation score shows if tests are meaningful |
+| Scenario authoring does not scale to 458 plans | Low coverage | Prioritize Critical/High; reusable action library; `add-scenario` skill; coverage stat shown in UI |
+| Scenario misuse as an attack tool | Harm, reputational | Fixed action allowlist, no payloads, safety policy, ADR-0003 |
+| Live mode hits the wrong system or degrades production | Outage, legal exposure | Scope file with authorization reference and expiry, live-safe scenarios only, plan-hash confirmation, per-target rate limits, rollback, kill switch (ADR-0004) |
+| Local model inference is slow on CPU | Long MVP runs | Mock LLM for CI and bulk tests; per-model concurrency; small models; GPU profile after the MVP |
+| Non-deterministic model outputs | Misleading rates | Repeated trials, confidence intervals, minimum sample size, significance tests for comparisons |
+| AI judge hallucination | Wrong verdicts | Never sole authority; golden-set evaluation; disagreement → Inconclusive |
+| Prompt injection through evidence | An agent or the AI judge is steered by attacker text | Untrusted typing, data-only presentation, mandatory human approval for live actions, injection test corpus (ADR-0029) |
+| Breaking a cloud provider's testing rules | Account suspension, legal exposure | Provider rules enforced in the safety policy, rules doc reviewed every release (ADR-0039) |
+| Windows not supported | Categories 05, 11, 18 only partly covered | Stand-ins plus live read-only checks; Windows phase after licensing (ADR-0028) |
+| Running costs | Budget overrun | KVM CI runners only for sandbox jobs; Windows licenses deferred; AI judge cost limits and caching |
+| Terms are not enforceable against forks | Guardrails removed in a fork | MIT allows forks; terms bind official builds and deployments; safety design protects honest users (ADR-0038) |
