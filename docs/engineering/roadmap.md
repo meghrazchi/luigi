@@ -50,7 +50,8 @@ gantt
 
 **Goal:** an empty but fully gated repository, so all later code is born compliant.
 
-- [ ] `git init`; create `main` and `develop`; protect both (PR only, green CI, 1 review, linear history).
+- [x] `git init`; `main` and `develop` created (2026-12-11).
+- [ ] Push to the remote and protect `main` and `develop` (PR only, green CI, 1 review, linear history).
 - [ ] Cargo workspace with the crate skeletons from the [plan](implementation-plan.md#21-workspace-layout); `rust-toolchain.toml` pinned.
 - [ ] Workspace lints in `Cargo.toml`, `clippy.toml`, `rustfmt.toml`, `deny.toml`, `typos.toml`, `.editorconfig`.
 - [ ] `lefthook.yml` with pre-commit, commit-msg and pre-push hooks; `commitlint`; `gitleaks`.
