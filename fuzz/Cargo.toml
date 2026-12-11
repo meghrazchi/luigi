@@ -1,0 +1,31 @@
+[package]
+name = "luigi-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+license = "MIT"
+
+[package.metadata]
+cargo-fuzz = true
+
+[workspace]
+members = ["."]
+
+[dependencies]
+libfuzzer-sys = "0.4"
+luigi-core = { path = "../crates/luigi-core" }
+luigi-catalog = { path = "../crates/luigi-catalog" }
+
+[[bin]]
+name = "plan_markdown"
+path = "fuzz_targets/plan_markdown.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "scenario_manifest"
+path = "fuzz_targets/scenario_manifest.rs"
+test = false
+doc = false
+bench = false

@@ -1,6 +1,9 @@
 //! Fixtures, builders and fake adapters (dev-dependency only).
 #![forbid(unsafe_code)]
 
+pub mod fixed_clock;
+pub mod sequential_id_source;
+
 /// Returns the Cargo package name of this crate.
 ///
 /// # Examples

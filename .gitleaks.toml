@@ -21,3 +21,7 @@ regexes = [
   '''password": "N3w-long-passphrase"''',
   '''keysets, XChaCha20-Poly1305 ''',
 ]
+
+[[allowlists]]
+description = "libFuzzer working corpus (gitignored, generated from docs/attacks)"
+paths = ['''^fuzz/(corpus|artifacts)/''']

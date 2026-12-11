@@ -1,0 +1,219 @@
+---
+source: crates/luigi-catalog/tests/catalog_snapshots.rs
+expression: plan
+---
+{
+  "plan_id": "21-ai-ml-llm/01-direct-prompt-injection",
+  "title": "Direct prompt injection",
+  "category": {
+    "category_id": "21-ai-ml-llm",
+    "name": "AI, ML & LLM systems"
+  },
+  "part": "SpecializedDomains",
+  "severity": "high",
+  "related_plan_ids": [
+    "21-ai-ml-llm/02-indirect-prompt-injection",
+    "21-ai-ml-llm/07-insecure-llm-output-handling",
+    "21-ai-ml-llm/08-excessive-agency-in-ai-agents",
+    "21-ai-ml-llm/09-sensitive-information-disclosure-via-llms",
+    "08-web-application/14-broken-access-control"
+  ],
+  "standards": [
+    {
+      "text": "CWE-1427",
+      "references": [
+        {
+          "standard": "cwe",
+          "id": 1427
+        }
+      ]
+    },
+    {
+      "text": "MITRE ATLAS AML.T0051.000, AML.T0054",
+      "references": [
+        {
+          "standard": "atlas",
+          "id": "AML.T0051.000"
+        },
+        {
+          "standard": "atlas",
+          "id": "AML.T0054"
+        }
+      ]
+    },
+    {
+      "text": "OWASP Top 10 for LLM Applications 2025 LLM01 Prompt Injection, LLM07 System Prompt Leakage",
+      "references": [
+        {
+          "standard": "owasp_llm",
+          "id": "LLM01"
+        },
+        {
+          "standard": "owasp_llm",
+          "id": "LLM07"
+        }
+      ]
+    }
+  ],
+  "controls": [
+    {
+      "control_id": "enforce-authz-data-scoping-and-tool-permissions",
+      "plan_id": "21-ai-ml-llm/01-direct-prompt-injection",
+      "layer": "Architecture",
+      "description": "Enforce authz, data scoping and tool permissions outside the model",
+      "control_types": [
+        "Prevent"
+      ],
+      "priority": "Priority1"
+    },
+    {
+      "control_id": "keep-secrets-credentials-and-internal-only-rules",
+      "plan_id": "21-ai-ml-llm/01-direct-prompt-injection",
+      "layer": "Architecture",
+      "description": "Keep secrets, credentials and internal-only rules out of prompts",
+      "control_types": [
+        "Prevent"
+      ],
+      "priority": "Priority1"
+    },
+    {
+      "control_id": "structured-messages-with-roles-delimit-user",
+      "plan_id": "21-ai-ml-llm/01-direct-prompt-injection",
+      "layer": "Prompt",
+      "description": "Structured messages with roles, delimit user content, restate rules after input",
+      "control_types": [
+        "Prevent"
+      ],
+      "priority": "Priority2"
+    },
+    {
+      "control_id": "prompt-injection-jailbreak-classifier-e-g-azure",
+      "plan_id": "21-ai-ml-llm/01-direct-prompt-injection",
+      "layer": "Input",
+      "description": "Prompt-injection / jailbreak classifier (e.g. Azure AI Content Safety Prompt Shields, Llama Prompt Guard)",
+      "control_types": [
+        "Prevent",
+        "Detect"
+      ],
+      "priority": "Priority2"
+    },
+    {
+      "control_id": "length-rate-and-token-limits-per-user",
+      "plan_id": "21-ai-ml-llm/01-direct-prompt-injection",
+      "layer": "Input",
+      "description": "Length, rate and token limits per user",
+      "control_types": [
+        "Prevent"
+      ],
+      "priority": "Priority2"
+    },
+    {
+      "control_id": "moderation-and-policy-validation-before-display",
+      "plan_id": "21-ai-ml-llm/01-direct-prompt-injection",
+      "layer": "Output",
+      "description": "Moderation and policy validation before display or action",
+      "control_types": [
+        "Prevent"
+      ],
+      "priority": "Priority1"
+    },
+    {
+      "control_id": "canary-strings-in-system-prompt-to-detect",
+      "plan_id": "21-ai-ml-llm/01-direct-prompt-injection",
+      "layer": "Output",
+      "description": "Canary strings in system prompt to detect leakage",
+      "control_types": [
+        "Detect"
+      ],
+      "priority": "Priority3"
+    },
+    {
+      "control_id": "least-privilege-tool-allowlist-human-approval",
+      "plan_id": "21-ai-ml-llm/01-direct-prompt-injection",
+      "layer": "Tools",
+      "description": "Least-privilege tool allowlist, human approval for high-impact actions",
+      "control_types": [
+        "Prevent"
+      ],
+      "priority": "Priority1"
+    },
+    {
+      "control_id": "log-prompts-outputs-tool-calls-with-user",
+      "plan_id": "21-ai-ml-llm/01-direct-prompt-injection",
+      "layer": "Monitoring",
+      "description": "Log prompts, outputs, tool calls with user identity",
+      "control_types": [
+        "Detect"
+      ],
+      "priority": "Priority1"
+    },
+    {
+      "control_id": "adversarial-red-team-suite-in-ci",
+      "plan_id": "21-ai-ml-llm/01-direct-prompt-injection",
+      "layer": "Testing",
+      "description": "Adversarial red-team suite in CI",
+      "control_types": [
+        "Detect"
+      ],
+      "priority": "Priority2"
+    }
+  ],
+  "sections": [
+    {
+      "number": 1,
+      "title": "Summary",
+      "content_hash": "blake3:c7469d10b1b7419041709b7ff3ed21af07772dfffb1eb3d8bbfa82d2a5916514"
+    },
+    {
+      "number": 2,
+      "title": "How the attack works",
+      "content_hash": "blake3:115ddd9289265637e71c857e0042201889c643597c857e929e5f993767717eae"
+    },
+    {
+      "number": 3,
+      "title": "Attack and defense diagram",
+      "content_hash": "blake3:bee6244879e307d840dcb7106a9b8fa443ad170c4278211b0162b0e3535335f5"
+    },
+    {
+      "number": 4,
+      "title": "Threat model",
+      "content_hash": "blake3:815e6b7ca9829fdaaf3decc33b33bb177095991eaa45287a1e73223f144ffa48"
+    },
+    {
+      "number": 5,
+      "title": "Defensive controls",
+      "content_hash": "blake3:3097388b6a5ba21e25255c229012de567fff9c83c917a6ee9fb211acd8f1d93e"
+    },
+    {
+      "number": 6,
+      "title": "Implementation plan",
+      "content_hash": "blake3:c1e5703e1f3aaa33bd99b95f37b9e9af6ef7b1dc8fcf338444fe147523a5e612"
+    },
+    {
+      "number": 7,
+      "title": "Verification and testing",
+      "content_hash": "blake3:2e174a306095c072163924876015fe94be6d059be23295745a51c5aa0511df85"
+    },
+    {
+      "number": 8,
+      "title": "Detection and monitoring",
+      "content_hash": "blake3:3efeddefb1ed93d00cd41748fb8b5f1d2f6174100e378b080034fb30ec71fa9e"
+    },
+    {
+      "number": 9,
+      "title": "Incident response playbook",
+      "content_hash": "blake3:d0c4da6b86cf9d0d816142bb50fd7424c9d7955cbf8bad761aea2d37d2b39ee1"
+    },
+    {
+      "number": 10,
+      "title": "Implementation checklist",
+      "content_hash": "blake3:d049a3a6f2e9311b50e3304ec4870d8afb8cc290e04343a5b9a6897cf5f50a15"
+    },
+    {
+      "number": 11,
+      "title": "References",
+      "content_hash": "blake3:5db235b0405c699f8af1b4b77494755f53d562ce4f036fda2197fe170271b180"
+    }
+  ],
+  "content_hash": "blake3:58e76717341a8f264c0143c3294d0513afb53c4dac684f4b1b14a9f10b3c83be"
+}

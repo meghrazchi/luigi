@@ -1,0 +1,218 @@
+---
+source: crates/luigi-catalog/tests/catalog_snapshots.rs
+expression: plan
+---
+{
+  "plan_id": "27-physical-security/01-badge-cloning",
+  "title": "Badge cloning",
+  "category": {
+    "category_id": "27-physical-security",
+    "name": "Physical security"
+  },
+  "part": "SpecializedDomains",
+  "severity": "high",
+  "related_plan_ids": [
+    "27-physical-security/06-physical-access-control-system-compromise",
+    "12-social-engineering/10-tailgating-impersonation",
+    "07-embedded-iot-radio/08-nfc-rfid-relay",
+    "27-physical-security/07-lock-and-door-bypass",
+    "15-cryptography-data/01-weak-cipher-crypto"
+  ],
+  "standards": [
+    {
+      "text": "CWE-1263",
+      "references": [
+        {
+          "standard": "cwe",
+          "id": 1263
+        }
+      ]
+    },
+    {
+      "text": "CAPEC-399 Cloning RFID Cards or Chips",
+      "references": [
+        {
+          "standard": "capec",
+          "id": 399
+        }
+      ]
+    },
+    {
+      "text": "CAPEC-397 Cloning Magnetic Strip Cards",
+      "references": [
+        {
+          "standard": "capec",
+          "id": 397
+        }
+      ]
+    },
+    {
+      "text": "NIST SP 800-53 PE-3",
+      "references": []
+    },
+    {
+      "text": "ISO/IEC 27001:2022 A.7.2",
+      "references": []
+    }
+  ],
+  "controls": [
+    {
+      "control_id": "migrate-to-desfire-ev2-ev3-seos-iclass-se",
+      "plan_id": "27-physical-security/01-badge-cloning",
+      "layer": "Credential",
+      "description": "Migrate to DESFire EV2/EV3, Seos, iCLASS SE secured data or PIV/PIV-I",
+      "control_types": [
+        "Prevent"
+      ],
+      "priority": "Priority1"
+    },
+    {
+      "control_id": "site-unique-diversified-keys-never-vendor",
+      "plan_id": "27-physical-security/01-badge-cloning",
+      "layer": "Credential",
+      "description": "Site-unique, diversified keys; never vendor default keys",
+      "control_types": [
+        "Prevent"
+      ],
+      "priority": "Priority1"
+    },
+    {
+      "control_id": "disable-legacy-and-uid-csn-only-reading-modes",
+      "plan_id": "27-physical-security/01-badge-cloning",
+      "layer": "Reader",
+      "description": "Disable legacy and UID/CSN-only reading modes after migration",
+      "control_types": [
+        "Prevent"
+      ],
+      "priority": "Priority1"
+    },
+    {
+      "control_id": "readers-that-support-osdp-secure-channel-to-the",
+      "plan_id": "27-physical-security/01-badge-cloning",
+      "layer": "Reader",
+      "description": "Readers that support OSDP Secure Channel to the controller",
+      "control_types": [
+        "Prevent"
+      ],
+      "priority": "Priority2"
+    },
+    {
+      "control_id": "card-plus-pin-or-biometric-at-high-security",
+      "plan_id": "27-physical-security/01-badge-cloning",
+      "layer": "Door policy",
+      "description": "Card plus PIN or biometric at high-security doors",
+      "control_types": [
+        "Prevent"
+      ],
+      "priority": "Priority1"
+    },
+    {
+      "control_id": "rf-shielding-badge-holders-do-not-display-badges",
+      "plan_id": "27-physical-security/01-badge-cloning",
+      "layer": "User",
+      "description": "RF-shielding badge holders; do not display badges off site",
+      "control_types": [
+        "Prevent"
+      ],
+      "priority": "Priority3"
+    },
+    {
+      "control_id": "immediate-deactivation-of-lost-badges-and",
+      "plan_id": "27-physical-security/01-badge-cloning",
+      "layer": "Lifecycle",
+      "description": "Immediate deactivation of lost badges and leavers via HR feed",
+      "control_types": [
+        "Prevent"
+      ],
+      "priority": "Priority1"
+    },
+    {
+      "control_id": "impossible-travel-anti-passback-and-off-hours",
+      "plan_id": "27-physical-security/01-badge-cloning",
+      "layer": "Monitoring",
+      "description": "Impossible travel, anti-passback and off-hours analytics",
+      "control_types": [
+        "Detect"
+      ],
+      "priority": "Priority2"
+    },
+    {
+      "control_id": "correlate-pacs-events-with-hr-leave-and-vpn",
+      "plan_id": "27-physical-security/01-badge-cloning",
+      "layer": "Monitoring",
+      "description": "Correlate PACS events with HR leave and VPN/remote sign-ins",
+      "control_types": [
+        "Detect"
+      ],
+      "priority": "Priority2"
+    },
+    {
+      "control_id": "lost-badge-and-suspected-clone-playbook-with-re",
+      "plan_id": "27-physical-security/01-badge-cloning",
+      "layer": "Response",
+      "description": "Lost-badge and suspected-clone playbook with re-issue",
+      "control_types": [
+        "Respond"
+      ],
+      "priority": "Priority2"
+    }
+  ],
+  "sections": [
+    {
+      "number": 1,
+      "title": "Summary",
+      "content_hash": "blake3:7b7dd1c6af10628f4d5cab11b988ba0a36c5afd324b34680d84019e7b6dc7cf1"
+    },
+    {
+      "number": 2,
+      "title": "How the attack works",
+      "content_hash": "blake3:68ae245397e327938d6493312b3309aeea60f021697ec4b8ffcd8ddbdf8077e2"
+    },
+    {
+      "number": 3,
+      "title": "Attack and defense diagram",
+      "content_hash": "blake3:3b3eacfaece28ed999f613da8dd64d039e39bd1994de020143c0ca97b35b8fe3"
+    },
+    {
+      "number": 4,
+      "title": "Threat model",
+      "content_hash": "blake3:9b69f8c0afc423b42cb73fbbb63cb0509ade4ec42117b87213130674d62c163f"
+    },
+    {
+      "number": 5,
+      "title": "Defensive controls",
+      "content_hash": "blake3:c2f419770484d7eb52eea264fea0e12c591b95b803f98cddc9fffcea2bfc3489"
+    },
+    {
+      "number": 6,
+      "title": "Implementation plan",
+      "content_hash": "blake3:5f8f7dcbf3d478c93d4dcdb5667b5b11b75ef9c327aebefcf6b7f2d1c87b129f"
+    },
+    {
+      "number": 7,
+      "title": "Verification and testing",
+      "content_hash": "blake3:30ee8dd89c92a689edb15bbe34b7e1df2df6bb94721cfbfcea20a5c394372ba7"
+    },
+    {
+      "number": 8,
+      "title": "Detection and monitoring",
+      "content_hash": "blake3:28d33ef3d28eabf2c1af61a754b0367955d76e9d4933319d4e2a8f5501e2d012"
+    },
+    {
+      "number": 9,
+      "title": "Incident response playbook",
+      "content_hash": "blake3:6934fb442ce8ec803ab7bc073cfb40cdd969120a34067adc0025ad538a546310"
+    },
+    {
+      "number": 10,
+      "title": "Implementation checklist",
+      "content_hash": "blake3:99074b8b4c63a1b0fd1a29f88af32863fe3abe8a0cd8a1e8a954cec1ddc3d1a8"
+    },
+    {
+      "number": 11,
+      "title": "References",
+      "content_hash": "blake3:34f5e41fd27e8102007e9a1f0fe10b95023c828e904849537aabbd06edb53941"
+    }
+  ],
+  "content_hash": "blake3:6f8085141a0a0dd9d3fb1554c689f340393b286071293f400fa154add25cd01d"
+}
