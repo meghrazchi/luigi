@@ -37,6 +37,7 @@ Clippy enforces this with `min_ident_chars`, `many_single_char_names` and `disal
 - **Ports and adapters:** every external dependency (sandbox, DB, clock, randomness, network, AI) sits behind a trait with a fake in `luigi-test-support`.
 - **Dependencies:** each new dependency needs a reason in the PR. `cargo-deny` checks licenses, advisories, duplicates and banned crates.
 - **Public API:** every public item has a doc comment with an example (doc tests count toward coverage).
+- **Module layout:** group modules by subdomain into folders (`src/execution.rs` declares and documents the group, the children live in `src/execution/`). No `mod.rs`, no repeated prefixes (`manifests::loader`, not `manifests::manifest_loader`), no glob re-exports ([ADR-0051](../adr/0051-crate-module-folder-structure.md)).
 
 ### Workspace lints (`Cargo.toml`)
 
@@ -65,6 +66,7 @@ arithmetic_side_effects = "deny"
 as_conversions = "deny"
 large_futures = "deny"
 missing_errors_doc = "deny"
+mod_module_files = "deny"      # `name.rs` + `name/`, never `mod.rs`
 ```
 
 ### `clippy.toml`

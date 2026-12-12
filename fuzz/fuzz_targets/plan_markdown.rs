@@ -3,7 +3,7 @@
 
 use std::sync::OnceLock;
 
-use luigi_core::ids::PlanId;
+use luigi_core::primitives::ids::PlanId;
 
 static PLAN_ID: OnceLock<PlanId> = OnceLock::new();
 
@@ -14,6 +14,6 @@ libfuzzer_sys::fuzz_target!(|input: &[u8]| {
         let plan_id = PLAN_ID.get_or_init(|| {
             PlanId::new("21-ai-ml-llm/01-direct-prompt-injection").expect("fuzz setup: plan id")
         });
-        let _ = luigi_catalog::plan_parser::parse_plan_markdown(plan_id, text);
+        let _ = luigi_catalog::plans::parser::parse_plan_markdown(plan_id, text);
     }
 });

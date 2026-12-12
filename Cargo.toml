@@ -53,6 +53,7 @@ arithmetic_side_effects = "deny"
 as_conversions = "deny"
 large_futures = "deny"
 missing_errors_doc = "deny"
+mod_module_files = "deny"                    # folder modules use `name.rs` + `name/`, never `mod.rs` (ADR-0051)
 
 [profile.release]
 lto = "fat"

@@ -3,11 +3,13 @@
 
 use std::{collections::HashSet, path::Path};
 
-use luigi_catalog::{catalog_loader::load_catalog_from_directory, plan_catalog::PlanCatalog};
+use luigi_catalog::plans::{catalog::PlanCatalog, loader::load_catalog_from_directory};
 use luigi_core::{
-    ids::{CategoryId, PlanId},
-    plan::{ControlPriority, ControlTypes},
-    standards::OwaspLlmCategory,
+    plans::{
+        plan::{ControlPriority, ControlTypes},
+        standards::OwaspLlmCategory,
+    },
+    primitives::ids::{CategoryId, PlanId},
 };
 
 fn catalog() -> PlanCatalog {

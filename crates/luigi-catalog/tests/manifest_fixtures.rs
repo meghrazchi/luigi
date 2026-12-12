@@ -4,17 +4,19 @@
 use std::path::{Path, PathBuf};
 
 use luigi_catalog::{
-    catalog_loader::load_catalog_from_directory,
-    manifest_loader::{ManifestLoadError, ManifestParseError, load_scenario_manifest},
-    manifest_validation::{ManifestRule, ReviewStatus, validate_scenario_manifest},
-    plan_catalog::PlanCatalog,
+    manifests::{
+        loader::{ManifestLoadError, ManifestParseError, load_scenario_manifest},
+        validation::{ManifestRule, ReviewStatus, validate_scenario_manifest},
+    },
+    plans::{catalog::PlanCatalog, loader::load_catalog_from_directory},
 };
 use luigi_core::{
-    actions::LiveImpact,
-    attempt_matrix::{AttemptMatrixSpec, count_attempts},
-    execution_mode::ExecutionMode,
-    ids::{PlanId, TargetId},
-    safety::SafetyPolicy,
+    execution::{
+        attempt_matrix::{AttemptMatrixSpec, count_attempts},
+        mode::ExecutionMode,
+    },
+    primitives::ids::{PlanId, TargetId},
+    scenarios::{actions::LiveImpact, safety::SafetyPolicy},
 };
 
 fn fixtures_root() -> PathBuf {
