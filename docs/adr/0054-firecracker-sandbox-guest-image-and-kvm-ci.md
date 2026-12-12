@@ -239,6 +239,8 @@ Other:
 
 Newest first. Add a line for every in-place change made before the decision is implemented.
 
+- 2026-12-12: The pinned kernel mounts devtmpfs on `/dev` before init runs, so init's own mount is busy.
+  Init now remounts that `/dev` with `nosuid,noexec` instead, and prints why it powers off on the console.
 - 2026-12-12: Added the `sudo` doctor check (sudo-rs or classic sudo older than 1.9.10 fails), so hosts learn
   about the sudo-rs limit before `visudo` rejects the rule.
 - 2026-12-12: First KVM run: `ubuntu-latest` is Ubuntu 26.04 with sudo-rs, which cannot load the regex

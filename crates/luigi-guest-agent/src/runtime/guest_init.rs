@@ -48,6 +48,10 @@ pub struct MountSpec {
     pub options: &'static [MountOption],
     /// Filesystem specific data, empty for none.
     pub data: &'static str,
+    /// The kernel may have mounted this filesystem already (devtmpfs with
+    /// `CONFIG_DEVTMPFS_MOUNT`). When the mount reports busy, the existing mount is remounted with
+    /// the same options instead, so it still gets them.
+    pub remount_when_busy: bool,
 }
 
 /// The filesystems mounted at boot, in order.
@@ -66,6 +70,7 @@ pub const GUEST_MOUNTS: [MountSpec; 5] = [
         fstype: "proc",
         options: &[MountOption::NoSuid, MountOption::NoDev, MountOption::NoExec],
         data: "",
+        remount_when_busy: false,
     },
     MountSpec {
         source: "sysfs",
@@ -73,6 +78,7 @@ pub const GUEST_MOUNTS: [MountSpec; 5] = [
         fstype: "sysfs",
         options: &[MountOption::NoSuid, MountOption::NoDev, MountOption::NoExec],
         data: "",
+        remount_when_busy: false,
     },
     MountSpec {
         source: "devtmpfs",
@@ -80,6 +86,7 @@ pub const GUEST_MOUNTS: [MountSpec; 5] = [
         fstype: "devtmpfs",
         options: &[MountOption::NoSuid, MountOption::NoExec],
         data: "",
+        remount_when_busy: true,
     },
     MountSpec {
         source: "tmpfs",
@@ -87,6 +94,7 @@ pub const GUEST_MOUNTS: [MountSpec; 5] = [
         fstype: "tmpfs",
         options: &[MountOption::NoSuid, MountOption::NoDev, MountOption::NoExec],
         data: "size=16m,mode=1777",
+        remount_when_busy: false,
     },
     MountSpec {
         source: "tmpfs",
@@ -94,6 +102,7 @@ pub const GUEST_MOUNTS: [MountSpec; 5] = [
         fstype: "tmpfs",
         options: &[MountOption::NoSuid, MountOption::NoDev, MountOption::NoExec],
         data: "size=4m,mode=755",
+        remount_when_busy: false,
     },
 ];
 
@@ -187,6 +196,17 @@ pub trait InitOps {
         uid: u32,
         gid: u32,
     ) -> io::Result<Box<dyn AgentChild>>;
+
+    /// Applies the options of `spec` to the filesystem already mounted at its target.
+    ///
+    /// The default refuses; platforms that can remount override it.
+    ///
+    /// # Errors
+    ///
+    /// Returns the I/O error when the remount fails.
+    fn remount(&self, _spec: &MountSpec) -> io::Result<()> {
+        Err(io::Error::from(io::ErrorKind::Unsupported))
+    }
 
     /// Powers the guest off (the VMM exits).
     ///
@@ -336,7 +356,14 @@ pub fn run_init(ops: &dyn InitOps, port: u32, output: &mut dyn io::Write) -> Ini
 
 fn start_and_wait(ops: &dyn InitOps, port: u32) -> InitOutcome {
     for spec in &GUEST_MOUNTS {
-        if let Err(error) = ops.mount(spec) {
+        let mounted = ops.mount(spec).or_else(|error| {
+            if spec.remount_when_busy && error.kind() == io::ErrorKind::ResourceBusy {
+                ops.remount(spec)
+            } else {
+                Err(error)
+            }
+        });
+        if let Err(error) = mounted {
             return InitOutcome::MountFailed {
                 target: spec.target,
                 cause: InitErrorCause::from(&error),
@@ -375,6 +402,8 @@ mod tests {
     struct FakeOps {
         log: Log,
         fail_mount_at: Option<&'static str>,
+        busy_mount_at: Option<&'static str>,
+        remount_fails: bool,
         spawn_fails: bool,
         wait_result: fn() -> io::Result<Option<i32>>,
         power_off_fails: bool,
@@ -385,6 +414,8 @@ mod tests {
             Self {
                 log: Rc::clone(log),
                 fail_mount_at: None,
+                busy_mount_at: None,
+                remount_fails: false,
                 spawn_fails: false,
                 wait_result: || Ok(Some(0)),
                 power_off_fails: false,
@@ -396,6 +427,19 @@ mod tests {
         fn mount(&self, spec: &MountSpec) -> io::Result<()> {
             self.log.borrow_mut().push(format!("mount {}", spec.target));
             if self.fail_mount_at == Some(spec.target) {
+                return Err(io::Error::from(io::ErrorKind::PermissionDenied));
+            }
+            if self.busy_mount_at == Some(spec.target) {
+                return Err(io::Error::from(io::ErrorKind::ResourceBusy));
+            }
+            Ok(())
+        }
+
+        fn remount(&self, spec: &MountSpec) -> io::Result<()> {
+            self.log
+                .borrow_mut()
+                .push(format!("remount {}", spec.target));
+            if self.remount_fails {
                 return Err(io::Error::from(io::ErrorKind::PermissionDenied));
             }
             Ok(())
@@ -478,6 +522,98 @@ mod tests {
         );
         assert_eq!(log.borrow().last().map(String::as_str), Some("power_off"));
         assert!(!log.borrow().iter().any(|line| line.starts_with("spawn")));
+    }
+
+    #[test]
+    fn run_init_when_the_kernel_already_mounted_dev_remounts_it_and_serves() {
+        let log = new_log();
+        let mut ops = FakeOps::new(&log);
+        ops.busy_mount_at = Some("/dev");
+
+        let outcome = run_init(&ops, 10_052, &mut Vec::new());
+
+        assert_eq!(outcome, InitOutcome::AgentExited { code: Some(0) });
+        let lines = log.borrow();
+        let mount_dev = lines.iter().position(|line| line == "mount /dev").unwrap();
+        assert_eq!(lines[mount_dev + 1], "remount /dev");
+        assert!(lines.iter().any(|line| line.starts_with("spawn")));
+    }
+
+    #[test]
+    fn run_init_when_the_remount_of_a_busy_dev_fails_reports_the_remount_error() {
+        let log = new_log();
+        let mut ops = FakeOps::new(&log);
+        ops.busy_mount_at = Some("/dev");
+        ops.remount_fails = true;
+
+        let outcome = run_init(&ops, 10_052, &mut Vec::new());
+
+        assert_eq!(
+            outcome,
+            InitOutcome::MountFailed {
+                target: "/dev",
+                cause: InitErrorCause {
+                    kind: io::ErrorKind::PermissionDenied,
+                    os_code: None
+                }
+            }
+        );
+    }
+
+    #[test]
+    fn run_init_when_a_mount_without_remount_is_busy_fails_without_remounting() {
+        let log = new_log();
+        let mut ops = FakeOps::new(&log);
+        ops.busy_mount_at = Some("/proc");
+
+        let outcome = run_init(&ops, 10_052, &mut Vec::new());
+
+        assert!(matches!(
+            outcome,
+            InitOutcome::MountFailed {
+                target: "/proc",
+                ..
+            }
+        ));
+        assert!(!log.borrow().iter().any(|line| line.starts_with("remount")));
+    }
+
+    #[test]
+    fn remount_by_default_is_unsupported() {
+        struct Plain;
+        impl InitOps for Plain {
+            fn mount(&self, _spec: &MountSpec) -> io::Result<()> {
+                Ok(())
+            }
+            fn spawn_agent(
+                &self,
+                _program: &str,
+                _arguments: &[String],
+                _uid: u32,
+                _gid: u32,
+            ) -> io::Result<Box<dyn AgentChild>> {
+                Err(io::Error::from(io::ErrorKind::Unsupported))
+            }
+            fn power_off(&self) -> io::Result<()> {
+                Ok(())
+            }
+        }
+        let plain = Plain;
+        let error = plain.remount(&GUEST_MOUNTS[2]).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::Unsupported);
+        assert!(plain.mount(&GUEST_MOUNTS[0]).is_ok());
+        assert!(plain.spawn_agent("", &[], 0, 0).is_err());
+        assert!(plain.power_off().is_ok());
+    }
+
+    #[test]
+    fn guest_mounts_only_dev_may_be_remounted_when_busy() {
+        let remountable: Vec<&str> = GUEST_MOUNTS
+            .iter()
+            .filter(|spec| spec.remount_when_busy)
+            .map(|spec| spec.target)
+            .collect();
+        assert_eq!(remountable, ["/dev"]);
     }
 
     #[test]

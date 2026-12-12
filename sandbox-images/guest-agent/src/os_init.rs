@@ -9,7 +9,7 @@ use std::{
 
 use luigi_guest_agent::runtime::guest_init::{AgentChild, InitOps, MountOption, MountSpec};
 use rustix::{
-    mount::{MountFlags, mount},
+    mount::{MountFlags, mount, mount_remount},
     system::{RebootCommand, reboot},
 };
 
@@ -53,6 +53,11 @@ impl InitOps for LinuxInitOps {
             mount_data.as_deref(),
         )
         .map_err(io::Error::from)
+    }
+
+    fn remount(&self, spec: &MountSpec) -> io::Result<()> {
+        // The kernel mounted devtmpfs on /dev before init ran; apply the same tightening options.
+        mount_remount(spec.target, flags_for(spec.options), "").map_err(io::Error::from)
     }
 
     fn spawn_agent(
