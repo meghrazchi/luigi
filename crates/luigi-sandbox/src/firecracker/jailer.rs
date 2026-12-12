@@ -611,7 +611,7 @@ mod tests {
         for flag in flags {
             assert!(rule.contains(&flag), "rule is missing {flag}");
         }
-        assert!(rule.contains(r"/run/firecracker\.socket"));
+        assert!(rule.contains("/run/firecracker[.]socket"));
         assert!(rule.contains("[0-9A-Z]{26}"));
     }
 
