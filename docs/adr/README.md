@@ -59,5 +59,5 @@ Every decision for the Luigi engine is recorded here, including the project owne
 | [ADR-0046](0046-ai-targets-in-the-sandbox.md) | AI targets in the sandbox: mock LLM, local models and fixture apps | Accepted | Engineering |
 | [ADR-0047](0047-parallel-execution.md) | Parallel execution of all tests | Accepted | Owner |
 | [ADR-0048](0048-real-llm-app-targets.md) | Testing real LLM apps in the MVP | Accepted | Owner |
-| [ADR-0049](0049-phase-0-tooling-conventions.md) | Phase 0 tooling conventions | Proposed | Engineering |
-| [ADR-0050](0050-phase-1-dependency-and-data-format-choices.md) | Phase 1 dependency and data-format choices | Proposed | Engineering |
+| [ADR-0049](0049-phase-0-tooling-conventions.md) | Phase 0 tooling conventions | Accepted | Engineering |
+| [ADR-0050](0050-phase-1-dependency-and-data-format-choices.md) | Phase 1 dependency and data-format choices | Accepted | Engineering |

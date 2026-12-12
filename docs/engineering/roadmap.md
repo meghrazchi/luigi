@@ -61,7 +61,7 @@ gantt
 - [x] `cliff.toml`, PR template with the definition-of-done checklist, DCO check (see [CONTRIBUTING.md](../../CONTRIBUTING.md)).
 - [ ] `CODEOWNERS` with at least two safety owners. A file with commented-out placeholders exists; this stays open until the real GitHub handles are known ([ADR-0037](../adr/0037-code-ownership-and-contributions.md)).
 - [x] `LICENSE` (MIT), `TERMS.md` (draft), `SECURITY.md`.
-- [x] ADRs 0001–0048 accepted by the owner (2026-12-11). [ADR-0049](../adr/0049-phase-0-tooling-conventions.md) (Phase 0 tooling) is proposed and awaits approval.
+- [x] ADRs 0001–0048 accepted by the owner (2026-12-11). [ADR-0049](../adr/0049-phase-0-tooling-conventions.md) (Phase 0 tooling) accepted on 2026-12-12.
 
 **Exit:** a no-op commit passes all hooks and CI; `let x = 1;` is rejected by clippy.
 
@@ -78,7 +78,7 @@ gantt
 
 **Exit:** the full catalog parses in < 50 ms with zero errors; matrix expansion is property-tested (count, uniqueness, deterministic for a given seed); 10 min of fuzzing finds no crash.
 
-> **Note (2026-12-12):** exit criteria met and released in `v0.2.0`: the 458 plans parse in under the 50 ms budget with zero errors, matrix property tests pass, both fuzz targets ran 10 minutes without a crash (3.4M runs on plans, 7.6M on manifests), CI is green and `cargo coverage` holds 100%. [ADR-0050](../adr/0050-phase-1-dependency-and-data-format-choices.md) still awaits owner acceptance.
+> **Note (2026-12-12):** exit criteria met and released in `v0.2.0`: the 458 plans parse in under the 50 ms budget with zero errors, matrix property tests pass, both fuzz targets ran 10 minutes without a crash (3.4M runs on plans, 7.6M on manifests), CI is green and `cargo coverage` holds 100%. [ADR-0050](../adr/0050-phase-1-dependency-and-data-format-choices.md) was accepted by the owner on 2026-12-12.
 
 ## Phase 2: Sandbox and AI targets (L) · `v0.3.0`
 
@@ -250,8 +250,8 @@ Starts only after Windows licensing for guest images is in place ([ADR-0028](../
 
 | Phase | Version | Status |
 | --- | --- | --- |
-| P0 Foundation | 0.1.0 | Done, released in 0.2.0 (open: branch protection, CODEOWNERS handles, ADR-0049 acceptance) |
-| P1 Core, catalog, AI probe model | 0.2.0 | Done, released 2026-12-12 (ADR-0050 awaits acceptance) |
+| P0 Foundation | 0.1.0 | Done, released in 0.2.0 (open: branch protection, CODEOWNERS handles) |
+| P1 Core, catalog, AI probe model | 0.2.0 | Done, released 2026-12-12 |
 | P2 Sandbox + AI targets | 0.3.0 | Not started |
 | P3 Parallel engine, DB logging, rule judge | 0.4.0 | Not started |
 | P4 Stats engine + CLI | 0.5.0 | Not started |

@@ -2,9 +2,9 @@
 
 [← ADR index](README.md)
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-11
-- **Decider:** Engineering proposal: needs owner approval
+- **Decider:** Engineering proposal, accepted by the owner (2026-12-12)
 
 ## Context
 
@@ -54,4 +54,5 @@ so some linters need tuning. This ADR records those choices.
 
 ## History
 
+- 2026-12-12: Accepted by the owner.
 - 2026-12-11: Created.
