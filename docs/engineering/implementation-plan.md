@@ -108,7 +108,9 @@ luigi/
 ├── crates/
 │   ├── luigi-core/                domain types, policies, orchestrator logic (no I/O, no async runtime)
 │   ├── luigi-catalog/             markdown plan parser + scenario manifest loader/validator
-│   ├── luigi-sandbox/             ExecutionTargetPort + Firecracker, gVisor and live adapters + in-memory fake
+│   ├── luigi-sandbox/             real adapters (Firecracker, gVisor, live; Phase 2b) + host preflight checks for `luigi doctor`
+│   ├── luigi-ai-targets/          mock LLM, fixture apps with defense switches, target lifecycle (loopback only)
+│   ├── luigi-guest-agent/         guest-agent protocol and allowlisted dispatch (musl binary in Phase 2b)
 │   ├── luigi-judge/               JudgePort + rule judge; ai-judge behind a cargo feature (later)
 │   ├── luigi-store/               RepositoryPort + PostgreSQL adapter (sqlx) + migrations + event log; everything logged per attempt
 │   ├── luigi-telemetry/           tracing, OpenTelemetry, Prometheus exporter, audit log
@@ -118,7 +120,7 @@ luigi/
 │   ├── luigi-integrations/        SIEM, notifications, Jira, report exports (each behind a port)
 │   ├── luigi-worker/              sandbox worker binary for KVM hosts (mTLS to the server)
 │   ├── luigi-cli/                 `luigi` binary (clap)
-│   └── luigi-test-support/        fixtures, builders, fake adapters (dev-dependency only)
+│   └── luigi-test-support/        fixtures, builders, fakes and contract suites, including the ExecutionTargetPort fake (dev-dependency only)
 ├── ui/                            web UI (TypeScript, React, Vite)
 ├── scenarios/                     <NN-category>/<NN-plan>/<scenario>.toml + sandbox images refs
 ├── sandbox-images/                reproducible guest image definitions (Linux targets and stand-ins)
@@ -131,7 +133,7 @@ luigi/
 
 Inside a crate, modules are grouped by subdomain into folders (`src/execution.rs` + `src/execution/`, never `mod.rs`); see
 [ADR-0051](../adr/0051-crate-module-folder-structure.md). For example, `luigi-core` has `primitives`, `plans`, `scenarios`,
-`execution` and `results`.
+`execution`, `results` and `ports`.
 
 Dependencies only point inwards: `cli/mcp/api → core ← adapters`. CI enforces this with `cargo-deny` bans
 and a workspace dependency check.

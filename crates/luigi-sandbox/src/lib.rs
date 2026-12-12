@@ -1,5 +1,7 @@
-//! `ExecutionTargetPort` with Firecracker, gVisor and live adapters plus an in-memory fake.
+//! Sandbox adapters (Firecracker, gVisor and live in Phase 2b) and host preflight checks.
 #![forbid(unsafe_code)]
+
+pub mod preflight;
 
 /// Returns the Cargo package name of this crate.
 ///

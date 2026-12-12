@@ -62,3 +62,4 @@ Every decision for the Luigi engine is recorded here, including the project owne
 | [ADR-0049](0049-phase-0-tooling-conventions.md) | Phase 0 tooling conventions | Accepted | Engineering |
 | [ADR-0050](0050-phase-1-dependency-and-data-format-choices.md) | Phase 1 dependency and data-format choices | Accepted | Engineering |
 | [ADR-0051](0051-crate-module-folder-structure.md) | Crate module folder structure | Accepted | Owner |
+| [ADR-0052](0052-phase-2-split-and-ai-target-crate.md) | Phase 2 split and AI target crate | Proposed | Engineering |

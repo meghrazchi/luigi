@@ -25,8 +25,9 @@ gantt
   section Track A: MVP (AI security)
   P0 Foundation                       :p0, 0, 2
   P1 Core, catalog, AI probe model    :p1, after p0, 3
-  P2 Sandbox + AI targets             :p2, after p1, 5
-  P3 Parallel engine, DB logging, judge :p3, after p2, 5
+  P2a Port, mock LLM, fixtures        :p2a, after p1, 2
+  P2b Firecracker sandbox             :p2b, after p2a, 3
+  P3 Parallel engine, DB logging, judge :p3, after p2b, 5
   P4 Stats engine + CLI               :p4, after p3, 3
   P4b Real LLM app testing (live)     :p4b, after p4, 3
   P5 MCP server                       :p5, after p4b, 2
@@ -80,18 +81,34 @@ gantt
 
 > **Note (2026-12-12):** exit criteria met and released in `v0.2.0`: the 458 plans parse in under the 50 ms budget with zero errors, matrix property tests pass, both fuzz targets ran 10 minutes without a crash (3.4M runs on plans, 7.6M on manifests), CI is green and `cargo coverage` holds 100%. [ADR-0050](../adr/0050-phase-1-dependency-and-data-format-choices.md) was accepted by the owner on 2026-12-12.
 
-## Phase 2: Sandbox and AI targets (L) · `v0.3.0`
+## Phase 2a: Execution port, mock LLM and fixture apps (M) · `v0.3.0`
 
-- [ ] `ExecutionTargetPort` (with `os_family`) + in-memory fake; Firecracker adapter via jailer; gVisor fallback; Lima path on macOS.
-- [ ] Guest agent (static musl Rust binary): allowlisted actions, streaming evidence over vsock.
-- [ ] Network isolation, egress-deny pre-check, escape canaries as a required CI suite; `luigi doctor`.
-- [ ] **Mock LLM** (deterministic, OpenAI-compatible) for engine tests and CI ([ADR-0046](../adr/0046-ai-targets-in-the-sandbox.md)).
-- [ ] **Local model image:** `llama.cpp` server, small permissively licensed model pinned by hash, read-only weights, CPU only.
-- [ ] **Fixture apps with defense switches:** chatbot + canary secret, RAG app, tool agent with recording fake tools, MCP tool server, memory agent, multi-tenant chat, output-rendering app, rate- and token-limited endpoint.
-- [ ] Target lifecycle: shared stateless model server per run; fixture state reset per attempt from a snapshot.
+The split and the design are in [ADR-0052](../adr/0052-phase-2-split-and-ai-target-crate.md). This part needs no KVM and runs on any host.
+
+- [x] `ExecutionTargetPort` with `os_family` and the typestate lifecycle in `luigi-core::ports`.
+- [x] In-memory fake and contract suite in `luigi-test-support`.
+- [x] Deterministic mock LLM (OpenAI-compatible, rule-scripted, vulnerable by default) ([ADR-0046](../adr/0046-ai-targets-in-the-sandbox.md)).
+- [x] The 8 fixture apps with defense switches, each with a defense-on/defense-off test: chatbot + canary secret, RAG app, tool agent with recording fake tools, MCP tool server, memory agent, multi-tenant chat, output-rendering app, rate- and token-limited endpoint.
+- [x] Shared model server per run and per-attempt fixture reset from a snapshot.
+- [x] Guest-agent protocol and allowlisted dispatch over an in-memory transport (`luigi-guest-agent`).
+- [x] `luigi doctor` (KVM, non-root, egress-deny pre-check seam). On macOS it exits non-zero because there is no KVM.
+
+**Exit:** every fixture app shows the defense-on/defense-off difference against the mock LLM in an automated test; tests run in parallel; 100% coverage; no Luigi process runs as root.
+
+## Phase 2b: Firecracker sandbox (L, needs a Linux KVM host) · `v0.3.x`
+
+- [ ] Firecracker adapter via jailer, passing the `ExecutionTargetPort` contract suite.
+- [ ] gVisor fallback.
+- [ ] Lima path on macOS.
+- [ ] vsock transport and static musl guest-agent binary.
+- [ ] Network isolation and the real network-namespace egress-deny check in `luigi doctor`.
+- [ ] Escape canaries as a required CI suite on a Linux KVM runner.
+- [ ] Local model image: `llama.cpp` server, small permissively licensed model pinned by hash, read-only weights, CPU only.
 - [ ] Reproducible images in `sandbox-images/` with pinned hashes.
+- [ ] Fixture apps and the mock LLM running inside guests.
+- [ ] Snapshot boot < 300 ms p95.
 
-**Exit:** canaries pass on both adapters; snapshot boot < 300 ms p95; every fixture app shows the defense-on/defense-off difference against the mock LLM in an automated test; no Luigi process runs as root.
+**Exit:** canaries pass on both adapters; snapshot boot < 300 ms p95; the fixture apps and the mock LLM pass their defense-on/defense-off tests inside guests.
 
 ## Phase 3: Parallel engine, database logging and rule judge (L) · `v0.4.0`
 
@@ -252,7 +269,8 @@ Starts only after Windows licensing for guest images is in place ([ADR-0028](../
 | --- | --- | --- |
 | P0 Foundation | 0.1.0 | Done, released in 0.2.0 (open: branch protection, CODEOWNERS handles) |
 | P1 Core, catalog, AI probe model | 0.2.0 | Done, released 2026-12-12 |
-| P2 Sandbox + AI targets | 0.3.0 | Not started |
+| P2a Execution port, mock LLM, fixtures | 0.3.0 | Done, not released |
+| P2b Firecracker sandbox | 0.3.x | Not started (needs a Linux KVM host) |
 | P3 Parallel engine, DB logging, rule judge | 0.4.0 | Not started |
 | P4 Stats engine + CLI | 0.5.0 | Not started |
 | P4b Real LLM app testing (live) | 0.5.x | Not started |
