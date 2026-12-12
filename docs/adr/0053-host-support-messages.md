@@ -51,4 +51,5 @@ system or CPU, missing or blocked KVM, containers, root, low disk and few cores.
 
 Newest first. Add a line for every in-place change made before the decision is implemented.
 
+- 2026-12-12: Amended by ADR-0054 (m): it adds the firecracker, jailer and guest-image checks between cpu-cores and egress-deny.
 - 2026-12-12: Created and implemented.

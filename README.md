@@ -329,7 +329,8 @@ system sits behind a trait with a test fake, which is how the code base keeps 10
 | --- | --- |
 | `luigi-core` | Domain model, safety policy, attempt matrix, outcomes |
 | `luigi-catalog` | Parses the 458 plans and the scenario manifests |
-| `luigi-sandbox` | Execution targets: Firecracker, gVisor, live adapter |
+| `luigi-sandbox` | Execution targets: Firecracker adapter and host checks (gVisor and live adapter later) |
+| `luigi-guest-agent` | Guest agent protocol, isolation probes and vsock transports |
 | `luigi-judge` | Rule judge, with an AI judge behind a feature flag |
 | `luigi-store` | PostgreSQL repositories, migrations, event log |
 | `luigi-telemetry` | Logs, traces, metrics, audit |
@@ -337,7 +338,7 @@ system sits behind a trait with a test fake, which is how the code base keeps 10
 | `luigi-auth` / `luigi-integrations` / `luigi-worker` | SSO and roles, SIEM and ticketing, sandbox workers |
 | `luigi-test-support` | Fixtures, builders and fakes for tests |
 
-More: [implementation plan](docs/engineering/implementation-plan.md) · [engineering standards](docs/engineering/engineering-standards.md) · [49 architecture decision records](docs/adr/README.md).
+More: [implementation plan](docs/engineering/implementation-plan.md) · [engineering standards](docs/engineering/engineering-standards.md) · [54 architecture decision records](docs/adr/README.md).
 
 ## Roadmap
 

@@ -1,0 +1,36 @@
+# luigi-jailer.sudoers.template
+#
+# Purpose: lets the unprivileged Luigi user start the Firecracker jailer, and nothing else, as root
+# (ADR-0054 (b)). No Luigi process runs as root; the jailer needs root only to set up its chroot,
+# device nodes and cgroups, then drops to @UID@:@GID@ before it executes Firecracker.
+#
+# Needs sudo 1.9.10 or newer: the arguments below are regular expressions (^...$) that must match
+# the whole argument string. They mirror the vector built by
+# luigi_sandbox::firecracker::jailer::jailer_command; a unit test checks that every fixed flag
+# appears in the jailer rule.
+#
+# Render it by replacing these placeholders. @FIRECRACKER_BIN@ and @SANDBOX_ROOT@ sit inside
+# regular expressions, so a path must not contain regex metacharacters and each "." in it must be
+# written as "\." by the renderer:
+#   @LUIGI_USER@        the account that runs Luigi (never root)
+#   @UID@ and @GID@     the numeric ids of that account (never 0)
+#   @SANDBOX_ROOT@      LUIGI_SANDBOX_ROOT, for example /srv/luigi
+#   @JAILER_BIN@        absolute path of the pinned jailer binary
+#   @FIRECRACKER_BIN@   absolute path of the pinned Firecracker binary
+#   @PARENT_CGROUP@     LUIGI_JAILER_CGROUP_PARENT, for example luigi
+#
+# Install the rendered file as /etc/sudoers.d/luigi-jailer with mode 0440 (owner root) and check
+# it first with: visudo -cf <rendered file>
+
+Defaults!@JAILER_BIN@ env_reset, !use_pty
+Defaults!/usr/bin/rm env_reset, !use_pty
+Defaults!/usr/bin/rmdir env_reset, !use_pty
+
+# 1. Start one jailed Firecracker. The id is a ULID; the cgroup values are numeric limits.
+@LUIGI_USER@ ALL=(root) NOPASSWD: @JAILER_BIN@ ^--id [0-9A-Z]{26} --exec-file @FIRECRACKER_BIN@ --uid @UID@ --gid @GID@ --chroot-base-dir @SANDBOX_ROOT@/jail --cgroup-version 2 --parent-cgroup @PARENT_CGROUP@ --cgroup memory\.max=[0-9]+ --cgroup memory\.swap\.max=0 --cgroup cpu\.max=[0-9]+ 100000 --cgroup pids\.max=[0-9]+ --new-pid-ns -- --api-sock /run/firecracker\.socket$
+
+# 2. Delete one jail directory.
+@LUIGI_USER@ ALL=(root) NOPASSWD: /usr/bin/rm ^-rf -- @SANDBOX_ROOT@/jail/firecracker/[0-9A-Z]{26}$
+
+# 3. Remove the cgroup directory of one jail.
+@LUIGI_USER@ ALL=(root) NOPASSWD: /usr/bin/rmdir ^/sys/fs/cgroup/@PARENT_CGROUP@/[0-9A-Z]{26}$

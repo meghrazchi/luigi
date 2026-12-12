@@ -43,6 +43,7 @@ iif = "iif"   # Linux network interface name field
 oif = "oif"   # Linux output interface name field
 fo = "fo"     # short identifier in an example
 # Product, tool and technical names.
+mke = "mke"                     # mke2fs and MKE2FS_CONFIG (ext4 image tooling)
 exportfs = "exportfs"           # NFS command
 snet = "snet"                   # network name
 thumbnailers = "thumbnailers"   # Linux thumbnail generator services

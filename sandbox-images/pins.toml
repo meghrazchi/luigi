@@ -1,0 +1,37 @@
+# Pinned downloads and fixed build inputs for the Luigi guest image (ADR-0054 (j)).
+# This file is the single source of truth. Every download is verified by SHA-256 before use.
+# A hash of 64 zeros is a placeholder and the build script refuses it.
+# The values below were taken from the Firecracker release checksums and by hashing the kernels
+# once while streaming them (no file kept). The image task re-checks them in CI.
+
+schema_version = 1
+# Fixed time stamp for reproducible builds (2026-01-01T00:00:00Z).
+source_date_epoch = 1767225600
+
+[firecracker]
+version = "1.18.0"
+
+[firecracker.x86_64]
+url = "https://github.com/firecracker-microvm/firecracker/releases/download/v1.18.0/firecracker-v1.18.0-x86_64.tgz"
+sha256 = "1ac8eec866dd5eea14efecf6323e22b23eea24054545338a5b34bc5bca6623cd"
+
+[firecracker.aarch64]
+url = "https://github.com/firecracker-microvm/firecracker/releases/download/v1.18.0/firecracker-v1.18.0-aarch64.tgz"
+sha256 = "2a6130ff0338901ff9d7fbd73ce046c6b1c6123889dc84a34d678aa53bd0c0c2"
+
+[kernel]
+version = "6.1.188"
+
+[kernel.x86_64]
+url = "https://s3.amazonaws.com/spec.ccfc.min/firecracker-ci/20261209-90f750c9a2cf-0/x86_64/vmlinux-6.1.188"
+sha256 = "0ed783f139dd83c27807d35bf5c3817f96cbd9724c2aa3feee998975fb8a9910"
+
+[kernel.aarch64]
+url = "https://s3.amazonaws.com/spec.ccfc.min/firecracker-ci/20261209-90f750c9a2cf-0/aarch64/vmlinux-6.1.188"
+sha256 = "7fa52add6211f8579c9c4cee8d9da9b1ac328ab678d2487ef912919663941adf"
+
+[guest_image]
+name = "luigi-guest-agent"
+rootfs_size_mib = 32
+filesystem_uuid = "5c1f0b52-3f4e-4a57-9d7a-0a6c2b1e8d10"
+hash_seed = "b7d3a9e4-61c2-4f08-8a35-2e9c4d7f1a63"

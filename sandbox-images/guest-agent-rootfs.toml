@@ -1,0 +1,63 @@
+# Root file system recipe for the guest image (ADR-0054 (d), (j)).
+# The image holds only the static agent as PID 1, empty mount points and two minimal account files.
+# There is no shell, no other binary and no network configuration. build-guest-image.py stages
+# exactly these entries, sets fixed modes and times, and refuses anything that is not listed here.
+
+schema_version = 1
+
+# Mount points and working directories. The root file system is mounted read-only, so the agent
+# can only mount proc, sys, dev, tmp and run onto directories that already exist.
+[[directory]]
+path = "/sbin"
+mode = 0o755
+
+[[directory]]
+path = "/proc"
+mode = 0o755
+
+[[directory]]
+path = "/sys"
+mode = 0o755
+
+[[directory]]
+path = "/dev"
+mode = 0o755
+
+[[directory]]
+path = "/tmp"
+mode = 0o1777
+
+[[directory]]
+path = "/run"
+mode = 0o755
+
+[[directory]]
+path = "/etc"
+mode = 0o755
+
+[[directory]]
+path = "/snapshot"
+mode = 0o755
+
+# The login shell field names a path that does not exist in the image on purpose.
+[[file]]
+path = "/etc/passwd"
+mode = 0o444
+content = """
+root:x:0:0:root:/:/sbin/nologin
+nobody:x:65534:65534:nobody:/:/sbin/nologin
+"""
+
+[[file]]
+path = "/etc/group"
+mode = 0o444
+content = """
+root:x:0:
+nogroup:x:65534:
+"""
+
+# The only executable in the image. It is taken from the built (or given) agent binary.
+[[file]]
+path = "/sbin/luigi-guest-agent"
+mode = 0o555
+source = "agent"

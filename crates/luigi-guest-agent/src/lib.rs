@@ -2,7 +2,9 @@
 #![forbid(unsafe_code)]
 
 pub mod dispatch;
+pub mod probes;
 pub mod protocol;
+pub mod runtime;
 pub mod session;
 pub mod transport;
 

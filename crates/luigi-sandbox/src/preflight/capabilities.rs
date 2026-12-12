@@ -78,7 +78,15 @@ fn sandbox_runs(support: PlatformSupport, checks: &[PreflightCheck]) -> Capabili
     }
     first_failure(
         checks,
-        &[CheckId::NonRoot, CheckId::DiskSpace, CheckId::Kvm],
+        &[
+            CheckId::NonRoot,
+            CheckId::DiskSpace,
+            CheckId::Kvm,
+            CheckId::Firecracker,
+            CheckId::Jailer,
+            CheckId::GuestImage,
+            CheckId::EgressDeny,
+        ],
     )
     .map_or_else(
         || Capability {
@@ -114,6 +122,24 @@ mod tests {
         assert_eq!(capabilities[0].state, CapabilityState::Ready);
         assert_eq!(capabilities[1].state, CapabilityState::NeedsFix);
         assert_eq!(capabilities[1].reason.as_deref(), Some("kvm: broken"));
+    }
+
+    #[test]
+    fn derive_capabilities_when_a_sandbox_check_fails_sandbox_needs_fix_demo_ready() {
+        for id in [
+            CheckId::Firecracker,
+            CheckId::Jailer,
+            CheckId::GuestImage,
+            CheckId::EgressDeny,
+        ] {
+            let capabilities = derive_capabilities(PlatformSupport::Full, &[failed(id)]);
+            assert_eq!(capabilities[0].state, CapabilityState::Ready);
+            assert_eq!(capabilities[1].state, CapabilityState::NeedsFix);
+            assert_eq!(
+                capabilities[1].reason,
+                Some(format!("{}: broken", id.slug()))
+            );
+        }
     }
 
     #[test]

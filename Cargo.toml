@@ -1,7 +1,7 @@
 [workspace]
 resolver = "3"
 members = ["crates/*"]
-exclude = ["fuzz"]
+exclude = ["fuzz", "sandbox-tests", "sandbox-images/guest-agent"]
 
 [workspace.package]
 version = "0.2.0"
@@ -18,7 +18,8 @@ pulldown-cmark = { version = "0.13", default-features = false }
 ulid = { version = "3", default-features = false }
 jiff = { version = "1", default-features = false, features = ["std", "serde"] }
 schemars = "1"
-blake3 = "1"
+# "pure": no C compiler needed, so the static musl guest agent builds without a musl C toolchain.
+blake3 = { version = "1", features = ["pure"] }
 thiserror = "2"
 tokio = { version = "1", default-features = false, features = [
   "rt",
@@ -44,6 +45,8 @@ clap = { version = "4", default-features = false, features = [
   "error-context",
 ] }
 rustix = { version = "1", default-features = false, features = ["std", "process", "fs"] }
+sha2 = { version = "0.11", default-features = false }
+httparse = { version = "1", default-features = false, features = ["std"] }
 # Dev-only.
 proptest = "1"
 insta = { version = "1", features = ["json"] }
@@ -51,6 +54,8 @@ tempfile = "3"
 # Internal crates.
 luigi-core = { path = "crates/luigi-core" }
 luigi-sandbox = { path = "crates/luigi-sandbox" }
+luigi-guest-agent = { path = "crates/luigi-guest-agent" }
+luigi-test-support = { path = "crates/luigi-test-support" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

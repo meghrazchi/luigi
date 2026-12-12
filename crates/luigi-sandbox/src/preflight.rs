@@ -3,9 +3,13 @@
 
 pub mod capabilities;
 pub mod egress;
+pub mod firecracker_tools;
+pub mod guest_image;
 pub mod host_probe;
 pub mod kvm;
 pub mod platform;
 pub mod privileges;
 pub mod report;
 pub mod resources;
+#[cfg(target_os = "linux")]
+pub mod vm_egress;
