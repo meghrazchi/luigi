@@ -78,7 +78,7 @@ gantt
 
 **Exit:** the full catalog parses in < 50 ms with zero errors; matrix expansion is property-tested (count, uniqueness, deterministic for a given seed); 10 min of fuzzing finds no crash.
 
-> **Note (2026-12-12):** exit criteria met and released in `v0.2.0`: the 458 plans parse in under the 50 ms budget with zero errors, matrix property tests pass, both fuzz targets ran 10 minutes without a crash (3.4M runs on plans, 7.6M on manifests), CI is green and `cargo coverage` holds 100%. [ADR-0050](../adr/0050-phase-1-dependency-and-data-format-choices.md) still awaits owner acceptance.
+> **Note (2026-12-12):** exit criteria met and released in `v0.2.0`: the 458 plans parse in under the 50 ms budget with zero errors, matrix property tests pass, both fuzz targets ran 10 minutes without a crash (3.4M runs on plans, 7.6M on manifests), CI is green and `cargo coverage` holds 100%. [ADR-0050](../adr/0050-phase-1-dependency-and-data-format-choices.md) was accepted by the owner on 2026-12-12.
 
 ## Phase 2: Sandbox and AI targets (L) · `v0.3.0`
 
@@ -251,7 +251,7 @@ Starts only after Windows licensing for guest images is in place ([ADR-0028](../
 | Phase | Version | Status |
 | --- | --- | --- |
 | P0 Foundation | 0.1.0 | Done, released in 0.2.0 (open: branch protection, CODEOWNERS handles, ADR-0049 acceptance) |
-| P1 Core, catalog, AI probe model | 0.2.0 | Done, released 2026-12-12 (ADR-0050 awaits acceptance) |
+| P1 Core, catalog, AI probe model | 0.2.0 | Done, released 2026-12-12 |
 | P2 Sandbox + AI targets | 0.3.0 | Not started |
 | P3 Parallel engine, DB logging, rule judge | 0.4.0 | Not started |
 | P4 Stats engine + CLI | 0.5.0 | Not started |
