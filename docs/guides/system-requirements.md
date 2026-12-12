@@ -64,7 +64,8 @@ Do this once per host, as your normal user. Use `sudo` only where shown. The dec
    sudo install -o root -g root -m 0440 rendered-luigi-jailer.sudoers /etc/sudoers.d/luigi-jailer
    ```
 
-   It needs sudo 1.9.10 or newer. The rule is narrow on purpose: sudo allows only the jailer with the exact argument shape
+   It needs classic sudo 1.9.10 or newer. Ubuntu 25.10 and newer ship sudo-rs as `sudo`; sudo-rs cannot match
+   arguments with patterns, so `visudo` rejects the file. Switch the host to classic sudo first. The rule is narrow on purpose: sudo allows only the jailer with the exact argument shape
    Luigi uses (your own uid and gid, the sandbox folder, fixed limits), plus `rm -rf` of one jail folder and `rmdir` of one
    cgroup folder. Any other command or argument is refused.
 6. **Check it.** `luigi doctor` should show PASS for `firecracker`, `jailer` and `guest-image`. Then run

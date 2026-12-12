@@ -27,7 +27,7 @@ Defaults!/usr/bin/rm env_reset, !use_pty
 Defaults!/usr/bin/rmdir env_reset, !use_pty
 
 # 1. Start one jailed Firecracker. The id is a ULID; the cgroup values are numeric limits.
-@LUIGI_USER@ ALL=(root) NOPASSWD: @JAILER_BIN@ ^--id [0-9A-Z]{26} --exec-file @FIRECRACKER_BIN@ --uid @UID@ --gid @GID@ --chroot-base-dir @SANDBOX_ROOT@/jail --cgroup-version 2 --parent-cgroup @PARENT_CGROUP@ --cgroup memory\.max=[0-9]+ --cgroup memory\.swap\.max=0 --cgroup cpu\.max=[0-9]+ 100000 --cgroup pids\.max=[0-9]+ --new-pid-ns -- --api-sock /run/firecracker\.socket$
+@LUIGI_USER@ ALL=(root) NOPASSWD: @JAILER_BIN@ ^--id [0-9A-Z]{26} --exec-file @FIRECRACKER_BIN@ --uid @UID@ --gid @GID@ --chroot-base-dir @SANDBOX_ROOT@/jail --cgroup-version 2 --parent-cgroup @PARENT_CGROUP@ --cgroup memory[.]max=[0-9]+ --cgroup memory[.]swap[.]max=0 --cgroup cpu[.]max=[0-9]+ 100000 --cgroup pids[.]max=[0-9]+ --new-pid-ns -- --api-sock /run/firecracker[.]socket$
 
 # 2. Delete one jail directory.
 @LUIGI_USER@ ALL=(root) NOPASSWD: /usr/bin/rm ^-rf -- @SANDBOX_ROOT@/jail/firecracker/[0-9A-Z]{26}$

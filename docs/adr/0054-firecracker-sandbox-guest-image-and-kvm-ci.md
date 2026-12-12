@@ -226,7 +226,9 @@ Other:
   - GitHub KVM availability: standard Linux runners in public repositories expose KVM, but private
     repositories may need a larger or self-hosted runner. The job fails instead of skipping.
   - Nested virtualization on CI runners may be slower than bare metal and miss the 300 ms p95 budget.
-  - sudo regex argument matching needs sudo 1.9.10 or newer. CI fails the KVM job when the runner has an older sudo; `luigi doctor` does not check the version.
+  - sudo regex argument matching needs classic sudo 1.9.10 or newer. sudo-rs (the default `sudo` on Ubuntu 25.10
+    and newer) has no regex matching and rejects the file, so the KVM job runs on `ubuntu-24.04` and fails on
+    sudo-rs or an older sudo. `luigi doctor` does not check the sudo flavour or version yet.
   - If cleanup fails, empty cgroup directories can be left behind. Reaping on `Drop` and at start-up limits
     this.
 - Follow-up: the owner adds `sandbox-kvm` to branch protection; the Phase 2b gate task removes the temporary
@@ -236,6 +238,8 @@ Other:
 
 Newest first. Add a line for every in-place change made before the decision is implemented.
 
+- 2026-12-12: First KVM run: `ubuntu-latest` is Ubuntu 26.04 with sudo-rs, which cannot load the regex
+  rule. The KVM job is pinned to `ubuntu-24.04`; the template uses `[.]` instead of `\.`; tested with sudo 1.9.13.
 - 2026-12-12: Accepted by the owner, including the sudoers jailer launcher, the blake3 `pure` feature and the
   NCSA license. The required-check, runner and boot-target policies stay open until the first sandbox-kvm run.
 - 2026-12-12: The action timeout became a whole-action cap enforced by a watchdog (QA found the per-read socket
