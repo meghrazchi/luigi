@@ -2,7 +2,7 @@
 
 use std::sync::atomic::{AtomicI64, Ordering};
 
-use luigi_core::time::{ClockPort, TimeError, UtcTimestamp};
+use luigi_core::primitives::time::{ClockPort, TimeError, UtcTimestamp};
 
 /// A clock that returns a stored instant until a test moves it.
 ///
@@ -13,14 +13,14 @@ use luigi_core::time::{ClockPort, TimeError, UtcTimestamp};
 /// # Examples
 ///
 /// ```
-/// use luigi_core::time::{ClockPort, UtcTimestamp};
+/// use luigi_core::primitives::time::{ClockPort, UtcTimestamp};
 /// use luigi_test_support::fixed_clock::FixedClock;
 ///
 /// let clock = FixedClock::new(UtcTimestamp::from_unix_milliseconds(1_000)?);
 /// assert_eq!(clock.now().as_unix_milliseconds(), 1_000);
 /// clock.advance_by_milliseconds(500)?;
 /// assert_eq!(clock.now().as_unix_milliseconds(), 1_500);
-/// # Ok::<(), luigi_core::time::TimeError>(())
+/// # Ok::<(), luigi_core::primitives::time::TimeError>(())
 /// ```
 #[derive(Debug)]
 pub struct FixedClock {
@@ -34,12 +34,12 @@ impl FixedClock {
     /// # Examples
     ///
     /// ```
-    /// use luigi_core::time::{ClockPort, UtcTimestamp};
+    /// use luigi_core::primitives::time::{ClockPort, UtcTimestamp};
     /// use luigi_test_support::fixed_clock::FixedClock;
     ///
     /// let start = UtcTimestamp::from_unix_milliseconds(7)?;
     /// assert_eq!(FixedClock::new(start).now(), start);
-    /// # Ok::<(), luigi_core::time::TimeError>(())
+    /// # Ok::<(), luigi_core::primitives::time::TimeError>(())
     /// ```
     #[must_use]
     pub fn new(start: UtcTimestamp) -> Self {
@@ -54,14 +54,14 @@ impl FixedClock {
     /// # Examples
     ///
     /// ```
-    /// use luigi_core::time::{ClockPort, UtcTimestamp};
+    /// use luigi_core::primitives::time::{ClockPort, UtcTimestamp};
     /// use luigi_test_support::fixed_clock::FixedClock;
     ///
     /// let clock = FixedClock::new(UtcTimestamp::from_unix_milliseconds(0)?);
     /// let later = UtcTimestamp::from_unix_milliseconds(9)?;
     /// clock.set(later);
     /// assert_eq!(clock.now(), later);
-    /// # Ok::<(), luigi_core::time::TimeError>(())
+    /// # Ok::<(), luigi_core::primitives::time::TimeError>(())
     /// ```
     pub fn set(&self, instant: UtcTimestamp) {
         self.unix_milliseconds
@@ -82,13 +82,13 @@ impl FixedClock {
     /// # Examples
     ///
     /// ```
-    /// use luigi_core::time::UtcTimestamp;
+    /// use luigi_core::primitives::time::UtcTimestamp;
     /// use luigi_test_support::fixed_clock::FixedClock;
     ///
     /// let clock = FixedClock::new(UtcTimestamp::from_unix_milliseconds(0)?);
     /// assert_eq!(clock.advance_by_milliseconds(2)?.as_unix_milliseconds(), 2);
     /// assert!(clock.advance_by_milliseconds(i64::MAX).is_err());
-    /// # Ok::<(), luigi_core::time::TimeError>(())
+    /// # Ok::<(), luigi_core::primitives::time::TimeError>(())
     /// ```
     pub fn advance_by_milliseconds(&self, milliseconds: i64) -> Result<UtcTimestamp, TimeError> {
         let current = self.unix_milliseconds.load(Ordering::SeqCst);

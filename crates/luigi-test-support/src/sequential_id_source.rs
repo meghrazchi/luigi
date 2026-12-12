@@ -2,7 +2,7 @@
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use luigi_core::ids::IdSourcePort;
+use luigi_core::primitives::ids::IdSourcePort;
 
 /// An ID source that returns deterministic, strictly increasing ULIDs.
 ///
@@ -12,7 +12,7 @@ use luigi_core::ids::IdSourcePort;
 /// # Examples
 ///
 /// ```
-/// use luigi_core::ids::IdSourcePort;
+/// use luigi_core::primitives::ids::IdSourcePort;
 /// use luigi_test_support::sequential_id_source::SequentialIdSource;
 ///
 /// let source = SequentialIdSource::new(5);
@@ -49,7 +49,7 @@ impl SequentialIdSource {
     /// # Examples
     ///
     /// ```
-    /// use luigi_core::ids::IdSourcePort;
+    /// use luigi_core::primitives::ids::IdSourcePort;
     /// use luigi_test_support::sequential_id_source::SequentialIdSource;
     ///
     /// let source = SequentialIdSource::new(1);

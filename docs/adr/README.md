@@ -61,3 +61,4 @@ Every decision for the Luigi engine is recorded here, including the project owne
 | [ADR-0048](0048-real-llm-app-targets.md) | Testing real LLM apps in the MVP | Accepted | Owner |
 | [ADR-0049](0049-phase-0-tooling-conventions.md) | Phase 0 tooling conventions | Accepted | Engineering |
 | [ADR-0050](0050-phase-1-dependency-and-data-format-choices.md) | Phase 1 dependency and data-format choices | Accepted | Engineering |
+| [ADR-0051](0051-crate-module-folder-structure.md) | Crate module folder structure | Accepted | Owner |

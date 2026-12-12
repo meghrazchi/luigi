@@ -129,6 +129,10 @@ luigi/
 └── .claude/skills/                project skills for implementing features
 ```
 
+Inside a crate, modules are grouped by subdomain into folders (`src/execution.rs` + `src/execution/`, never `mod.rs`); see
+[ADR-0051](../adr/0051-crate-module-folder-structure.md). For example, `luigi-core` has `primitives`, `plans`, `scenarios`,
+`execution` and `results`.
+
 Dependencies only point inwards: `cli/mcp/api → core ← adapters`. CI enforces this with `cargo-deny` bans
 and a workspace dependency check.
 
@@ -138,7 +142,7 @@ and a workspace dependency check.
 | --- | --- | --- |
 | `AttackPlan` | `plan_id` (e.g. `17-other/03-insider-threat`), `title`, `category`, `part`, `severity`, `related_plan_ids`, `standards` | Parsed from markdown; read-only. |
 | `Control` | `control_id`, `plan_id`, `layer`, `control_type` (prevent/detect/respond), `priority` (P1–P3) | From section 5 tables. `control_id` is a slug derived from the control text (`ControlId`), unique within a plan. |
-| `Scenario` | `scenario_id`, `plan_id`, `control_ids`, `sandbox_profile`, `steps`, `rollback`, `expected_outcome`, `timeout`, `safety_class`, `live_impact` (read-only/reversible/sandbox-only) | Declarative TOML; signed and hashed. Implemented as `luigi_core::scenario::ScenarioManifest` (schema v1, section 2.3). |
+| `Scenario` | `scenario_id`, `plan_id`, `control_ids`, `sandbox_profile`, `steps`, `rollback`, `expected_outcome`, `timeout`, `safety_class`, `live_impact` (read-only/reversible/sandbox-only) | Declarative TOML; signed and hashed. Implemented as `luigi_core::scenarios::manifest::ScenarioManifest` (schema v1, section 2.3). |
 | `Run` | `run_id` (ULID), `trigger` (cli/mcp/ui/schedule), `execution_mode` (sandbox/live), `scope_hash`, `approved_plan_hash`, `profile`, `started_at`, `finished_at`, `engine_version`, `shuffle_seed`, `authorization_reference` | A batch of attempts. `shuffle_seed` makes the attempt order reproducible; `authorization_reference` is required for live runs. |
 | `Attempt` | `attempt_id`, `run_id`, `scenario_id`, `attempt_number`, `sandbox_id`, `status`, `duration` | One execution of one scenario; retries make new attempts. AI scenarios expand into many attempts, each addressed by `AttemptCoordinates` (probe, variant, trial, defense setting, target) from the pure attempt-matrix function `expand_attempt_matrix`. |
 | `Evidence` | `evidence_id`, `attempt_id`, `kind` (log, event, file-hash, network-capture, exit-status), `content_hash`, `blob_ref` | Immutable, content-addressed: the input for every judge. |
@@ -152,7 +156,7 @@ All timestamps are UTC `timestamptz` and are shown in the viewer's time zone ([A
 
 ### 2.3 Scenario manifest (example)
 
-Schema v1 as implemented in `luigi_core::scenario` and validated by `luigi-catalog`. Unknown keys are rejected,
+Schema v1 as implemented in `luigi_core::scenarios::manifest` and validated by `luigi-catalog`. Unknown keys are rejected,
 dates must be quoted, and `plan_content_hash` pins the plan text the scenario was written against
 (`blake3:` plus 64 hex characters, [ADR-0035](../adr/0035-versioning-and-compatibility.md)).
 
