@@ -27,21 +27,18 @@ pub fn current_effective_uid() -> u32 {
 #[must_use]
 pub fn evaluate_privileges(effective_uid: u32) -> PreflightCheck {
     if effective_uid == 0 {
-        PreflightCheck {
-            id: CheckId::NonRoot,
-            status: CheckStatus::Fail,
-            summary: "Luigi must not run as root".to_owned(),
-            explanation: "Run Luigi as an unprivileged user (least privilege, ADR-0019). Grant \
-                          access to the kvm group instead of using root."
-                .to_owned(),
-        }
+        PreflightCheck::problem(
+            CheckId::NonRoot,
+            CheckStatus::Fail,
+            "running as root",
+            "A normal user account. Luigi refuses to run as root.",
+            "Run Luigi as a normal user. For KVM access, add that user to the kvm group.",
+        )
     } else {
-        PreflightCheck {
-            id: CheckId::NonRoot,
-            status: CheckStatus::Pass,
-            summary: format!("running as unprivileged user (uid {effective_uid})"),
-            explanation: "Luigi runs without root privileges (ADR-0019).".to_owned(),
-        }
+        PreflightCheck::pass(
+            CheckId::NonRoot,
+            format!("running as a normal user (uid {effective_uid})"),
+        )
     }
 }
 
@@ -53,7 +50,8 @@ mod tests {
     fn evaluate_privileges_when_root_fails() {
         let check = evaluate_privileges(0);
         assert_eq!(check.status, CheckStatus::Fail);
-        assert!(check.summary.contains("must not run as root"));
+        assert_eq!(check.summary, "running as root");
+        assert!(check.fix.unwrap().contains("normal user"));
     }
 
     #[test]

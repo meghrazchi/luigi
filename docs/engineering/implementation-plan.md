@@ -312,7 +312,7 @@ its own input and output, so the behavior is the same everywhere ([ADR-0007](../
 | `luigi report <attack\|cis\|nist\|summary> [--format json\|csv\|sarif\|pdf]` | Reports and exports. |
 | `luigi run resume <run-id>` | Re-queue attempts that did not finish after a crash. |
 | `luigi mcp` | MCP over stdio (for Claude Code / Claude Desktop). |
-| `luigi doctor` | Checks KVM/gVisor, images, permissions, egress isolation, and the database (version, roles, migration level, TLS). |
+| `luigi doctor` | Shows what the host can run and how to fix what is missing: platform, KVM/gVisor, permissions, disk, CPU, images, egress isolation, and the database (version, roles, migration level, TLS). Messages follow [ADR-0053](../adr/0053-host-support-messages.md). |
 | `luigi db migrate / status / rebuild-projections` | Manage the PostgreSQL schema and rebuild projections from the event log. |
 
 UX rules: human-readable output by default, `--format json` on every command, exit codes documented

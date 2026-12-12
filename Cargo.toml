@@ -43,7 +43,7 @@ clap = { version = "4", default-features = false, features = [
   "usage",
   "error-context",
 ] }
-rustix = { version = "1", default-features = false, features = ["std", "process"] }
+rustix = { version = "1", default-features = false, features = ["std", "process", "fs"] }
 # Dev-only.
 proptest = "1"
 insta = { version = "1", features = ["json"] }

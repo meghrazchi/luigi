@@ -1,4 +1,4 @@
-//! Egress-denial check seam. The real in-sandbox check arrives in Phase 2b.
+//! Egress-denial check seam. The real in-sandbox probe ships with the sandbox runtime.
 
 use std::net::{Ipv4Addr, SocketAddrV4};
 
@@ -35,9 +35,7 @@ pub struct PendingNamespaceEgressProbe;
 impl EgressProbe for PendingNamespaceEgressProbe {
     fn probe(&self, _destination: SocketAddrV4) -> EgressProbeResult {
         EgressProbeResult::NotImplemented {
-            reason: "the network-namespace egress check runs inside the sandbox and arrives in \
-                     Phase 2b"
-                .to_owned(),
+            reason: "the sandbox runtime is not in this version yet".to_owned(),
         }
     }
 }
@@ -54,30 +52,25 @@ impl EgressProbe for PendingNamespaceEgressProbe {
 /// ```
 #[must_use]
 pub fn check_egress_denied(probe: &dyn EgressProbe) -> PreflightCheck {
-    let (status, summary, explanation) = match probe.probe(EGRESS_CANARY_DESTINATION) {
-        EgressProbeResult::Blocked => (
-            CheckStatus::Pass,
-            "sandbox egress is denied".to_owned(),
-            "Traffic to the canary destination was blocked.".to_owned(),
-        ),
-        EgressProbeResult::Reachable => (
+    const REQUIREMENT: &str = "Sandboxes must have no outbound network access.";
+    match probe.probe(EGRESS_CANARY_DESTINATION) {
+        EgressProbeResult::Blocked => {
+            PreflightCheck::pass(CheckId::EgressDeny, "sandbox network access is blocked")
+        }
+        EgressProbeResult::Reachable => PreflightCheck::problem(
+            CheckId::EgressDeny,
             CheckStatus::Fail,
-            "sandbox egress is not denied".to_owned(),
-            "The canary destination was reachable. Sandboxes must have no network egress \
-             (ADR-0004)."
-                .to_owned(),
+            "sandboxes can reach the network",
+            REQUIREMENT,
+            "Do not run sandbox tests. Report this as a security bug (see SECURITY.md).",
         ),
-        EgressProbeResult::NotImplemented { reason } => (
+        EgressProbeResult::NotImplemented { reason } => PreflightCheck::problem(
+            CheckId::EgressDeny,
             CheckStatus::Warn,
-            "egress denial could not be verified".to_owned(),
-            reason,
+            format!("not checked: {reason}"),
+            REQUIREMENT,
+            "Nothing to do now. This check runs once sandbox runs are available.",
         ),
-    };
-    PreflightCheck {
-        id: CheckId::EgressDeny,
-        status,
-        summary,
-        explanation,
     }
 }
 
@@ -104,6 +97,7 @@ mod tests {
     fn check_egress_denied_when_reachable_fails() {
         let check = check_egress_denied(&FakeProbe(EgressProbeResult::Reachable));
         assert_eq!(check.status, CheckStatus::Fail);
+        assert!(check.fix.unwrap().contains("SECURITY.md"));
     }
 
     #[test]
@@ -113,7 +107,7 @@ mod tests {
         };
         let check = check_egress_denied(&FakeProbe(result));
         assert_eq!(check.status, CheckStatus::Warn);
-        assert_eq!(check.explanation, "why");
+        assert_eq!(check.summary, "not checked: why");
     }
 
     #[test]

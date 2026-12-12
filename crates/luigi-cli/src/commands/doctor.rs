@@ -14,7 +14,7 @@ pub type ExitStatusCode = u8;
 
 /// Everything worked.
 pub const SUCCESS: ExitStatusCode = 0;
-/// At least one check failed.
+/// At least one check failed: something this host should run needs fixing.
 pub const CHECK_FAILED: ExitStatusCode = 1;
 /// Invalid usage or an output failure.
 pub const USAGE_ERROR: ExitStatusCode = 2;
@@ -35,7 +35,7 @@ pub const USAGE_ERROR: ExitStatusCode = 2;
 /// use luigi_sandbox::preflight::host_probe::SystemHostProbe;
 /// let mut out = Vec::new();
 /// let arguments = DoctorArguments { format: OutputFormat::Json };
-/// let code = run_doctor(&arguments, &SystemHostProbe::default(), &mut out).unwrap();
+/// let code = run_doctor(&arguments, &SystemHostProbe::new(".".into()), &mut out).unwrap();
 /// assert!(code <= 1);
 /// ```
 pub fn run_doctor(

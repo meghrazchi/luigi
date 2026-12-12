@@ -221,7 +221,8 @@ The engine foundation builds and passes its full quality gate today.
 **Prerequisites:** macOS or Linux, [rustup](https://rustup.rs) (the toolchain is pinned in `rust-toolchain.toml`),
 Node.js with pnpm (for commit-message linting), Docker (for the development database), plus `cargo-nextest`,
 `cargo-llvm-cov`, `cargo-deny`, `cargo-machete`, `lefthook`, `typos`, `taplo`, `gitleaks` and `markdownlint-cli2`.
-Linux with KVM is needed for the Firecracker sandbox.
+Linux with KVM is needed for the Firecracker sandbox; macOS runs the demo targets. Run `luigi doctor` to see what
+your machine supports ([system requirements](docs/guides/system-requirements.md)).
 
 ```bash
 git clone https://github.com/meghrazchi/luigi.git
