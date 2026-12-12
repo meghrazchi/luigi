@@ -203,7 +203,8 @@ pub trait InitOps {
 /// ```
 /// use luigi_guest_agent::runtime::guest_init::InitOutcome;
 ///
-/// assert_eq!(InitOutcome::SpawnFailed, InitOutcome::SpawnFailed);
+/// let exited = InitOutcome::AgentExited { code: Some(0) };
+/// assert_eq!(exited.to_string(), "luigi init: the agent exited with code 0");
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum InitOutcome {
