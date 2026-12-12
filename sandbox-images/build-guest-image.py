@@ -373,6 +373,9 @@ def stage_rootfs(spec, agent_path, staging, epoch):
         created.append((target, entry["mode"]))
     for target, mode in created:
         target.chmod(mode)
+    # The staging folder becomes "/" of the guest. Its mode must not depend on the umask: the agent
+    # runs as nobody and needs to search "/" to reach /sbin.
+    staging.chmod(0o755)
     fix_times(staging, epoch)
     return staging
 

@@ -315,7 +315,12 @@ class RootfsSpecTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             agent = Path(folder) / "agent"
             agent.write_bytes(b"agent")
-            staging = tool.stage_rootfs(parsed, agent, Path(folder) / "stage", 1767225600)
+            previous_umask = os.umask(0o077)
+            try:
+                staging = tool.stage_rootfs(parsed, agent, Path(folder) / "stage", 1767225600)
+            finally:
+                os.umask(previous_umask)
+            self.assertEqual(os.stat(staging).st_mode & 0o7777, 0o755)
             self.assertEqual(os.stat(staging / "tmp").st_mode & 0o7777, 0o1777)
             self.assertEqual(os.stat(staging / "sbin/luigi-guest-agent").st_mode & 0o7777, 0o555)
             for path in (staging, staging / "etc", staging / "etc/passwd", staging / "sbin/luigi-guest-agent"):

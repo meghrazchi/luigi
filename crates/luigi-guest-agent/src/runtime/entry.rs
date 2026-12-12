@@ -105,8 +105,8 @@ pub fn run_entry<P: GuestPlatform, I: IntoIterator<Item = OsString>>(
             0,
         ),
         Ok(AgentCommand::Init) => {
-            // The outcome has no consumer: init powers off on every path.
-            let _outcome = run_init(platform.init_ops(), AGENT_VSOCK_PORT);
+            // Init writes how it ended to the console and powers off on every path.
+            let _outcome = run_init(platform.init_ops(), AGENT_VSOCK_PORT, output);
             0
         }
         Ok(AgentCommand::Serve { port }) => serve(platform, port, output),
@@ -259,7 +259,10 @@ mod tests {
         let (code, text) = run(&platform, &["agent", "init"]);
 
         assert_eq!(code, 0);
-        assert_eq!(text, "");
+        assert_eq!(
+            text,
+            "luigi init: starting the agent failed: entity not found\n"
+        );
         let log = platform.ops.log.borrow();
         assert!(log.contains(&"spawn serve --port 10052".to_owned()));
         assert_eq!(log.last().map(String::as_str), Some("power_off"));

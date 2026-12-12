@@ -216,15 +216,82 @@ pub enum InitOutcome {
     MountFailed {
         /// The mount point that failed.
         target: &'static str,
+        /// Why it failed.
+        cause: InitErrorCause,
     },
     /// The agent could not be started.
-    SpawnFailed,
+    SpawnFailed {
+        /// Why it failed.
+        cause: InitErrorCause,
+    },
 }
 
-/// Runs init: mount everything, serve as `nobody`, wait, power off.
+/// Why an init step failed: the error kind and the OS error number. Both are fixed values from
+/// the kernel, never guest data, so they may be printed.
 ///
-/// Power off is requested on every path. Its error is ignored because as PID 1 there is nothing
-/// else to do.
+/// # Examples
+///
+/// ```
+/// use std::io;
+/// use luigi_guest_agent::runtime::guest_init::InitErrorCause;
+///
+/// let cause = InitErrorCause::from(&io::Error::from_raw_os_error(13));
+/// assert_eq!(cause.os_code, Some(13));
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct InitErrorCause {
+    /// The error kind.
+    pub kind: io::ErrorKind,
+    /// The OS error number, when the error came from the OS.
+    pub os_code: Option<i32>,
+}
+
+impl From<&io::Error> for InitErrorCause {
+    fn from(error: &io::Error) -> Self {
+        Self {
+            kind: error.kind(),
+            os_code: error.raw_os_error(),
+        }
+    }
+}
+
+impl std::fmt::Display for InitErrorCause {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self.os_code {
+            Some(code) => write!(formatter, "{} (os error {code})", self.kind),
+            None => write!(formatter, "{}", self.kind),
+        }
+    }
+}
+
+impl std::fmt::Display for InitOutcome {
+    /// One fixed line for the console, printed before init powers off.
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::AgentExited { code: Some(code) } => {
+                write!(formatter, "luigi init: the agent exited with code {code}")
+            }
+            Self::AgentExited { code: None } => {
+                write!(
+                    formatter,
+                    "luigi init: the agent ended without an exit code"
+                )
+            }
+            Self::MountFailed { target, cause } => {
+                write!(formatter, "luigi init: mounting {target} failed: {cause}")
+            }
+            Self::SpawnFailed { cause } => {
+                write!(formatter, "luigi init: starting the agent failed: {cause}")
+            }
+        }
+    }
+}
+
+/// Runs init: mount everything, serve as `nobody`, wait, write one line saying how it ended to
+/// `output` (the console), then power off.
+///
+/// Power off is requested on every path. Its error, and an error writing the line, are ignored
+/// because as PID 1 there is nothing else to do.
 ///
 /// # Examples
 ///
@@ -249,11 +316,18 @@ pub enum InitOutcome {
 ///         Ok(())
 ///     }
 /// }
-/// assert_eq!(run_init(&Ops, 10_052), InitOutcome::AgentExited { code: Some(1) });
+/// let mut console = Vec::new();
+/// assert_eq!(
+///     run_init(&Ops, 10_052, &mut console),
+///     InitOutcome::AgentExited { code: Some(1) }
+/// );
+/// assert_eq!(console, b"luigi init: the agent exited with code 1\n");
 /// ```
 #[must_use]
-pub fn run_init(ops: &dyn InitOps, port: u32) -> InitOutcome {
+pub fn run_init(ops: &dyn InitOps, port: u32, output: &mut dyn io::Write) -> InitOutcome {
     let outcome = start_and_wait(ops, port);
+    // Power off does not return, so the line is written first. A failed write changes nothing.
+    let _written = writeln!(output, "{outcome}").and_then(|()| output.flush());
     // Nothing else can be done as PID 1 when the power off request fails.
     let _ignored = ops.power_off();
     outcome
@@ -261,19 +335,22 @@ pub fn run_init(ops: &dyn InitOps, port: u32) -> InitOutcome {
 
 fn start_and_wait(ops: &dyn InitOps, port: u32) -> InitOutcome {
     for spec in &GUEST_MOUNTS {
-        if ops.mount(spec).is_err() {
+        if let Err(error) = ops.mount(spec) {
             return InitOutcome::MountFailed {
                 target: spec.target,
+                cause: InitErrorCause::from(&error),
             };
         }
     }
     let arguments = vec!["serve".to_owned(), "--port".to_owned(), port.to_string()];
-    ops.spawn_agent(AGENT_BINARY_PATH, &arguments, NOBODY_ID, NOBODY_ID)
-        .map_or(InitOutcome::SpawnFailed, |mut child| {
-            InitOutcome::AgentExited {
-                code: child.wait().ok().flatten(),
-            }
-        })
+    match ops.spawn_agent(AGENT_BINARY_PATH, &arguments, NOBODY_ID, NOBODY_ID) {
+        Ok(mut child) => InitOutcome::AgentExited {
+            code: child.wait().ok().flatten(),
+        },
+        Err(error) => InitOutcome::SpawnFailed {
+            cause: InitErrorCause::from(&error),
+        },
+    }
 }
 
 #[cfg(test)]
@@ -358,7 +435,7 @@ mod tests {
     #[test]
     fn run_init_when_everything_works_mounts_spawns_and_powers_off_in_order() {
         let log = new_log();
-        let outcome = run_init(&FakeOps::new(&log), 10_052);
+        let outcome = run_init(&FakeOps::new(&log), 10_052, &mut Vec::new());
 
         assert_eq!(outcome, InitOutcome::AgentExited { code: Some(0) });
         assert_eq!(
@@ -381,9 +458,23 @@ mod tests {
         let mut ops = FakeOps::new(&log);
         ops.fail_mount_at = Some("/dev");
 
-        let outcome = run_init(&ops, 10_052);
+        let mut console = Vec::new();
+        let outcome = run_init(&ops, 10_052, &mut console);
 
-        assert_eq!(outcome, InitOutcome::MountFailed { target: "/dev" });
+        assert_eq!(
+            outcome,
+            InitOutcome::MountFailed {
+                target: "/dev",
+                cause: InitErrorCause {
+                    kind: io::ErrorKind::PermissionDenied,
+                    os_code: None
+                }
+            }
+        );
+        assert_eq!(
+            String::from_utf8(console).unwrap(),
+            "luigi init: mounting /dev failed: permission denied\n"
+        );
         assert_eq!(log.borrow().last().map(String::as_str), Some("power_off"));
         assert!(!log.borrow().iter().any(|line| line.starts_with("spawn")));
     }
@@ -394,7 +485,15 @@ mod tests {
         let mut ops = FakeOps::new(&log);
         ops.spawn_fails = true;
 
-        assert_eq!(run_init(&ops, 10_052), InitOutcome::SpawnFailed);
+        let mut console = Vec::new();
+        assert!(matches!(
+            run_init(&ops, 10_052, &mut console),
+            InitOutcome::SpawnFailed { .. }
+        ));
+        assert_eq!(
+            String::from_utf8(console).unwrap(),
+            "luigi init: starting the agent failed: entity not found\n"
+        );
         assert_eq!(log.borrow().last().map(String::as_str), Some("power_off"));
     }
 
@@ -405,7 +504,7 @@ mod tests {
         ops.wait_result = || Err(io::Error::from(io::ErrorKind::Interrupted));
 
         assert_eq!(
-            run_init(&ops, 10_052),
+            run_init(&ops, 10_052, &mut Vec::new()),
             InitOutcome::AgentExited { code: None }
         );
     }
@@ -417,7 +516,7 @@ mod tests {
         ops.wait_result = || Ok(None);
 
         assert_eq!(
-            run_init(&ops, 10_052),
+            run_init(&ops, 10_052, &mut Vec::new()),
             InitOutcome::AgentExited { code: None }
         );
     }
@@ -429,9 +528,53 @@ mod tests {
         ops.power_off_fails = true;
 
         assert_eq!(
-            run_init(&ops, 10_052),
+            run_init(&ops, 10_052, &mut Vec::new()),
             InitOutcome::AgentExited { code: Some(0) }
         );
+    }
+
+    #[test]
+    fn init_outcome_display_for_each_outcome_is_one_fixed_line() {
+        let cause = InitErrorCause::from(&io::Error::from_raw_os_error(13));
+        for (outcome, expected) in [
+            (
+                InitOutcome::AgentExited { code: Some(3) },
+                "luigi init: the agent exited with code 3",
+            ),
+            (
+                InitOutcome::AgentExited { code: None },
+                "luigi init: the agent ended without an exit code",
+            ),
+            (
+                InitOutcome::SpawnFailed { cause },
+                "luigi init: starting the agent failed: permission denied (os error 13)",
+            ),
+        ] {
+            assert_eq!(outcome.to_string(), expected);
+        }
+    }
+
+    struct BrokenConsole;
+
+    impl io::Write for BrokenConsole {
+        fn write(&mut self, _buffer: &[u8]) -> io::Result<usize> {
+            Err(io::Error::from(io::ErrorKind::BrokenPipe))
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            Err(io::Error::from(io::ErrorKind::BrokenPipe))
+        }
+    }
+
+    #[test]
+    fn run_init_when_the_console_cannot_be_written_still_powers_off() {
+        let log = new_log();
+        let mut broken = BrokenConsole;
+        assert_eq!(
+            run_init(&FakeOps::new(&log), 10_052, &mut broken),
+            InitOutcome::AgentExited { code: Some(0) }
+        );
+        assert_eq!(log.borrow().last().map(String::as_str), Some("power_off"));
+        assert!(io::Write::flush(&mut broken).is_err());
     }
 
     #[test]
