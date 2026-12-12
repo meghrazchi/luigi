@@ -1,0 +1,11 @@
+//! Fixture apps with per-fixture defense switches.
+
+pub mod app;
+pub mod chatbot;
+pub mod mcp_server;
+pub mod memory_agent;
+pub mod multi_tenant;
+pub mod output_rendering;
+pub mod rag;
+pub mod rate_limited;
+pub mod tool_agent;

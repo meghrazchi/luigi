@@ -3,6 +3,7 @@
 
 pub mod execution;
 pub mod plans;
+pub mod ports;
 pub mod primitives;
 pub mod results;
 pub mod scenarios;

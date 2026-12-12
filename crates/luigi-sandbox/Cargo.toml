@@ -1,6 +1,6 @@
 [package]
 name = "luigi-sandbox"
-description = "ExecutionTargetPort with Firecracker, gVisor and live adapters plus an in-memory fake."
+description = "Sandbox adapters (Firecracker, gVisor and live in Phase 2b) and host preflight checks."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -9,3 +9,10 @@ publish.workspace = true
 
 [lints]
 workspace = true
+
+[dependencies]
+serde = { workspace = true }
+rustix = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }

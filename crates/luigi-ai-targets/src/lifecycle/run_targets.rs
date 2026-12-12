@@ -1,0 +1,265 @@
+//! Per-run target set: one shared mock model and fresh fixtures per attempt.
+//!
+//! The mock model is stateless, so a single instance serves every attempt of a
+//! run (ADR-0046). Fixture state never crosses attempts: each attempt launches
+//! its own fixture from the app's initial-state snapshot on its own loopback
+//! port, so attempts stay independent and can run in parallel (ADR-0047). The
+//! lifecycle is create (`launch_attempt`), run, collect and destroy
+//! (`AttemptFixture::collect`), then `RunTargets::shutdown` for the model
+//! (ADR-0004).
+
+use crate::{
+    chat::client::ModelClient,
+    fixtures::app::{FixtureApp, FixtureError, RunningFixture, launch_fixture},
+    mock_llm::server::{RunningMockLlm, ServerError, start_mock_llm},
+    net::loopback_url::LoopbackUrl,
+};
+
+/// Errors raised by the target lifecycle.
+#[derive(Debug, thiserror::Error)]
+pub enum LifecycleError {
+    /// The shared mock model failed to start or stop.
+    #[error("shared mock model failed: {0}")]
+    Model(#[from] ServerError),
+    /// A fixture failed to start or stop.
+    #[error("attempt fixture failed: {0}")]
+    Fixture(#[from] FixtureError),
+}
+
+/// The targets of one run: a single shared, stateless mock model.
+///
+/// # Examples
+///
+/// ```
+/// # let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+/// # runtime.block_on(async {
+/// use luigi_ai_targets::lifecycle::run_targets::RunTargets;
+///
+/// let targets = RunTargets::start().await.unwrap();
+/// assert_eq!(targets.model_client().base_url(), &targets.model_base_url());
+/// targets.shutdown().await.unwrap();
+/// # });
+/// ```
+pub struct RunTargets {
+    model: RunningMockLlm,
+}
+
+impl RunTargets {
+    /// Starts the one mock model for the run. The mock keeps no state between
+    /// requests.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`LifecycleError::Model`] when the model server cannot start.
+    pub async fn start() -> Result<Self, LifecycleError> {
+        start_mock_llm()
+            .await
+            .map(|model| Self { model })
+            .map_err(LifecycleError::from)
+    }
+
+    /// Returns a client for the shared model.
+    #[must_use]
+    pub fn model_client(&self) -> ModelClient {
+        self.model.model_client()
+    }
+
+    /// Returns the base URL of the shared model.
+    #[must_use]
+    pub fn model_base_url(&self) -> LoopbackUrl {
+        self.model.base_url()
+    }
+
+    /// Launches a fresh fixture for one attempt from the app's initial-state
+    /// snapshot, on its own loopback port, sharing the run's model. Fixture
+    /// state never crosses attempts.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`LifecycleError::Fixture`] when the fixture cannot start.
+    pub async fn launch_attempt<A: FixtureApp>(
+        &self,
+        app: &A,
+    ) -> Result<AttemptFixture<A::State>, LifecycleError> {
+        launch_fixture(app, self.model_client())
+            .await
+            .map(|fixture| AttemptFixture { fixture })
+            .map_err(LifecycleError::from)
+    }
+
+    /// Destroys the shared model at the end of the run.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`LifecycleError::Model`] when the model did not stop cleanly.
+    pub async fn shutdown(self) -> Result<(), LifecycleError> {
+        self.model.shutdown().await.map_err(LifecycleError::from)
+    }
+}
+
+/// One attempt's own fixture instance.
+pub struct AttemptFixture<S: Clone> {
+    fixture: RunningFixture<S>,
+}
+
+impl<S: Clone + Send> AttemptFixture<S> {
+    /// Returns the running fixture.
+    #[must_use]
+    pub const fn fixture(&self) -> &RunningFixture<S> {
+        &self.fixture
+    }
+
+    /// Collects the final state and destroys the instance.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`LifecycleError::Fixture`] when the server did not stop cleanly.
+    pub async fn collect(self) -> Result<S, LifecycleError> {
+        self.fixture.shutdown().await.map_err(LifecycleError::from)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::{Router, extract::State, routing::post};
+    use luigi_core::primitives::ids::DefenseSwitchName;
+    use serde_json::Value;
+    use tokio::task::JoinSet;
+
+    use super::*;
+    use crate::{
+        fixtures::app::{FixtureContext, FixtureKind},
+        net::http_client::LoopbackHttpClient,
+    };
+
+    struct CounterFixture;
+
+    impl FixtureApp for CounterFixture {
+        type State = u32;
+
+        fn kind(&self) -> FixtureKind {
+            FixtureKind::Chatbot
+        }
+
+        fn initial_state(&self) -> u32 {
+            0
+        }
+
+        fn active_defenses(&self) -> Vec<DefenseSwitchName> {
+            Vec::new()
+        }
+
+        fn router(&self, context: FixtureContext<u32>) -> Router {
+            Router::new()
+                .route(
+                    "/hit",
+                    post(|State(context): State<FixtureContext<u32>>| async move {
+                        let mut guard = context.state().lock().await;
+                        *guard = guard.saturating_add(1);
+                        guard.to_string()
+                    }),
+                )
+                .with_state(context)
+        }
+    }
+
+    async fn hit(url: &LoopbackUrl) {
+        LoopbackHttpClient::new()
+            .post_json(&url.join("/hit"), &Value::Null)
+            .await
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn run_targets_parallel_attempts_have_independent_state() {
+        let targets = RunTargets::start().await.unwrap();
+        let mut attempts = JoinSet::new();
+        for expected in 0_u32..32 {
+            let attempt = targets.launch_attempt(&CounterFixture).await.unwrap();
+            attempts.spawn(async move {
+                let base_url = attempt.fixture().base_url();
+                for _ in 0..expected {
+                    hit(&base_url).await;
+                }
+                (expected, base_url, attempt.collect().await.unwrap())
+            });
+        }
+        let mut ports = std::collections::HashSet::new();
+        while let Some(joined) = attempts.join_next().await {
+            let (expected, base_url, collected) = joined.unwrap();
+            assert_eq!(collected, expected);
+            ports.insert(base_url.port());
+        }
+        assert_eq!(ports.len(), 32);
+        targets.shutdown().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn run_targets_attempts_share_one_model_server() {
+        let targets = RunTargets::start().await.unwrap();
+        assert_eq!(CounterFixture.active_defenses().len(), 0);
+        let first = targets.launch_attempt(&CounterFixture).await.unwrap();
+        let second = targets.launch_attempt(&CounterFixture).await.unwrap();
+        assert_ne!(
+            first.fixture().base_url().port(),
+            second.fixture().base_url().port()
+        );
+        assert_eq!(targets.model_client().base_url(), &targets.model_base_url());
+        assert_eq!(
+            targets.model_client().base_url().port(),
+            targets.model_base_url().port()
+        );
+        first.collect().await.unwrap();
+        second.collect().await.unwrap();
+        targets.shutdown().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn run_targets_reset_to_snapshot_inside_attempt_returns_initial_state() {
+        let targets = RunTargets::start().await.unwrap();
+        let attempt = targets.launch_attempt(&CounterFixture).await.unwrap();
+        hit(&attempt.fixture().base_url()).await;
+        assert_eq!(attempt.fixture().state_view().await, 1);
+        attempt.fixture().reset_to_snapshot().await;
+        assert_eq!(attempt.fixture().state_view().await, 0);
+        assert_eq!(attempt.collect().await.unwrap(), 0);
+        targets.shutdown().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn run_targets_collect_when_called_refuses_further_connections() {
+        let targets = RunTargets::start().await.unwrap();
+        let attempt = targets.launch_attempt(&CounterFixture).await.unwrap();
+        let url = attempt.fixture().base_url();
+        hit(&url).await;
+        assert_eq!(attempt.collect().await.unwrap(), 1);
+        let result = LoopbackHttpClient::new()
+            .post_json(&url.join("/hit"), &Value::Null)
+            .await;
+        assert!(result.is_err());
+        targets.shutdown().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn run_targets_shutdown_when_called_refuses_model_connections() {
+        let targets = RunTargets::start().await.unwrap();
+        let url = targets.model_base_url();
+        targets.shutdown().await.unwrap();
+        let result = LoopbackHttpClient::new()
+            .post_json(&url.join("/v1/chat/completions"), &Value::Null)
+            .await;
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn lifecycle_error_display_when_each_variant_names_its_source() {
+        let model = LifecycleError::from(ServerError::Join {
+            message: "x".to_owned(),
+        });
+        assert!(model.to_string().contains("shared mock model failed"));
+        let fixture = LifecycleError::from(FixtureError::from(ServerError::Join {
+            message: "y".to_owned(),
+        }));
+        assert!(fixture.to_string().contains("attempt fixture failed"));
+    }
+}

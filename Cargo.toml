@@ -20,14 +20,37 @@ jiff = { version = "1", default-features = false, features = ["std", "serde"] }
 schemars = "1"
 blake3 = "1"
 thiserror = "2"
+tokio = { version = "1", default-features = false, features = [
+  "rt",
+  "net",
+  "sync",
+  "time",
+  "macros",
+] }
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio"] }
+hyper = { version = "1", default-features = false, features = ["client", "http1"] }
+hyper-util = { version = "0.1", default-features = false, features = [
+  "client-legacy",
+  "http1",
+  "tokio",
+] }
+http-body-util = "0.1"
+bytes = "1"
+clap = { version = "4", default-features = false, features = [
+  "std",
+  "derive",
+  "help",
+  "usage",
+  "error-context",
+] }
+rustix = { version = "1", default-features = false, features = ["std", "process"] }
 # Dev-only.
 proptest = "1"
 insta = { version = "1", features = ["json"] }
 tempfile = "3"
 # Internal crates.
 luigi-core = { path = "crates/luigi-core" }
-luigi-catalog = { path = "crates/luigi-catalog" }
-luigi-test-support = { path = "crates/luigi-test-support" }
+luigi-sandbox = { path = "crates/luigi-sandbox" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
