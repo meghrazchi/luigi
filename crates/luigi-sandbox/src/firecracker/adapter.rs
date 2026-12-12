@@ -187,7 +187,11 @@ pub struct FirecrackerTarget {
     snapshots: SnapshotStore,
     limits_resolver: LimitsResolver,
     instances: Mutex<BTreeMap<TargetInstanceId, RecordSlot>>,
+    failed_console_dir: Option<PathBuf>,
 }
+
+/// The most console bytes kept for one failed instance (the newest part).
+const MAX_KEPT_CONSOLE_BYTES: usize = 64 * 1024;
 
 /// Why this host cannot run Firecracker sandboxes, as a short message (ADR-0053).
 const fn unavailable(reason: String) -> ExecutionTargetError {
@@ -267,6 +271,39 @@ impl FirecrackerTarget {
             snapshots,
             limits_resolver: Arc::new(limits_for_profile),
             instances: Mutex::new(BTreeMap::new()),
+            failed_console_dir: None,
+        }
+    }
+
+    /// Keeps the console log of every instance that fails to create, boot or start: the newest
+    /// 64 KiB are copied to `<directory>/<jail id>.console.log` before the instance is removed.
+    /// Off by default; meant for diagnosing a host. The text comes from the guest and Firecracker
+    /// and is untrusted (ADR-0029): show it to people, never put it in a prompt.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use luigi_sandbox::firecracker::adapter::FirecrackerTarget;
+    ///
+    /// # fn build() -> Result<(), Box<dyn std::error::Error>> {
+    /// let _target = FirecrackerTarget::from_environment()?
+    ///     .keep_failed_consoles_in("/srv/luigi/reports/consoles".into());
+    /// # Ok(())
+    /// # }
+    /// ```
+    #[must_use]
+    pub fn keep_failed_consoles_in(mut self, directory: PathBuf) -> Self {
+        self.failed_console_dir = Some(directory);
+        self
+    }
+
+    /// Copies the console tail of a failed instance when [`Self::keep_failed_consoles_in`] is on.
+    /// Best effort: a failure to copy never hides the original error.
+    fn keep_failed_console(&self, record: &InstanceRecord) {
+        if let Some(directory) = &self.failed_console_dir {
+            let tail = read_console_tail(&record.console_log(), MAX_KEPT_CONSOLE_BYTES);
+            let target = directory.join(format!("{}.console.log", record.jail_id));
+            let _kept = fs::create_dir_all(directory).and_then(|()| fs::write(target, tail));
         }
     }
 
@@ -517,6 +554,7 @@ impl FirecrackerTarget {
     /// Removes a failed instance from the table and reaps it.
     fn abort(&self, instance_id: TargetInstanceId, record: &mut InstanceRecord) {
         locked(&self.instances).remove(&instance_id);
+        self.keep_failed_console(record);
         let _reaped = self.teardown_record(record);
     }
 
@@ -1481,6 +1519,55 @@ mod tests {
         assert_eq!(
             sandbox.target.destroy(&instance_id).unwrap(),
             DestroyOutcome::AlreadyGone
+        );
+    }
+
+    #[test]
+    fn start_when_it_fails_with_kept_consoles_copies_the_console_tail_before_cleanup() {
+        let mut sandbox = fixture_with_limits(|limits| {
+            limits.agent_connect_timeout = Duration::from_millis(200);
+        });
+        let kept = sandbox.directory.path().join("kept");
+        sandbox.target = sandbox.target.keep_failed_consoles_in(kept.clone());
+        sandbox
+            .launcher
+            .set_agent_behaviour(FakeAgentBehaviour::IgnoreConnect);
+        let booted_handle = booted(&sandbox);
+
+        let _error = sandbox.target.start(booted_handle).unwrap_err();
+
+        let files: Vec<PathBuf> = fs::read_dir(&kept)
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .collect();
+        assert_eq!(files.len(), 1);
+        assert!(files[0].to_string_lossy().ends_with(".console.log"));
+        assert_eq!(
+            fs::read_to_string(&files[0]).unwrap(),
+            crate::firecracker::testing::CONSOLE_TEXT
+        );
+    }
+
+    #[test]
+    fn start_when_it_fails_and_the_kept_console_folder_is_blocked_still_returns_the_error() {
+        let mut sandbox = fixture_with_limits(|limits| {
+            limits.agent_connect_timeout = Duration::from_millis(200);
+        });
+        let blocker = sandbox.directory.path().join("blocker");
+        fs::write(&blocker, b"a file, not a folder").unwrap();
+        sandbox.target = sandbox.target.keep_failed_consoles_in(blocker.join("kept"));
+        sandbox
+            .launcher
+            .set_agent_behaviour(FakeAgentBehaviour::IgnoreConnect);
+        let booted_handle = booted(&sandbox);
+
+        let error = sandbox.target.start(booted_handle).unwrap_err();
+
+        assert_eq!(
+            error,
+            ExecutionTargetError::TimedOut {
+                operation: LifecycleStage::Running
+            }
         );
     }
 

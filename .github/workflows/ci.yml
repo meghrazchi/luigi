@@ -403,6 +403,7 @@ jobs:
               LUIGI_JAILER_BIN=/usr/local/bin/jailer \
               LUIGI_GUEST_IMAGE_DIR=/srv/luigi/images/luigi-guest-agent \
               LUIGI_JAILER_CGROUP_PARENT=luigi \
+              LUIGI_KVM_SUITE_FAILED_CONSOLE_DIR=/srv/luigi/reports/consoles \
               "$@"
           }
           sudo install -d -o luigi-ci -g luigi-ci -m 0755 /srv/luigi/reports
@@ -445,10 +446,11 @@ jobs:
       - name: Console log tails on failure
         if: failure()
         run: |
-          # Prints text only; nothing is uploaded.
-          sudo find /srv/luigi/work -type f -name '*.log' -print 2>/dev/null | while read -r log; do
+          # Prints text only; nothing is uploaded. Guest output is untrusted: cat -v shows control
+          # bytes as visible escapes.
+          sudo find /srv/luigi/work /srv/luigi/reports/consoles -type f -name '*.log' -print 2>/dev/null | while read -r log; do
             echo "=== ${log}"
-            sudo tail -n 200 "${log}"
+            sudo tail -n 200 "${log}" | cat -v
           done
 
   typos:

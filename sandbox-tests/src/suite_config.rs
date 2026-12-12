@@ -10,6 +10,9 @@ pub const SAMPLES_ENV: &str = "LUIGI_KVM_SUITE_SAMPLES";
 pub const WARMUP_ENV: &str = "LUIGI_KVM_SUITE_WARMUP";
 /// Environment variable: p95 budget in milliseconds.
 pub const BUDGET_ENV: &str = "LUIGI_KVM_SUITE_BUDGET_MS";
+/// Environment variable: folder that keeps the console log of every instance that fails to
+/// create, boot or start. Unset or empty keeps nothing.
+pub const FAILED_CONSOLE_DIR_ENV: &str = "LUIGI_KVM_SUITE_FAILED_CONSOLE_DIR";
 
 /// Default number of measured restores.
 pub const DEFAULT_SAMPLES: usize = 50;
@@ -63,6 +66,8 @@ pub struct SuiteConfig {
     pub warmup: usize,
     /// The p95 budget; the benchmark fails when p95 reaches it.
     pub budget: Duration,
+    /// Where the console logs of failed instances are kept, if anywhere.
+    pub failed_console_dir: Option<PathBuf>,
 }
 
 impl SuiteConfig {
@@ -95,11 +100,15 @@ impl SuiteConfig {
         if budget_ms == 0 {
             return Err(SuiteConfigError::Zero { name: BUDGET_ENV });
         }
+        let failed_console_dir = lookup(FAILED_CONSOLE_DIR_ENV)
+            .filter(|value| !value.is_empty())
+            .map(PathBuf::from);
         Ok(Self {
             sandbox,
             samples,
             warmup,
             budget: Duration::from_millis(budget_ms),
+            failed_console_dir,
         })
     }
 
@@ -279,6 +288,24 @@ mod tests {
         assert_eq!(config.samples, 50);
         assert_eq!(config.warmup, 3);
         assert_eq!(config.budget, Duration::from_millis(300));
+        assert_eq!(config.failed_console_dir, None);
+    }
+
+    #[test]
+    fn from_lookup_when_the_failed_console_folder_is_set_keeps_it_and_ignores_empty() {
+        let set = SuiteConfig::from_lookup(sandbox(), &|name| {
+            (name == FAILED_CONSOLE_DIR_ENV).then(|| "/srv/luigi/reports/consoles".to_owned())
+        })
+        .unwrap();
+        assert_eq!(
+            set.failed_console_dir,
+            Some(PathBuf::from("/srv/luigi/reports/consoles"))
+        );
+        let empty = SuiteConfig::from_lookup(sandbox(), &|name| {
+            (name == FAILED_CONSOLE_DIR_ENV).then(String::new)
+        })
+        .unwrap();
+        assert_eq!(empty.failed_console_dir, None);
     }
 
     #[test]

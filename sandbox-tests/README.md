@@ -76,6 +76,7 @@ The suite reads the sandbox variables of `luigi_sandbox::host::sandbox_config` (
 | `LUIGI_KVM_SUITE_SAMPLES` | 50 | Measured restores (at least 1) |
 | `LUIGI_KVM_SUITE_WARMUP` | 3 | Warm-up restores, not measured |
 | `LUIGI_KVM_SUITE_BUDGET_MS` | 300 | p95 budget in milliseconds |
+| `LUIGI_KVM_SUITE_FAILED_CONSOLE_DIR` | unset | Folder that keeps the console log (newest 64 KiB) of each instance that fails to create, boot or start. The text is untrusted guest output |
 
 The budget comes from ADR-0020. Changing the default or lowering the bar in CI needs an ADR change.
 

@@ -37,7 +37,10 @@ fn run(command: &Command, config: &SuiteConfig) -> ExitCode {
     use luigi_sandbox::firecracker::adapter::FirecrackerTarget;
 
     let target = match FirecrackerTarget::from_environment() {
-        Ok(target) => target,
+        Ok(target) => match &config.failed_console_dir {
+            Some(directory) => target.keep_failed_consoles_in(directory.clone()),
+            None => target,
+        },
         Err(ExecutionTargetError::Unavailable { reason }) => {
             return setup_error(&format!("sandbox-kvm-suite needs Linux with KVM: {reason}"));
         }
