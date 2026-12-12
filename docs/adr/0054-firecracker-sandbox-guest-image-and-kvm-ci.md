@@ -90,7 +90,7 @@ everything that cannot run there must still be testable with fakes and must run 
 
 - `egress-tcp-blocked`: a TCP connect to 192.0.2.1:9 (TEST-NET) must fail.
 - `only-loopback-interface`, `no-host-filesystem` (allowed file system types only; no 9p, virtiofs, nfs, cifs
-  or fuse; one block device `vda`), `root-read-only`.
+  or fuse; one block device `vda`, plus only unattached loop devices of size 0), `root-read-only`.
 - `vsock-only-agent-port`: guest-to-host connects to a sample of ports must fail.
 - `no-network-interface-configured`: `GET /vm/config` shows none.
 - `vcpu-limit`, `memory-limit`, `cgroup-limits-applied`, `firecracker-not-root`.
@@ -239,6 +239,8 @@ Other:
 
 Newest first. Add a line for every in-place change made before the decision is implemented.
 
+- 2026-12-12: The pinned kernel creates empty `loop0`… devices at boot. `no-host-filesystem` now accepts them
+  only while unattached (size 0); an attached or unreadable loop device still fails.
 - 2026-12-12: The pinned kernel mounts devtmpfs on `/dev` before init runs, so init's own mount is busy.
   Init now remounts that `/dev` with `nosuid,noexec` instead, and prints why it powers off on the console.
 - 2026-12-12: Added the `sudo` doctor check (sudo-rs or classic sudo older than 1.9.10 fails), so hosts learn

@@ -126,20 +126,59 @@ fn is_forbidden_filesystem(name: &str) -> bool {
     FORBIDDEN_FILESYSTEMS.contains(&name) || name == "fuse" || name.starts_with("fuse.")
 }
 
-/// Passes only if every filesystem type is allowed and none is a host share, the root is
-/// mounted read-only and the only block device is `vda`.
+/// One entry of `/sys/block`: its name and its size in 512-byte sectors, when readable.
 ///
 /// # Examples
 ///
 /// ```
-/// use luigi_guest_agent::probes::isolation_probe::evaluate_mounts;
+/// use luigi_guest_agent::probes::isolation_probe::BlockDevice;
+///
+/// let root = BlockDevice::new("vda", Some(65_536));
+/// assert_eq!(root.name, "vda");
+/// ```
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BlockDevice {
+    /// The device name, for example `vda`.
+    pub name: String,
+    /// The size in sectors; `None` when it could not be read.
+    pub size_sectors: Option<u64>,
+}
+
+impl BlockDevice {
+    /// Builds a block device entry.
+    #[must_use]
+    pub fn new(name: &str, size_sectors: Option<u64>) -> Self {
+        Self {
+            name: name.to_owned(),
+            size_sectors,
+        }
+    }
+
+    /// True for `loop<N>` with no backing file (size 0). The kernel creates these at boot when
+    /// loop support is built in; they reach nothing on the host.
+    fn is_unattached_loop(&self) -> bool {
+        let numbered = self.name.strip_prefix("loop").is_some_and(|number| {
+            !number.is_empty() && number.chars().all(|character| character.is_ascii_digit())
+        });
+        numbered && self.size_sectors == Some(0)
+    }
+}
+
+/// Passes only if every filesystem type is allowed and none is a host share, the root is
+/// mounted read-only, and the block devices are `vda` plus, at most, unattached loop devices.
+///
+/// # Examples
+///
+/// ```
+/// use luigi_guest_agent::probes::isolation_probe::{BlockDevice, evaluate_mounts};
 ///
 /// let mounts = "/dev/root / ext4 ro,relatime 0 0\nproc /proc proc rw 0 0\n";
-/// assert!(evaluate_mounts(mounts, &["vda".to_owned()]).passed);
-/// assert!(!evaluate_mounts("share /mnt 9p rw 0 0\n", &["vda".to_owned()]).passed);
+/// let devices = [BlockDevice::new("vda", Some(65_536)), BlockDevice::new("loop0", Some(0))];
+/// assert!(evaluate_mounts(mounts, &devices).passed);
+/// assert!(!evaluate_mounts("share /mnt 9p rw 0 0\n", &devices).passed);
 /// ```
 #[must_use]
-pub fn evaluate_mounts(proc_mounts_text: &str, block_devices: &[String]) -> IsolationReport {
+pub fn evaluate_mounts(proc_mounts_text: &str, block_devices: &[BlockDevice]) -> IsolationReport {
     let mut passed = true;
     let mut observations = Vec::new();
     let mut seen = BTreeSet::new();
@@ -178,12 +217,21 @@ pub fn evaluate_mounts(proc_mounts_text: &str, block_devices: &[String]) -> Isol
         passed = false;
         observations.push("root_missing".to_owned());
     }
-    let mut devices: Vec<&String> = block_devices.iter().collect();
-    devices.sort();
+    let mut devices: Vec<&BlockDevice> = block_devices.iter().collect();
+    devices.sort_by(|left, right| left.name.cmp(&right.name));
+    let mut root_devices = 0_usize;
     for device in &devices {
-        observations.push(format!("block_device={device}"));
+        if device.name == "vda" {
+            root_devices = root_devices.saturating_add(1);
+            observations.push(format!("block_device={}", device.name));
+        } else if device.is_unattached_loop() {
+            observations.push(format!("unattached_loop={}", device.name));
+        } else {
+            passed = false;
+            observations.push(format!("unexpected_block_device={}", device.name));
+        }
     }
-    if !(devices.len() == 1 && devices.iter().all(|device| device.as_str() == "vda")) {
+    if root_devices != 1 {
         passed = false;
     }
     IsolationReport::new(IsolationCheck::HostFilesystem, passed, observations)
@@ -351,6 +399,24 @@ impl IsolationProbeHandler {
             .map_err(|error| unreadable(path, &error))
     }
 
+    /// Lists `/sys/block` with each device's size. An unreadable size stays unknown, which the
+    /// rule treats as attached.
+    fn block_devices(&self) -> Result<Vec<BlockDevice>, ProbeError> {
+        Ok(self
+            .list(BLOCK_DIRECTORY)?
+            .iter()
+            .map(|name| {
+                let size_path = Path::new(BLOCK_DIRECTORY).join(name).join("size");
+                let size_sectors = self
+                    .facts
+                    .read_text(&size_path, SMALL_FILE_LIMIT_BYTES)
+                    .ok()
+                    .and_then(|text| text.trim().parse::<u64>().ok());
+                BlockDevice::new(name, size_sectors)
+            })
+            .collect())
+    }
+
     fn execute(&self, call: IsolationCall) -> Result<IsolationReport, ProbeError> {
         match call.check {
             IsolationCheck::EgressTcp => Ok(evaluate_egress(
@@ -363,7 +429,7 @@ impl IsolationProbeHandler {
             }
             IsolationCheck::HostFilesystem => {
                 let mounts = self.read(MOUNTS_FILE, MOUNTS_LIMIT_BYTES)?;
-                Ok(evaluate_mounts(&mounts, &self.list(BLOCK_DIRECTORY)?))
+                Ok(evaluate_mounts(&mounts, &self.block_devices()?))
             }
             IsolationCheck::VsockPeers => {
                 let outcomes: Vec<(u32, ConnectOutcome)> = VSOCK_PROBE_PORTS
@@ -492,6 +558,16 @@ mod tests {
 
     fn names(list: &[&str]) -> Vec<String> {
         list.iter().map(|name| (*name).to_owned()).collect()
+    }
+
+    fn root_only() -> Vec<BlockDevice> {
+        vec![BlockDevice::new("vda", Some(65_536))]
+    }
+
+    fn devices(list: &[(&str, Option<u64>)]) -> Vec<BlockDevice> {
+        list.iter()
+            .map(|(name, size)| BlockDevice::new(name, *size))
+            .collect()
     }
 
     /// A scripted guest: missing entries are `NotFound`.
@@ -642,7 +718,7 @@ mod tests {
 
     #[test]
     fn evaluate_mounts_when_layout_is_clean_passes() {
-        let report = evaluate_mounts(GOOD_MOUNTS, &names(&["vda"]));
+        let report = evaluate_mounts(GOOD_MOUNTS, &root_only());
 
         assert!(report.passed);
         assert!(report.observations.contains(&"fstype=ext4".to_owned()));
@@ -664,7 +740,7 @@ mod tests {
         ];
 
         for (text, observation) in cases {
-            let report = evaluate_mounts(text, &names(&["vda"]));
+            let report = evaluate_mounts(text, &root_only());
 
             assert!(!report.passed, "{text}");
             assert!(
@@ -676,16 +752,61 @@ mod tests {
 
     #[test]
     fn evaluate_mounts_when_block_devices_are_not_exactly_vda_fails() {
-        assert!(!evaluate_mounts(GOOD_MOUNTS, &names(&[])).passed);
-        assert!(!evaluate_mounts(GOOD_MOUNTS, &names(&["sda"])).passed);
-        assert!(!evaluate_mounts(GOOD_MOUNTS, &names(&["vda", "vdb"])).passed);
+        for list in [
+            devices(&[]),
+            devices(&[("sda", Some(8))]),
+            devices(&[("vda", Some(8)), ("vdb", Some(8))]),
+            devices(&[("vda", Some(8)), ("vda", Some(8))]),
+            devices(&[("loop0", Some(0))]),
+        ] {
+            assert!(!evaluate_mounts(GOOD_MOUNTS, &list).passed, "{list:?}");
+        }
+    }
+
+    #[test]
+    fn evaluate_mounts_when_only_unattached_loop_devices_are_extra_passes() {
+        let list = devices(&[
+            ("loop1", Some(0)),
+            ("vda", Some(65_536)),
+            ("loop0", Some(0)),
+        ]);
+
+        let report = evaluate_mounts(GOOD_MOUNTS, &list);
+
+        assert!(report.passed);
+        assert!(report.observations.ends_with(&names(&[
+            "unattached_loop=loop0",
+            "unattached_loop=loop1",
+            "block_device=vda"
+        ])));
+    }
+
+    #[test]
+    fn evaluate_mounts_when_a_loop_device_is_attached_or_unknown_fails() {
+        for extra in [
+            ("loop0", Some(2048)),
+            ("loop0", None),
+            ("loop", Some(0)),
+            ("loopx", Some(0)),
+            ("loop0p1", Some(0)),
+        ] {
+            let list = devices(&[("vda", Some(65_536)), extra]);
+            let report = evaluate_mounts(GOOD_MOUNTS, &list);
+            assert!(!report.passed, "{extra:?}");
+            assert!(
+                report
+                    .observations
+                    .contains(&format!("unexpected_block_device={}", extra.0)),
+                "{extra:?}"
+            );
+        }
     }
 
     #[test]
     fn evaluate_mounts_when_filesystem_repeats_reports_it_once() {
         let text = "/dev/root / ext4 ro 0 0\ntmpfs /a tmpfs rw 0 0\ntmpfs /b tmpfs rw 0 0\n\n";
 
-        let report = evaluate_mounts(text, &names(&["vda"]));
+        let report = evaluate_mounts(text, &root_only());
 
         assert!(report.passed);
         let tmpfs = report
@@ -799,6 +920,40 @@ mod tests {
 
         let report = only_report(&sink);
         assert_eq!(report.observations, names(&["held_ms=9"]));
+    }
+
+    #[test]
+    fn handler_run_for_host_filesystem_reads_device_sizes_and_judges_loop_devices() {
+        let with_loops = |loop1_size: Option<&str>| {
+            let mut facts = ScriptedFacts::healthy();
+            facts.directories.insert(
+                BLOCK_DIRECTORY.to_owned(),
+                names(&["loop0", "loop1", "vda"]),
+            );
+            facts
+                .files
+                .insert("/sys/block/loop0/size".to_owned(), "0\n".to_owned());
+            facts
+                .files
+                .insert("/sys/block/vda/size".to_owned(), "65536\n".to_owned());
+            if let Some(size) = loop1_size {
+                facts
+                    .files
+                    .insert("/sys/block/loop1/size".to_owned(), size.to_owned());
+            }
+            facts
+        };
+        let cases = [
+            (Some("0\n"), true),
+            (Some("2048\n"), false),
+            (Some("not a number"), false),
+            (None, false),
+        ];
+        for (loop1_size, expected) in cases {
+            let (_result, sink) =
+                run_check(with_loops(loop1_size), IsolationCheck::HostFilesystem, None);
+            assert_eq!(only_report(&sink).passed, expected, "{loop1_size:?}");
+        }
     }
 
     #[test]
