@@ -1,4 +1,5 @@
-//! Egress-denial check seam. The real in-sandbox probe ships with the sandbox runtime.
+//! Egress-denial check seam. The default probes never touch the network; the canary probe that
+//! boots a sandbox is Linux-only and opt-in (`luigi doctor --boot-canary`).
 
 use std::net::{Ipv4Addr, SocketAddrV4};
 
@@ -15,10 +16,12 @@ pub enum EgressProbeResult {
     Blocked,
     /// The destination was reachable.
     Reachable,
-    /// The probe is not implemented yet.
-    NotImplemented {
+    /// The probe did not run.
+    NotChecked {
         /// Why the probe did not run.
         reason: String,
+        /// What to do about it.
+        fix: String,
     },
 }
 
@@ -28,14 +31,62 @@ pub trait EgressProbe: Send + Sync {
     fn probe(&self, destination: SocketAddrV4) -> EgressProbeResult;
 }
 
-/// Phase 2a placeholder probe that never touches the network.
-#[derive(Debug, Clone, Copy, Default)]
-pub struct PendingNamespaceEgressProbe;
+/// A probe that does not run and says why. It never touches the network or starts a sandbox.
+///
+/// # Examples
+///
+/// ```
+/// use luigi_sandbox::preflight::egress::{
+///     EGRESS_CANARY_DESTINATION, EgressProbe, EgressProbeResult, SkippedEgressProbe,
+/// };
+/// let result = SkippedEgressProbe::needs_boot_canary().probe(EGRESS_CANARY_DESTINATION);
+/// assert!(matches!(result, EgressProbeResult::NotChecked { .. }));
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SkippedEgressProbe {
+    reason: String,
+    fix: String,
+}
 
-impl EgressProbe for PendingNamespaceEgressProbe {
+impl SkippedEgressProbe {
+    /// The host is not Linux, so sandboxes cannot run here.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use luigi_sandbox::preflight::egress::SkippedEgressProbe;
+    /// let _probe = SkippedEgressProbe::needs_linux();
+    /// ```
+    #[must_use]
+    pub fn needs_linux() -> Self {
+        Self {
+            reason: "sandbox runs need Linux".to_owned(),
+            fix: "Nothing to do on this host. Use a Linux host for sandbox runs.".to_owned(),
+        }
+    }
+
+    /// The check runs only when the person asks for the canary sandbox.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use luigi_sandbox::preflight::egress::SkippedEgressProbe;
+    /// let _probe = SkippedEgressProbe::needs_boot_canary();
+    /// ```
+    #[must_use]
+    pub fn needs_boot_canary() -> Self {
+        Self {
+            reason: "run luigi doctor --boot-canary to check".to_owned(),
+            fix: "Run luigi doctor --boot-canary on this host.".to_owned(),
+        }
+    }
+}
+
+impl EgressProbe for SkippedEgressProbe {
     fn probe(&self, _destination: SocketAddrV4) -> EgressProbeResult {
-        EgressProbeResult::NotImplemented {
-            reason: "the sandbox runtime is not in this version yet".to_owned(),
+        EgressProbeResult::NotChecked {
+            reason: self.reason.clone(),
+            fix: self.fix.clone(),
         }
     }
 }
@@ -45,10 +96,11 @@ impl EgressProbe for PendingNamespaceEgressProbe {
 /// # Examples
 ///
 /// ```
-/// use luigi_sandbox::preflight::egress::{check_egress_denied, PendingNamespaceEgressProbe};
+/// use luigi_sandbox::preflight::egress::{check_egress_denied, SkippedEgressProbe};
 /// use luigi_sandbox::preflight::report::CheckStatus;
-/// let check = check_egress_denied(&PendingNamespaceEgressProbe);
+/// let check = check_egress_denied(&SkippedEgressProbe::needs_linux());
 /// assert_eq!(check.status, CheckStatus::Warn);
+/// assert_eq!(check.summary, "not checked: sandbox runs need Linux");
 /// ```
 #[must_use]
 pub fn check_egress_denied(probe: &dyn EgressProbe) -> PreflightCheck {
@@ -64,12 +116,12 @@ pub fn check_egress_denied(probe: &dyn EgressProbe) -> PreflightCheck {
             REQUIREMENT,
             "Do not run sandbox tests. Report this as a security bug (see SECURITY.md).",
         ),
-        EgressProbeResult::NotImplemented { reason } => PreflightCheck::problem(
+        EgressProbeResult::NotChecked { reason, fix } => PreflightCheck::problem(
             CheckId::EgressDeny,
             CheckStatus::Warn,
             format!("not checked: {reason}"),
             REQUIREMENT,
-            "Nothing to do now. This check runs once sandbox runs are available.",
+            fix,
         ),
     }
 }
@@ -101,18 +153,39 @@ mod tests {
     }
 
     #[test]
-    fn check_egress_denied_when_not_implemented_warns_with_reason() {
-        let result = EgressProbeResult::NotImplemented {
+    fn check_egress_denied_when_not_checked_warns_with_reason_and_fix() {
+        let result = EgressProbeResult::NotChecked {
             reason: "why".to_owned(),
+            fix: "do this".to_owned(),
         };
         let check = check_egress_denied(&FakeProbe(result));
         assert_eq!(check.status, CheckStatus::Warn);
         assert_eq!(check.summary, "not checked: why");
+        assert_eq!(check.fix.as_deref(), Some("do this"));
     }
 
     #[test]
-    fn probe_when_pending_namespace_probe_returns_not_implemented() {
-        let result = PendingNamespaceEgressProbe.probe(EGRESS_CANARY_DESTINATION);
-        assert!(matches!(result, EgressProbeResult::NotImplemented { .. }));
+    fn check_egress_denied_when_skipped_for_non_linux_host_uses_the_linux_message() {
+        let check = check_egress_denied(&SkippedEgressProbe::needs_linux());
+        assert_eq!(check.status, CheckStatus::Warn);
+        assert_eq!(check.summary, "not checked: sandbox runs need Linux");
+        assert_eq!(
+            check.fix.as_deref(),
+            Some("Nothing to do on this host. Use a Linux host for sandbox runs.")
+        );
+    }
+
+    #[test]
+    fn check_egress_denied_when_skipped_without_the_flag_asks_for_boot_canary() {
+        let check = check_egress_denied(&SkippedEgressProbe::needs_boot_canary());
+        assert_eq!(check.status, CheckStatus::Warn);
+        assert_eq!(
+            check.summary,
+            "not checked: run luigi doctor --boot-canary to check"
+        );
+        assert_eq!(
+            check.fix.as_deref(),
+            Some("Run luigi doctor --boot-canary on this host.")
+        );
     }
 }

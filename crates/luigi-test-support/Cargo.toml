@@ -13,3 +13,6 @@ workspace = true
 [dependencies]
 luigi-core = { workspace = true }
 ulid = { workspace = true }
+luigi-guest-agent = { workspace = true }
+serde_json = { workspace = true }
+httparse = { workspace = true }

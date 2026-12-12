@@ -200,6 +200,59 @@ impl<T: FrameTransport<HostMessage, GuestMessage>> HostSession<T> {
         &self.agent_version
     }
 
+    /// Returns the underlying transport, for example to read its socket timeouts.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use luigi_core::ports::os_family::OsFamily;
+    /// use luigi_guest_agent::protocol::messages::GuestMessage;
+    /// use luigi_guest_agent::session::host_session::HostSession;
+    /// use luigi_guest_agent::transport::frame_transport::FrameTransport;
+    /// use luigi_guest_agent::transport::in_memory::in_memory_pair;
+    ///
+    /// let (host, mut guest) = in_memory_pair();
+    /// guest.send(&GuestMessage::HelloAck {
+    ///     protocol_version: luigi_guest_agent::protocol::messages::PROTOCOL_VERSION,
+    ///     os_family: OsFamily::Linux,
+    ///     agent_version: "1".to_owned(),
+    /// })?;
+    /// let session = HostSession::connect(host, OsFamily::Linux)?;
+    /// let _transport = session.transport();
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    #[must_use]
+    pub const fn transport(&self) -> &T {
+        &self.transport
+    }
+
+    /// Returns the underlying transport mutably, so the adapter can set a per-action read
+    /// timeout on the stream.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use luigi_core::ports::os_family::OsFamily;
+    /// use luigi_guest_agent::protocol::messages::GuestMessage;
+    /// use luigi_guest_agent::session::host_session::HostSession;
+    /// use luigi_guest_agent::transport::frame_transport::FrameTransport;
+    /// use luigi_guest_agent::transport::in_memory::in_memory_pair;
+    ///
+    /// let (host, mut guest) = in_memory_pair();
+    /// guest.send(&GuestMessage::HelloAck {
+    ///     protocol_version: luigi_guest_agent::protocol::messages::PROTOCOL_VERSION,
+    ///     os_family: OsFamily::Linux,
+    ///     agent_version: "1".to_owned(),
+    /// })?;
+    /// let mut session = HostSession::connect(host, OsFamily::Linux)?;
+    /// let _transport = session.transport_mut();
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    #[must_use]
+    pub const fn transport_mut(&mut self) -> &mut T {
+        &mut self.transport
+    }
+
     /// Runs one action and returns its report. A request the agent rejects yields a report with
     /// [`ActionExit::Rejected`].
     ///
@@ -611,6 +664,35 @@ mod tests {
             HostSession::connect(host, OsFamily::Linux).unwrap_err(),
             SessionError::Transport(TransportError::Closed)
         );
+    }
+
+    /// A transport whose receive always times out.
+    #[derive(Debug)]
+    struct TimingOut;
+
+    impl FrameTransport<HostMessage, GuestMessage> for TimingOut {
+        fn send(&mut self, _: &HostMessage) -> Result<(), TransportError> {
+            Ok(())
+        }
+
+        fn receive(&mut self) -> Result<Option<GuestMessage>, TransportError> {
+            Err(TransportError::TimedOut)
+        }
+    }
+
+    #[test]
+    fn connect_with_timing_out_transport_returns_transport_timed_out_unchanged() {
+        assert_eq!(
+            HostSession::connect(TimingOut, OsFamily::Linux).unwrap_err(),
+            SessionError::Transport(TransportError::TimedOut)
+        );
+    }
+
+    #[test]
+    fn transport_accessors_for_connected_session_expose_the_transport() {
+        let mut session = session_with(vec![]);
+        let _ = session.transport();
+        let _ = session.transport_mut();
     }
 
     #[test]

@@ -2,10 +2,11 @@
 //!
 //! A frame is a `u32` big-endian length followed by that many JSON bytes. The functions work on
 //! byte slices and on [`std::io::Read`] and [`std::io::Write`] streams, so the in-memory
-//! transport and the Phase 2b vsock stream share one codec.
+//! transport and the vsock stream share one codec.
 //!
-//! Phase 2b: a vsock stream passes its `Read` and `Write` halves to [`read_frame`] and
-//! [`write_frame`].
+//! The vsock stream transport passes its `Read` and `Write` halves to [`read_frame`] and
+//! [`write_frame`]. I/O failures are classified by [`classify_stream_error`] so that callers can
+//! tell a timeout from a gone peer.
 
 use std::io::{Read, Write};
 
@@ -60,6 +61,12 @@ pub enum FramingError {
         /// The I/O error message.
         message: String,
     },
+    /// A read or write did not finish within the stream's timeout.
+    #[error("the stream timed out")]
+    TimedOut,
+    /// The peer closed or reset the stream.
+    #[error("the stream was closed by the peer")]
+    Closed,
 }
 
 fn json_error(error: &serde_json::Error) -> FramingError {
@@ -68,9 +75,40 @@ fn json_error(error: &serde_json::Error) -> FramingError {
     }
 }
 
-fn stream_error(error: &std::io::Error) -> FramingError {
-    FramingError::Stream {
-        message: error.to_string(),
+/// Classifies an I/O error of a frame stream.
+///
+/// `WouldBlock` and `TimedOut` (a socket timeout) become [`FramingError::TimedOut`];
+/// `BrokenPipe`, `ConnectionReset`, `ConnectionAborted` and `UnexpectedEof` become
+/// [`FramingError::Closed`]; everything else is a [`FramingError::Stream`] with the message.
+///
+/// # Examples
+///
+/// ```
+/// use std::io::{Error, ErrorKind};
+///
+/// use luigi_guest_agent::protocol::framing::{classify_stream_error, FramingError};
+///
+/// assert_eq!(
+///     classify_stream_error(&Error::from(ErrorKind::WouldBlock)),
+///     FramingError::TimedOut
+/// );
+/// assert_eq!(
+///     classify_stream_error(&Error::from(ErrorKind::BrokenPipe)),
+///     FramingError::Closed
+/// );
+/// ```
+#[must_use]
+pub fn classify_stream_error(error: &std::io::Error) -> FramingError {
+    use std::io::ErrorKind;
+    match error.kind() {
+        ErrorKind::WouldBlock | ErrorKind::TimedOut => FramingError::TimedOut,
+        ErrorKind::BrokenPipe
+        | ErrorKind::ConnectionReset
+        | ErrorKind::ConnectionAborted
+        | ErrorKind::UnexpectedEof => FramingError::Closed,
+        _ => FramingError::Stream {
+            message: error.to_string(),
+        },
     }
 }
 
@@ -162,8 +200,9 @@ pub fn decode_frame<T: DeserializeOwned>(bytes: &[u8]) -> Result<(T, usize), Fra
 ///
 /// # Errors
 ///
-/// Returns the encoding errors of [`encode_frame`] and [`FramingError::Stream`] when the
-/// write fails.
+/// Returns the encoding errors of [`encode_frame`] and, when the write fails,
+/// [`FramingError::TimedOut`], [`FramingError::Closed`] or [`FramingError::Stream`] (see
+/// [`classify_stream_error`]).
 ///
 /// # Examples
 ///
@@ -180,8 +219,10 @@ pub fn write_frame<T: Serialize>(writer: &mut dyn Write, message: &T) -> Result<
     let frame = encode_frame(message)?;
     writer
         .write_all(&frame)
-        .map_err(|error| stream_error(&error))?;
-    writer.flush().map_err(|error| stream_error(&error))
+        .map_err(|error| classify_stream_error(&error))?;
+    writer
+        .flush()
+        .map_err(|error| classify_stream_error(&error))
 }
 
 fn read_bytes(
@@ -194,7 +235,7 @@ fn read_bytes(
         .take(limit)
         .read_to_end(buffer)
         .map(|_| ())
-        .map_err(|error| stream_error(&error))
+        .map_err(|error| classify_stream_error(&error))
 }
 
 /// Reads one frame from a stream. A clean end of stream before a frame returns `Ok(None)`.
@@ -203,7 +244,8 @@ fn read_bytes(
 ///
 /// Returns [`FramingError::Incomplete`] when the stream ends inside a frame,
 /// [`FramingError::TooLarge`] before allocating an oversized body, [`FramingError::Json`] for a
-/// malformed body and [`FramingError::Stream`] when the read fails.
+/// malformed body and, when the read fails, [`FramingError::TimedOut`],
+/// [`FramingError::Closed`] or [`FramingError::Stream`] (see [`classify_stream_error`]).
 ///
 /// # Examples
 ///
@@ -469,6 +511,59 @@ mod tests {
             FramingError::Stream {
                 message: "read failed".to_owned()
             }
+        );
+    }
+
+    #[test]
+    fn classify_stream_error_for_each_kind_returns_matching_variant() {
+        use io::ErrorKind;
+        let timed_out = [ErrorKind::WouldBlock, ErrorKind::TimedOut];
+        let closed = [
+            ErrorKind::BrokenPipe,
+            ErrorKind::ConnectionReset,
+            ErrorKind::ConnectionAborted,
+            ErrorKind::UnexpectedEof,
+        ];
+        for kind in timed_out {
+            assert_eq!(
+                classify_stream_error(&io::Error::from(kind)),
+                FramingError::TimedOut
+            );
+        }
+        for kind in closed {
+            assert_eq!(
+                classify_stream_error(&io::Error::from(kind)),
+                FramingError::Closed
+            );
+        }
+        assert_eq!(
+            classify_stream_error(&io::Error::other("boom")),
+            FramingError::Stream {
+                message: "boom".to_owned()
+            }
+        );
+    }
+
+    #[test]
+    fn framing_error_display_for_timeout_and_closed_describes_cause() {
+        assert_eq!(FramingError::TimedOut.to_string(), "the stream timed out");
+        assert_eq!(
+            FramingError::Closed.to_string(),
+            "the stream was closed by the peer"
+        );
+    }
+
+    #[test]
+    fn read_frame_with_timed_out_stream_returns_timed_out() {
+        struct Slow;
+        impl Read for Slow {
+            fn read(&mut self, _buffer: &mut [u8]) -> io::Result<usize> {
+                Err(io::Error::from(io::ErrorKind::WouldBlock))
+            }
+        }
+        assert_eq!(
+            read_frame::<HostMessage>(&mut Slow).unwrap_err(),
+            FramingError::TimedOut
         );
     }
 

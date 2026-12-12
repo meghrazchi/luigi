@@ -28,6 +28,9 @@ pub struct DoctorArguments {
     /// Output format.
     #[arg(long, value_enum, default_value = "table")]
     pub format: OutputFormat,
+    /// Start one short-lived canary sandbox to check that sandboxes cannot reach the network (Linux with KVM only).
+    #[arg(long)]
+    pub boot_canary: bool,
 }
 
 /// How command output is rendered.
@@ -48,5 +51,14 @@ mod tests {
     #[test]
     fn command_factory_when_built_passes_debug_assert() {
         CliArguments::command().debug_assert();
+    }
+
+    #[test]
+    fn try_parse_from_when_boot_canary_is_given_sets_the_flag_and_default_is_off() {
+        let flag = |args: &[&str]| match CliArguments::try_parse_from(args).unwrap().command {
+            Command::Doctor(arguments) => arguments.boot_canary,
+        };
+        assert!(flag(&["luigi", "doctor", "--boot-canary"]));
+        assert!(!flag(&["luigi", "doctor"]));
     }
 }

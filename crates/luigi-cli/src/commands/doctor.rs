@@ -9,6 +9,9 @@ use crate::{
     output::{OutputError, render_report},
 };
 
+/// Builds the host probe for a run. The flag says whether `--boot-canary` was given.
+pub type ProbeFactory<'factory> = &'factory dyn Fn(bool) -> Box<dyn HostProbe>;
+
 /// Process exit codes.
 pub type ExitStatusCode = u8;
 
@@ -21,7 +24,9 @@ pub const USAGE_ERROR: ExitStatusCode = 2;
 
 /// Runs the host preflight checks and prints the report.
 ///
-/// Required role: none (local, read-only host diagnostics; ADR-0027). CLI only in Phase 2a; MCP and UI parity follow in Phases 5 and 6.
+/// Required role: none (local host diagnostics; ADR-0027). Without `--boot-canary` it changes
+/// nothing and sends no network traffic. With it, on Linux, it starts one short-lived canary
+/// sandbox and destroys it again. CLI only for now; MCP and UI parity follow in later phases.
 ///
 /// # Errors
 ///
@@ -34,16 +39,20 @@ pub const USAGE_ERROR: ExitStatusCode = 2;
 /// use luigi_cli::commands::doctor::run_doctor;
 /// use luigi_sandbox::preflight::host_probe::SystemHostProbe;
 /// let mut out = Vec::new();
-/// let arguments = DoctorArguments { format: OutputFormat::Json };
-/// let code = run_doctor(&arguments, &SystemHostProbe::new(".".into()), &mut out).unwrap();
+/// let arguments = DoctorArguments { format: OutputFormat::Json, boot_canary: false };
+/// let make_probe = |boot_canary: bool| -> Box<dyn luigi_sandbox::preflight::host_probe::HostProbe> {
+///     Box::new(SystemHostProbe::new(".".into()).with_boot_canary(boot_canary))
+/// };
+/// let code = run_doctor(&arguments, &make_probe, &mut out).unwrap();
 /// assert!(code <= 1);
 /// ```
 pub fn run_doctor(
     arguments: &DoctorArguments,
-    probe: &dyn HostProbe,
+    make_probe: ProbeFactory<'_>,
     out: &mut dyn Write,
 ) -> Result<ExitStatusCode, OutputError> {
-    let report = run_preflight(probe);
+    let probe = make_probe(arguments.boot_canary);
+    let report = run_preflight(probe.as_ref());
     render_report(&report, arguments.format, out)?;
     Ok(if report.has_failures() {
         CHECK_FAILED

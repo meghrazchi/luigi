@@ -108,9 +108,9 @@ luigi/
 ├── crates/
 │   ├── luigi-core/                domain types, policies, orchestrator logic (no I/O, no async runtime)
 │   ├── luigi-catalog/             markdown plan parser + scenario manifest loader/validator
-│   ├── luigi-sandbox/             real adapters (Firecracker, gVisor, live; Phase 2b) + host preflight checks for `luigi doctor`
+│   ├── luigi-sandbox/             Firecracker adapter (jailer, API client, snapshots; Linux only), host config, image manifest checks, preflight checks for `luigi doctor` (gVisor and live: later)
 │   ├── luigi-ai-targets/          mock LLM, fixture apps with defense switches, target lifecycle (loopback only)
-│   ├── luigi-guest-agent/         guest-agent protocol and allowlisted dispatch (musl binary in Phase 2b)
+│   ├── luigi-guest-agent/         guest-agent protocol, allowlisted dispatch, isolation probes, guest runtime and the host/guest vsock transports (no OS glue)
 │   ├── luigi-judge/               JudgePort + rule judge; ai-judge behind a cargo feature (later)
 │   ├── luigi-store/               RepositoryPort + PostgreSQL adapter (sqlx) + migrations + event log; everything logged per attempt
 │   ├── luigi-telemetry/           tracing, OpenTelemetry, Prometheus exporter, audit log
@@ -123,13 +123,20 @@ luigi/
 │   └── luigi-test-support/        fixtures, builders, fakes and contract suites, including the ExecutionTargetPort fake (dev-dependency only)
 ├── ui/                            web UI (TypeScript, React, Vite)
 ├── scenarios/                     <NN-category>/<NN-plan>/<scenario>.toml + sandbox images refs
-├── sandbox-images/                reproducible guest image definitions (Linux targets and stand-ins)
+├── sandbox-images/                pinned downloads (pins.toml), reproducible guest image build script, jailer sudoers template
+│   └── guest-agent/               static musl guest agent binary and its OS glue (mount, reboot, vsock); outside the workspace
+├── sandbox-tests/                 real-KVM suite: contract run, escape canaries, boot benchmark (outside the workspace)
 ├── policies/                      cloud provider rule data (e.g. permitted services)
 ├── deploy/                        container images, Helm chart
 ├── compose.yaml                   PostgreSQL (+ optional MinIO) for development
 ├── docs/                          knowledge base + engineering docs + ADRs
 └── .claude/skills/                project skills for implementing features
 ```
+
+`sandbox-images/guest-agent/` and `sandbox-tests/` are separate Cargo projects, like `fuzz/`. The first holds the real OS
+calls that only work as PID 1 in a guest. The second boots real VMs and runs only in the `sandbox (kvm)` CI job. Both stay
+out of the workspace so the 100% coverage gate does not need exclusions; all their logic lives in workspace crates and is
+tested with fakes ([ADR-0054](../adr/0054-firecracker-sandbox-guest-image-and-kvm-ci.md)).
 
 Inside a crate, modules are grouped by subdomain into folders (`src/execution.rs` + `src/execution/`, never `mod.rs`); see
 [ADR-0051](../adr/0051-crate-module-folder-structure.md). For example, `luigi-core` has `primitives`, `plans`, `scenarios`,
@@ -263,15 +270,15 @@ Defense in depth, from [ADR-0004](../adr/0004-execution-modes.md),
 
 | Layer | Control |
 | --- | --- |
-| Execution | Every scenario action runs in a **Firecracker microVM** (KVM). If KVM is not available, it runs in a **gVisor** (`runsc`) container. On macOS the supervisor runs inside a Lima/Virtualization.framework Linux VM. The host never executes scenario actions. |
-| Filesystem | The guest root is a read-only image plus a throwaway overlay. There are no host mounts. Evidence leaves only through a size-capped vsock channel. |
-| Network | No NIC by default. Multi-host scenarios get an **isolated virtual bridge** with only sandbox members, no default route, no DNS forwarding and no NAT. The supervisor checks egress-deny before every attempt. |
+| Execution | Every scenario action runs in a **Firecracker microVM** (KVM), started through the **jailer** ([ADR-0054](../adr/0054-firecracker-sandbox-guest-image-and-kvm-ci.md)). The guest talks to the host over **hybrid vsock** only. Planned for Phase 2c: a **gVisor** (`runsc`) fallback when KVM is not available, and a Lima/Virtualization.framework Linux VM on macOS. The host never executes scenario actions. |
+| Filesystem | The guest root is a read-only ext4 image with `tmpfs` on `/tmp` and `/run`. There are no host mounts and **no shell** in the image. The guest agent is PID 1 (init) and serves as the unprivileged user `nobody`. Evidence leaves only through a size-capped vsock channel. |
+| Network | No NIC: the guest has no network device at all, only vsock. In Phase 2c, multi-host scenarios get an **isolated virtual bridge** with only sandbox members, no default route, no DNS forwarding and no NAT. `luigi doctor --boot-canary` boots one sandbox and checks that outbound traffic fails. |
 | Resources | cgroup v2 limits on CPU, memory, pids and IO. Every attempt and the whole run have hard wall-clock timeouts. |
 | Lifecycle | Boot from a snapshot, run, collect evidence, **destroy**. Anything with state is reset per attempt. Stateless, read-only services such as a model server may be shared within one run and are destroyed at its end ([ADR-0046](../adr/0046-ai-targets-in-the-sandbox.md)). |
-| Supervisor | The supervisor is a separate, unprivileged process with a seccomp filter and no `unsafe` in Luigi code. It has a minimal capability set via jailer. |
+| Supervisor | No Luigi process runs as root and Luigi code has no `unsafe`. The jailer needs root to set up its chroot and cgroups, so it is started through a narrow sudoers rule that pins its arguments (plus two cleanup commands); Firecracker then runs as the Luigi user's own uid and gid. A seccomp filter for the supervisor is planned for Phase 2c. |
 | Policy | `SafetyPolicy` in core rejects any scenario whose actions, network or resource requests fall outside the profile. A rejection gives the outcome `BlockedBySafetyPolicy`. |
 | Kill switch | `luigi abort` / MCP `abort_run` / UI button tears down every sandbox within 2 seconds. Sandboxes are also reaped automatically on supervisor exit. |
-| Integrity | Scenario manifests and guest images are content-hashed and pinned in a lockfile. An unknown hash refuses to run. |
+| Integrity | Scenario manifests are content-hashed and pinned in a lockfile. Every downloaded artifact (Firecracker, jailer, guest kernel) is pinned by URL and SHA-256 in `sandbox-images/pins.toml`. The guest image has a manifest (`guest-image.json`) with the hashes of the kernel, root file system and agent, plus the hash of the pins. A mismatch refuses to run. |
 | Default mode | `--dry-run` shows the plan, the sandbox profile and the policy decision. Real execution needs explicit `run`. |
 
 ### 3.3 Live-mode tests
@@ -279,7 +286,20 @@ Defense in depth, from [ADR-0004](../adr/0004-execution-modes.md),
 The live adapter is tested only against real-like targets that run inside the sandbox. CI never runs live mode against a real system. Every live guardrail has a negative test (out-of-scope target, expired window, missing rollback, stale plan hash, MCP without human approval).
 
 Sandbox escape and host damage are covered by tests: escape-canary scenarios try to reach the host and the network
-**from inside the guest**, and CI fails if any canary succeeds.
+**from inside the guest**, and CI fails if any canary succeeds. The required `sandbox (kvm)` job runs these canaries on real Firecracker:
+
+- `egress-tcp-blocked`: outbound TCP to a TEST-NET address fails.
+- `only-loopback-interface`: the guest has no network interface except `lo`.
+- `no-network-interface-configured`: the VM configuration has no network device.
+- `no-host-filesystem`: no host file system is visible.
+- `root-read-only`: the guest root cannot be written.
+- `vsock-only-agent-port`: only the agent vsock port is reachable.
+- `vcpu-limit` and `memory-limit`: the guest sees the configured CPU and memory limits.
+- `cgroup-limits-applied`: the host cgroup limits are set.
+- `firecracker-not-root`: the Firecracker process does not run as root.
+- `action-timeout-kills-vm`: a timed-out action ends the VM.
+- `destroy-reaps-within-2s`: destroy removes the jail within 2 seconds.
+- `unknown-action-rejected`: the guest agent rejects an action that is not allowlisted.
 
 ---
 

@@ -47,6 +47,14 @@ pub enum CheckId {
     DiskSpace,
     /// There are enough CPU cores to run attempts in parallel.
     CpuCores,
+    /// The pinned Firecracker release is installed.
+    Firecracker,
+    /// The pinned jailer release is installed.
+    Jailer,
+    /// The guest image is built and matches its recorded hashes.
+    GuestImage,
+    /// The sudo that starts the jailer can load the narrow jailer rule.
+    Sudo,
     /// Sandbox egress is denied.
     EgressDeny,
 }
@@ -68,6 +76,10 @@ impl CheckId {
             Self::NonRoot => "non-root",
             Self::DiskSpace => "disk-space",
             Self::CpuCores => "cpu-cores",
+            Self::Firecracker => "firecracker",
+            Self::Jailer => "jailer",
+            Self::GuestImage => "guest-image",
+            Self::Sudo => "sudo",
             Self::EgressDeny => "egress-deny",
         }
     }
@@ -312,6 +324,10 @@ mod tests {
         assert_eq!(CheckId::NonRoot.slug(), "non-root");
         assert_eq!(CheckId::DiskSpace.slug(), "disk-space");
         assert_eq!(CheckId::CpuCores.slug(), "cpu-cores");
+        assert_eq!(CheckId::Firecracker.slug(), "firecracker");
+        assert_eq!(CheckId::Jailer.slug(), "jailer");
+        assert_eq!(CheckId::GuestImage.slug(), "guest-image");
+        assert_eq!(CheckId::Sudo.slug(), "sudo");
         assert_eq!(CheckId::EgressDeny.slug(), "egress-deny");
     }
 

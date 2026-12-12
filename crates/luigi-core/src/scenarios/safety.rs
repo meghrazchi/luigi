@@ -657,6 +657,31 @@ mod tests {
     }
 
     #[test]
+    fn evaluate_when_live_request_uses_the_isolation_probe_returns_violations() {
+        let request = SafetyCheckRequest {
+            actions: vec![action("probe_sandbox_isolation")],
+            ..live_request()
+        };
+
+        assert_eq!(
+            violations_of(&request),
+            vec![SafetyViolation::ActionExceedsDeclaredImpact {
+                action: action("probe_sandbox_isolation"),
+                required: LiveImpact::SandboxOnly,
+                declared: LiveImpact::ReadOnly,
+            }]
+        );
+        let sandbox_only_live = SafetyCheckRequest {
+            live_impact: LiveImpact::SandboxOnly,
+            ..request
+        };
+        assert!(
+            violations_of(&sandbox_only_live)
+                .contains(&SafetyViolation::SandboxOnlyScenarioInLiveMode)
+        );
+    }
+
+    #[test]
     fn evaluate_when_reversible_scenario_has_no_rollback_returns_violation() {
         let request = SafetyCheckRequest {
             live_impact: LiveImpact::Reversible,

@@ -20,6 +20,8 @@ allow = [
   "Zlib",
   "CC0-1.0",
   "MPL-2.0",
+  # Permissive BSD-style licence, required by libfuzzer-sys (fuzz/ only, never shipped).
+  "NCSA",
 ]
 unused-allowed-license = "allow"
 confidence-threshold = 0.93

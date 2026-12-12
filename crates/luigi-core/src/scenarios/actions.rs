@@ -324,6 +324,13 @@ pub const STANDARD_ACTIONS: &[ActionSpec] = &[
         allowed_parameters: &["max_output_tokens"],
         rollback_action: None,
     },
+    ActionSpec {
+        name: "probe_sandbox_isolation",
+        summary: "Run one read-only isolation check inside a sandbox guest (escape canary).",
+        minimum_live_impact: LiveImpact::SandboxOnly,
+        allowed_parameters: &["check", "duration_ms"],
+        rollback_action: None,
+    },
 ];
 
 /// A set of reviewed actions that manifests may use.
@@ -484,12 +491,23 @@ mod tests {
     fn standard_actions_when_listed_match_the_adr_0048_set() {
         let allowlist = ActionAllowlist::standard();
 
-        assert_eq!(allowlist.iter().count(), 12);
+        assert_eq!(allowlist.iter().count(), 13);
         let measure = allowlist.lookup(&name("measure_consumption")).unwrap();
         assert_eq!(measure.minimum_live_impact, LiveImpact::SandboxOnly);
         let seed = allowlist.lookup(&name("seed_test_document")).unwrap();
         assert_eq!(seed.rollback_action, Some("delete_test_document"));
         assert_eq!(seed.allowed_parameters, &["collection", "document_ref"]);
+    }
+
+    #[test]
+    fn probe_sandbox_isolation_when_looked_up_is_sandbox_only_with_check_parameters() {
+        let allowlist = ActionAllowlist::standard();
+
+        let probe = allowlist.lookup(&name("probe_sandbox_isolation")).unwrap();
+
+        assert_eq!(probe.minimum_live_impact, LiveImpact::SandboxOnly);
+        assert_eq!(probe.allowed_parameters, &["check", "duration_ms"]);
+        assert_eq!(probe.rollback_action, None);
     }
 
     #[test]

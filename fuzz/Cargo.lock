@@ -260,6 +260,17 @@ dependencies = [
  "libfuzzer-sys",
  "luigi-catalog",
  "luigi-core",
+ "luigi-guest-agent",
+]
+
+[[package]]
+name = "luigi-guest-agent"
+version = "0.2.0"
+dependencies = [
+ "luigi-core",
+ "serde",
+ "serde_json",
+ "thiserror",
 ]
 
 [[package]]

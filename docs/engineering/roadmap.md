@@ -27,7 +27,8 @@ gantt
   P1 Core, catalog, AI probe model    :p1, after p0, 3
   P2a Port, mock LLM, fixtures        :p2a, after p1, 2
   P2b Firecracker sandbox             :p2b, after p2a, 3
-  P3 Parallel engine, DB logging, judge :p3, after p2b, 5
+  P2c gVisor, Lima, model, guests     :p2c, after p2b, 2
+  P3 Parallel engine, DB logging, judge :p3, after p2c, 5
   P4 Stats engine + CLI               :p4, after p3, 3
   P4b Real LLM app testing (live)     :p4b, after p4, 3
   P5 MCP server                       :p5, after p4b, 2
@@ -97,18 +98,34 @@ The split and the design are in [ADR-0052](../adr/0052-phase-2-split-and-ai-targ
 
 ## Phase 2b: Firecracker sandbox (L, needs a Linux KVM host) · `v0.3.x`
 
-- [ ] Firecracker adapter via jailer, passing the `ExecutionTargetPort` contract suite.
+The design is in [ADR-0054](../adr/0054-firecracker-sandbox-guest-image-and-kvm-ci.md). The work is written and tested with fakes
+on macOS and in a Linux container. Items that need real KVM stay unchecked until the first green `sandbox (kvm)` CI run.
+
+- [x] Host side of vsock (Firecracker hybrid vsock) and a stream transport for the guest agent, with fakes.
+- [x] Guest runtime and isolation probes in `luigi-guest-agent`, tested with fakes. The static musl binary lives in `sandbox-images/guest-agent/`.
+- [x] Firecracker adapter (jailer, API client, snapshots, cleanup) passing the `ExecutionTargetPort` contract suite with fakes.
+- [x] `luigi doctor` checks for the pinned Firecracker, the jailer and the guest image, plus `--boot-canary` ([ADR-0053](../adr/0053-host-support-messages.md)).
+- [x] Reproducible guest image build in `sandbox-images/` with pinned URLs and hashes, and the jailer sudoers template.
+- [x] CI job `sandbox (kvm)`: KVM setup, a non-root user, the narrow jailer launcher, contract suite, canaries and boot benchmark.
+- [ ] Adapter passing the contract suite on real Firecracker (implemented, verified in CI on first green run).
+- [ ] Escape canaries as a required CI suite on a Linux KVM runner (implemented, verified in CI on first green run).
+- [ ] Snapshot boot < 300 ms p95 (implemented, verified in CI on first green run).
+- [ ] Real egress-deny check through `luigi doctor --boot-canary` (implemented, verified in CI on first green run).
+
+**Exit:** the escape canaries and the contract suite pass on Firecracker in the required `sandbox (kvm)` job; snapshot boot < 300 ms p95; 100% coverage on macOS and on Linux CI; no Luigi process runs as root.
+
+> **Owner action:** the `sandbox (kvm)` check becomes a merge gate only after it is added to the required checks for `main` and `develop` in GitHub branch protection. It appears in the picker after it has run once.
+
+## Phase 2c: gVisor fallback, Lima, model image and targets in guests (M) · `v0.3.x`
+
 - [ ] gVisor fallback.
 - [ ] Lima path on macOS.
-- [ ] vsock transport and static musl guest-agent binary.
-- [ ] Network isolation and the real network-namespace egress-deny check in `luigi doctor`.
-- [ ] Escape canaries as a required CI suite on a Linux KVM runner.
 - [ ] Local model image: `llama.cpp` server, small permissively licensed model pinned by hash, read-only weights, CPU only.
-- [ ] Reproducible images in `sandbox-images/` with pinned hashes.
 - [ ] Fixture apps and the mock LLM running inside guests.
-- [ ] Snapshot boot < 300 ms p95.
+- [ ] Multi-guest bridge networking ([ADR-0006](../adr/0006-network-isolation-model.md)).
+- [ ] Supervisor seccomp filter.
 
-**Exit:** canaries pass on both adapters; snapshot boot < 300 ms p95; the fixture apps and the mock LLM pass their defense-on/defense-off tests inside guests.
+**Exit:** the canaries pass on both adapters; the fixture apps and the mock LLM pass their defense-on/defense-off tests inside guests.
 
 ## Phase 3: Parallel engine, database logging and rule judge (L) · `v0.4.0`
 
@@ -270,7 +287,8 @@ Starts only after Windows licensing for guest images is in place ([ADR-0028](../
 | P0 Foundation | 0.1.0 | Done, released in 0.2.0 (open: branch protection, CODEOWNERS handles) |
 | P1 Core, catalog, AI probe model | 0.2.0 | Done, released 2026-12-12 |
 | P2a Execution port, mock LLM, fixtures | 0.3.0 | Done, not released |
-| P2b Firecracker sandbox | 0.3.x | Not started (needs a Linux KVM host) |
+| P2b Firecracker sandbox | 0.3.x | Implemented, waiting for the first green sandbox-kvm run |
+| P2c gVisor, Lima, model image, targets in guests | 0.3.x | Not started |
 | P3 Parallel engine, DB logging, rule judge | 0.4.0 | Not started |
 | P4 Stats engine + CLI | 0.5.0 | Not started |
 | P4b Real LLM app testing (live) | 0.5.x | Not started |

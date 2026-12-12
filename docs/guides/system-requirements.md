@@ -2,15 +2,15 @@
 
 [← Documentation](../README.md) · Decision: [ADR-0053](../adr/0053-host-support-messages.md)
 
-Run `luigi doctor` on any machine to see what it can run, what is missing and how to fix it. It changes nothing on
-the host and sends no network traffic.
+Run `luigi doctor` on any machine to see what it can run, what is missing and how to fix it. By default it changes
+nothing on the host and sends no network traffic. Only `--boot-canary` starts a sandbox.
 
 ## Where Luigi runs
 
 | Host | Demo targets (mock LLM and practice apps) | Sandbox runs |
 | --- | --- | --- |
-| Linux, x86_64 or aarch64, with KVM | Yes | Yes (the sandbox runtime ships in a later version) |
-| Linux without KVM (VM, cloud instance, container) | Yes | After enabling KVM (see below) |
+| Linux, x86_64 or aarch64, with KVM | Yes | Yes, after setup (see [Set up sandbox runs on Linux](#set-up-sandbox-runs-on-linux)); there is no run command yet |
+| Linux without KVM (VM, cloud instance, container) | Yes | After enabling KVM (see below), then the same setup |
 | macOS, Apple silicon or Intel | Yes | No: use a Linux host or VM |
 | Windows | Not yet: use WSL2 or a Linux host | Not yet |
 | Other systems or CPUs | No | No |
@@ -21,6 +21,68 @@ the host and sends no network traffic.
 - **Disk:** at least 2 GiB free; 10 GiB for sandbox images and a local model.
 - **CPU:** 2 or more cores, so attempts run in parallel. One core works, but slowly.
 - **For sandbox runs:** Linux with hardware virtualization and read/write access to `/dev/kvm`.
+- **Firecracker and the jailer** at the pinned version (1.18.0 today; `sandbox-images/pins.toml` is the source of truth).
+- **The guest image**, built from the pinned kernel and the guest agent.
+- **A jailer sudoers rule.** The jailer needs root to set up its chroot and cgroups. Luigi never runs as root, so a narrow rule lets your user start the jailer and nothing else.
+
+## Set up sandbox runs on Linux
+
+Do this once per host, as your normal user. Use `sudo` only where shown. The decisions are in
+[ADR-0054](../adr/0054-firecracker-sandbox-guest-image-and-kvm-ci.md); the image details are in
+[`sandbox-images/README.md`](../../sandbox-images/README.md).
+
+1. **KVM access.** Put your user in the `kvm` group: `sudo usermod -aG kvm $USER`, then log out and back in. The udev rule
+   `sandbox-images/host/99-luigi-kvm.rules` is only for CI runners; do not install it on a shared host.
+2. **Firecracker and the jailer.** Download the pinned release (the script checks its SHA-256), then install both files:
+
+   ```sh
+   python3 -I sandbox-images/build-guest-image.py fetch-firecracker --arch x86_64 --dest /tmp/luigi-firecracker
+   sudo install -o root -g root -m 0755 /tmp/luigi-firecracker/firecracker /usr/local/bin/firecracker
+   sudo install -o root -g root -m 0755 /tmp/luigi-firecracker/jailer /usr/local/bin/jailer
+   ```
+
+   Use `--arch aarch64` on an Arm host.
+3. **The guest image.** Needs Python 3.11 or newer, `e2fsprogs` 1.47 or newer and the musl Rust target:
+
+   ```sh
+   python3 -I sandbox-images/build-guest-image.py build --arch x86_64 --out /srv/luigi/images/luigi-guest-agent
+   ```
+
+   The image has no shell and no network device. If you set `LUIGI_GUEST_IMAGE_DIR`, build into that folder instead.
+4. **The sandbox folder.** Create `/srv/luigi` (or the folder in `LUIGI_SANDBOX_ROOT`) and give it to your user, with the
+   sub-folders `snapshots`, `work` and `images`: `sudo install -d -o $USER -g $USER /srv/luigi /srv/luigi/snapshots /srv/luigi/work /srv/luigi/images`.
+   The `jail` folder must belong to root, because the jailer writes into it as root before it drops privileges. If your
+   user could write there, it could plant a link that root then follows: `sudo install -d -o root -g root -m 0755 /srv/luigi/jail`.
+   Luigi creates nothing in `jail`; the jailer builds each instance's folder and Luigi only adds its image files after the jailer has handed that folder over.
+5. **The jailer sudoers rule.** Render `sandbox-images/host/luigi-jailer.sudoers.template` by replacing `@LUIGI_USER@`,
+   `@UID@`, `@GID@` (never 0), `@SANDBOX_ROOT@`, `@JAILER_BIN@`, `@FIRECRACKER_BIN@` and `@PARENT_CGROUP@` (default `luigi`).
+   Each `.` inside a path must be written as `\.`. The `.github/workflows/ci.yml` job `sandbox (kvm)` shows a working `sed`
+   rendering. Check the file, then install it:
+
+   ```sh
+   visudo -cf rendered-luigi-jailer.sudoers
+   sudo install -o root -g root -m 0440 rendered-luigi-jailer.sudoers /etc/sudoers.d/luigi-jailer
+   ```
+
+   It needs classic sudo 1.9.10 or newer. Ubuntu 25.10 and newer ship sudo-rs as `sudo`; sudo-rs cannot match
+   arguments with patterns, so `visudo` rejects the file. Switch the host to classic sudo first. The rule is narrow on purpose: sudo allows only the jailer with the exact argument shape
+   Luigi uses (your own uid and gid, the sandbox folder, fixed limits), plus `rm -rf` of one jail folder and `rmdir` of one
+   cgroup folder. Any other command or argument is refused.
+6. **Check it.** `luigi doctor` should show PASS for `firecracker`, `jailer`, `guest-image` and `sudo`. Then run
+   `luigi doctor --boot-canary` once.
+
+### Settings
+
+All are optional environment variables. A path must be absolute. An empty value counts as set and is rejected.
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `LUIGI_SANDBOX_ROOT` | `/srv/luigi` | Folder with `jail/`, `snapshots/`, `work/` and `images/` |
+| `LUIGI_FIRECRACKER_BIN` | `/usr/local/bin/firecracker` | Firecracker binary |
+| `LUIGI_JAILER_BIN` | `/usr/local/bin/jailer` | Jailer binary |
+| `LUIGI_SUDO_BIN` | `/usr/bin/sudo` | `sudo` used to start the jailer |
+| `LUIGI_GUEST_IMAGE_DIR` | `<sandbox root>/images/luigi-guest-agent` | Folder with the guest image |
+| `LUIGI_JAILER_CGROUP_PARENT` | `luigi` | Parent cgroup name: 1 to 32 characters from `a-z`, `0-9`, `-` and `_` |
 
 ## Reading the output
 
@@ -34,6 +96,12 @@ Then **What you can run here** lists each capability as `yes` or `no` with a sho
 up. The exit code is `0` when nothing fails, `1` when something needs fixing, and `2` for usage or output errors. Use
 `luigi doctor --format json` in scripts.
 
+On Linux, `doctor` also checks the pinned `firecracker` and `jailer`, the `guest-image` and `sudo`, and reports `egress-deny`. On
+other systems these checks print `not checked`. By default `doctor` changes nothing and starts no sandbox, so `egress-deny`
+is `not checked` on Linux too. Add `--boot-canary` to start one short-lived sandbox, check that it cannot reach the
+network, and destroy it. It needs the four checks above to pass first, and it is the only case where `doctor` creates
+anything.
+
 ## Common problems
 
 | Message | Cause | Fix |
@@ -45,4 +113,19 @@ up. The exit code is `0` when nothing fails, `1` when something needs fixing, an
 | `running as root` | Luigi was started with `sudo` or as root | Run it as a normal user; grant KVM through the `kvm` group |
 | `only … free` | Less than 2 GiB free where Luigi runs | Free space, or run Luigi from a disk with more room |
 | `… is not supported yet` (Windows) | Windows targets need a license and come later ([ADR-0028](../adr/0028-target-platform-coverage.md)) | Use WSL2 or a Linux host |
+| `not checked: sandbox runs need Linux` (`firecracker`, `jailer`, `guest-image`, `sudo`, `egress-deny`) | This host is not Linux, so nothing is run or read | Nothing to do for demo targets. Use a Linux host for sandbox runs |
+| `Firecracker not found at …` / `jailer not found at …` | The binary is not at the default path or the path in `LUIGI_FIRECRACKER_BIN` / `LUIGI_JAILER_BIN` | Install the pinned release (see above), or set the variable |
+| `Firecracker … found, but … is required` / `jailer … found, but … is required` | The installed version is not the pinned one | Install the pinned release (see above) |
+| `Firecracker at … could not be run` / `jailer at … could not be run` | The file is not executable, is built for another CPU, or did not print its version | Check that the file is executable and built for this CPU |
+| `guest image not found in …` | The image is not built, or `LUIGI_GUEST_IMAGE_DIR` points to the wrong folder | Build it with `sandbox-images/build-guest-image.py`, or set `LUIGI_GUEST_IMAGE_DIR` |
+| `guest image file … does not match its recorded hash` | A file in the image changed after the build | Rebuild the image. Do not run sandbox tests with this one |
+| `guest image was built for another Luigi version` | The image was built from other pins, another Firecracker version or another agent protocol | Rebuild the image with this version |
+| `guest image record in … cannot be read` | `guest-image.json` is damaged or unreadable | Rebuild the image |
+| `sudo-rs … found, but the jailer rule needs classic sudo` | The host's `sudo` is sudo-rs (the default on Ubuntu 25.10 and newer), which cannot load the jailer rule | Install classic sudo 1.9.10 or newer and make it the system sudo, or set `LUIGI_SUDO_BIN` to it |
+| `sudo … found, but 1.9.10 or newer is required` | Classic sudo is too old for the jailer rule | Update sudo, or set `LUIGI_SUDO_BIN` to a newer one |
+| `sudo not found at …` / `sudo at … did not report its version` | sudo is missing, or `LUIGI_SUDO_BIN` points to something else | Install classic sudo, or correct `LUIGI_SUDO_BIN` |
+| A setting message, for example `LUIGI_SANDBOX_ROOT must be an absolute path, but it is …`, or `sandbox runs must not use the root account; run Luigi as a normal user` (on `firecracker`) | A `LUIGI_*` setting is wrong, or Luigi runs as root | Correct the setting it names, or run as a normal user. The `jailer`, `guest-image` and `sudo` rows then say `not checked: the firecracker check failed first` |
+| `the built-in version list cannot be read: …` (on `firecracker`) | A bug in this build of Luigi | Report it |
+| `not checked: run luigi doctor --boot-canary to check` (`egress-deny`) | Linux, and the canary sandbox was not asked for | Run `luigi doctor --boot-canary` |
+| `not checked: the canary sandbox did not start: …` (`egress-deny`) | `--boot-canary` could not create, boot or probe the sandbox; the text after the colon says why | Fix the firecracker, jailer or guest-image check first, then run again |
 | `sandboxes can reach the network` | Sandbox isolation is broken | Do not run sandbox tests; report it as a security bug ([SECURITY.md](../../SECURITY.md)) |

@@ -33,3 +33,5 @@ lcov.info
 *.profraw
 *.profdata
 junit.xml
+/sandbox-tests/target/
+/sandbox-images/guest-agent/target/

@@ -1,6 +1,11 @@
-//! Sandbox adapters (Firecracker, gVisor and live in Phase 2b) and host preflight checks.
+//! Sandbox adapters (Firecracker with jailer and vsock on Linux), guest image pins, host
+//! configuration and host preflight checks (ADR-0054).
 #![forbid(unsafe_code)]
 
+#[cfg(target_os = "linux")]
+pub mod firecracker;
+pub mod host;
+pub mod images;
 pub mod preflight;
 
 /// Returns the Cargo package name of this crate.
