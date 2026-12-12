@@ -374,8 +374,9 @@ jobs:
           set -uo pipefail
           expect_refused() {
             local output status
-            output="$(sudo -u luigi-ci sudo -n "$@" 2>&1)"
-            status=$?
+            # The step shell runs with -e; capture the status so a refusal does not end the step.
+            status=0
+            output="$(sudo -u luigi-ci sudo -n "$@" 2>&1)" || status=$?
             if [ "${status}" -eq 0 ]; then
               echo "ALLOWED but must be refused: $*" >&2
               exit 1

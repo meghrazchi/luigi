@@ -16,10 +16,11 @@ use super::{
     privileges::{current_effective_uid, evaluate_privileges},
     report::{CheckId, CheckStatus, HostSummary, PreflightCheck, PreflightReport},
     resources::{available_cores, evaluate_cpu_cores, evaluate_disk_space, free_disk_bytes},
+    sudo_support::{SudoVersion, evaluate_sudo, probe_sudo_version},
 };
 use crate::{
     host::sandbox_config::{
-        FIRECRACKER_BIN_ENV, JAILER_BIN_ENV, SandboxConfig, SandboxConfigError,
+        FIRECRACKER_BIN_ENV, JAILER_BIN_ENV, SUDO_BIN_ENV, SandboxConfig, SandboxConfigError,
     },
     images::{
         manifest::{ImageError, VerifiedImage, verify_guest_image},
@@ -58,6 +59,8 @@ pub trait HostProbe {
     fn sandbox_config(&self) -> Result<SandboxConfig, SandboxConfigError>;
     /// What `<binary> --version` reports. Only called on Linux hosts.
     fn tool_version(&self, binary: &Path) -> ToolVersion;
+    /// What `<sudo> --version` reports. Only called on Linux hosts.
+    fn sudo_version(&self, binary: &Path) -> SudoVersion;
     /// Verifies the guest image named by `config` against `pins`. Only called on Linux hosts.
     ///
     /// # Errors
@@ -193,6 +196,10 @@ impl HostProbe for SystemHostProbe {
         probe_tool_version(binary)
     }
 
+    fn sudo_version(&self, binary: &Path) -> SudoVersion {
+        probe_sudo_version(binary)
+    }
+
     fn guest_image(
         &self,
         config: &SandboxConfig,
@@ -208,14 +215,14 @@ impl HostProbe for SystemHostProbe {
 }
 
 /// Runs all checks in order (platform, kvm, non-root, disk-space, cpu-cores, firecracker,
-/// jailer, guest-image, egress-deny) and derives what the host can run.
+/// jailer, guest-image, sudo, egress-deny) and derives what the host can run.
 ///
 /// # Examples
 ///
 /// ```
 /// use luigi_sandbox::preflight::host_probe::{run_preflight, SystemHostProbe};
 /// let report = run_preflight(&SystemHostProbe::new(".".into()));
-/// assert_eq!(report.checks().len(), 9);
+/// assert_eq!(report.checks().len(), 10);
 /// assert_eq!(report.capabilities().len(), 2);
 /// ```
 #[must_use]
@@ -242,15 +249,15 @@ pub fn run_preflight(probe: &dyn HostProbe) -> PreflightReport {
     PreflightReport::new(host, checks, capabilities)
 }
 
-/// The firecracker, jailer and guest-image checks.
+/// The firecracker, jailer, guest-image and sudo checks.
 ///
 /// Other hosts than Linux never run a binary or read the image. A bad setting or an unreadable
-/// version list fails the first check and leaves the other two unchecked.
+/// version list fails the first check and leaves the other three unchecked.
 fn sandbox_checks(
     probe: &dyn HostProbe,
     os: &str,
     pins: Result<ArtifactPins, PinsError>,
-) -> [PreflightCheck; 3] {
+) -> [PreflightCheck; 4] {
     if os != "linux" {
         return not_linux_checks(os);
     }
@@ -298,11 +305,17 @@ fn sandbox_checks(
         &config.guest_image_dir,
         os,
     );
-    [firecracker, jailer, guest_image]
+    let sudo = evaluate_sudo(
+        &probe.sudo_version(&config.sudo_binary),
+        &config.sudo_binary,
+        SUDO_BIN_ENV,
+        os,
+    );
+    [firecracker, jailer, guest_image, sudo]
 }
 
-/// The three sandbox checks on a host that cannot run sandboxes. Nothing is read or run.
-fn not_linux_checks(os: &str) -> [PreflightCheck; 3] {
+/// The four sandbox checks on a host that cannot run sandboxes. Nothing is read or run.
+fn not_linux_checks(os: &str) -> [PreflightCheck; 4] {
     let nowhere = Path::new("");
     let tool = |id, name, setting| {
         evaluate_tool(id, name, setting, nowhere, &ToolVersion::Missing, "", os)
@@ -314,11 +327,12 @@ fn not_linux_checks(os: &str) -> [PreflightCheck; 3] {
         tool(CheckId::Firecracker, "Firecracker", FIRECRACKER_BIN_ENV),
         tool(CheckId::Jailer, "jailer", JAILER_BIN_ENV),
         evaluate_guest_image(&missing_image, nowhere, os),
+        evaluate_sudo(&SudoVersion::Missing, nowhere, SUDO_BIN_ENV, os),
     ]
 }
 
-/// The first check fails with `summary`; the other two wait for it.
-fn setup_problem(summary: String, requirement: &str, fix: &str) -> [PreflightCheck; 3] {
+/// The first check fails with `summary`; the other three wait for it.
+fn setup_problem(summary: String, requirement: &str, fix: &str) -> [PreflightCheck; 4] {
     let waiting = |id| {
         PreflightCheck::problem(
             id,
@@ -338,6 +352,7 @@ fn setup_problem(summary: String, requirement: &str, fix: &str) -> [PreflightChe
         ),
         waiting(CheckId::Jailer),
         waiting(CheckId::GuestImage),
+        waiting(CheckId::Sudo),
     ]
 }
 
@@ -410,6 +425,7 @@ mod tests {
         firecracker: ToolVersion,
         jailer: ToolVersion,
         image: Result<VerifiedImage, ImageError>,
+        sudo: SudoVersion,
         sandbox_reads: AtomicUsize,
     }
 
@@ -421,6 +437,9 @@ mod tests {
                 firecracker: found_pinned(),
                 jailer: found_pinned(),
                 image: Ok(verified_image()),
+                sudo: SudoVersion::Classic {
+                    version: "1.9.15p5".to_owned(),
+                },
                 sandbox_reads: AtomicUsize::new(0),
             }
         }
@@ -477,6 +496,10 @@ mod tests {
                 self.firecracker.clone()
             }
         }
+        fn sudo_version(&self, _binary: &Path) -> SudoVersion {
+            self.sandbox_reads.fetch_add(1, Ordering::SeqCst);
+            self.sudo.clone()
+        }
         fn guest_image(
             &self,
             _config: &SandboxConfig,
@@ -496,7 +519,7 @@ mod tests {
     }
 
     #[test]
-    fn run_preflight_when_host_is_ready_returns_nine_ordered_passes() {
+    fn run_preflight_when_host_is_ready_returns_ten_ordered_passes() {
         let report = run_preflight(&FakeHost::ready());
         let ids: Vec<CheckId> = report.checks().iter().map(|check| check.id).collect();
         assert_eq!(
@@ -510,6 +533,7 @@ mod tests {
                 CheckId::Firecracker,
                 CheckId::Jailer,
                 CheckId::GuestImage,
+                CheckId::Sudo,
                 CheckId::EgressDeny
             ]
         );
@@ -531,11 +555,11 @@ mod tests {
         let host = FakeHost::on_os("macos");
         let report = run_preflight(&host);
         assert_eq!(host.sandbox_reads.load(Ordering::SeqCst), 0);
-        let sandbox: Vec<CheckStatus> = report.checks()[5..8]
+        let sandbox: Vec<CheckStatus> = report.checks()[5..9]
             .iter()
             .map(|check| check.status)
             .collect();
-        assert_eq!(sandbox, [CheckStatus::Warn; 3]);
+        assert_eq!(sandbox, [CheckStatus::Warn; 4]);
         assert_eq!(
             report.checks()[5].summary,
             "not checked: sandbox runs need Linux"
@@ -578,13 +602,33 @@ mod tests {
     }
 
     #[test]
+    fn run_preflight_when_sudo_is_sudo_rs_fails_the_sudo_check_and_sandbox_runs_need_a_fix() {
+        let host = FakeHost {
+            sudo: SudoVersion::SudoRs {
+                version: "0.2.8".to_owned(),
+            },
+            ..FakeHost::ready()
+        };
+        let report = run_preflight(&host);
+        assert_eq!(statuses(&report)[8], (CheckId::Sudo, CheckStatus::Fail));
+        assert_eq!(report.capabilities()[1].state, CapabilityState::NeedsFix);
+        assert!(
+            report.capabilities()[1]
+                .reason
+                .as_deref()
+                .unwrap()
+                .starts_with("sudo: sudo-rs 0.2.8")
+        );
+    }
+
+    #[test]
     fn run_preflight_when_settings_are_invalid_fails_the_first_sandbox_check_only() {
         let host = FakeHost {
             config: Err(SandboxConfigError::RootIdentity),
             ..FakeHost::ready()
         };
         let report = run_preflight(&host);
-        let checks = &report.checks()[5..8];
+        let checks = &report.checks()[5..9];
         assert_eq!(checks[0].status, CheckStatus::Fail);
         assert_eq!(
             checks[0].summary,
@@ -596,8 +640,9 @@ mod tests {
         );
         assert_eq!(checks[1].status, CheckStatus::Warn);
         assert_eq!(checks[2].status, CheckStatus::Warn);
+        assert_eq!(checks[3].status, CheckStatus::Warn);
         assert_eq!(
-            statuses(&report)[8],
+            statuses(&report)[9],
             (CheckId::EgressDeny, CheckStatus::Pass)
         );
     }
@@ -612,13 +657,14 @@ mod tests {
         assert!(checks[0].fix.as_deref().unwrap().contains("report"));
         assert_eq!(checks[1].status, CheckStatus::Warn);
         assert_eq!(checks[2].status, CheckStatus::Warn);
+        assert_eq!(checks[3].status, CheckStatus::Warn);
     }
 
     #[test]
-    fn run_preflight_when_real_host_has_nine_checks_and_non_root_passes() {
+    fn run_preflight_when_real_host_has_ten_checks_and_non_root_passes() {
         let probe = SystemHostProbe::new(PathBuf::from("."));
         let report = run_preflight(&probe);
-        assert_eq!(report.checks().len(), 9);
+        assert_eq!(report.checks().len(), 10);
         assert_eq!(report.host().os, std::env::consts::OS);
         let non_root = report
             .checks()
@@ -677,6 +723,10 @@ mod tests {
         assert_eq!(
             probe.tool_version(Path::new("/definitely/not/here")),
             ToolVersion::Missing
+        );
+        assert_eq!(
+            probe.sudo_version(Path::new("/definitely/not/here")),
+            SudoVersion::Missing
         );
         let _config = probe.sandbox_config();
     }

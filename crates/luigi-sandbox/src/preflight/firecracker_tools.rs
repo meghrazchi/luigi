@@ -87,8 +87,36 @@ pub fn probe_tool_version(binary: &Path) -> ToolVersion {
     run_probe(binary, &["--version"], VERSION_TIMEOUT)
 }
 
+/// What running a command printed, before any parsing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum CommandOutput {
+    /// The command exited successfully and printed this text (lossy UTF-8, capped).
+    Printed(String),
+    /// There is no file at the path.
+    Missing,
+    /// The command could not be run, timed out or exited with an error.
+    NotRunnable {
+        /// A short reason for diagnostics.
+        reason: String,
+    },
+}
+
 /// Runs `binary` with `args`, waits at most `timeout` and reads a version from its output.
 fn run_probe(binary: &Path, args: &[&str], timeout: Duration) -> ToolVersion {
+    match run_for_output(binary, args, timeout) {
+        CommandOutput::Missing => ToolVersion::Missing,
+        CommandOutput::NotRunnable { reason } => ToolVersion::NotRunnable { reason },
+        CommandOutput::Printed(text) => parse_firecracker_version(&text).map_or_else(
+            || ToolVersion::NotRunnable {
+                reason: "it printed no version".to_owned(),
+            },
+            |version| ToolVersion::Found { version },
+        ),
+    }
+}
+
+/// Runs `binary` with `args` without a shell, waits at most `timeout` and returns its output.
+pub(super) fn run_for_output(binary: &Path, args: &[&str], timeout: Duration) -> CommandOutput {
     let spawned = Command::new(binary)
         .args(args)
         .stdin(Stdio::null())
@@ -97,9 +125,11 @@ fn run_probe(binary: &Path, args: &[&str], timeout: Duration) -> ToolVersion {
         .spawn();
     let mut child = match spawned {
         Ok(child) => child,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return ToolVersion::Missing,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return CommandOutput::Missing;
+        }
         Err(error) => {
-            return ToolVersion::NotRunnable {
+            return CommandOutput::NotRunnable {
                 reason: error.kind().to_string(),
             };
         }
@@ -128,16 +158,13 @@ fn run_probe(binary: &Path, args: &[&str], timeout: Duration) -> ToolVersion {
     let bytes = reader
         .and_then(|handle| handle.join().ok())
         .unwrap_or_default();
-    let not_runnable = |reason: &str| ToolVersion::NotRunnable {
+    let not_runnable = |reason: &str| CommandOutput::NotRunnable {
         reason: reason.to_owned(),
     };
     match status {
         None => not_runnable("it did not answer in time"),
         Some(status) if !status.success() => not_runnable("it exited with an error"),
-        Some(_) => parse_firecracker_version(&String::from_utf8_lossy(&bytes)).map_or_else(
-            || not_runnable("it printed no version"),
-            |version| ToolVersion::Found { version },
-        ),
+        Some(_) => CommandOutput::Printed(String::from_utf8_lossy(&bytes).into_owned()),
     }
 }
 

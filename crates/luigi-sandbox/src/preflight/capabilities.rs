@@ -85,6 +85,7 @@ fn sandbox_runs(support: PlatformSupport, checks: &[PreflightCheck]) -> Capabili
             CheckId::Firecracker,
             CheckId::Jailer,
             CheckId::GuestImage,
+            CheckId::Sudo,
             CheckId::EgressDeny,
         ],
     )

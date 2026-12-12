@@ -68,7 +68,7 @@ Do this once per host, as your normal user. Use `sudo` only where shown. The dec
    arguments with patterns, so `visudo` rejects the file. Switch the host to classic sudo first. The rule is narrow on purpose: sudo allows only the jailer with the exact argument shape
    Luigi uses (your own uid and gid, the sandbox folder, fixed limits), plus `rm -rf` of one jail folder and `rmdir` of one
    cgroup folder. Any other command or argument is refused.
-6. **Check it.** `luigi doctor` should show PASS for `firecracker`, `jailer` and `guest-image`. Then run
+6. **Check it.** `luigi doctor` should show PASS for `firecracker`, `jailer`, `guest-image` and `sudo`. Then run
    `luigi doctor --boot-canary` once.
 
 ### Settings
@@ -96,10 +96,10 @@ Then **What you can run here** lists each capability as `yes` or `no` with a sho
 up. The exit code is `0` when nothing fails, `1` when something needs fixing, and `2` for usage or output errors. Use
 `luigi doctor --format json` in scripts.
 
-On Linux, `doctor` also checks the pinned `firecracker` and `jailer` and the `guest-image`, and reports `egress-deny`. On
+On Linux, `doctor` also checks the pinned `firecracker` and `jailer`, the `guest-image` and `sudo`, and reports `egress-deny`. On
 other systems these checks print `not checked`. By default `doctor` changes nothing and starts no sandbox, so `egress-deny`
 is `not checked` on Linux too. Add `--boot-canary` to start one short-lived sandbox, check that it cannot reach the
-network, and destroy it. It needs the three checks above to pass first, and it is the only case where `doctor` creates
+network, and destroy it. It needs the four checks above to pass first, and it is the only case where `doctor` creates
 anything.
 
 ## Common problems
@@ -113,7 +113,7 @@ anything.
 | `running as root` | Luigi was started with `sudo` or as root | Run it as a normal user; grant KVM through the `kvm` group |
 | `only … free` | Less than 2 GiB free where Luigi runs | Free space, or run Luigi from a disk with more room |
 | `… is not supported yet` (Windows) | Windows targets need a license and come later ([ADR-0028](../adr/0028-target-platform-coverage.md)) | Use WSL2 or a Linux host |
-| `not checked: sandbox runs need Linux` (`firecracker`, `jailer`, `guest-image`, `egress-deny`) | This host is not Linux, so nothing is run or read | Nothing to do for demo targets. Use a Linux host for sandbox runs |
+| `not checked: sandbox runs need Linux` (`firecracker`, `jailer`, `guest-image`, `sudo`, `egress-deny`) | This host is not Linux, so nothing is run or read | Nothing to do for demo targets. Use a Linux host for sandbox runs |
 | `Firecracker not found at …` / `jailer not found at …` | The binary is not at the default path or the path in `LUIGI_FIRECRACKER_BIN` / `LUIGI_JAILER_BIN` | Install the pinned release (see above), or set the variable |
 | `Firecracker … found, but … is required` / `jailer … found, but … is required` | The installed version is not the pinned one | Install the pinned release (see above) |
 | `Firecracker at … could not be run` / `jailer at … could not be run` | The file is not executable, is built for another CPU, or did not print its version | Check that the file is executable and built for this CPU |
@@ -121,7 +121,10 @@ anything.
 | `guest image file … does not match its recorded hash` | A file in the image changed after the build | Rebuild the image. Do not run sandbox tests with this one |
 | `guest image was built for another Luigi version` | The image was built from other pins, another Firecracker version or another agent protocol | Rebuild the image with this version |
 | `guest image record in … cannot be read` | `guest-image.json` is damaged or unreadable | Rebuild the image |
-| A setting message, for example `LUIGI_SANDBOX_ROOT must be an absolute path, but it is …`, or `sandbox runs must not use the root account; run Luigi as a normal user` (on `firecracker`) | A `LUIGI_*` setting is wrong, or Luigi runs as root | Correct the setting it names, or run as a normal user. The `jailer` and `guest-image` rows then say `not checked: the firecracker check failed first` |
+| `sudo-rs … found, but the jailer rule needs classic sudo` | The host's `sudo` is sudo-rs (the default on Ubuntu 25.10 and newer), which cannot load the jailer rule | Install classic sudo 1.9.10 or newer and make it the system sudo, or set `LUIGI_SUDO_BIN` to it |
+| `sudo … found, but 1.9.10 or newer is required` | Classic sudo is too old for the jailer rule | Update sudo, or set `LUIGI_SUDO_BIN` to a newer one |
+| `sudo not found at …` / `sudo at … did not report its version` | sudo is missing, or `LUIGI_SUDO_BIN` points to something else | Install classic sudo, or correct `LUIGI_SUDO_BIN` |
+| A setting message, for example `LUIGI_SANDBOX_ROOT must be an absolute path, but it is …`, or `sandbox runs must not use the root account; run Luigi as a normal user` (on `firecracker`) | A `LUIGI_*` setting is wrong, or Luigi runs as root | Correct the setting it names, or run as a normal user. The `jailer`, `guest-image` and `sudo` rows then say `not checked: the firecracker check failed first` |
 | `the built-in version list cannot be read: …` (on `firecracker`) | A bug in this build of Luigi | Report it |
 | `not checked: run luigi doctor --boot-canary to check` (`egress-deny`) | Linux, and the canary sandbox was not asked for | Run `luigi doctor --boot-canary` |
 | `not checked: the canary sandbox did not start: …` (`egress-deny`) | `--boot-canary` could not create, boot or probe the sandbox; the text after the colon says why | Fix the firecracker, jailer or guest-image check first, then run again |

@@ -115,6 +115,7 @@ mod tests {
             firecracker_tools::ToolVersion,
             kvm::KvmStatus,
             resources::RECOMMENDED_FREE_BYTES,
+            sudo_support::SudoVersion,
         },
     };
 
@@ -170,6 +171,9 @@ mod tests {
         }
         fn tool_version(&self, _binary: &Path) -> ToolVersion {
             ToolVersion::Missing
+        }
+        fn sudo_version(&self, _binary: &Path) -> SudoVersion {
+            SudoVersion::Missing
         }
         fn guest_image(
             &self,
@@ -254,6 +258,7 @@ mod tests {
             "WARN  firecracker  Firecracker not found at /usr/local/bin/firecracker",
             "WARN  jailer       jailer not found at /usr/local/bin/jailer",
             "WARN  guest-image  guest image not found in /srv/luigi/images/luigi-guest-agent",
+            "WARN  sudo         sudo not found at /usr/bin/sudo",
             "Fix:   Install the pinned release (see the system requirements guide) or set LUIGI_JAILER_BIN.",
         ] {
             assert!(out.contains(expected), "missing {expected:?} in {out}");

@@ -11,5 +11,6 @@ pub mod platform;
 pub mod privileges;
 pub mod report;
 pub mod resources;
+pub mod sudo_support;
 #[cfg(target_os = "linux")]
 pub mod vm_egress;

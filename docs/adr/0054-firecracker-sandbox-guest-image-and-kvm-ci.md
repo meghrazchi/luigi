@@ -171,7 +171,8 @@ is then destroyed as for any other timeout.
 
 ### (m) `luigi doctor`
 
-- New checks `firecracker`, `jailer` and `guest-image`, placed between `cpu-cores` and `egress-deny`.
+- New checks `firecracker`, `jailer`, `guest-image` and `sudo`, placed between `cpu-cores` and `egress-deny`.
+  `sudo` fails on sudo-rs or on classic sudo older than 1.9.10, because neither can load the jailer rule.
 - A missing tool or image is `warn`. A version, hash or pins mismatch is `fail`. On non-Linux hosts they are
   `warn` with "not checked" (ADR-0053).
 - A new `--boot-canary` flag (role: none, local only) boots one canary VM to run the real egress check.
@@ -228,7 +229,7 @@ Other:
   - Nested virtualization on CI runners may be slower than bare metal and miss the 300 ms p95 budget.
   - sudo regex argument matching needs classic sudo 1.9.10 or newer. sudo-rs (the default `sudo` on Ubuntu 25.10
     and newer) has no regex matching and rejects the file, so the KVM job runs on `ubuntu-24.04` and fails on
-    sudo-rs or an older sudo. `luigi doctor` does not check the sudo flavour or version yet.
+    sudo-rs or an older sudo. The `luigi doctor` `sudo` check reports both cases.
   - If cleanup fails, empty cgroup directories can be left behind. Reaping on `Drop` and at start-up limits
     this.
 - Follow-up: the owner adds `sandbox-kvm` to branch protection; the Phase 2b gate task removes the temporary
@@ -238,6 +239,8 @@ Other:
 
 Newest first. Add a line for every in-place change made before the decision is implemented.
 
+- 2026-12-12: Added the `sudo` doctor check (sudo-rs or classic sudo older than 1.9.10 fails), so hosts learn
+  about the sudo-rs limit before `visudo` rejects the rule.
 - 2026-12-12: First KVM run: `ubuntu-latest` is Ubuntu 26.04 with sudo-rs, which cannot load the regex
   rule. The KVM job is pinned to `ubuntu-24.04`; the template uses `[.]` instead of `\.`; tested with sudo 1.9.13.
 - 2026-12-12: Accepted by the owner, including the sudoers jailer launcher, the blake3 `pure` feature and the
