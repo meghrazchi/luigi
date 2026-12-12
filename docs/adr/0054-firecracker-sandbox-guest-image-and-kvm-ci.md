@@ -2,9 +2,9 @@
 
 [← ADR index](README.md)
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-12
-- **Decider:** Engineering proposal: needs owner approval
+- **Decider:** Engineering proposal, accepted by the owner (2026-12-12)
 
 ## Context
 
@@ -236,6 +236,8 @@ Other:
 
 Newest first. Add a line for every in-place change made before the decision is implemented.
 
+- 2026-12-12: Accepted by the owner, including the sudoers jailer launcher, the blake3 `pure` feature and the
+  NCSA license. The required-check, runner and boot-target policies stay open until the first sandbox-kvm run.
 - 2026-12-12: The action timeout became a whole-action cap enforced by a watchdog (QA found the per-read socket
   timeout let a slow guest exceed it).
 - 2026-12-12: Implementation written on feature/2b-firecracker-sandbox; waiting for owner acceptance and the first green sandbox-kvm run.
