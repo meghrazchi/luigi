@@ -5,7 +5,7 @@
 | Section | What it contains |
 | --- | --- |
 | [attacks/](attacks/README.md) | **Attack plan catalog.** 458 standalone defensive implementation plans in 32 category folders. Each folder has its own `README.md` index. |
-| [guides/](guides/defensive-principles.md) | **Cross-cutting guidance.** Defensive principles, a layer-to-threat quick map, the defender's checklist with an implementation quick-start, and the core defensive themes. Also [testing your real LLM apps with Luigi](guides/testing-real-llm-apps.md). |
+| [guides/](guides/defensive-principles.md) | **Cross-cutting guidance.** Defensive principles, a layer-to-threat quick map, the defender's checklist with an implementation quick-start, and the core defensive themes. Also [testing your real LLM apps with Luigi](guides/testing-real-llm-apps.md) and [system requirements and `luigi doctor`](guides/system-requirements.md). |
 | [program/](program/implementation-and-defense-plan.md) | **Security program.** Phased implementation roadmap (baseline → quick wins → harden → detect and respond → assure), ownership, metrics, and the standing defense plan. |
 | [engineering/](engineering/README.md) | **Luigi engine plan.** Implementation plan, roadmap and engineering standards for the Rust verification engine (CLI, MCP, web UI, sandbox). |
 | [CONTRIBUTING.md](../CONTRIBUTING.md) | **Contributor guide.** Toolchain setup, hooks, the local quality gate, git flow, DCO sign-off and the definition of done. |
@@ -26,6 +26,7 @@ docs/
 ├── engineering/                    engine implementation plan, roadmap, standards
 ├── guides/
 │   ├── defensive-principles.md
+│   ├── system-requirements.md      where Luigi runs, what it needs, `luigi doctor` messages
 │   └── testing-real-llm-apps.md    preparing and testing a real LLM app with Luigi
 ├── program/
 │   └── implementation-and-defense-plan.md

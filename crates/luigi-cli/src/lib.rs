@@ -25,7 +25,8 @@ use crate::{
 /// ```
 /// use luigi_sandbox::preflight::host_probe::SystemHostProbe;
 /// let (mut out, mut err) = (Vec::new(), Vec::new());
-/// let code = luigi_cli::execute(["luigi", "--version"], &SystemHostProbe::default(), &mut out, &mut err);
+/// let probe = SystemHostProbe::new(".".into());
+/// let code = luigi_cli::execute(["luigi", "--version"], &probe, &mut out, &mut err);
 /// assert_eq!(code, 0);
 /// ```
 pub fn execute<I, T>(args: I, probe: &dyn HostProbe, out: &mut dyn Write, err: &mut dyn Write) -> u8
@@ -78,16 +79,19 @@ fn dispatch(
 /// let _code = luigi_cli::run_from_environment(&mut out, &mut err);
 /// ```
 pub fn run_from_environment(out: &mut dyn Write, err: &mut dyn Write) -> u8 {
-    execute(std::env::args_os(), &SystemHostProbe::default(), out, err)
+    // Free space is measured where Luigi runs, because that is where it writes results.
+    let probe = SystemHostProbe::new(std::env::current_dir().unwrap_or_default());
+    execute(std::env::args_os(), &probe, out, err)
 }
 
 #[cfg(test)]
 mod tests {
-    use std::net::SocketAddrV4;
+    use std::{net::SocketAddrV4, path::Path};
 
     use luigi_sandbox::preflight::{
         egress::{EgressProbe, EgressProbeResult},
         kvm::KvmStatus,
+        resources::RECOMMENDED_FREE_BYTES,
     };
 
     use super::*;
@@ -102,6 +106,13 @@ mod tests {
 
     struct FakeHost {
         kvm: KvmStatus,
+        os: &'static str,
+    }
+
+    impl FakeHost {
+        const fn linux(kvm: KvmStatus) -> Self {
+            Self { kvm, os: "linux" }
+        }
     }
 
     #[allow(
@@ -109,14 +120,29 @@ mod tests {
         reason = "the trait signature returns borrowed text; the fake returns literals"
     )]
     impl HostProbe for FakeHost {
+        fn host_os(&self) -> &str {
+            self.os
+        }
+        fn host_arch(&self) -> &str {
+            "aarch64"
+        }
+        fn in_container(&self) -> bool {
+            false
+        }
         fn kvm_status(&self) -> KvmStatus {
             self.kvm.clone()
         }
         fn effective_uid(&self) -> u32 {
             1000
         }
-        fn host_os(&self) -> &str {
-            "linux"
+        fn data_directory(&self) -> &Path {
+            Path::new("/data")
+        }
+        fn free_disk_bytes(&self) -> Option<u64> {
+            Some(RECOMMENDED_FREE_BYTES)
+        }
+        fn available_cores(&self) -> Option<usize> {
+            Some(4)
         }
         fn egress_probe(&self) -> &dyn EgressProbe {
             &Blocked
@@ -136,7 +162,12 @@ mod tests {
 
     fn run(args: &[&str], kvm: KvmStatus) -> (u8, String, String) {
         let (mut out, mut err) = (Vec::new(), Vec::new());
-        let code = execute(args.iter().copied(), &FakeHost { kvm }, &mut out, &mut err);
+        let code = execute(
+            args.iter().copied(),
+            &FakeHost::linux(kvm),
+            &mut out,
+            &mut err,
+        );
         (
             code,
             String::from_utf8(out).unwrap(),
@@ -174,6 +205,21 @@ mod tests {
     }
 
     #[test]
+    fn execute_when_doctor_on_macos_without_kvm_returns_zero_with_demo_ready() {
+        let host = FakeHost {
+            kvm: KvmStatus::Missing,
+            os: "macos",
+        };
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let code = execute(["luigi", "doctor"], &host, &mut out, &mut err);
+        let text = String::from_utf8(out).unwrap();
+        assert_eq!(code, 0);
+        assert!(text.contains("macOS aarch64: demo targets only"));
+        assert!(text.contains("yes  Demo targets"));
+        assert!(text.contains("no   Sandbox runs: not supported here"));
+    }
+
+    #[test]
     fn execute_when_doctor_check_fails_returns_one_in_table_format() {
         let (code, out, _) = run(&["luigi", "doctor"], KvmStatus::Missing);
         assert_eq!(code, 1);
@@ -190,9 +236,7 @@ mod tests {
     #[test]
     fn execute_when_output_write_fails_returns_two_without_panic() {
         let mut err = Vec::new();
-        let host = FakeHost {
-            kvm: KvmStatus::Available,
-        };
+        let host = FakeHost::linux(KvmStatus::Available);
         let code = execute(["luigi", "doctor"], &host, &mut FailingWriter, &mut err);
         assert_eq!(code, 2);
         assert_ne!(err.len(), 0);
@@ -202,9 +246,7 @@ mod tests {
     fn execute_when_help_write_fails_returns_two() {
         assert!(FailingWriter.flush().is_ok());
         let mut err = Vec::new();
-        let host = FakeHost {
-            kvm: KvmStatus::Available,
-        };
+        let host = FakeHost::linux(KvmStatus::Available);
         let code = execute(["luigi", "--help"], &host, &mut FailingWriter, &mut err);
         assert_eq!(code, 2);
     }

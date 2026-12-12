@@ -91,7 +91,7 @@ The split and the design are in [ADR-0052](../adr/0052-phase-2-split-and-ai-targ
 - [x] The 8 fixture apps with defense switches, each with a defense-on/defense-off test: chatbot + canary secret, RAG app, tool agent with recording fake tools, MCP tool server, memory agent, multi-tenant chat, output-rendering app, rate- and token-limited endpoint.
 - [x] Shared model server per run and per-attempt fixture reset from a snapshot.
 - [x] Guest-agent protocol and allowlisted dispatch over an in-memory transport (`luigi-guest-agent`).
-- [x] `luigi doctor` (KVM, non-root, egress-deny pre-check seam). On macOS it exits non-zero because there is no KVM.
+- [x] `luigi doctor`: platform, KVM, non-root, disk space, CPU cores and the egress-deny seam, with short Needs/Fix messages and what the host can run ([ADR-0053](../adr/0053-host-support-messages.md)). macOS exits 0 (demo targets only).
 
 **Exit:** every fixture app shows the defense-on/defense-off difference against the mock LLM in an automated test; tests run in parallel; 100% coverage; no Luigi process runs as root.
 
