@@ -16,6 +16,7 @@ git push -u origin HEAD    # open PR → develop, squash-merge after green CI + 
 ```
 
 ## Release
+Only when the owner says a release is ready. Finished features and phases stay on `develop` until then.
 ```bash
 git switch develop && git pull --ff-only
 git switch -c release/<X.Y.Z>
@@ -35,5 +36,5 @@ git switch -c hotfix/<X.Y.Z+1>
 Fix with a test, bump the patch version, then do steps 4–6 above.
 
 ## Versioning
-- SemVer. Before 1.0 the minor version follows the roadmap phase (P1 → 0.2.0 …).
+- SemVer. Before 1.0 the minor version follows the latest finished roadmap phase in the release (P1 → 0.2.0 …). A phase can ship later, bundled with the next ones.
 - Commit types: `feat` → minor, `fix`/`perf`/`security` → patch, `!` or `BREAKING CHANGE:` → major (minor before 1.0).
