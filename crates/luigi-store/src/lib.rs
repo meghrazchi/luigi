@@ -11,7 +11,9 @@
 //! stats projections, ADR-0057) and [`audit::PgAuditLog`] (`AuditLogPort`). Their queries are checked at
 //! compile time against the migrations; the offline query data lives in `.sqlx/` at the
 //! workspace root, so builds need no database (`SQLX_OFFLINE=true`).
-//! [`abort::PgAbortRequests`] carries `luigi abort` requests from one process to the run.
+//! [`abort::PgAbortRequests`] carries `luigi abort` requests from one process to the run, and
+//! [`run_lock::PgRunLocks`] (`RunLockPort`) keeps one driver per run with a session advisory lock
+//! (ADR-0059).
 #![forbid(unsafe_code)]
 
 pub mod abort;
@@ -21,6 +23,7 @@ pub mod doctor;
 pub mod error;
 pub mod pool;
 pub mod repository;
+pub mod run_lock;
 pub mod schema;
 pub mod stats;
 #[cfg(test)]

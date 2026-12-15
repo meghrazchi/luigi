@@ -15,6 +15,7 @@ mod doctor;
 mod migrations;
 mod partitions;
 mod repository;
+mod run_lock;
 mod stats;
 mod stats_load;
 

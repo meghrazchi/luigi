@@ -5,6 +5,7 @@ pub mod execution_target;
 pub mod judge;
 pub mod key;
 pub mod os_family;
+pub mod run_lock;
 pub mod run_repository;
 pub mod stats_repository;
 pub mod target_lifecycle;
