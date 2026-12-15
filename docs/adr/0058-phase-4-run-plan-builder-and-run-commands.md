@@ -2,9 +2,9 @@
 
 [← ADR index](README.md)
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-15
-- **Decider:** Engineering proposal: needs owner approval
+- **Decider:** Project owner
 
 ## Context
 
@@ -81,4 +81,5 @@ without VM isolation.
 
 ## History
 
+- 2026-12-15: Accepted by the project owner.
 - 2026-12-15: Created.
