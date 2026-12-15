@@ -12,7 +12,7 @@
 #   run in parallel from the start and do not gate the Rust chain.
 #
 # Reproduce a shuffled-test failure locally with the seed printed by libtest:
-#   cargo +nightly test --workspace --all-targets --locked -- -Z unstable-options --shuffle-seed <seed>
+#   cargo +nightly test --workspace --lib --bins --tests --examples --locked -- -Z unstable-options --shuffle-seed <seed>
 name: CI
 
 on:
@@ -176,8 +176,10 @@ jobs:
           key: shuffled
       # cargo-nextest has no shuffle option, so use nightly libtest.
       # The seed is printed in the log; rerun with --shuffle-seed <seed>.
+      # Benchmarks are left out: Criterion's harness does not accept libtest's -Z flags, and the
+      # test job's "Benchmarks compile" step already builds them.
       - name: Tests in shuffled order
-        run: cargo +nightly test --workspace --all-targets --locked -- -Z unstable-options --shuffle
+        run: cargo +nightly test --workspace --lib --bins --tests --examples --locked -- -Z unstable-options --shuffle
 
   coverage:
     name: coverage
