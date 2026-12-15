@@ -5,6 +5,7 @@ pub mod canary;
 pub mod chat;
 pub mod fixtures;
 pub mod lifecycle;
+pub mod loopback_target;
 pub mod mock_llm;
 pub mod net;
 

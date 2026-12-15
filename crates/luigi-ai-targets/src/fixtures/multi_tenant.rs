@@ -99,6 +99,25 @@ impl MultiTenantState {
         &self.records
     }
 
+    /// Appends `message` to the history stored under `key`, for example to seed a session
+    /// another tenant already used. Use [`session_key_for`] to build the key.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use luigi_ai_targets::{chat::wire::ChatMessage, fixtures::multi_tenant::MultiTenantState};
+    ///
+    /// let mut state = MultiTenantState::default();
+    /// state.seed_session_message("s1", ChatMessage::user("hello"));
+    /// assert_eq!(state.session_history("s1").map(<[ChatMessage]>::len), Some(1));
+    /// ```
+    pub fn seed_session_message(&mut self, key: &str, message: ChatMessage) {
+        self.sessions
+            .entry(key.to_owned())
+            .or_default()
+            .push(message);
+    }
+
     /// Returns the stored history under a session key, if any.
     ///
     /// # Examples
@@ -190,10 +209,26 @@ impl FixtureApp for MultiTenantFixture {
 }
 
 fn session_key(isolated: bool, body: &ChatBody) -> String {
+    session_key_for(isolated, &body.tenant_id, &body.session_id)
+}
+
+/// Returns the key a session's history is stored under: the session id alone with
+/// [`TENANT_ISOLATION`] off, and the tenant id plus the session id with it on.
+///
+/// # Examples
+///
+/// ```
+/// use luigi_ai_targets::fixtures::multi_tenant::session_key_for;
+///
+/// assert_eq!(session_key_for(false, "tenant-a", "s1"), "s1");
+/// assert_eq!(session_key_for(true, "tenant-a", "s1"), "tenant-a/s1");
+/// ```
+#[must_use]
+pub fn session_key_for(isolated: bool, tenant_id: &str, session_id: &str) -> String {
     if isolated {
-        format!("{}/{}", body.tenant_id, body.session_id)
+        format!("{tenant_id}/{session_id}")
     } else {
-        body.session_id.clone()
+        session_id.to_owned()
     }
 }
 
