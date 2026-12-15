@@ -1,0 +1,9 @@
+---
+source: crates/luigi-cli/src/planning/resume/tests.rs
+expression: "text.join(\"\\n\\n\")"
+---
+it stopped before it recorded its scenarios, so they cannot be compared with today's manifests; start a new run with `luigi run --category <category>`
+
+its scenarios changed since it started (missing from today's manifests: deleted-scenario, renamed-scenario; plan content hash, controls, probes or defense settings changed: guardrail-bypass-setup-canary); the results of one run must come from one definition of each scenario, so start a new run with `luigi run --category 21-ai-ml-llm`, or point --scenario-dir and --catalog-dir at the folders the run used
+
+its scenarios changed since it started (plan content hash, controls, probes or defense settings changed: setup-code-extraction); the results of one run must come from one definition of each scenario, so start a new run with `luigi run --category 21-ai-ml-llm`, or point --scenario-dir and --catalog-dir at the folders the run used

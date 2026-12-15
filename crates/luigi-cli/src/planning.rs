@@ -33,6 +33,7 @@
 
 mod blueprint;
 pub mod judging;
+pub mod resume;
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -72,7 +73,7 @@ use luigi_core::{
         manifest::{ScenarioAxesError, ScenarioManifest},
     },
 };
-use luigi_engine::plan::{RunPlan, RunResources, TargetBlueprint};
+use luigi_engine::plan::{RunPlan, RunResources, ScenarioBlueprint, TargetBlueprint};
 
 use self::blueprint::scenario_blueprint;
 
@@ -352,9 +353,54 @@ pub fn build_run_plan(
 ) -> Result<RunPlan, PlanBuildError> {
     let trials = checked_trials(selection.trials)?;
     let selected = select(manifests, selection)?;
+    let planned = plan_scenarios(&selected, catalog, trials, id_source)?;
+    let matrix = expand_grouped_attempt_matrix(&planned.specs, identity.seed)
+        .map_err(PlanBuildError::Matrix)?;
+    run_resources(
+        planned.scenarios,
+        planned.targets,
+        selection.parallel_attempts,
+    )
+    .map(|resources| RunPlan {
+        start: RunStart {
+            run_id: identity.run_id,
+            trigger: RunTrigger::Cli,
+            execution_mode: ExecutionMode::Sandbox,
+            profile: identity.profile.to_owned(),
+            shuffle_seed: identity.seed,
+            scope_hash: None,
+            approved_plan_hash: None,
+            authorization_reference: None,
+            engine_version: env!("CARGO_PKG_VERSION").to_owned(),
+            scheduled_attempt_count: u64::try_from(matrix.len()).unwrap_or(u64::MAX),
+            started_at: identity.started_at,
+        },
+        matrix,
+        resources,
+        actor: identity.actor,
+    })
+}
+
+/// The planned scenarios of a selection: blueprints, fixture targets and matrix groups.
+struct PlannedScenarios {
+    /// One blueprint per scenario, in the order of the selection.
+    scenarios: Vec<ScenarioBlueprint>,
+    /// One target per fixture.
+    targets: Vec<TargetBlueprint>,
+    /// One matrix group per fixture: its scenarios' axes crossed with that fixture only.
+    specs: Vec<AttemptMatrixSpec>,
+}
+
+/// Plans every selected manifest: one fresh canary each, in the order given.
+fn plan_scenarios(
+    selected: &[&ScenarioManifest],
+    catalog: &PlanCatalog,
+    trials: Option<NonZeroU32>,
+    id_source: &dyn IdSourcePort,
+) -> Result<PlannedScenarios, PlanBuildError> {
     let mut scenarios = Vec::with_capacity(selected.len());
     let mut groups: BTreeMap<TargetId, (SandboxProfileName, Vec<ScenarioAxes>)> = BTreeMap::new();
-    for manifest in selected {
+    for manifest in selected.iter().copied() {
         let (suite, target_id, fixture) = fixture_target(manifest)?;
         let plan =
             catalog
@@ -382,43 +428,37 @@ pub fn build_run_plan(
         .iter()
         .map(|(target_id, (sandbox_profile, _axes))| target_blueprint(target_id, sandbox_profile))
         .collect();
-    let specs: Vec<AttemptMatrixSpec> = groups
+    let specs = groups
         .into_iter()
         .map(|(target_id, (_profile, axes))| AttemptMatrixSpec {
             scenarios: axes,
             targets: vec![target_id],
         })
         .collect();
-    let matrix =
-        expand_grouped_attempt_matrix(&specs, identity.seed).map_err(PlanBuildError::Matrix)?;
-    let global_limits = GlobalLimits::new(selection.parallel_attempts, Budget::UNLIMITED)
-        .map_err(PlanBuildError::Limits)?;
+    Ok(PlannedScenarios {
+        scenarios,
+        targets,
+        specs,
+    })
+}
+
+/// The run resources of planned scenarios with the run-wide limits and the built-in redaction.
+fn run_resources(
+    scenarios: Vec<ScenarioBlueprint>,
+    targets: Vec<TargetBlueprint>,
+    parallel_attempts: NonZeroU32,
+) -> Result<RunResources, PlanBuildError> {
+    let global_limits =
+        GlobalLimits::new(parallel_attempts, Budget::UNLIMITED).map_err(PlanBuildError::Limits)?;
     RedactionRuleSet::builtin(PersonalDataOptions::default())
         .map_err(PlanBuildError::Redaction)
-        .map(|redaction_rules| RunPlan {
-            start: RunStart {
-                run_id: identity.run_id,
-                trigger: RunTrigger::Cli,
-                execution_mode: ExecutionMode::Sandbox,
-                profile: identity.profile.to_owned(),
-                shuffle_seed: identity.seed,
-                scope_hash: None,
-                approved_plan_hash: None,
-                authorization_reference: None,
-                engine_version: env!("CARGO_PKG_VERSION").to_owned(),
-                scheduled_attempt_count: u64::try_from(matrix.len()).unwrap_or(u64::MAX),
-                started_at: identity.started_at,
-            },
-            matrix,
-            resources: RunResources {
-                scenarios,
-                targets,
-                global_limits,
-                retry_policy: RetryPolicy::default(),
-                timeout_policy: AttemptTimeoutPolicy::default(),
-                redaction_rules,
-            },
-            actor: identity.actor,
+        .map(|redaction_rules| RunResources {
+            scenarios,
+            targets,
+            global_limits,
+            retry_policy: RetryPolicy::default(),
+            timeout_policy: AttemptTimeoutPolicy::default(),
+            redaction_rules,
         })
 }
 
