@@ -190,6 +190,7 @@ async fn resume_after_an_engine_crash_finishes_every_cell_once_without_rerunning
     assert_eq!(reconciled.interrupted_runs, vec![run_id]);
     assert_eq!(report.status, RunStatus::Completed);
     assert_eq!(progress.final_status(), Some(RunStatus::Completed));
+    assert_eq!(harness.run_status(run_id).await, "completed");
     assert!(progress.all_attempts_persisted());
     assert!(acknowledged_before_crash.is_subset(&event_ids(&before)));
     assert_every_attempt_finished_once(&after);

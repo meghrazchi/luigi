@@ -5,7 +5,9 @@
 //! runs whose `run-started` event is stored (`runs` is the parent of every per-run table); the
 //! event log keeps everything else and a projection rebuild fills the gap. A row that already
 //! exists is kept (first writer wins), because the event log, not the projection, is the
-//! source of truth.
+//! source of truth. The one exception is a run's final status: an `interrupted` run can be
+//! resumed (ADR-0055 l), so a later `run-finished` replaces `interrupted`, never `completed`
+//! or `aborted`. Within one batch the finish with the highest sequence wins.
 
 use luigi_core::execution::events::payload::RunEventKind;
 use sqlx::PgConnection;
@@ -147,13 +149,18 @@ async fn write_finishes(
             UPDATE runs
             SET status = batch.envelope->'payload'->>'status',
                 finished_at = greatest(batch.occurred_at::timestamptz, runs.started_at)
-            FROM unnest($1::uuid[], $2::text[], $3::jsonb[])
-                AS batch (run_id, occurred_at, envelope)
-            WHERE runs.run_id = batch.run_id AND runs.status = 'running'
+            FROM (
+                SELECT DISTINCT ON (run_id) run_id, occurred_at, envelope
+                FROM unnest($1::uuid[], $2::text[], $3::jsonb[], $4::bigint[])
+                    AS finish (run_id, occurred_at, envelope, sequence)
+                ORDER BY run_id, sequence DESC
+            ) AS batch
+            WHERE runs.run_id = batch.run_id AND runs.status IN ('running', 'interrupted')
             "#,
             &finished_runs.run_ids,
             &finished_runs.occurred_at,
             &finished_runs.envelopes,
+            &finished_runs.sequences,
         )
         .execute(&mut *connection)
         .await?;

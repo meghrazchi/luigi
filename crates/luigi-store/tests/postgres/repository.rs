@@ -348,6 +348,79 @@ async fn append_writes_projection_rows_that_match_the_events_once() {
     }
 }
 
+/// A `run-finished` envelope of run `run` with `status`.
+fn run_finished(run: u64, sequence: u64, status: &str) -> RunEventEnvelope {
+    envelope(
+        run,
+        sequence,
+        None,
+        FIXTURE_TIME,
+        &json!({ "event": "run-finished", "status": status }),
+    )
+}
+
+/// The `runs` status of fixture run `run`.
+async fn stored_run_status(pool: &sqlx::PgPool, run: u64) -> Option<String> {
+    scalar(
+        pool,
+        &format!(
+            "SELECT status FROM runs WHERE run_id = '{}'",
+            stored_uuid(fixture_run_id(run))
+        ),
+    )
+    .await
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn append_of_a_later_finish_replaces_interrupted_but_never_a_final_status() {
+    // Arrange
+    let cluster = TestCluster::start().await;
+    let (database, repository) = cluster.run_repository().await;
+    let pool = database.pool_handle();
+    let (resumed, same_batch) = (41, 42);
+    repository
+        .append_events(vec![
+            envelope(resumed, 1, None, FIXTURE_TIME, &run_started(resumed, 0)),
+            run_finished(resumed, 2, "interrupted"),
+        ])
+        .await
+        .unwrap();
+
+    // Act
+    repository
+        .append_events(vec![run_finished(resumed, 3, "completed")])
+        .await
+        .unwrap();
+    repository
+        .append_events(vec![run_finished(resumed, 4, "aborted")])
+        .await
+        .unwrap();
+    repository
+        .append_events(vec![
+            envelope(
+                same_batch,
+                1,
+                None,
+                FIXTURE_TIME,
+                &run_started(same_batch, 0),
+            ),
+            run_finished(same_batch, 3, "completed"),
+            run_finished(same_batch, 2, "interrupted"),
+        ])
+        .await
+        .unwrap();
+
+    // Assert
+    assert_eq!(
+        stored_run_status(pool, resumed).await.as_deref(),
+        Some("completed")
+    );
+    assert_eq!(
+        stored_run_status(pool, same_batch).await.as_deref(),
+        Some("completed")
+    );
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn append_of_events_without_a_started_run_stores_them_without_projection_rows() {
     // Arrange
