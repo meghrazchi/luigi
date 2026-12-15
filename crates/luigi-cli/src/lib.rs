@@ -4,7 +4,13 @@
 pub mod arguments;
 pub mod commands;
 pub mod output;
+pub mod planning;
+pub mod progress;
 pub mod roles;
+pub mod time_zone;
+
+#[cfg(test)]
+pub mod test_harness;
 
 use std::{ffi::OsString, io::Write};
 
@@ -15,10 +21,11 @@ use tokio::runtime::Runtime;
 use crate::{
     arguments::{CliArguments, Command, DbCommand},
     commands::{
-        CliContext, ExitStatusCode, SUCCESS, USAGE_ERROR, database::run_db_migrate,
-        doctor::run_doctor,
+        CliContext, ExitStatusCode, SUCCESS, USAGE_ERROR, abort::run_abort, ctrl_c,
+        database::run_db_migrate, demo::run_demo, doctor::run_doctor, init::run_init, run::run_run,
     },
     output::OutputError,
+    progress::ProgressSink,
 };
 
 /// Parses arguments, runs the command and returns the process exit code.
@@ -38,7 +45,13 @@ use crate::{
 /// let make_probe = |boot_canary: bool| -> Box<dyn HostProbe> {
 ///     Box::new(SystemHostProbe::new(".".into()).with_boot_canary(boot_canary))
 /// };
-/// let context = CliContext { make_probe: &make_probe, environment: &|_| None, runtime: &runtime };
+/// let context = CliContext {
+///     make_probe: &make_probe,
+///     environment: &|_| None,
+///     runtime: &runtime,
+///     interrupt: &luigi_cli::commands::ctrl_c,
+///     progress_sink: &luigi_cli::progress::ProgressSink::stderr,
+/// };
 /// let (mut out, mut err) = (Vec::new(), Vec::new());
 /// let code = luigi_cli::execute(["luigi", "--version"], &context, &mut out, &mut err);
 /// assert_eq!(code, 0);
@@ -100,6 +113,10 @@ fn run_command(
         Command::Database(arguments) => match &arguments.command {
             DbCommand::Migrate(migrate) => run_db_migrate(migrate, context, out, err),
         },
+        Command::Run(arguments) => run_run(arguments, context, out, err),
+        Command::Abort(arguments) => run_abort(arguments, context, out, err),
+        Command::Demo(arguments) => run_demo(arguments, context, out, err),
+        Command::Init(arguments) => run_init(arguments, out, err),
     }
 }
 
@@ -135,6 +152,8 @@ fn run_on_system_host(
         make_probe: &make_probe,
         environment: &environment,
         runtime,
+        interrupt: &ctrl_c,
+        progress_sink: &ProgressSink::stderr,
     };
     execute(args, &context, out, err)
 }
@@ -269,6 +288,8 @@ mod tests {
             make_probe,
             environment: &no_variables,
             runtime: &runtime,
+            interrupt: &crate::commands::ctrl_c,
+            progress_sink: &crate::progress::ProgressSink::stderr,
         };
         execute(args.iter().copied(), &context, out, err)
     }

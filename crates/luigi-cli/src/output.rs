@@ -1,5 +1,7 @@
 //! Rendering of command output.
 
+pub mod run_report;
+
 use std::io::Write;
 
 use luigi_sandbox::preflight::{

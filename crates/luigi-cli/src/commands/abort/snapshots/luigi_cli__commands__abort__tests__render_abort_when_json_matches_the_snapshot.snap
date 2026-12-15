@@ -1,0 +1,13 @@
+---
+source: crates/luigi-cli/src/commands/abort/tests.rs
+expression: "rendered(OutputFormat::Json)"
+---
+{
+  "audit_sequence": 12,
+  "requested_at": "2026-12-15T10:00:00Z",
+  "requested_at_local": "2026-12-15 11:00:00 +01:00 (Europe/Berlin)",
+  "requested_by": "alice\u001b[2J",
+  "run_id": "01KCGQ7Q80000000000000001A",
+  "status": "abort-requested",
+  "time_zone": "Europe/Berlin"
+}

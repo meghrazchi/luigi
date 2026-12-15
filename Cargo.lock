@@ -1829,15 +1829,28 @@ version = "0.2.0"
 dependencies = [
  "clap",
  "insta",
+ "jiff 1.1.1",
+ "luigi-ai-targets",
+ "luigi-catalog",
+ "luigi-core",
+ "luigi-engine",
+ "luigi-judge",
  "luigi-sandbox",
  "luigi-store",
+ "luigi-telemetry",
+ "luigi-test-support",
+ "prometheus-client",
+ "proptest",
+ "rustix",
  "secrecy",
  "serde_json",
  "sqlx",
+ "tempfile",
  "testcontainers",
  "testcontainers-modules",
  "thiserror",
  "tokio",
+ "ulid",
 ]
 
 [[package]]

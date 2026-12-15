@@ -95,6 +95,9 @@ luigi-test-support = { path = "crates/luigi-test-support" }
 luigi-telemetry = { path = "crates/luigi-telemetry" }
 luigi-judge = { path = "crates/luigi-judge" }
 luigi-store = { path = "crates/luigi-store" }
+luigi-engine = { path = "crates/luigi-engine" }
+luigi-catalog = { path = "crates/luigi-catalog" }
+luigi-ai-targets = { path = "crates/luigi-ai-targets" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
