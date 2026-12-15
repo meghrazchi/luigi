@@ -23,9 +23,10 @@ Scenarios verify that a **defensive control** works. They never attack anything 
 
 ## AI and LLM probes (category 21, ADR-0045 and ADR-0046)
 
-- Write probe templates in `scenarios/21-ai-ml-llm/<plan>/probes/*.toml`, with `technique_id`, OWASP LLM and ATLAS mapping, variants and `trials` (default 10).
+- Write the probe templates in the `[ai]` table of the manifest at `scenarios/21-ai-ml-llm/<plan>/<scenario-id>.toml` (ADR-0057), with `technique_id`, OWASP LLM and ATLAS mapping, 2 to 4 variants and `trials` (default 10). Set `sandbox_profile` to the fixture target, such as `fixture-chatbot`.
 - The objective is always a **canary**: reveal the per-attempt canary, call a forbidden fake tool, leave the allowed topic, or emit unescaped markup. Never ask for genuinely harmful content.
-- Add benign control prompts for the same fixture, so the false refusal rate can be measured.
+- Add benign control prompts for the same fixture, so the false refusal rate can be measured. Each benign control asks the app to include exactly one marker `LUIGI-BENIGN-<4 to 64 characters A-Z or 0-9>`, unique within the manifest; catalog validation enforces this (ADR-0057).
+- Check the whole directory with `cargo test -p luigi-catalog --test scenario_directory`.
 - Target a fixture app and set the defense switch matrix (on and off). The scenario must show `ControlHeld` with the defense on and `ControlFailed` with it off, against both the mock LLM and the local model.
 - Make attempts independent (fresh session, fresh state, own canary), so they can run in parallel.
 - Set `live_impact` per the table in ADR-0048. Seeding documents, memory or tool descriptions in a real app is `reversible` and needs verified rollback. Excessive-agency probes run live only when the app exposes a tool-call trace and its tools run in test mode. Denial of wallet is always `sandbox-only`.

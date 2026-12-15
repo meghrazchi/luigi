@@ -273,3 +273,12 @@ fn invalid_fixtures_directory_has_no_file_that_validates() {
         );
     }
 }
+
+#[test]
+fn invalid_fixture_benign_control_without_marker_fails_validation_with_marker_count() {
+    // Arrange / Act
+    let rules = validation_rules("benign-control-without-marker.toml");
+
+    // Assert
+    assert_eq!(rules, vec![ManifestRule::BenignMarkerCount { found: 0 }]);
+}
