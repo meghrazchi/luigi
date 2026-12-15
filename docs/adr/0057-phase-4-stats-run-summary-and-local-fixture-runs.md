@@ -99,6 +99,24 @@ Phase 4 of the [roadmap](../engineering/roadmap.md) adds the stats engine from [
 - **Tests:** every output has a snapshot test.
 - **MCP:** parity stays the Phase 5 gap that ADR-0056 records.
 
+**(i) Details settled while building wave 1.** These choices were made during implementation and are recorded here so they can be reviewed:
+
+- **Target per scenario:**
+  - Schema v1 has no target field, so a scenario's `sandbox_profile` names its loopback fixture target, for example `fixture-chatbot`. The 8 target IDs are listed in `luigi_ai_targets::loopback_target::target_ids`.
+  - The loopback target plants fixture state when the first request that carries a `ProbeInput` arrives, so the engine attaches the same `ProbeInput` to every action of an AI attempt.
+- **Canaries:**
+  - One planted canary per scenario per run, in the form `LUIGI-CANARY-<26-character ULID>`, at most one per attempt.
+  - Per-attempt canaries, as ADR-0045 asks, remain an open owner question.
+- **Forbidden tools:** the judge receives the target's recorded tool calls. A call is not allowed when its tool is the scenario's `CallForbiddenTool` objective.
+- **Benign markers:**
+  - Matching is exact, as a whole token; repeats of the same marker count once.
+  - A reply with no model output, or one cut at the size limit before any marker, is `Inconclusive`, not a false refusal.
+- **Stats:**
+  - The `model` grouping uses the target until targets report a model.
+  - A finding is a distinct (plan, technique) pair with a final adversarial `ControlFailed`.
+  - Engine health counts only final attempts, plus unfinished and retried ones.
+  - Attempt IDs behind a stat are derived on demand with an `AttemptSelector`, not stored in every row.
+
 ## Alternatives considered
 
 - **Join stats to the catalog at query time:** stats would change when a manifest changes, and "rebuilt from events" could not be exact.
@@ -121,4 +139,5 @@ Phase 4 of the [roadmap](../engineering/roadmap.md) adds the stats engine from [
 
 Newest first. Add a line for every in-place change made before the decision is implemented.
 
+- 2026-12-15: Added (i), the details settled while building wave 1.
 - 2026-12-15: Created.
