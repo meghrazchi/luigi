@@ -82,10 +82,10 @@ Phase 4 of the [roadmap](../engineering/roadmap.md) adds the stats engine from [
 
 | Command | Role |
 | --- | --- |
-| `run` | operator |
-| `abort` | operator |
-| `demo` | operator |
-| `init` | operator |
+| `run` | runner |
+| `abort` | runner |
+| `demo` | runner |
+| `init` | runner |
 | `stats` | viewer |
 | `compare` | viewer |
 | `runs` | viewer |
@@ -139,6 +139,7 @@ Phase 4 of the [roadmap](../engineering/roadmap.md) adds the stats engine from [
 
 Newest first. Add a line for every in-place change made before the decision is implemented.
 
+- 2026-12-15: The `run`, `abort`, `demo` and `init` rows name ADR-0027's `runner` role; "operator" is not an ADR-0027 role.
 - 2026-12-15: Accepted by the project owner.
 - 2026-12-15: Added (i), the details settled while building wave 1.
 - 2026-12-15: Created.
