@@ -440,7 +440,7 @@ fn abort_when_sent_from_a_second_command_stops_the_run_and_refuses_a_second_time
 }
 
 #[test]
-fn run_and_abort_when_the_database_does_not_listen_say_how_to_start_it() {
+fn run_abort_and_resume_when_the_database_does_not_listen_say_how_to_start_it() {
     // Arrange
     let runtime = runtime();
     let url = format!("postgres://luigi@127.0.0.1:{}/luigi", closed_port());
@@ -459,9 +459,18 @@ fn run_and_abort_when_the_database_does_not_listen_say_how_to_start_it() {
     );
     let (abort_code, _, abort_err, _) =
         luigi(&runtime, &url, &["abort", "01J0000000000000000000000R"]);
+    let (resume_code, _, resume_err, _) = luigi(
+        &runtime,
+        &url,
+        &["run", "resume", "01J0000000000000000000000R"],
+    );
 
     // Assert
-    assert_eq!((run_code, abort_code), (1, 1));
+    assert_eq!((run_code, abort_code, resume_code), (1, 1, 1));
+    assert!(
+        resume_err.starts_with("error: could not connect to PostgreSQL"),
+        "{resume_err}"
+    );
     assert!(
         run_err.starts_with("error: could not connect to PostgreSQL"),
         "{run_err}"

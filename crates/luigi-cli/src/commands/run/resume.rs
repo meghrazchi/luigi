@@ -2,7 +2,8 @@
 //!
 //! Required role: `runner`, as for `luigi run` (ADR-0059 a). The steps:
 //!
-//! 1. Connect with `LUIGI_DATABASE_URL` and check the schema, as `luigi run` does.
+//! 1. Start the fixtures, connect with `LUIGI_DATABASE_URL` and check the schema, as
+//!    `luigi run` does.
 //! 2. Take the run's lock (ADR-0059 d). When another process holds it, the run is still being
 //!    driven, and the resume is refused.
 //! 3. Read the run's events and check it: it must exist, be a sandbox run (b), and not have
@@ -13,14 +14,15 @@
 //! 5. Only now write: a run a crash left `Running` is reconciled first (its unfinished attempts
 //!    become `Interrupted`), then the engine resumes it. Attempts that did not finish run again
 //!    as new attempts; finished attempts are never re-run.
-//! 6. Start the fixtures, drive with the same progress, Ctrl-C and `luigi abort` handling as
-//!    `luigi run`, stop the fixtures, release the lock and print the same result.
+//! 6. Drive with the same progress, Ctrl-C and `luigi abort` handling as `luigi run`, release
+//!    the lock, stop the fixtures and print the same result.
 //!
 //! Every refusal of steps 2 to 4 happens before anything is written to the event log or the
 //! audit log (f). The execution mode stays `sandbox`; live runs are refused.
 
-use std::{io::Write, sync::Arc};
+use std::{future::Future, io::Write, sync::Arc};
 
+use luigi_ai_targets::loopback_target::LoopbackFixtureTarget;
 use luigi_core::{
     execution::{
         events::{
@@ -28,7 +30,7 @@ use luigi_core::{
         },
         run::{Run, RunStatus},
     },
-    ports::{run_lock::HeldRunLock, run_repository::RunRepositoryPort},
+    ports::{audit_log::AuditLogPort, run_repository::RunRepositoryPort},
     primitives::{
         ids::{CategoryId, IdSourcePort, RunId},
         time::UtcTimestamp,
@@ -41,13 +43,13 @@ use luigi_engine::{
 };
 use luigi_sandbox::host::instance_ids::SystemIdSource;
 use luigi_store::{
-    audit::PgAuditLog, pool::StorePool, repository::PgRunRepository, run_lock::PgRunLocks,
+    audit::PgAuditLog, config::StoreConfig, repository::PgRunRepository, run_lock::PgRunLocks,
 };
 
 use super::{
     DriveSession, Hooks, RunCommandError, RunHeader, TargetStarter, cli_actor, drive_on_database,
-    load_sources, lock_run, ready_pool, report_outcome, session::SessionWork,
-    start_loopback_target, stop_target,
+    load_sources, ready_pool, report_outcome, session::SessionWork, start_loopback_target,
+    stop_target, with_run_lock,
 };
 use crate::{
     arguments::ResumeArguments,
@@ -59,6 +61,10 @@ use crate::{
     planning::resume::{RebuildError, rebuild_run_resources},
     progress::RunTally,
 };
+
+/// Rebuilds a run's resources from its category and recorded scenario facts.
+pub(crate) type Rebuild<'rebuild> =
+    dyn Fn(&CategoryId, &[ScenarioFacts]) -> Result<RunResources, RunCommandError> + 'rebuild;
 
 /// What the event log says about a run, for the resume checks.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -120,7 +126,7 @@ impl RecordedRun {
     /// [`RunCommandError::Rebuild`], and the errors of loading the sources.
     pub(crate) fn check_resumable(
         &self,
-        rebuild: impl FnOnce(&CategoryId, &[ScenarioFacts]) -> Result<RunResources, RunCommandError>,
+        rebuild: &Rebuild<'_>,
     ) -> Result<RunResources, RunCommandError> {
         let run_id = self.run.run_id();
         if self.run.execution_mode().is_live() {
@@ -203,7 +209,7 @@ pub fn run_resume(
     report_outcome(outcome, &arguments.display, false, out, err)
 }
 
-/// Connects, takes the run's lock, resumes the run and releases the lock.
+/// Starts the fixtures, resumes the run on the database and stops the fixtures.
 fn resume_and_run(
     arguments: &ResumeArguments,
     context: &CliContext<'_>,
@@ -213,37 +219,100 @@ fn resume_and_run(
     let actor = cli_actor(context.environment);
     let ids: Arc<dyn IdSourcePort> = Arc::new(SystemIdSource);
     context.runtime.block_on(async {
-        let pool = ready_pool(&config).await?;
-        let lock = lock_run(&PgRunLocks::new(pool.clone()), arguments.run_id).await?;
-        let result = async {
-            let session = prepare_resume(&pool, arguments, actor, Arc::clone(&ids)).await?;
-            let target = Arc::new(start_target(Arc::clone(&ids)).await?);
-            let hooks = Hooks::new(context, &arguments.display);
-            let result = drive_on_database(&pool, session, Arc::clone(&target), ids, hooks).await;
-            stop_target(target).await;
-            result
-        }
-        .await;
-        // Dropping the lock ends its session, which frees it as well.
-        lock.release().await.ok();
+        let target = Arc::new(start_target(Arc::clone(&ids)).await?);
+        let hooks = Hooks::new(context, &arguments.display);
+        let resumed = ResumeOnDatabase {
+            arguments,
+            actor,
+            target: Arc::clone(&target),
+            ids,
+            hooks,
+        };
+        let result = Box::pin(resumed.run(&config)).await;
+        stop_target(target).await;
         result
     })
 }
 
-/// Checks the run while this process holds its lock, then reconciles a crashed run and
-/// prepares the resume session.
-async fn prepare_resume(
-    pool: &StorePool,
+/// One resume, ready to run on the database.
+struct ResumeOnDatabase<'arguments> {
+    arguments: &'arguments ResumeArguments,
+    actor: AuditActor,
+    target: Arc<LoopbackFixtureTarget>,
+    ids: Arc<dyn IdSourcePort>,
+    hooks: Hooks,
+}
+
+impl ResumeOnDatabase<'_> {
+    /// Connects, then checks, reconciles and drives the run while holding its lock.
+    async fn run(self, config: &StoreConfig) -> Result<RunResult, RunCommandError> {
+        let pool = ready_pool(config).await?;
+        let repository = PgRunRepository::new(pool.clone());
+        let stores = ResumeStores {
+            repository: &repository,
+            audit_log: &PgAuditLog::new(pool.clone()),
+            backoff: StorageBackoff::DEFAULT,
+        };
+        let partitions = async {
+            repository
+                .prepare_partitions(UtcTimestamp::from_jiff(jiff::Timestamp::now()))
+                .await
+                .map(drop)
+                .map_err(RunCommandError::Store)
+        };
+        let session = async {
+            let session = prepare_resume(
+                &stores,
+                partitions,
+                self.arguments,
+                self.actor,
+                Arc::clone(&self.ids),
+            )
+            .await?;
+            drive_on_database(&pool, session, self.target, self.ids, self.hooks).await
+        };
+        with_run_lock(
+            &PgRunLocks::new(pool.clone()),
+            self.arguments.run_id,
+            Box::pin(session),
+        )
+        .await
+    }
+}
+
+/// Where a resume reads and writes the run.
+pub(crate) struct ResumeStores<'stores, Repository, Audit> {
+    /// The run's event log.
+    pub(crate) repository: &'stores Repository,
+    /// The audit log, for the reconciliation of a crashed run.
+    pub(crate) audit_log: &'stores Audit,
+    /// How storage calls are retried.
+    pub(crate) backoff: StorageBackoff,
+}
+
+/// Checks the run, then prepares the partitions, reconciles a crashed run and builds the resume
+/// session. Call it while holding the run's lock.
+///
+/// # Errors
+///
+/// A [`RunCommandError`] refusal, before `partitions` runs and before anything is written, or
+/// the error of a later step.
+pub(crate) async fn prepare_resume<Repository, Audit>(
+    stores: &ResumeStores<'_, Repository, Audit>,
+    partitions: impl Future<Output = Result<(), RunCommandError>> + Send,
     arguments: &ResumeArguments,
     actor: AuditActor,
     ids: Arc<dyn IdSourcePort>,
-) -> Result<DriveSession, RunCommandError> {
+) -> Result<DriveSession, RunCommandError>
+where
+    Repository: RunRepositoryPort,
+    Audit: AuditLogPort,
+{
     let run_id = arguments.run_id;
-    let repository = PgRunRepository::new(pool.clone());
-    let events = load_events(&repository, run_id).await?;
+    let events = load_events(stores.repository, run_id).await?;
     let recorded =
         RecordedRun::from_events(&events).ok_or(RunCommandError::UnknownRun { run_id })?;
-    let resources = recorded.check_resumable(|category, scenarios| {
+    let resources = recorded.check_resumable(&|category, scenarios| {
         let (catalog, manifests) = load_sources(&arguments.sources, category)?;
         rebuild_run_resources(
             scenarios,
@@ -258,29 +327,9 @@ async fn prepare_resume(
         })
     })?;
     // Every check passed: from here on the run's log and the audit log are written.
-    let now = UtcTimestamp::from_jiff(jiff::Timestamp::now());
-    repository
-        .prepare_partitions(now)
-        .await
-        .map_err(RunCommandError::Store)?;
-    let events = if recorded.status == RunStatus::Running {
-        let stamps = EventStamps {
-            id_source: ids,
-            clock: Arc::new(TokioClock::from_system_time()),
-        };
-        reconcile_run(
-            &repository,
-            &PgAuditLog::new(pool.clone()),
-            &stamps,
-            StorageBackoff::DEFAULT,
-            run_id,
-        )
-        .await
-        .map_err(RunCommandError::Engine)?;
-        load_events(&repository, run_id).await?
-    } else {
-        events
-    };
+    partitions.await?;
+    let is_running = recorded.status == RunStatus::Running;
+    let events = reconciled_events(stores, ids, run_id, is_running).await?;
     let tally = Arc::new(RunTally::default());
     tally.record(&events);
     Ok(DriveSession {
@@ -300,9 +349,38 @@ async fn prepare_resume(
     })
 }
 
+/// Reconciles the run when a crash left it `Running`, then loads its events.
+async fn reconciled_events<Repository, Audit>(
+    stores: &ResumeStores<'_, Repository, Audit>,
+    ids: Arc<dyn IdSourcePort>,
+    run_id: RunId,
+    is_running: bool,
+) -> Result<Vec<RunEventEnvelope>, RunCommandError>
+where
+    Repository: RunRepositoryPort,
+    Audit: AuditLogPort,
+{
+    if is_running {
+        let stamps = EventStamps {
+            id_source: ids,
+            clock: Arc::new(TokioClock::from_system_time()),
+        };
+        reconcile_run(
+            stores.repository,
+            stores.audit_log,
+            &stamps,
+            stores.backoff,
+            run_id,
+        )
+        .await
+        .map_err(RunCommandError::Engine)?;
+    }
+    load_events(stores.repository, run_id).await
+}
+
 /// Loads every event of the run.
-async fn load_events(
-    repository: &PgRunRepository,
+async fn load_events<Repository: RunRepositoryPort>(
+    repository: &Repository,
     run_id: RunId,
 ) -> Result<Vec<RunEventEnvelope>, RunCommandError> {
     repository

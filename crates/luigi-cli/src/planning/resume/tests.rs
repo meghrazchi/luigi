@@ -315,6 +315,11 @@ fn rebuild_error_when_shown_says_what_to_do_next() {
             missing: Vec::new(),
             changed: vec![scenario("setup-code-extraction")],
         },
+        RebuildError::ScenariosChanged {
+            category: category(),
+            missing: vec![scenario("deleted-scenario")],
+            changed: Vec::new(),
+        },
     ];
 
     // Act

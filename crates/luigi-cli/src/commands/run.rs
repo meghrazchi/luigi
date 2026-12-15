@@ -510,6 +510,28 @@ pub(crate) async fn lock_run<Locks: RunLockPort>(
         .ok_or(RunCommandError::StillDriven { run_id })
 }
 
+/// Holds the run's lock while `work` runs, then releases it. `work` does not start when the
+/// lock cannot be taken.
+///
+/// # Errors
+///
+/// The errors of [`lock_run`], or the error of `work`.
+pub(crate) async fn with_run_lock<Locks, Output>(
+    locks: &Locks,
+    run_id: RunId,
+    work: impl Future<Output = Result<Output, RunCommandError>> + Send,
+) -> Result<Output, RunCommandError>
+where
+    Locks: RunLockPort,
+    Output: Send,
+{
+    let lock = lock_run(locks, run_id).await?;
+    let result = work.await;
+    // Dropping the lock ends its session, which frees it as well.
+    lock.release().await.ok();
+    result
+}
+
 /// Stops the fixtures when nothing else holds the target. They listen on loopback only and end
 /// with the process anyway, so a failed stop is not reported.
 pub(crate) async fn stop_target(target: Arc<LoopbackFixtureTarget>) {
@@ -563,7 +585,6 @@ async fn run_on_database(
         .await
         .map_err(RunCommandError::Store)?;
     let start = plan.start.clone();
-    let lock = lock_run(&PgRunLocks::new(pool.clone()), start.run_id).await?;
     let session = DriveSession {
         header: RunHeader {
             run_id: start.run_id,
@@ -579,10 +600,13 @@ async fn run_on_database(
         work: SessionWork::Start(Box::new(plan)),
         tally: Arc::new(RunTally::default()),
     };
-    let result = drive_on_database(&pool, session, target, ids, hooks).await;
-    // Dropping the lock ends its session, which frees it as well.
-    lock.release().await.ok();
-    result
+    let locks = PgRunLocks::new(pool.clone());
+    with_run_lock(
+        &locks,
+        start.run_id,
+        drive_on_database(&pool, session, target, ids, hooks),
+    )
+    .await
 }
 
 /// What the result shows about the run itself.
