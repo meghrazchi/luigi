@@ -1844,6 +1844,7 @@ name = "luigi-core"
 version = "0.2.0"
 dependencies = [
  "blake3",
+ "criterion",
  "jiff 1.1.1",
  "proptest",
  "regex",

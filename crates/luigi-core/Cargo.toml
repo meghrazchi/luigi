@@ -21,4 +21,9 @@ serde_json = { workspace = true }
 regex = { workspace = true }
 
 [dev-dependencies]
+criterion = { workspace = true }
 proptest = { workspace = true }
+
+[[bench]]
+name = "stats_summary"
+harness = false
