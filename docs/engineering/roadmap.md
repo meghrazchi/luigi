@@ -107,12 +107,14 @@ on macOS and in a Linux container. Items that need real KVM stay unchecked until
 - [x] `luigi doctor` checks for the pinned Firecracker, the jailer and the guest image, plus `--boot-canary` ([ADR-0053](../adr/0053-host-support-messages.md)).
 - [x] Reproducible guest image build in `sandbox-images/` with pinned URLs and hashes, and the jailer sudoers template.
 - [x] CI job `sandbox (kvm)`: KVM setup, a non-root user, the narrow jailer launcher, contract suite, canaries and boot benchmark.
-- [ ] Adapter passing the contract suite on real Firecracker (implemented, verified in CI on first green run).
-- [ ] Escape canaries as a required CI suite on a Linux KVM runner (implemented, verified in CI on first green run).
-- [ ] Snapshot boot < 300 ms p95 (implemented, verified in CI on first green run).
-- [ ] Real egress-deny check through `luigi doctor --boot-canary` (implemented, verified in CI on first green run).
+- [x] Adapter passing the contract suite on real Firecracker (implemented, verified in CI on first green run).
+- [x] Escape canaries as a required CI suite on a Linux KVM runner (implemented, verified in CI on first green run).
+- [x] Snapshot boot < 300 ms p95 (implemented, verified in CI on first green run).
+- [x] Real egress-deny check through `luigi doctor --boot-canary` (implemented, verified in CI on first green run).
 
 **Exit:** the escape canaries and the contract suite pass on Firecracker in the required `sandbox (kvm)` job; snapshot boot < 300 ms p95; 100% coverage on macOS and on Linux CI; no Luigi process runs as root.
+
+**Verified (2026-12-15):** first green `sandbox (kvm)` run on a hosted KVM runner ([CI run 49495304022](https://github.com/meghrazchi/luigi/actions/runs/49495304022), PR #8): the execution-target contract suite on real Firecracker, 13 of 13 escape canaries, snapshot boot p95 within 300 ms and `luigi doctor --boot-canary` reporting egress denied, all as the unprivileged Luigi user.
 
 > **Owner action:** the `sandbox (kvm)` check becomes a merge gate only after it is added to the required checks for `main` and `develop` in GitHub branch protection. It appears in the picker after it has run once.
 
@@ -294,7 +296,7 @@ Starts only after Windows licensing for guest images is in place ([ADR-0028](../
 | P0 Foundation | 0.1.0 | Done, released in 0.2.0 (open: branch protection, CODEOWNERS handles) |
 | P1 Core, catalog, AI probe model | 0.2.0 | Done, released 2026-12-12 |
 | P2a Execution port, mock LLM, fixtures | 0.3.0 | Done, not released |
-| P2b Firecracker sandbox | 0.3.x | Implemented, waiting for the first green sandbox-kvm run |
+| P2b Firecracker sandbox | 0.3.x | Done: first green `sandbox (kvm)` run on 2026-12-15 (owner: make it a required check) |
 | P2c gVisor, Lima, model image, targets in guests | 0.3.x | Not started |
 | P3 Parallel engine, DB logging, rule judge | 0.4.0 | In progress (built before P2c, [ADR-0055](../adr/0055-phase-3-engine-store-and-judge-seams.md)) |
 | P4 Stats engine + CLI | 0.5.0 | In progress (built before P2c, [ADR-0057](../adr/0057-phase-4-stats-run-summary-and-local-fixture-runs.md)) |
