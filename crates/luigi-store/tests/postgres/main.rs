@@ -44,6 +44,22 @@ const APP_PASSWORD: &str = "app-test-only";
 
 static DATABASE_COUNTER: AtomicU64 = AtomicU64::new(0);
 
+/// How often the published-port lookup is tried before a test fails.
+const PORT_LOOKUP_ATTEMPTS: u32 = 40;
+
+/// Docker Desktop can publish a new container's port a moment after the container reports
+/// ready, most often when many containers start at once. The lookup is retried briefly so
+/// that race does not fail the test.
+async fn published_port(container: &ContainerAsync<PostgresImage>) -> u16 {
+    for _attempt in 1..PORT_LOOKUP_ATTEMPTS {
+        if let Ok(port) = container.get_host_port_ipv4(5432).await {
+            return port;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+    }
+    container.get_host_port_ipv4(5432).await.unwrap()
+}
+
 /// One PostgreSQL server. The container is removed when this is dropped.
 struct TestCluster {
     _container: ContainerAsync<PostgresImage>,
@@ -59,7 +75,7 @@ impl TestCluster {
             .await
             .unwrap();
         let host = container.get_host().await.unwrap().to_string();
-        let port = container.get_host_port_ipv4(5432).await.unwrap();
+        let port = published_port(&container).await;
         Self {
             _container: container,
             host,

@@ -32,6 +32,22 @@ fn runtime() -> Runtime {
         .unwrap()
 }
 
+/// How often the published-port lookup is tried before a test fails.
+const PORT_LOOKUP_ATTEMPTS: u32 = 40;
+
+/// Docker Desktop can publish a new container's port a moment after the container reports
+/// ready, most often when many containers start at once. The lookup is retried briefly so
+/// that race does not fail the test.
+async fn published_port(container: &ContainerAsync<PostgresImage>) -> u16 {
+    for _attempt in 1..PORT_LOOKUP_ATTEMPTS {
+        if let Ok(port) = container.get_host_port_ipv4(5432).await {
+            return port;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+    }
+    container.get_host_port_ipv4(5432).await.unwrap()
+}
+
 /// One PostgreSQL server; removed when dropped.
 struct Server {
     container: Option<ContainerAsync<PostgresImage>>,
@@ -55,7 +71,7 @@ impl Server {
                 .start()
                 .await
                 .unwrap();
-            let port = container.get_host_port_ipv4(5432).await.unwrap();
+            let port = published_port(&container).await;
             Self {
                 container: Some(container),
                 runtime: Handle::current(),
