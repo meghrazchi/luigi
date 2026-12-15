@@ -26,7 +26,7 @@ use luigi_engine::{
     control::RunControl,
     error::{EngineError, PlanError, WriterError},
     executor::ResumeRequest,
-    recovery::reconcile_on_startup,
+    recovery::{reconcile_on_startup, reconcile_run},
     writer::EventStamps,
 };
 use luigi_test_support::fakes::judge::ScriptedJudge;
@@ -338,6 +338,92 @@ async fn resume_when_run_is_unknown_reports_not_found() {
 
     // Assert
     assert_eq!(result, Err(EngineError::RunNotFound { run_id }));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn reconcile_run_when_a_crash_left_the_run_running_interrupts_only_that_run() {
+    // Arrange
+    let mut harness = Harness::new();
+    let shape = Shape::new(1, 6, 1);
+    let run_id = crash_mid_run(&mut harness, shape).await;
+    let other_run = crash_mid_run(&mut harness, shape).await;
+
+    // Act
+    let reconciled = reconcile_run(
+        harness.repository.as_ref(),
+        harness.audit_log.as_ref(),
+        &stamps(&harness),
+        fast_backoff(2),
+        run_id,
+    )
+    .await;
+
+    // Assert
+    let events = harness.repository.events(run_id).await;
+    assert_eq!(reconciled, Ok(true));
+    assert_every_attempt_finished_once(&events);
+    assert_eq!(count(&events, RunEventKind::RunFinished), 1);
+    assert_eq!(
+        harness.repository.list_unfinished_runs().await.unwrap(),
+        vec![other_run]
+    );
+    assert_eq!(
+        harness.audit_log.actions(),
+        vec!["run.start", "run.start", "run.interrupt"]
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn reconcile_run_when_the_run_already_finished_changes_nothing() {
+    // Arrange
+    let mut harness = Harness::new();
+    let target = Arc::new(TestTarget::plain(&harness.ids));
+    let executor = harness.executor(target, Arc::new(ScriptedJudge::new()), fast_config());
+    let run_id = harness.run_id();
+    executor
+        .execute(plan(Shape::new(1, 2, 1), run_id), &RunControl::default())
+        .await
+        .unwrap();
+    let before = harness.repository.events(run_id).await;
+
+    // Act
+    let reconciled = reconcile_run(
+        harness.repository.as_ref(),
+        harness.audit_log.as_ref(),
+        &stamps(&harness),
+        fast_backoff(2),
+        run_id,
+    )
+    .await;
+
+    // Assert
+    assert_eq!(reconciled, Ok(false));
+    assert_eq!(harness.repository.events(run_id).await, before);
+    assert_eq!(
+        harness.audit_log.actions(),
+        vec!["run.start", "run.complete"]
+    );
+}
+
+#[tokio::test]
+async fn reconcile_run_when_the_run_is_unknown_reports_not_found() {
+    // Arrange
+    let harness = Harness::new();
+    let run_id = harness.run_id();
+
+    // Act
+    let reconciled = reconcile_run(
+        harness.repository.as_ref(),
+        harness.audit_log.as_ref(),
+        &stamps(&harness),
+        fast_backoff(2),
+        run_id,
+    )
+    .await;
+
+    // Assert
+    assert_eq!(reconciled, Err(EngineError::RunNotFound { run_id }));
+    assert_eq!(harness.audit_log.actions().len(), 0);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
