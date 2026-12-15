@@ -1790,6 +1790,7 @@ dependencies = [
  "hyper",
  "hyper-util",
  "luigi-core",
+ "luigi-test-support",
  "proptest",
  "serde",
  "serde_json",
