@@ -130,6 +130,8 @@ pub fn step_span(attempt: &Span, step_index: usize, action: &ActionName) -> Span
 
 #[cfg(test)]
 mod tests {
+    use tracing_subscriber::layer::SubscriberExt;
+
     use super::*;
     use crate::{
         captured_logs::CapturedLogs,
@@ -197,9 +199,16 @@ mod tests {
     }
 
     #[test]
-    fn spans_when_no_subscriber_is_set_are_disabled() {
-        // Arrange and Act
-        let hierarchy = open_hierarchy();
+    fn spans_when_the_subscriber_filters_everything_are_disabled() {
+        // Arrange
+        // An explicit subscriber that enables nothing, rather than no subscriber at all: tracing
+        // caches callsite interest process-wide, so with no subscriber the result would depend on
+        // which tests ran earlier in the same process (libtest's shuffled run).
+        let subscriber =
+            tracing_subscriber::registry().with(tracing_subscriber::filter::LevelFilter::OFF);
+
+        // Act
+        let hierarchy = tracing::subscriber::with_default(subscriber, open_hierarchy);
 
         // Assert
         assert!(hierarchy.run.is_disabled());
