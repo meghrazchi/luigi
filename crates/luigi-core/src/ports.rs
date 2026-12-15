@@ -1,7 +1,9 @@
 //! Ports (traits) that adapters implement.
 
+pub mod audit_log;
 pub mod execution_target;
 pub mod judge;
 pub mod key;
 pub mod os_family;
+pub mod run_repository;
 pub mod target_lifecycle;
