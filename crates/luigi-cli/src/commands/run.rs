@@ -68,7 +68,7 @@ use prometheus_client::registry::Registry;
 
 use self::{
     resume::run_resume,
-    session::{ABORT_POLL_INTERVAL, SessionHooks, SessionWork, drive},
+    session::{ABORT_POLL_INTERVAL, SessionAbortRequests, SessionHooks, SessionWork, drive},
 };
 use crate::{
     arguments::{
@@ -663,7 +663,10 @@ pub(crate) async fn drive_on_database(
         ExecutorConfig::default(),
     );
     let stats = PgStatsRepository::new(pool.clone());
-    let abort_requests = PgAbortRequests::new(pool.clone());
+    let abort_requests = SessionAbortRequests {
+        requests: PgAbortRequests::new(pool.clone()),
+        session_started_at: UtcTimestamp::from_jiff(jiff::Timestamp::now()),
+    };
     let session_hooks = SessionHooks {
         abort_requests: &abort_requests,
         abort_poll_interval: ABORT_POLL_INTERVAL,

@@ -160,6 +160,9 @@ async fn request_abort_when_requester_is_empty_or_database_is_not_migrated_repor
         .await;
     let phase = empty_requests.run_phase(run_id).await;
     let check = empty_requests.is_abort_requested(run_id).await;
+    let bounded_check = empty_requests
+        .is_abort_requested_since(run_id, FIXTURE_TIME.parse().unwrap())
+        .await;
 
     // Assert
     assert!(matches!(
@@ -183,4 +186,40 @@ async fn request_abort_when_requester_is_empty_or_database_is_not_migrated_repor
             ..
         })
     ));
+    assert!(matches!(
+        bounded_check,
+        Err(StoreError::Query {
+            operation: "checking for abort requests",
+            ..
+        })
+    ));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn is_abort_requested_since_when_the_request_is_older_ignores_it() {
+    // Arrange
+    let cluster = TestCluster::start().await;
+    let database = cluster.create_migrated_database().await;
+    let requests = PgAbortRequests::new(database.pool.clone());
+    let run_id: RunId = fixture_run_id(9);
+    let requested_at: luigi_core::primitives::time::UtcTimestamp = FIXTURE_TIME.parse().unwrap();
+    let later: luigi_core::primitives::time::UtcTimestamp = "2099-01-01T00:00:00Z".parse().unwrap();
+    requests
+        .request_abort(run_id, requested_at, "alice")
+        .await
+        .unwrap();
+
+    // Act
+    let since_the_request = requests
+        .is_abort_requested_since(run_id, requested_at)
+        .await
+        .unwrap();
+    let since_later = requests
+        .is_abort_requested_since(run_id, later)
+        .await
+        .unwrap();
+
+    // Assert
+    assert!(since_the_request);
+    assert!(!since_later);
 }

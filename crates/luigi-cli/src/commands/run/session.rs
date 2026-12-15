@@ -8,7 +8,7 @@ use luigi_core::{
         audit_log::AuditLogPort, execution_target::ExecutionTargetPort, judge::JudgePort,
         run_repository::RunRepositoryPort,
     },
-    primitives::ids::RunId,
+    primitives::{ids::RunId, time::UtcTimestamp},
 };
 use luigi_engine::{
     control::RunControl,
@@ -37,12 +37,24 @@ pub trait AbortRequests: Sync {
     ) -> impl Future<Output = Result<bool, StoreError>> + Send;
 }
 
-impl AbortRequests for PgAbortRequests {
+/// The abort requests one session honors: those made at or after the session started.
+///
+/// A request left over from an earlier session, such as an abort of a crashed run that nothing
+/// was driving, does not stop a later `luigi run resume` (ADR-0059).
+pub struct SessionAbortRequests {
+    /// The stored requests.
+    pub requests: PgAbortRequests,
+    /// When this session started.
+    pub session_started_at: UtcTimestamp,
+}
+
+impl AbortRequests for SessionAbortRequests {
     fn is_abort_requested(
         &self,
         run_id: RunId,
     ) -> impl Future<Output = Result<bool, StoreError>> + Send {
-        Self::is_abort_requested(self, run_id)
+        self.requests
+            .is_abort_requested_since(run_id, self.session_started_at)
     }
 }
 

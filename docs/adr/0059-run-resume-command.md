@@ -39,6 +39,14 @@ the command reconciles it (its unfinished attempts become `Interrupted`, ADR-003
 `luigi run` does (ADR-0058 c). Attempts are independent, and each attempt is judged against the canary its own session
 planted, so a new canary per session does not change any verdict.
 
+**(e2) Abort requests belong to a session.** A session honors only abort requests made at or after it started. A request
+left from an earlier session, such as `luigi abort` sent while a crashed run had no driver, does not stop a later resume;
+the resume is the newer instruction.
+
+**(d2) Lock key.** The advisory lock key folds the 128-bit run ID into 64 bits. Two runs, or a run and the audit log's own
+advisory key, could share a key with odds near 2⁻⁶⁴; the only effect is a false "still being driven" refusal or a short
+wait. This risk is accepted; Phase 8 leases replace the lock.
+
 **(f) Refusals.** An unknown run ID, a `Completed` or `Aborted` run, a live run, a changed scenario and a held lock each
 end with a usage or check-failed exit code and a message that says what to do next. Nothing is written to the event
 log or the audit log before these checks pass.
@@ -66,5 +74,6 @@ log or the audit log before these checks pass.
 
 Newest first. Add a line for every in-place change made before the decision is implemented.
 
+- 2026-12-15: Added (e2), abort requests are per session, and (d2), the accepted lock-key collision risk (review of the implementation).
 - 2026-12-15: Accepted by the project owner.
 - 2026-12-15: Created.

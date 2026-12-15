@@ -378,6 +378,16 @@ fn resume_when_the_run_was_interrupted_shows_progress_and_completes() {
         )
         .await
         .unwrap();
+        // An abort request from before this session, such as one sent while nothing drove the
+        // run, must not stop the resume (ADR-0059).
+        luigi_store::abort::PgAbortRequests::new(pool.clone())
+            .request_abort(
+                crashed.run_id,
+                "2026-01-01T00:00:00Z".parse().unwrap(),
+                "alice",
+            )
+            .await
+            .unwrap();
         pool.close().await;
     });
     let run_id = crashed.run_id.to_string();
