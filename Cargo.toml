@@ -77,6 +77,8 @@ sqlx = { version = "0.9", default-features = false, features = [
 uuid = { version = "1", default-features = false, features = ["std"] }
 secrecy = "0.10"
 # Dev-only.
+# Tests turn on the `log` fallback that sqlx enables in tracing macros, so those branches are covered.
+log = { version = "0.4", default-features = false }
 proptest = "1"
 insta = { version = "1", features = ["json"] }
 tempfile = "3"

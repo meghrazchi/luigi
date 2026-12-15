@@ -1811,6 +1811,7 @@ name = "luigi-telemetry"
 version = "0.2.0"
 dependencies = [
  "insta",
+ "log",
  "luigi-core",
  "prometheus-client",
  "serde_json",

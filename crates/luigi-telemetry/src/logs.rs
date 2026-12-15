@@ -308,7 +308,9 @@ mod tests {
     use super::*;
     use crate::captured_logs::CapturedLogs;
 
-    fn capture(config: &TelemetryConfig, emit: impl FnOnce()) -> String {
+    /// Runs `emit` once through the `log` fallback (see `captured_logs`), then again under the subscriber under test, and returns what that subscriber wrote.
+    fn capture(config: &TelemetryConfig, emit: impl Fn()) -> String {
+        crate::captured_logs::emit_through_log_fallback(&emit);
         let logs = CapturedLogs::default();
         let subscriber = build_subscriber(config, logs.clone()).unwrap();
         tracing::subscriber::with_default(subscriber, emit);

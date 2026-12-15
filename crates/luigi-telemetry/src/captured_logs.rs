@@ -39,6 +39,32 @@ impl<'writer> MakeWriter<'writer> for CapturedLogs {
     }
 }
 
+/// A `log` logger that accepts every record and drops it.
+///
+/// sqlx turns on the `log` feature of `tracing`, so in a workspace build every tracing macro also has a `log`
+/// fallback for when no dispatcher is set. Its argument expressions run only when a logger accepts the record.
+struct AcceptAllLogger;
+
+impl log::Log for AcceptAllLogger {
+    fn enabled(&self, _metadata: &log::Metadata<'_>) -> bool {
+        true
+    }
+
+    fn log(&self, _record: &log::Record<'_>) {}
+
+    fn flush(&self) {}
+}
+
+static ACCEPT_ALL_LOGGER: AcceptAllLogger = AcceptAllLogger;
+
+/// Runs `emit` with no tracing dispatcher and an accept-all `log` logger, so the `log` fallback runs.
+pub(crate) fn emit_through_log_fallback(emit: impl FnOnce()) {
+    // Another test in the same process may have installed it already; either way it is installed.
+    let _ignored = log::set_logger(&ACCEPT_ALL_LOGGER);
+    log::set_max_level(log::LevelFilter::Trace);
+    emit();
+}
+
 #[cfg(test)]
 mod tests {
     use std::io::Write as _;
@@ -57,5 +83,20 @@ mod tests {
         // Assert
         assert!(flushed.is_ok());
         assert_eq!(logs.text(), "line");
+    }
+
+    #[test]
+    fn accept_all_logger_when_asked_accepts_logs_and_flushes_every_record() {
+        // Arrange
+        let logger = AcceptAllLogger;
+        let metadata = log::Metadata::builder().level(log::Level::Trace).build();
+
+        // Act
+        let is_enabled = log::Log::enabled(&logger, &metadata);
+        log::Log::log(&logger, &log::Record::builder().metadata(metadata).build());
+        log::Log::flush(&logger);
+
+        // Assert
+        assert!(is_enabled);
     }
 }

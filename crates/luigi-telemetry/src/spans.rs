@@ -167,12 +167,15 @@ mod tests {
         let logs = CapturedLogs::default();
         let subscriber = build_subscriber(&TelemetryConfig::default(), logs.clone()).unwrap();
 
-        // Act
-        tracing::subscriber::with_default(subscriber, || {
+        let log_turn = || {
             let hierarchy = open_hierarchy();
             let _entered = hierarchy.step.enter();
             tracing::info!("turn sent");
-        });
+        };
+        crate::captured_logs::emit_through_log_fallback(log_turn);
+
+        // Act
+        tracing::subscriber::with_default(subscriber, log_turn);
 
         // Assert
         let text = logs.text();
