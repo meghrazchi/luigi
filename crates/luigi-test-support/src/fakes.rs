@@ -6,3 +6,4 @@ pub mod fake_guest_facts;
 pub mod firecracker_api;
 #[cfg(unix)]
 pub mod hybrid_vsock_agent;
+pub mod judge;
