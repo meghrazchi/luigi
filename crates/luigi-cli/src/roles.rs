@@ -83,7 +83,7 @@ impl Command {
             Self::Run(_) | Self::Abort(_) | Self::Demo(_) | Self::Init(_) => RequiredRole::Runner,
             // ADR-0057 (h): every read command needs only `viewer`.
             Self::Evidence(arguments) => match arguments.command {
-                EvidenceCommand::Show(_) => RequiredRole::Viewer,
+                EvidenceCommand::Show(_) => RequiredRole::Analyst,
             },
             Self::Doctor(_)
             | Self::Runs(_)
@@ -109,7 +109,7 @@ mod tests {
         ("db migrate", "admin"),
         ("demo", "runner"),
         ("doctor", "viewer"),
-        ("evidence show", "viewer"),
+        ("evidence show", "analyst"),
         ("findings", "viewer"),
         ("init", "runner"),
         ("report", "viewer"),

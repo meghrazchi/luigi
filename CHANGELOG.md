@@ -27,7 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **store:** Append-only abort requests table
 - **core:** Grouped attempt matrix, so each scenario runs only on its own targets
 - **cli:** Full run summary at the end of `luigi run` and `luigi demo`, also in the JSON `run_summary`
-- **cli:** Read commands `runs`, `stats`, `compare`, `findings`, `evidence show` and `report` (JSON and CSV), role `viewer`
+- **cli:** Read commands `runs`, `stats`, `compare`, `findings`, `evidence show` and `report` (JSON and CSV), role `viewer` (`analyst` for `evidence show`)
 - **cli:** Target text in `evidence show` is escaped and labelled as untrusted; CSV cells that could start a formula get a leading `'`
 
 ### Testing

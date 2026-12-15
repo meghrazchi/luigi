@@ -84,10 +84,9 @@ characters, U+FEFF and U+FFFD are shown as `\u{..}` escapes, so no ANSI sequence
 long lines wrap at 160 characters. The JSON puts these strings only in fields named `untrusted_*` and lists them in
 `untrusted_fields`. Nothing from a target is ever placed in a prompt (ADR-0029).
 
-**(n) `evidence show` role.** `evidence show` declares `viewer` like the other read commands. ADR-0027 gives full
-evidence to `analyst`; until the team server enforces roles and evidence redaction exists, the CLI has no redacted view
-to give a viewer. This stays an open question for the owner: move `evidence show` to `analyst` when the server enforces
-roles.
+**(n) `evidence show` role.** `evidence show` prints the full transcript of an attempt, so it declares `analyst`, the
+role [ADR-0027](0027-team-deployment-and-access-control.md) gives full evidence to (owner decision, 2026-12-15). The other
+read commands declare `viewer`.
 
 **(o) `report` export.** `luigi report --run RUN-ID` defaults to JSON (summary plus one typed object per attempt fact);
 `--format csv` writes one row per attempt fact with 29 stable, documented columns, RFC 4180 quoting and CRLF line ends.
@@ -118,8 +117,7 @@ list attempt IDs. The core is unchanged.
 - An abort takes up to about a second to be seen.
 - The read commands work on any database Luigi can read, with no server yet; MCP tools and UI screens come later.
 - A CSV opened in a spreadsheet shows a `'` before cells that would start a formula.
-- Follow-up: `init` writes the config file once it exists; the demo moves to the seeded dataset; `evidence show` may
-  move to `analyst` (n).
+- Follow-up: `init` writes the config file once it exists; the demo moves to the seeded dataset.
 
 ## History
 
@@ -129,6 +127,7 @@ list attempt IDs. The core is unchanged.
 - 2026-12-15: Added (k) read command scope, time window and exit codes.
 - 2026-12-15: Added (l) findings.
 - 2026-12-15: Added (m) target text in `evidence show`.
+- 2026-12-15: (n) `evidence show` declares `analyst` (owner decision).
 - 2026-12-15: Added (n) `evidence show` role, open for the owner.
 - 2026-12-15: Added (o) `report` export and CSV formula neutralization.
 - 2026-12-15: Added (p) unknown attempt hint.

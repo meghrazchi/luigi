@@ -90,7 +90,7 @@ Phase 4 of the [roadmap](../engineering/roadmap.md) adds the stats engine from [
 | `compare` | viewer |
 | `runs` | viewer |
 | `findings` | viewer |
-| `evidence show` | viewer |
+| `evidence show` | analyst |
 | `report` | viewer |
 
 - **Output:** every command takes `--format table|json`. `report` also takes `csv`.
@@ -145,6 +145,7 @@ Phase 4 of the [roadmap](../engineering/roadmap.md) adds the stats engine from [
 
 Newest first. Add a line for every in-place change made before the decision is implemented.
 
+- 2026-12-15: `evidence show` needs `analyst`, the ADR-0027 role for full evidence (owner decision).
 - 2026-12-15: Added the stats store details to (i).
 - 2026-12-15: The `run`, `abort`, `demo` and `init` rows name ADR-0027's `runner` role; "operator" is not an ADR-0027 role.
 - 2026-12-15: Accepted by the project owner.

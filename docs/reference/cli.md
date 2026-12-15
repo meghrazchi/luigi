@@ -22,7 +22,7 @@ and the database credentials limit what it can do. A test checks that this table
 | `luigi db migrate` | `admin` | yes (database schema) | none (see below) | none |
 | `luigi demo` | `runner` | yes (stores a demo run) | none yet | none yet |
 | `luigi doctor` | `viewer` | no (`--boot-canary` starts and destroys one sandbox) | none yet | none yet |
-| `luigi evidence show` | `viewer` | no | none yet | none yet |
+| `luigi evidence show` | `analyst` | no | none yet | none yet |
 | `luigi findings` | `viewer` | no | none yet | none yet |
 | `luigi init` | `runner` | yes (writes `.env` if it is missing) | none | none |
 | `luigi report` | `viewer` | no | none yet | none yet |
@@ -32,8 +32,8 @@ and the database credentials limit what it can do. A test checks that this table
 
 ADR-0057 calls the duty of `run`, `abort` and `demo` "operator". ADR-0027 has no role of that name; its role for sandbox
 runs is `runner`, so these commands declare `runner` ([ADR-0058](../adr/0058-phase-4-run-plan-builder-and-run-commands.md)).
-The read commands declare `viewer`, `evidence show` included; see [ADR-0058](../adr/0058-phase-4-run-plan-builder-and-run-commands.md)
-(item n) for why it is not `analyst` yet.
+The read commands declare `viewer`, except `evidence show`, which shows full transcripts and declares `analyst` as
+[ADR-0027](../adr/0027-team-deployment-and-access-control.md) gives full evidence to that role ([ADR-0058](../adr/0058-phase-4-run-plan-builder-and-run-commands.md) item n).
 
 ## Exit codes
 
