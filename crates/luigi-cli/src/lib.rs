@@ -7,8 +7,13 @@ pub mod output;
 pub mod planning;
 pub mod progress;
 pub mod roles;
+pub mod time_window;
 pub mod time_zone;
 
+#[cfg(test)]
+pub mod test_events;
+#[cfg(test)]
+pub mod test_facts;
 #[cfg(test)]
 pub mod test_harness;
 
@@ -19,10 +24,12 @@ use luigi_sandbox::preflight::host_probe::{HostProbe, SystemHostProbe};
 use tokio::runtime::Runtime;
 
 use crate::{
-    arguments::{CliArguments, Command, DbCommand},
+    arguments::{CliArguments, Command, DbCommand, EvidenceCommand},
     commands::{
-        CliContext, ExitStatusCode, SUCCESS, USAGE_ERROR, abort::run_abort, ctrl_c,
-        database::run_db_migrate, demo::run_demo, doctor::run_doctor, init::run_init, run::run_run,
+        CliContext, ExitStatusCode, SUCCESS, USAGE_ERROR, abort::run_abort, compare::run_compare,
+        ctrl_c, database::run_db_migrate, demo::run_demo, doctor::run_doctor,
+        evidence::run_evidence_show, findings::run_findings, init::run_init, report::run_report,
+        run::run_run, runs::run_runs, stats::run_stats,
     },
     output::OutputError,
     progress::ProgressSink,
@@ -117,6 +124,14 @@ fn run_command(
         Command::Abort(arguments) => run_abort(arguments, context, out, err),
         Command::Demo(arguments) => run_demo(arguments, context, out, err),
         Command::Init(arguments) => run_init(arguments, out, err),
+        Command::Runs(arguments) => run_runs(arguments, context, out, err),
+        Command::Stats(arguments) => run_stats(arguments, context, out, err),
+        Command::Compare(arguments) => run_compare(arguments, context, out, err),
+        Command::Findings(arguments) => run_findings(arguments, context, out, err),
+        Command::Evidence(arguments) => match &arguments.command {
+            EvidenceCommand::Show(show) => run_evidence_show(show, context, out, err),
+        },
+        Command::Report(arguments) => run_report(arguments, context, out, err),
     }
 }
 

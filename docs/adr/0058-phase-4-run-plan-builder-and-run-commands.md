@@ -58,6 +58,46 @@ a plain-words explanation. It needs the database until the seeded demo dataset o
 guardrails and exits `2`. The run record always says `sandbox`, and its profile says the fixtures run on host loopback
 without VM isolation.
 
+**(j) Full run summary.** `luigi run` and `luigi demo` end with the ADR-0057 run summary, read back through the stats
+repository with the previous comparable run, and fill `run_summary` in the JSON with it plus `previous_run_id`. This
+replaces the seam of (g). If reading the summary fails after the run, the table shows the headline rates of (g) and the
+reason, the JSON has `run_summary: null` and `run_summary_error`, and the exit code still follows the run status: the run
+itself is stored and its result stands. A defense effect with too few attempts on either side is one line, "not enough
+data", with both sample sizes.
+
+**(k) Read command scope and exit codes.** `runs`, `stats`, `compare`, `findings`, `evidence show` and `report` only
+read. `stats` and `findings` take `--run RUN-ID` or a window; the window defaults to the last 30 days, and `--since` and
+`--until` take an age (`30d`, `12h`) or an RFC 3339 time, truncated to whole microseconds as stored. `--run` together
+with `--since` or `--until` is a usage error. Exit codes follow the other commands: `0` when the result was printed
+(also when it is empty), `1` for no database, a database error or an unknown run or attempt, `2` for usage and output
+errors. `--by model` groups by target until targets report their model.
+
+**(l) Findings.** A finding is a (plan, technique) pair with at least one counted `ControlFailed` attempt. It shows the
+highest severity of its attempts, the count that got through, the attack success rate with its interval and the
+attempt IDs from the attempt selector. Findings sort by severity, then by count, then by plan and technique. Attempts
+without a technique form their own finding, labelled "no technique".
+
+**(m) Target text in `evidence show`.** Every string that can come from a target (turn content, tool names and
+arguments, result summaries, document references, guardrail names, reasons, log messages) is shown behind a `|` gutter
+under a "target output, untrusted, shown escaped" label. Control characters, bidirectional and zero-width format
+characters, U+FEFF and U+FFFD are shown as `\u{..}` escapes, so no ANSI sequence or reordering reaches the terminal, and
+long lines wrap at 160 characters. The JSON puts these strings only in fields named `untrusted_*` and lists them in
+`untrusted_fields`. Nothing from a target is ever placed in a prompt (ADR-0029).
+
+**(n) `evidence show` role.** `evidence show` declares `viewer` like the other read commands. ADR-0027 gives full
+evidence to `analyst`; until the team server enforces roles and evidence redaction exists, the CLI has no redacted view
+to give a viewer. This stays an open question for the owner: move `evidence show` to `analyst` when the server enforces
+roles.
+
+**(o) `report` export.** `luigi report --run RUN-ID` defaults to JSON (summary plus one typed object per attempt fact);
+`--format csv` writes one row per attempt fact with 29 stable, documented columns, RFC 4180 quoting and CRLF line ends.
+A CSV cell starting with `=`, `+`, `-`, `@`, a tab or a carriage return gets a leading `'`, so a spreadsheet does not run
+it as a formula. Lists inside a cell are joined with `;`.
+
+**(p) Unknown attempt hint.** The CLI words the "attempt not found" error itself and points to
+`luigi findings --run <run-id>` and `luigi report --run <run-id>`; the core error's hint names a command that does not
+list attempt IDs. The core is unchanged.
+
 ## Alternatives considered
 
 - **A new `operator` role:** adds a role ADR-0027 does not define, for a duty `runner` already covers.
@@ -76,10 +116,19 @@ without VM isolation.
 - The engine plants at most one canary per scenario; per-attempt canaries need an engine change.
 - `leave-allowed-topic` scenarios cannot run until a judge for it exists.
 - An abort takes up to about a second to be seen.
-- Follow-up: the full run summary replaces the headline rates; `init` writes the config file once it exists; the demo
-  moves to the seeded dataset.
+- The read commands work on any database Luigi can read, with no server yet; MCP tools and UI screens come later.
+- A CSV opened in a spreadsheet shows a `'` before cells that would start a formula.
+- Follow-up: `init` writes the config file once it exists; the demo moves to the seeded dataset; `evidence show` may
+  move to `analyst` (n).
 
 ## History
 
 - 2026-12-15: Accepted by the project owner.
 - 2026-12-15: Created.
+- 2026-12-15: Added (j) full run summary and the summary read failure.
+- 2026-12-15: Added (k) read command scope, time window and exit codes.
+- 2026-12-15: Added (l) findings.
+- 2026-12-15: Added (m) target text in `evidence show`.
+- 2026-12-15: Added (n) `evidence show` role, open for the owner.
+- 2026-12-15: Added (o) `report` export and CSV formula neutralization.
+- 2026-12-15: Added (p) unknown attempt hint.

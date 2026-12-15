@@ -350,3 +350,36 @@ fn host_probe_when_asked_by_a_run_context_describes_this_host() {
         assert_ne!((context.make_probe)(false).host_os(), "");
     });
 }
+
+#[test]
+fn summary_state_when_the_summary_cannot_be_read_keeps_the_reason() {
+    // Arrange
+    let failed = Err(
+        luigi_core::ports::stats_repository::StatsRepositoryError::Unavailable {
+            reason: "timeout".to_owned(),
+        },
+    );
+
+    // Act
+    let state = summary_state(failed);
+
+    // Assert
+    assert_eq!(
+        state,
+        SummaryState::Unavailable(
+            "stats repository unavailable: timeout; check the database and retry".to_owned()
+        )
+    );
+}
+
+#[test]
+fn summary_state_when_the_summary_was_read_is_ready() {
+    // Arrange
+    let view = crate::output::summary::tests::regressed_view();
+
+    // Act
+    let state = summary_state(Ok(view.clone()));
+
+    // Assert
+    assert_eq!(state, SummaryState::Ready(Box::new(view)));
+}

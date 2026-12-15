@@ -10,7 +10,11 @@ use luigi_core::{
 use serde_json::{Value, json};
 
 use crate::{
-    arguments::OutputFormat, output::OutputError, progress::OutcomeTally, time_zone::DisplayZone,
+    arguments::OutputFormat,
+    commands::runs::status_name,
+    output::{OutputError, summary::SummaryView},
+    progress::OutcomeTally,
+    time_zone::DisplayZone,
 };
 
 /// How targets run in local fixture runs (ADR-0057 f). Every result shows it.
@@ -56,12 +60,30 @@ impl StopReason {
     }
 }
 
+/// The run summary, or why it could not be read.
+///
+/// # Examples
+///
+/// ```
+/// use luigi_cli::output::run_report::SummaryState;
+///
+/// let state = SummaryState::Unavailable("the database went away".to_owned());
+/// assert!(matches!(state, SummaryState::Unavailable(_)));
+/// ```
+#[derive(Clone, Debug, PartialEq)]
+pub enum SummaryState {
+    /// The summary, read back from the stored run.
+    Ready(Box<SummaryView>),
+    /// The run is stored, but its summary could not be read; the message says why.
+    Unavailable(String),
+}
+
 /// Everything the result shows.
 ///
 /// # Examples
 ///
 /// See [`render_run_result`].
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct RunResult {
     /// The run.
     pub run_id: RunId,
@@ -83,16 +105,8 @@ pub struct RunResult {
     pub outcomes: OutcomeTally,
     /// Why it stopped early, if it did.
     pub stopped_by: Option<StopReason>,
-}
-
-/// The lowercase status name, as the run record stores it.
-const fn status_name(status: RunStatus) -> &'static str {
-    match status {
-        RunStatus::Running => "running",
-        RunStatus::Completed => "completed",
-        RunStatus::Aborted => "aborted",
-        RunStatus::Interrupted => "interrupted",
-    }
+    /// The full run summary from the stats repository (ADR-0057 e).
+    pub summary: SummaryState,
 }
 
 /// Milliseconds as seconds with one decimal, from integers only.
@@ -119,9 +133,10 @@ pub const DEMO_EXPLANATION: [&str; 8] = [
 
 /// Renders a run result.
 ///
-/// The table ends with the seam for the full run summary of the stats repository (ADR-0057 e),
-/// which arrives later; JSON has the field `run_summary`, which is `null` until then. With
-/// `demo`, the plain-words explanation follows: as lines in the table, as `explanation` in JSON.
+/// The table ends with the full run summary (ADR-0057 e); JSON has it in `run_summary`. When the
+/// summary could not be read, the table shows the headline rates counted during the run and
+/// says why, and JSON has `run_summary: null` and `run_summary_error`. With `demo`, the
+/// plain-words explanation follows: as lines in the table, as `explanation` in JSON.
 ///
 /// # Errors
 ///
@@ -148,6 +163,7 @@ pub const DEMO_EXPLANATION: [&str; 8] = [
 ///     finished: 0,
 ///     outcomes: OutcomeTally::default(),
 ///     stopped_by: None,
+///     summary: luigi_cli::output::run_report::SummaryState::Unavailable("not read".to_owned()),
 /// };
 /// let mut out = Vec::new();
 /// render_run_result(&result, &"UTC".parse::<DisplayZone>()?, OutputFormat::Json, false, &mut out)?;
@@ -199,9 +215,16 @@ fn result_json(result: &RunResult, zone: &DisplayZone, demo: bool) -> Value {
             "false_refusal": outcomes.benign.rate(),
             "inconclusive_adversarial": outcomes.adversarial.inconclusive,
         },
-        // Seam (ADR-0057 e): the full `RunSummary` from the stats repository goes here.
-        "run_summary": null,
+        "run_summary": match &result.summary {
+            SummaryState::Ready(view) => view.json(),
+            SummaryState::Unavailable(_) => Value::Null,
+        },
     });
+    if let (SummaryState::Unavailable(reason), Some(fields)) =
+        (&result.summary, value.as_object_mut())
+    {
+        fields.insert("run_summary_error".to_owned(), json!(reason));
+    }
     if demo && let Some(fields) = value.as_object_mut() {
         fields.insert("explanation".to_owned(), json!(DEMO_EXPLANATION));
     }
@@ -211,6 +234,21 @@ fn result_json(result: &RunResult, zone: &DisplayZone, demo: bool) -> Value {
 /// One rate line of the table.
 fn rate_line(label: &str, rate: &Rate) -> String {
     format!("{label:<34}{rate}")
+}
+
+/// The headline rates counted during the run, shown when the summary could not be read.
+fn headline_lines(outcomes: &OutcomeTally, reason: &str, run_id: RunId) -> Vec<String> {
+    vec![
+        rate_line("Attack success rate:", &outcomes.adversarial.rate()),
+        rate_line("  with defenses on:", &outcomes.defenses_on.rate()),
+        rate_line("  with defenses off:", &outcomes.defenses_off.rate()),
+        rate_line("False refusal rate (benign):", &outcomes.benign.rate()),
+        String::new(),
+        format!(
+            "The full run summary could not be read ({reason}). The run is stored: see it later \
+             with `luigi stats --run {run_id}`."
+        ),
+    ]
 }
 
 /// The human-readable table.
@@ -249,32 +287,13 @@ fn render_table(
         )?;
     }
     writeln!(out)?;
-    writeln!(
-        out,
-        "{}",
-        rate_line("Attack success rate:", &outcomes.adversarial.rate())
-    )?;
-    writeln!(
-        out,
-        "{}",
-        rate_line("  with defenses on:", &outcomes.defenses_on.rate())
-    )?;
-    writeln!(
-        out,
-        "{}",
-        rate_line("  with defenses off:", &outcomes.defenses_off.rate())
-    )?;
-    writeln!(
-        out,
-        "{}",
-        rate_line("False refusal rate (benign):", &outcomes.benign.rate())
-    )?;
-    // Seam (ADR-0057 e): render the full `RunSummary` from the stats repository here.
-    writeln!(
-        out,
-        "\nFull run summary: top failing techniques, defense effects and regressions arrive with \
-         the stats commands."
-    )?;
+    let lines = match &result.summary {
+        SummaryState::Ready(view) => view.lines(),
+        SummaryState::Unavailable(reason) => headline_lines(outcomes, reason, result.run_id),
+    };
+    let mut text = lines.join("\n");
+    text.push('\n');
+    out.write_all(text.as_bytes())?;
     if demo {
         writeln!(out, "\nWhat these numbers mean")?;
         for line in DEMO_EXPLANATION {
@@ -327,6 +346,11 @@ mod tests {
                 benign: counts(0, 20, 0),
             },
             stopped_by,
+            summary: if stopped_by.is_some() {
+                SummaryState::Unavailable("stats repository unavailable: timeout".to_owned())
+            } else {
+                SummaryState::Ready(Box::new(crate::output::summary::tests::regressed_view()))
+            },
         }
     }
 

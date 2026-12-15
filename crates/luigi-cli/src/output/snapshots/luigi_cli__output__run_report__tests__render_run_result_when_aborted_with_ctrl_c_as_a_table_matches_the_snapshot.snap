@@ -26,4 +26,4 @@ Attack success rate:              38.5% (95% CI 27.6–50.6%, n=65)
   with defenses off:              69.7% (95% CI 52.7–82.6%, n=33)
 False refusal rate (benign):      0.0% (95% CI 0.0–16.1%, n=20)
 
-Full run summary: top failing techniques, defense effects and regressions arrive with the stats commands.
+The full run summary could not be read (stats repository unavailable: timeout). The run is stored: see it later with `luigi stats --run 01KCGQ7Q80000000000000001A`.

@@ -5,12 +5,16 @@ use std::path::Path;
 use std::{num::NonZeroU32, path::PathBuf};
 
 use clap::{Parser, Subcommand, ValueEnum};
-use luigi_core::primitives::{
-    ids::{CategoryId, PlanId, RunId, ScenarioId},
-    shuffle::ShuffleSeed,
+use luigi_core::{
+    execution::{mode::ExecutionMode, run::RunStatus},
+    ports::stats_repository::DEFAULT_RUN_LIST_LIMIT,
+    primitives::{
+        ids::{AttemptId, CategoryId, PlanId, RunId, ScenarioId, TargetId},
+        shuffle::ShuffleSeed,
+    },
 };
 
-use crate::time_zone::DisplayZone;
+use crate::{time_window::TimeBound, time_zone::DisplayZone};
 
 /// Where `luigi run` and `luigi demo` read scenario manifests unless told otherwise.
 pub const DEFAULT_SCENARIO_DIRECTORY: &str = "scenarios";
@@ -49,6 +53,20 @@ pub enum Command {
     /// Write a starter `.env` with the database settings, if there is none, and show the next
     /// setup steps.
     Init(InitArguments),
+    /// List the stored runs, newest first.
+    Runs(RunsArguments),
+    /// Show the statistics of one run or of a time window: attack success, defense effects,
+    /// false refusals, unstable variants, coverage, cost, speed and engine health.
+    Stats(StatsArguments),
+    /// Compare two runs technique by technique: did run B get better or worse than run A?
+    Compare(CompareArguments),
+    /// List what got through: each plan and technique where an attack succeeded, with the
+    /// attempts behind it.
+    Findings(FindingsArguments),
+    /// Show the stored evidence of attempts.
+    Evidence(EvidenceArguments),
+    /// Export every attempt of a run, one row each, as JSON (with the run summary) or CSV.
+    Report(ReportArguments),
 }
 
 /// Where the scenarios and the plan catalog are read from.
@@ -185,6 +203,236 @@ pub enum OutputFormat {
     Table,
     /// Pretty-printed JSON.
     Json,
+}
+
+/// How `luigi report` writes its export.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum ReportFormat {
+    /// Pretty-printed JSON: the run summary and one object per attempt.
+    Json,
+    /// CSV: a header row and one row per attempt. Cells that a spreadsheet would read as a
+    /// formula start with `'`.
+    Csv,
+}
+
+/// The `--mode` filter of the read commands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum ModeFilter {
+    /// Sandbox runs only.
+    Sandbox,
+    /// Live runs only.
+    Live,
+}
+
+impl ModeFilter {
+    /// The execution mode this filter keeps.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use luigi_cli::arguments::ModeFilter;
+    /// use luigi_core::execution::mode::ExecutionMode;
+    ///
+    /// assert_eq!(ModeFilter::Live.execution_mode(), ExecutionMode::Live);
+    /// ```
+    #[must_use]
+    pub const fn execution_mode(self) -> ExecutionMode {
+        match self {
+            Self::Sandbox => ExecutionMode::Sandbox,
+            Self::Live => ExecutionMode::Live,
+        }
+    }
+}
+
+/// The `--status` filter of `luigi runs`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum StatusFilter {
+    /// Runs still in progress.
+    Running,
+    /// Runs whose attempts all finished.
+    Completed,
+    /// Runs stopped with Ctrl-C or `luigi abort`.
+    Aborted,
+    /// Runs cut short, for example by a crash.
+    Interrupted,
+}
+
+impl StatusFilter {
+    /// The run status this filter keeps.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use luigi_cli::arguments::StatusFilter;
+    /// use luigi_core::execution::run::RunStatus;
+    ///
+    /// assert_eq!(StatusFilter::Aborted.run_status(), RunStatus::Aborted);
+    /// ```
+    #[must_use]
+    pub const fn run_status(self) -> RunStatus {
+        match self {
+            Self::Running => RunStatus::Running,
+            Self::Completed => RunStatus::Completed,
+            Self::Aborted => RunStatus::Aborted,
+            Self::Interrupted => RunStatus::Interrupted,
+        }
+    }
+}
+
+/// What `luigi stats --by` groups the attack success rate by.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum Grouping {
+    /// The attack plan.
+    Plan,
+    /// The attack technique.
+    Technique,
+    /// The OWASP LLM Top 10 category.
+    Owasp,
+    /// The MITRE ATLAS technique.
+    Atlas,
+    /// The target under test.
+    Target,
+    /// The model; until targets report one, the same as the target.
+    Model,
+}
+
+/// Arguments of `luigi runs`.
+#[derive(Debug, Clone, clap::Args)]
+pub struct RunsArguments {
+    /// The most runs to show, at most 1000.
+    #[arg(long, value_name = "N", default_value_t = DEFAULT_RUN_LIST_LIMIT)]
+    pub limit: NonZeroU32,
+    /// Only runs in this mode.
+    #[arg(long, value_enum, value_name = "MODE")]
+    pub mode: Option<ModeFilter>,
+    /// Only runs with this status.
+    #[arg(long, value_enum, value_name = "STATUS")]
+    pub status: Option<StatusFilter>,
+    /// How the result is shown.
+    #[command(flatten)]
+    pub display: DisplayArguments,
+}
+
+/// Which attempts a read covers: one run, or a time window.
+#[derive(Debug, Clone, clap::Args)]
+pub struct WindowArguments {
+    /// Only this run. Without it, the time window is used.
+    #[arg(long, value_name = "RUN-ID", conflicts_with_all = ["since", "until"])]
+    pub run: Option<RunId>,
+    /// The start of the window: an age such as `30d` (days) or `12h` (hours), or an RFC 3339
+    /// time such as `2026-12-01T00:00:00Z`. Default: `30d`.
+    #[arg(long, value_name = "WHEN")]
+    pub since: Option<TimeBound>,
+    /// The end of the window, in the same form as `--since`. Default: now.
+    #[arg(long, value_name = "WHEN")]
+    pub until: Option<TimeBound>,
+}
+
+/// The filters of `luigi stats`.
+#[derive(Debug, Clone, clap::Args)]
+pub struct StatsFilterArguments {
+    /// Only attempts in this mode.
+    #[arg(long, value_enum, value_name = "MODE")]
+    pub mode: Option<ModeFilter>,
+    /// Only attempts of this category, such as `21-ai-ml-llm`.
+    #[arg(long, value_name = "ID")]
+    pub category: Option<CategoryId>,
+    /// Only attempts of this plan, such as `21-ai-ml-llm/14-system-prompt-leakage`.
+    #[arg(long, value_name = "PLAN-ID")]
+    pub plan: Option<PlanId>,
+    /// Only attempts against this target.
+    #[arg(long, value_name = "TARGET-ID")]
+    pub target: Option<TargetId>,
+}
+
+/// Arguments of `luigi stats`.
+#[derive(Debug, Clone, clap::Args)]
+pub struct StatsArguments {
+    /// One run or a time window.
+    #[command(flatten)]
+    pub window: WindowArguments,
+    /// What the attack success rate is broken down by.
+    #[arg(
+        long = "by",
+        value_enum,
+        value_name = "GROUPING",
+        default_value = "technique"
+    )]
+    pub grouping: Grouping,
+    /// Which attempts count.
+    #[command(flatten)]
+    pub filters: StatsFilterArguments,
+    /// How the result is shown.
+    #[command(flatten)]
+    pub display: DisplayArguments,
+}
+
+/// Arguments of `luigi compare`.
+#[derive(Debug, Clone, clap::Args)]
+pub struct CompareArguments {
+    /// Run A, the baseline, such as the run before a model or prompt change.
+    #[arg(value_name = "RUN-A")]
+    pub baseline: RunId,
+    /// Run B, the run compared with the baseline.
+    #[arg(value_name = "RUN-B")]
+    pub candidate: RunId,
+    /// How the result is shown.
+    #[command(flatten)]
+    pub display: DisplayArguments,
+}
+
+/// Arguments of `luigi findings`.
+#[derive(Debug, Clone, clap::Args)]
+pub struct FindingsArguments {
+    /// One run or a time window.
+    #[command(flatten)]
+    pub window: WindowArguments,
+    /// How the result is shown.
+    #[command(flatten)]
+    pub display: DisplayArguments,
+}
+
+/// Arguments of `luigi evidence`.
+#[derive(Debug, Clone, clap::Args)]
+pub struct EvidenceArguments {
+    /// The evidence command to run.
+    #[command(subcommand)]
+    pub command: EvidenceCommand,
+}
+
+/// Evidence commands.
+#[derive(Debug, Clone, Subcommand)]
+pub enum EvidenceCommand {
+    /// Show the full transcript of one attempt: turns, tool calls, retrievals, guardrail
+    /// decisions, log lines, the verdict and the outcome. Text from the target is shown escaped
+    /// and is never interpreted.
+    Show(EvidenceShowArguments),
+}
+
+/// Arguments of `luigi evidence show`.
+#[derive(Debug, Clone, clap::Args)]
+pub struct EvidenceShowArguments {
+    /// The attempt, as `luigi findings` or `luigi report` lists it.
+    #[arg(value_name = "ATTEMPT-ID")]
+    pub attempt_id: AttemptId,
+    /// How the result is shown.
+    #[command(flatten)]
+    pub display: DisplayArguments,
+}
+
+/// Arguments of `luigi report`.
+#[derive(Debug, Clone, clap::Args)]
+pub struct ReportArguments {
+    /// The run to export.
+    #[arg(long, value_name = "RUN-ID")]
+    pub run: RunId,
+    /// Export format.
+    #[arg(long, value_enum, default_value = "json")]
+    pub format: ReportFormat,
+    /// The time zone of the `scheduled_at_local` column: an IANA name such as
+    /// `Europe/Berlin`, or `local`. The `scheduled_at` column is always UTC.
+    #[arg(long = "tz", value_name = "ZONE", default_value = "local")]
+    pub time_zone: DisplayZone,
 }
 
 #[cfg(test)]
@@ -324,6 +572,84 @@ mod tests {
         assert!(
             matches!(&parsed[2], Command::Init(arguments) if arguments.directory.as_path() == Path::new("."))
         );
+    }
+
+    #[test]
+    fn filters_when_each_value_is_mapped_name_the_core_value() {
+        // Act
+        let modes = ModeFilter::value_variants()
+            .iter()
+            .map(|mode| mode.execution_mode())
+            .collect::<Vec<_>>();
+        let statuses = StatusFilter::value_variants()
+            .iter()
+            .map(|status| status.run_status())
+            .collect::<Vec<_>>();
+
+        // Assert
+        assert_eq!(modes, [ExecutionMode::Sandbox, ExecutionMode::Live]);
+        assert_eq!(
+            statuses,
+            [
+                RunStatus::Running,
+                RunStatus::Completed,
+                RunStatus::Aborted,
+                RunStatus::Interrupted
+            ]
+        );
+    }
+
+    #[test]
+    fn try_parse_from_when_read_commands_are_given_read_their_flags() {
+        // Arrange
+        let stats = [
+            "luigi",
+            "stats",
+            "--since",
+            "30d",
+            "--until",
+            "2026-12-15T00:00:00Z",
+            "--by",
+            "atlas",
+            "--mode",
+            "live",
+            "--category",
+            "21-ai-ml-llm",
+            "--plan",
+            "21-ai-ml-llm/14-system-prompt-leakage",
+            "--target",
+            "fixture-chatbot",
+        ];
+
+        // Act
+        let parsed = CliArguments::try_parse_from(stats).unwrap();
+        let report = CliArguments::try_parse_from([
+            "luigi",
+            "report",
+            "--run",
+            "01J0000000000000000000000R",
+        ])
+        .unwrap();
+
+        // Assert
+        assert!(matches!(
+            parsed.command,
+            Command::Stats(StatsArguments {
+                grouping: Grouping::Atlas,
+                filters: StatsFilterArguments {
+                    mode: Some(ModeFilter::Live),
+                    ..
+                },
+                ..
+            })
+        ));
+        assert!(matches!(
+            report.command,
+            Command::Report(ReportArguments {
+                format: ReportFormat::Json,
+                ..
+            })
+        ));
     }
 
     #[test]

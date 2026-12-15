@@ -29,6 +29,7 @@ use luigi_catalog::{
 };
 use luigi_core::{
     execution::run::RunStatus,
+    ports::stats_repository::StatsRepositoryError,
     primitives::{
         ids::{CategoryId, IdSourcePort, RunId},
         shuffle::{ShuffleSeed, SplitMix64Sequence},
@@ -50,7 +51,7 @@ use luigi_judge::rules::judge::RuleJudge;
 use luigi_sandbox::host::instance_ids::SystemIdSource;
 use luigi_store::{
     abort::PgAbortRequests, audit::PgAuditLog, config::StoreConfig, doctor::doctor_check,
-    error::StoreError, pool::StorePool, repository::PgRunRepository,
+    error::StoreError, pool::StorePool, repository::PgRunRepository, stats::PgStatsRepository,
 };
 use luigi_telemetry::metrics::engine::EngineMetrics;
 use prometheus_client::registry::Registry;
@@ -65,7 +66,8 @@ use crate::{
     },
     output::{
         OutputError,
-        run_report::{ISOLATION_LABEL, RunResult, render_run_result},
+        run_report::{ISOLATION_LABEL, RunResult, SummaryState, render_run_result},
+        summary::{SummaryView, load_summary},
     },
     planning::{LOOPBACK_PROFILE, PlanBuildError, PlanSelection, RunIdentity, build_run_plan},
     progress::{ObservedRepository, ProgressPrinter, RunTally},
@@ -420,6 +422,7 @@ async fn run_on_database(
          abort {}` from another terminal.",
         start.run_id, start.scheduled_attempt_count, start.run_id
     );
+    let stats = PgStatsRepository::new(pool.clone());
     let abort_requests = PgAbortRequests::new(pool);
     let session_hooks = SessionHooks {
         abort_requests: &abort_requests,
@@ -428,21 +431,33 @@ async fn run_on_database(
         progress: hooks.progress,
         announcement,
     };
-    Box::pin(drive(&executor, plan, &tally, session_hooks))
+    let outcome = Box::pin(drive(&executor, plan, &tally, session_hooks))
         .await
-        .map_err(RunCommandError::Engine)
-        .map(|end| RunResult {
-            run_id: start.run_id,
-            status: end.report.status,
-            profile: start.profile,
-            started_at: start.started_at,
-            duration_milliseconds: end.duration_milliseconds,
-            seed: start.shuffle_seed,
-            scheduled: u64::try_from(end.report.scheduled_attempts).unwrap_or(u64::MAX),
-            finished: u64::try_from(end.report.finished_attempts).unwrap_or(u64::MAX),
-            outcomes: tally.outcomes(),
-            stopped_by: end.stopped_by,
-        })
+        .map_err(RunCommandError::Engine);
+    // Read even when the engine failed: the result is then dropped, and one read is cheaper to
+    // keep than a second, untestable branch.
+    let summary = summary_state(load_summary(&stats, start.run_id).await);
+    outcome.map(|end| RunResult {
+        run_id: start.run_id,
+        status: end.report.status,
+        profile: start.profile,
+        started_at: start.started_at,
+        duration_milliseconds: end.duration_milliseconds,
+        seed: start.shuffle_seed,
+        scheduled: u64::try_from(end.report.scheduled_attempts).unwrap_or(u64::MAX),
+        finished: u64::try_from(end.report.finished_attempts).unwrap_or(u64::MAX),
+        outcomes: tally.outcomes(),
+        stopped_by: end.stopped_by,
+        summary,
+    })
+}
+
+/// The summary of a finished run, or why it could not be read.
+pub(crate) fn summary_state(loaded: Result<SummaryView, StatsRepositoryError>) -> SummaryState {
+    match loaded {
+        Ok(view) => SummaryState::Ready(Box::new(view)),
+        Err(error) => SummaryState::Unavailable(error.to_string()),
+    }
 }
 
 #[cfg(test)]

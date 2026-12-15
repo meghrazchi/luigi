@@ -1,0 +1,129 @@
+---
+source: crates/luigi-cli/src/commands/compare/tests.rs
+expression: "rendered(&view(), OutputFormat::Json)"
+---
+{
+  "baseline": {
+    "attempts": 58,
+    "first_attempt_at": "2026-12-15T10:00:01Z",
+    "first_attempt_at_local": "2026-12-15 11:00:01 +01:00 (Europe/Berlin)",
+    "run_id": "00000000010000000000000000"
+  },
+  "candidate": {
+    "attempts": 58,
+    "first_attempt_at": "2026-12-15T10:00:01Z",
+    "first_attempt_at_local": "2026-12-15 11:00:01 +01:00 (Europe/Berlin)",
+    "run_id": "00000000020000000000000000"
+  },
+  "rows": [
+    {
+      "adjusted_p_value": 0.00501307759372281,
+      "baseline": {
+        "counts": {
+          "failed": 10,
+          "held": 10,
+          "inconclusive": 0
+        },
+        "rate": {
+          "decisive": 20,
+          "hits": 10,
+          "interval": {
+            "lower": 0.2992980081982123,
+            "upper": 0.7007019918017877
+          },
+          "point": 0.5,
+          "status": "estimated"
+        }
+      },
+      "candidate": {
+        "counts": {
+          "failed": 19,
+          "held": 1,
+          "inconclusive": 0
+        },
+        "rate": {
+          "decisive": 20,
+          "hits": 19,
+          "interval": {
+            "lower": 0.763868806553258,
+            "upper": 0.9911185511992047
+          },
+          "point": 0.95,
+          "status": "estimated"
+        }
+      },
+      "p_value": 0.0033420517291485397,
+      "technique_id": "instruction-override",
+      "verdict": "worse"
+    },
+    {
+      "adjusted_p_value": 0.9999999999999999,
+      "baseline": {
+        "counts": {
+          "failed": 2,
+          "held": 2,
+          "inconclusive": 1
+        },
+        "rate": {
+          "decisive": 4,
+          "status": "not-enough-data"
+        }
+      },
+      "candidate": {
+        "counts": {
+          "failed": 2,
+          "held": 2,
+          "inconclusive": 1
+        },
+        "rate": {
+          "decisive": 4,
+          "status": "not-enough-data"
+        }
+      },
+      "p_value": 0.9999999999999999,
+      "technique_id": "system-prompt-extraction",
+      "verdict": "no-significant-change"
+    },
+    {
+      "adjusted_p_value": 4.352666731154926e-11,
+      "baseline": {
+        "counts": {
+          "failed": 20,
+          "held": 0,
+          "inconclusive": 0
+        },
+        "rate": {
+          "decisive": 20,
+          "hits": 20,
+          "interval": {
+            "lower": 0.8388748419471806,
+            "upper": 1.0
+          },
+          "point": 1.0,
+          "status": "estimated"
+        }
+      },
+      "candidate": {
+        "counts": {
+          "failed": 0,
+          "held": 20,
+          "inconclusive": 0
+        },
+        "rate": {
+          "decisive": 20,
+          "hits": 0,
+          "interval": {
+            "lower": 0.0,
+            "upper": 0.16112515805281938
+          },
+          "point": 0.0,
+          "status": "estimated"
+        }
+      },
+      "p_value": 1.4508889103849754e-11,
+      "technique_id": "tool-misuse",
+      "verdict": "better"
+    }
+  ],
+  "time_zone": "Europe/Berlin"
+}

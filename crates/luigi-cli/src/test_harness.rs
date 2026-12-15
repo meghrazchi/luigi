@@ -247,3 +247,39 @@ pub fn assert_fails_at_every_offset<E: std::fmt::Debug>(
     }
     assert!(FailAfter { remaining: 0 }.flush().is_ok());
 }
+
+/// Runs the CLI with `args` (without the program name) and no database configured, and returns
+/// the exit code, standard output and standard error.
+///
+/// # Panics
+///
+/// When the test setup fails.
+#[must_use]
+pub fn luigi_without_database(args: &[&str]) -> (u8, String, String) {
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    let code = with_context(&|_name| None, &SharedBuffer::default(), |context| {
+        crate::execute(
+            std::iter::once("luigi").chain(args.iter().copied()),
+            context,
+            &mut out,
+            &mut err,
+        )
+    });
+    (
+        code,
+        String::from_utf8(out).unwrap(),
+        String::from_utf8(err).unwrap(),
+    )
+}
+
+/// Runs a future to its end on a fresh single-threaded runtime.
+///
+/// # Panics
+///
+/// When the test setup fails.
+pub fn block_on<T>(future: impl std::future::Future<Output = T>) -> T {
+    tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap()
+        .block_on(future)
+}

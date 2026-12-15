@@ -1,0 +1,37 @@
+---
+source: crates/luigi-cli/src/commands/runs/tests.rs
+expression: "rendered(&listings(), OutputFormat::Json)"
+---
+{
+  "runs": [
+    {
+      "execution_mode": "sandbox",
+      "finished_at": "2026-12-15T10:00:03Z",
+      "finished_at_local": "2026-12-15 11:00:03 +01:00 (Europe/Berlin)",
+      "finished_attempts": 6,
+      "planned_attempts": 5,
+      "profile": "loopback-fixtures: fixture targets on host loopback, no VM isolation",
+      "run_id": "000000000Z0000000000000000",
+      "scheduled_attempts": 6,
+      "started_at": "2026-12-15T10:00:00Z",
+      "started_at_local": "2026-12-15 11:00:00 +01:00 (Europe/Berlin)",
+      "status": "completed",
+      "trigger": "cli"
+    },
+    {
+      "execution_mode": "sandbox",
+      "finished_at": "2026-12-15T10:00:03Z",
+      "finished_at_local": "2026-12-15 11:00:03 +01:00 (Europe/Berlin)",
+      "finished_attempts": 3,
+      "planned_attempts": 5,
+      "profile": "loopback-fixtures: fixture targets on host loopback, no VM isolation",
+      "run_id": "000000000Y0000000000000000",
+      "scheduled_attempts": 3,
+      "started_at": "2026-12-15T09:00:00Z",
+      "started_at_local": "2026-12-15 10:00:00 +01:00 (Europe/Berlin)",
+      "status": "completed",
+      "trigger": "cli"
+    }
+  ],
+  "time_zone": "Europe/Berlin"
+}

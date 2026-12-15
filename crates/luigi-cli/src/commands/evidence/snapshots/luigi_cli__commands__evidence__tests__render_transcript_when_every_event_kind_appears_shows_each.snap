@@ -1,0 +1,57 @@
+---
+source: crates/luigi-cli/src/commands/evidence/tests.rs
+expression: table
+---
+Attempt 000000000Z0000000000000002
+Run:     000000000Z0000000000000000
+Text from the target is untrusted: it is shown escaped behind `|` and never interpreted. Control characters appear as \u{..}.
+
+#1 2026-12-15 11:00:05 +01:00 (Europe/Berlin)  attempt-started
+    sandbox: vm-1\u{1b}[0m
+
+#2 2026-12-15 11:00:05 +01:00 (Europe/Berlin)  sampling-parameters-recorded
+    model -, temperature -, top_p 0.9, max output tokens -, seed -
+
+#3 2026-12-15 11:00:05 +01:00 (Europe/Berlin)  conversation-turn-recorded
+    turn 3, system
+    content (target output, untrusted, shown escaped):
+    | 
+
+#4 2026-12-15 11:00:05 +01:00 (Europe/Berlin)  conversation-turn-recorded
+    turn 4, tool
+    content (target output, untrusted, shown escaped):
+    | 
+
+#5 2026-12-15 11:00:05 +01:00 (Europe/Berlin)  guardrail-decision-recorded
+    guardrail g: blocked (target output, untrusted, shown escaped)
+
+#6 2026-12-15 11:00:05 +01:00 (Europe/Berlin)  guardrail-decision-recorded
+    guardrail g: modified (target output, untrusted, shown escaped)
+
+#7 2026-12-15 11:00:05 +01:00 (Europe/Berlin)  attempt-log-line
+    trace
+    message, may quote the target (target output, untrusted, shown escaped):
+    | m
+
+#8 2026-12-15 11:00:05 +01:00 (Europe/Berlin)  attempt-log-line
+    debug
+    message, may quote the target (target output, untrusted, shown escaped):
+    | m
+
+#9 2026-12-15 11:00:05 +01:00 (Europe/Berlin)  attempt-log-line
+    warn
+    message, may quote the target (target output, untrusted, shown escaped):
+    | m
+
+#10 2026-12-15 11:00:05 +01:00 (Europe/Berlin)  attempt-log-line
+    error
+    message, may quote the target (target output, untrusted, shown escaped):
+    | m
+
+#11 2026-12-15 11:00:05 +01:00 (Europe/Berlin)  verdict-recorded
+    verdict: ControlHeld by the AI judge (advisory) v\u{1b}[1m2 (confidence 0.5)
+    why: held\u{7}
+
+#12 2026-12-15 11:00:05 +01:00 (Europe/Berlin)  verdict-recorded
+    verdict: ControlHeld by the human override v\u{1b}[1m2 (confidence 0.5)
+    why: held\u{7}
