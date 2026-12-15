@@ -2,7 +2,7 @@
 
 [← Engineering docs](README.md) · [Implementation plan](implementation-plan.md) · [Engineering standards](engineering-standards.md) · [ADRs](../adr/README.md)
 
-> **Status:** Proposed · **Last updated:** 2026-12-12
+> **Status:** Proposed · **Last updated:** 2026-12-15
 
 The roadmap has two tracks:
 
@@ -129,19 +129,24 @@ on macOS and in a Linux container. Items that need real KVM stay unchecked until
 
 ## Phase 3: Parallel engine, database logging and rule judge (L) · `v0.4.0`
 
-- [ ] **Parallel scheduler** ([ADR-0047](../adr/0047-parallel-execution.md)): global and per-target limits (concurrency, requests per second, tokens, cost), shuffled fair order with a recorded seed, cancellation, timeouts, retries as new attempts.
-- [ ] **PostgreSQL store, logging everything** ([ADR-0012](../adr/0012-postgresql-storage.md)):
+Built before Phase 2c because it needs only PostgreSQL and Docker, not a KVM host. Crate seams and libraries: [ADR-0055](../adr/0055-phase-3-engine-store-and-judge-seams.md).
+
+- [x] **Parallel scheduler** ([ADR-0047](../adr/0047-parallel-execution.md)): global and per-target limits (concurrency, requests per second, tokens, cost), shuffled fair order with a recorded seed, cancellation, timeouts, retries as new attempts.
+- [x] **PostgreSQL store, logging everything** ([ADR-0012](../adr/0012-postgresql-storage.md)):
   - runs, attempts, conversation turns (tokens, time to first token, latency), sampling parameters, tool calls, retrievals, guardrail decisions, `attempt_logs`, verdicts and cost
   - sqlx with compile-time checked queries, migrations, append-only `events` and `audit_log`, monthly partitions, `lz4` compression
   - roles `luigi_migrator` / `luigi_app` / `luigi_readonly`
-- [ ] **Batched database writer** with back-pressure; a run completes only when persisted = scheduled.
-- [ ] **Rule judge:** canary detection, tool-call log, output-encoding and pattern checks.
-- [ ] Reliability: startup reconciliation, `run resume`, graceful shutdown, chaos tests ([ADR-0034](../adr/0034-reliability-and-crash-recovery.md)).
-- [ ] Redaction and the live-mode encryption hook ([ADR-0033](../adr/0033-evidence-data-protection.md)); hash-chained audit log.
-- [ ] Basic observability: tracing spans run → attempt → step, Prometheus metrics (queue depth, in-flight attempts, writer lag, tokens/s).
-- [ ] Criterion and load benchmarks for throughput and writer latency, with a CI regression gate.
+  - `luigi db migrate` and the `database` check of `luigi doctor` ([ADR-0056](../adr/0056-phase-3-cli-database-commands-and-stored-text.md)); CLI only, MCP parity is a documented gap until Phase 5 ([CLI reference](../reference/cli.md#interface-parity))
+- [x] **Batched database writer** with back-pressure; a run completes only when persisted = scheduled.
+- [x] **Rule judge:** canary detection, tool-call log, output-encoding and pattern checks.
+- [x] Reliability: startup reconciliation, `run resume`, graceful shutdown, chaos tests ([ADR-0034](../adr/0034-reliability-and-crash-recovery.md)). Resume is in the engine; the `luigi run resume` command comes with the Phase 4 CLI.
+- [x] Redaction and the live-mode encryption hook ([ADR-0033](../adr/0033-evidence-data-protection.md)); hash-chained audit log.
+- [x] Basic observability: tracing spans run → attempt → step, Prometheus metrics (queue depth, in-flight attempts, writer lag, tokens/s).
+- [x] Criterion and load benchmarks for throughput and writer latency, with a CI regression gate (the `load` CI job: 100,000 attempts at ≥ 300 attempts/s; the Criterion benchmark is compile-checked in CI).
 
 **Exit:** with the mock LLM, 100,000 attempts run in parallel at ≥ 300 attempts/s on 8 cores with **zero lost events**; killing the server or the database mid-run loses nothing that was acknowledged and `run resume` completes the run; repository contract tests run in parallel against real PostgreSQL.
+
+**Exit status:** the tests for every criterion exist and pass locally on macOS with Docker (`crates/luigi-engine/tests/engine/postgres/`): 100,000 attempts (900,002 events) in 145 s, 688 attempts/s, on a 10-core Mac (unoptimized test build, PostgreSQL 17 in Docker), with zero lost events; the database killed mid-run and restarted loses nothing acknowledged; an engine crash, reconciliation and resume finish every planned cell exactly once. The run uses an in-memory target that answers like the mock LLM, because the mock LLM has no execution-target adapter yet (Phase 2c). The criterion counts as met once the `load` CI job passes on an 8-core Linux runner.
 
 ## Phase 4: Stats engine and CLI (M) · `v0.5.0`
 
@@ -289,7 +294,7 @@ Starts only after Windows licensing for guest images is in place ([ADR-0028](../
 | P2a Execution port, mock LLM, fixtures | 0.3.0 | Done, not released |
 | P2b Firecracker sandbox | 0.3.x | Implemented, waiting for the first green sandbox-kvm run |
 | P2c gVisor, Lima, model image, targets in guests | 0.3.x | Not started |
-| P3 Parallel engine, DB logging, rule judge | 0.4.0 | Not started |
+| P3 Parallel engine, DB logging, rule judge | 0.4.0 | In progress (built before P2c, [ADR-0055](../adr/0055-phase-3-engine-store-and-judge-seams.md)) |
 | P4 Stats engine + CLI | 0.5.0 | Not started |
 | P4b Real LLM app testing (live) | 0.5.x | Not started |
 | P5 MCP server | 0.6.0 | Not started |

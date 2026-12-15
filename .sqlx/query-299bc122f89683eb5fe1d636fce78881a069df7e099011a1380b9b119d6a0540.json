@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO runs (\n                run_id, trigger, execution_mode, profile, shuffle_seed, scope_hash,\n                approved_plan_hash, authorization_reference, engine_version,\n                scheduled_attempt_count, status, started_at, finished_at\n            )\n            SELECT batch.run_id, record.run->>'trigger', record.run->>'execution_mode',\n                   record.run->>'profile', record.run->>'shuffle_seed',\n                   decode(right(record.run->>'scope_hash', 64), 'hex'),\n                   decode(right(record.run->>'approved_plan_hash', 64), 'hex'),\n                   record.run->>'authorization_reference', record.run->>'engine_version',\n                   (record.run->>'scheduled_attempt_count')::bigint, record.run->>'status',\n                   (record.run->>'started_at')::timestamptz,\n                   (record.run->>'finished_at')::timestamptz\n            FROM unnest($1::uuid[], $2::jsonb[]) AS batch (run_id, envelope)\n            CROSS JOIN LATERAL (SELECT batch.envelope->'payload'->'run' AS run) AS record\n            ON CONFLICT (run_id) DO NOTHING\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "JsonbArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "299bc122f89683eb5fe1d636fce78881a069df7e099011a1380b9b119d6a0540"
+}

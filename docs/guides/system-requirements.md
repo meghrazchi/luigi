@@ -3,7 +3,9 @@
 [← Documentation](../README.md) · Decision: [ADR-0053](../adr/0053-host-support-messages.md)
 
 Run `luigi doctor` on any machine to see what it can run, what is missing and how to fix it. By default it changes
-nothing on the host and sends no network traffic. Only `--boot-canary` starts a sandbox.
+nothing on the host and sends no network traffic, except one read-only session to the database when
+`LUIGI_DATABASE_URL` is set. Only `--boot-canary` starts a sandbox. All commands are listed in the
+[CLI reference](../reference/cli.md).
 
 ## Where Luigi runs
 
@@ -24,6 +26,9 @@ nothing on the host and sends no network traffic. Only `--boot-canary` starts a 
 - **Firecracker and the jailer** at the pinned version (1.18.0 today; `sandbox-images/pins.toml` is the source of truth).
 - **The guest image**, built from the pinned kernel and the guest agent.
 - **A jailer sudoers rule.** The jailer needs root to set up its chroot and cgroups. Luigi never runs as root, so a narrow rule lets your user start the jailer and nothing else.
+- **For storing runs:** PostgreSQL 17 or newer, named by `LUIGI_DATABASE_URL` (password optionally in
+  `LUIGI_DATABASE_PASSWORD`) and migrated with `luigi db migrate`. A host that is not local needs `sslmode=verify-full`.
+  For development: `docker compose up -d postgres`.
 
 ## Set up sandbox runs on Linux
 
@@ -102,6 +107,10 @@ is `not checked` on Linux too. Add `--boot-canary` to start one short-lived sand
 network, and destroy it. It needs the four checks above to pass first, and it is the only case where `doctor` creates
 anything.
 
+Last, the `database` check connects to the database in `LUIGI_DATABASE_URL` and reads the server version, the
+migration level, the three Luigi roles and whether the session uses TLS. It changes nothing. Without
+`LUIGI_DATABASE_URL` it is a warning (`no database configured`), so a host without a database still exits `0`.
+
 ## Common problems
 
 | Message | Cause | Fix |
@@ -129,3 +138,8 @@ anything.
 | `not checked: run luigi doctor --boot-canary to check` (`egress-deny`) | Linux, and the canary sandbox was not asked for | Run `luigi doctor --boot-canary` |
 | `not checked: the canary sandbox did not start: …` (`egress-deny`) | `--boot-canary` could not create, boot or probe the sandbox; the text after the colon says why | Fix the firecracker, jailer or guest-image check first, then run again |
 | `sandboxes can reach the network` | Sandbox isolation is broken | Do not run sandbox tests; report it as a security bug ([SECURITY.md](../../SECURITY.md)) |
+| `no database configured, so it was not checked` (`database`) | `LUIGI_DATABASE_URL` is not set | Set it (for development: `postgres://luigi@localhost:5432/luigi` with `docker compose up -d postgres`), then run `luigi db migrate` |
+| `the database settings are invalid` (`database`) | The URL cannot be parsed, or a host that is not local has no `sslmode=verify-full` | Follow the Fix line: correct the URL or add `sslmode=verify-full` |
+| `cannot connect to PostgreSQL at …` (`database`) | The server is not running, or the user name, password or TLS settings are wrong | Start the server and check `LUIGI_DATABASE_URL` and `LUIGI_DATABASE_PASSWORD` |
+| `cannot read the database state at …` (`database`) | The user may log in but not read the schema | Use one of the Luigi roles (`luigi_app`, `luigi_readonly`) or the database owner |
+| `PostgreSQL … is not ready for Luigi` (`database`) | The server is older than 17, the schema is behind or ahead of this Luigi, or the roles are missing | Follow the Fix line: upgrade PostgreSQL, run `luigi db migrate` as the database owner, or upgrade Luigi |

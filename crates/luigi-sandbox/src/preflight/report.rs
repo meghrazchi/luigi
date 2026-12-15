@@ -57,6 +57,9 @@ pub enum CheckId {
     Sudo,
     /// Sandbox egress is denied.
     EgressDeny,
+    /// The PostgreSQL database is reachable, new enough, migrated and has the Luigi roles. The
+    /// CLI adds this check; host preflight never produces it.
+    Database,
 }
 
 impl CheckId {
@@ -81,6 +84,7 @@ impl CheckId {
             Self::GuestImage => "guest-image",
             Self::Sudo => "sudo",
             Self::EgressDeny => "egress-deny",
+            Self::Database => "database",
         }
     }
 }
@@ -329,6 +333,7 @@ mod tests {
         assert_eq!(CheckId::GuestImage.slug(), "guest-image");
         assert_eq!(CheckId::Sudo.slug(), "sudo");
         assert_eq!(CheckId::EgressDeny.slug(), "egress-deny");
+        assert_eq!(CheckId::Database.slug(), "database");
     }
 
     #[test]

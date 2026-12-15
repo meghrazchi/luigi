@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO evidence (\n                evidence_id, attempt_id, run_id, kind, blob_ref, captured_at, content_hash\n            )\n            SELECT (batch.evidence_id #>> '{}')::uuid, (batch.attempt_ref #>> '{}')::uuid, batch.run_id,\n                   recorded.evidence->>'kind', recorded.evidence->>'blob_ref',\n                   (recorded.evidence->>'captured_at')::timestamptz,\n                   decode(right(recorded.evidence->>'content_hash', 64), 'hex')\n            FROM unnest($1::uuid[], $2::jsonb[], $3::jsonb[], $4::jsonb[])\n                AS batch (run_id, attempt_ref, envelope, evidence_id)\n            CROSS JOIN LATERAL (\n                SELECT batch.envelope->'payload'->'evidence' AS evidence\n            ) AS recorded\n            WHERE EXISTS (SELECT 1 FROM runs WHERE runs.run_id = batch.run_id)\n            ON CONFLICT DO NOTHING\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "JsonbArray",
+        "JsonbArray",
+        "JsonbArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "bce22ef56ec1d8feeb1bf021a2ee6aa3e09caffa77dc6492d9a27b3021d5e5c4"
+}

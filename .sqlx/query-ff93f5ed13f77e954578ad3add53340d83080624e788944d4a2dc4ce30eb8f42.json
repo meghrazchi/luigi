@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO attempt_logs (attempt_id, run_id, line_number, logged_at, level, message)\n            SELECT (batch.attempt_ref #>> '{}')::uuid, batch.run_id, batch.sequence,\n                   batch.occurred_at::timestamptz, batch.envelope->'payload'->>'level',\n                   batch.envelope->'payload'->>'message'\n            FROM unnest($1::uuid[], $2::jsonb[], $3::bigint[], $4::text[], $5::jsonb[])\n                AS batch (run_id, attempt_ref, sequence, occurred_at, envelope)\n            WHERE EXISTS (SELECT 1 FROM runs WHERE runs.run_id = batch.run_id)\n            ON CONFLICT DO NOTHING\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "JsonbArray",
+        "Int8Array",
+        "TextArray",
+        "JsonbArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ff93f5ed13f77e954578ad3add53340d83080624e788944d4a2dc4ce30eb8f42"
+}

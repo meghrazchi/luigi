@@ -2,6 +2,8 @@
 #
 # Job graph:
 #   fmt -> clippy -> (deny, machete) -> (test, test-shuffled) -> coverage -> build
+#   The 100,000-attempt load test is a separate workflow (load.yml): nightly, on demand and on
+#   pull requests labelled `load-test`.
 #   docs runs after coverage, in parallel with nothing else; build needs coverage, docs
 #   and sandbox-kvm.
 #   clippy -> sandbox-kvm (real Firecracker on KVM, ADR-0054; about 15 to 25 runner minutes;
@@ -10,7 +12,7 @@
 #   run in parallel from the start and do not gate the Rust chain.
 #
 # Reproduce a shuffled-test failure locally with the seed printed by libtest:
-#   cargo +nightly test --workspace --all-targets --locked -- -Z unstable-options --shuffle-seed <seed>
+#   cargo +nightly test --workspace --lib --bins --tests --examples --locked -- -Z unstable-options --shuffle-seed <seed>
 name: CI
 
 on:
@@ -30,6 +32,9 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: "0"
+  # sqlx::query! macros read the committed `.sqlx/` query data, never a live database (ADR-0055 j).
+  # Regenerate it with `cargo sqlx prepare --workspace -- --all-targets` after changing a query.
+  SQLX_OFFLINE: "true"
 
 jobs:
   fmt:
@@ -64,6 +69,14 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: Clippy
         run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+      # The fuzz, guest-agent and sandbox-test crates have their own lockfiles. A dependency added
+      # to a workspace crate they use must be added there too, or later jobs fail on --locked.
+      - name: Lockfiles of crates outside the workspace are current
+        run: |
+          set -euo pipefail
+          for manifest in fuzz/Cargo.toml sandbox-images/guest-agent/Cargo.toml sandbox-tests/Cargo.toml; do
+            cargo metadata --manifest-path "${manifest}" --locked --format-version 1 > /dev/null
+          done
 
   deny:
     name: deny
@@ -132,6 +145,10 @@ jobs:
         run: cargo nextest run --workspace --locked --profile ci
       - name: Doc tests
         run: cargo test --doc --workspace --locked
+      # The writer and throughput benchmarks must keep compiling. The throughput regression gate
+      # is the load workflow (.github/workflows/load.yml, ADR-0056 (g)).
+      - name: Benchmarks compile
+        run: cargo bench -p luigi-engine --no-run --locked
 
   test-shuffled:
     name: test (shuffled)
@@ -167,8 +184,10 @@ jobs:
           key: shuffled
       # cargo-nextest has no shuffle option, so use nightly libtest.
       # The seed is printed in the log; rerun with --shuffle-seed <seed>.
+      # Benchmarks are left out: Criterion's harness does not accept libtest's -Z flags, and the
+      # test job's "Benchmarks compile" step already builds them.
       - name: Tests in shuffled order
-        run: cargo +nightly test --workspace --all-targets --locked -- -Z unstable-options --shuffle
+        run: cargo +nightly test --workspace --lib --bins --tests --examples --locked -- -Z unstable-options --shuffle
 
   coverage:
     name: coverage

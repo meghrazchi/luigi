@@ -1,0 +1,36 @@
+---
+source: crates/luigi-cli/src/output.rs
+expression: doctor_with_database(check)
+---
+Luigi doctor: Linux x86_64
+
+PASS  non-root     normal user
+PASS  database     PostgreSQL 17.2 at localhost:5432/luigi, schema at migration 20261215000007, roles present, TLS off
+
+Result: all checks passed.
+
+--- json ---
+{
+  "host": {
+    "os": "linux",
+    "arch": "x86_64"
+  },
+  "checks": [
+    {
+      "id": "non-root",
+      "status": "pass",
+      "summary": "normal user",
+      "requirement": null,
+      "fix": null
+    },
+    {
+      "id": "database",
+      "status": "pass",
+      "summary": "PostgreSQL 17.2 at localhost:5432/luigi, schema at migration 20261215000007, roles present, TLS off",
+      "requirement": null,
+      "fix": null
+    }
+  ],
+  "capabilities": [],
+  "has_failures": false
+}

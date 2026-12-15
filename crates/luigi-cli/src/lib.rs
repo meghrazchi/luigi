@@ -4,37 +4,49 @@
 pub mod arguments;
 pub mod commands;
 pub mod output;
+pub mod roles;
 
 use std::{ffi::OsString, io::Write};
 
 use clap::{Parser, error::ErrorKind};
 use luigi_sandbox::preflight::host_probe::{HostProbe, SystemHostProbe};
+use tokio::runtime::Runtime;
 
 use crate::{
-    arguments::{CliArguments, Command},
-    commands::doctor::{ProbeFactory, SUCCESS, USAGE_ERROR, run_doctor},
+    arguments::{CliArguments, Command, DbCommand},
+    commands::{
+        CliContext, ExitStatusCode, SUCCESS, USAGE_ERROR, database::run_db_migrate,
+        doctor::run_doctor,
+    },
+    output::OutputError,
 };
 
 /// Parses arguments, runs the command and returns the process exit code.
 ///
 /// Help and version go to `out` with code 0. Usage errors go to `err` with
-/// code 2. A failure to write output also returns 2. `make_probe` builds the host probe once the
-/// arguments are known; its flag is `--boot-canary`.
+/// code 2. A failure to write output also returns 2. `context` supplies the host probe (built
+/// once the arguments are known; its flag is `--boot-canary`), the environment and the async
+/// runtime for database work.
 ///
 /// # Examples
 ///
 /// ```
+/// use luigi_cli::commands::CliContext;
 /// use luigi_sandbox::preflight::host_probe::{HostProbe, SystemHostProbe};
-/// let (mut out, mut err) = (Vec::new(), Vec::new());
+///
+/// let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
 /// let make_probe = |boot_canary: bool| -> Box<dyn HostProbe> {
 ///     Box::new(SystemHostProbe::new(".".into()).with_boot_canary(boot_canary))
 /// };
-/// let code = luigi_cli::execute(["luigi", "--version"], &make_probe, &mut out, &mut err);
+/// let context = CliContext { make_probe: &make_probe, environment: &|_| None, runtime: &runtime };
+/// let (mut out, mut err) = (Vec::new(), Vec::new());
+/// let code = luigi_cli::execute(["luigi", "--version"], &context, &mut out, &mut err);
 /// assert_eq!(code, 0);
+/// # Ok::<(), std::io::Error>(())
 /// ```
 pub fn execute<I, T>(
     args: I,
-    make_probe: ProbeFactory<'_>,
+    context: &CliContext<'_>,
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> u8
@@ -42,25 +54,23 @@ where
     I: IntoIterator<Item = T>,
     T: Into<OsString> + Clone,
 {
-    dispatch(CliArguments::try_parse_from(args), make_probe, out, err)
+    dispatch(CliArguments::try_parse_from(args), context, out, err)
 }
 
 /// Non-generic body of [`execute`], so coverage counts one instantiation.
 fn dispatch(
     parsed: Result<CliArguments, clap::Error>,
-    make_probe: ProbeFactory<'_>,
+    context: &CliContext<'_>,
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> u8 {
     match parsed {
-        Ok(parsed) => match parsed.command {
-            Command::Doctor(arguments) => match run_doctor(&arguments, make_probe, out) {
-                Ok(code) => code,
-                Err(error) => {
-                    let _ = writeln!(err, "error: {error}");
-                    USAGE_ERROR
-                }
-            },
+        Ok(parsed) => match run_command(&parsed.command, context, out, err) {
+            Ok(code) => code,
+            Err(error) => {
+                let _ = writeln!(err, "error: {error}");
+                USAGE_ERROR
+            }
         },
         Err(error) => match error.kind() {
             ErrorKind::DisplayHelp | ErrorKind::DisplayVersion => {
@@ -78,26 +88,55 @@ fn dispatch(
     }
 }
 
-/// Runs the CLI with the real environment arguments and host.
+/// Runs one parsed command.
+fn run_command(
+    command: &Command,
+    context: &CliContext<'_>,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> Result<ExitStatusCode, OutputError> {
+    match command {
+        Command::Doctor(arguments) => run_doctor(arguments, context, out),
+        Command::Database(arguments) => match &arguments.command {
+            DbCommand::Migrate(migrate) => run_db_migrate(migrate, context, out, err),
+        },
+    }
+}
+
+/// Runs the CLI with the real environment arguments, variables and host, on `runtime`.
 ///
 /// # Examples
 ///
 /// ```no_run
+/// let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
 /// let (mut out, mut err) = (std::io::stdout(), std::io::stderr());
-/// let _code = luigi_cli::run_from_environment(&mut out, &mut err);
+/// let _code = luigi_cli::run_from_environment(&runtime, &mut out, &mut err);
+/// # Ok::<(), std::io::Error>(())
 /// ```
-pub fn run_from_environment(out: &mut dyn Write, err: &mut dyn Write) -> u8 {
-    run_on_system_host(std::env::args_os().collect(), out, err)
+pub fn run_from_environment(runtime: &Runtime, out: &mut dyn Write, err: &mut dyn Write) -> u8 {
+    run_on_system_host(std::env::args_os().collect(), runtime, out, err)
 }
 
-/// Runs the CLI with `args` against the real host. Non-generic, so coverage counts one copy.
-fn run_on_system_host(args: Vec<OsString>, out: &mut dyn Write, err: &mut dyn Write) -> u8 {
+/// Runs the CLI with `args` against the real host and environment. Non-generic, so coverage
+/// counts one copy.
+fn run_on_system_host(
+    args: Vec<OsString>,
+    runtime: &Runtime,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> u8 {
     // Free space is measured where Luigi runs, because that is where it writes results.
     let data_directory = std::env::current_dir().unwrap_or_default();
     let make_probe = move |boot_canary: bool| -> Box<dyn HostProbe> {
         Box::new(SystemHostProbe::new(data_directory.clone()).with_boot_canary(boot_canary))
     };
-    execute(args, &make_probe, out, err)
+    let environment = |name: &str| std::env::var(name).ok();
+    let context = CliContext {
+        make_probe: &make_probe,
+        environment: &environment,
+        runtime,
+    };
+    execute(args, &context, out, err)
 }
 
 #[cfg(test)]
@@ -120,6 +159,7 @@ mod tests {
     };
 
     use super::*;
+    use crate::commands::ProbeFactory;
 
     struct Blocked;
 
@@ -206,14 +246,36 @@ mod tests {
         }
     }
 
+    fn runtime() -> Runtime {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap()
+    }
+
+    fn no_variables(_name: &str) -> Option<String> {
+        None
+    }
+
+    /// Runs the CLI against a fake host and an environment without a database.
+    fn execute_on(
+        args: &[&str],
+        make_probe: ProbeFactory<'_>,
+        out: &mut dyn Write,
+        err: &mut dyn Write,
+    ) -> u8 {
+        let runtime = runtime();
+        let context = CliContext {
+            make_probe,
+            environment: &no_variables,
+            runtime: &runtime,
+        };
+        execute(args.iter().copied(), &context, out, err)
+    }
+
     fn run(args: &[&str], kvm: KvmStatus) -> (u8, String, String) {
         let (mut out, mut err) = (Vec::new(), Vec::new());
-        let code = execute(
-            args.iter().copied(),
-            &factory(kvm, "linux"),
-            &mut out,
-            &mut err,
-        );
+        let code = execute_on(args, &factory(kvm, "linux"), &mut out, &mut err);
         (
             code,
             String::from_utf8(out).unwrap(),
@@ -276,15 +338,15 @@ mod tests {
             })
         };
         let (mut out, mut err) = (Vec::new(), Vec::new());
-        let code = execute(
-            ["luigi", "doctor", "--boot-canary"],
+        let code = execute_on(
+            &["luigi", "doctor", "--boot-canary"],
             &make_probe,
             &mut out,
             &mut err,
         );
         assert_eq!(code, 0);
         assert_eq!(seen.get(), Some(true));
-        let code = execute(["luigi", "doctor"], &make_probe, &mut out, &mut err);
+        let code = execute_on(&["luigi", "doctor"], &make_probe, &mut out, &mut err);
         assert_eq!(code, 0);
         assert_eq!(seen.get(), Some(false));
     }
@@ -293,12 +355,47 @@ mod tests {
     fn execute_when_doctor_on_macos_without_kvm_returns_zero_with_demo_ready() {
         let host = factory(KvmStatus::Missing, "macos");
         let (mut out, mut err) = (Vec::new(), Vec::new());
-        let code = execute(["luigi", "doctor"], &host, &mut out, &mut err);
+        let code = execute_on(&["luigi", "doctor"], &host, &mut out, &mut err);
         let text = String::from_utf8(out).unwrap();
         assert_eq!(code, 0);
         assert!(text.contains("macOS aarch64: demo targets only"));
         assert!(text.contains("yes  Demo targets"));
         assert!(text.contains("no   Sandbox runs: not supported here"));
+    }
+
+    #[test]
+    fn execute_when_doctor_has_no_database_warns_and_still_returns_zero() {
+        let (code, out, _) = run(&["luigi", "doctor"], KvmStatus::Available);
+        assert_eq!(code, 0);
+        assert!(out.contains("WARN  database     no database configured, so it was not checked"));
+    }
+
+    #[test]
+    fn execute_when_db_migrate_has_no_database_reports_the_setup_error() {
+        let (code, out, err) = run(&["luigi", "db", "migrate"], KvmStatus::Available);
+        assert_eq!(code, 1);
+        assert_eq!(out, "");
+        assert!(err.starts_with("error: no database is configured; set LUIGI_DATABASE_URL"));
+    }
+
+    #[test]
+    fn execute_when_db_migrate_error_cannot_be_written_returns_two() {
+        let host = factory(KvmStatus::Available, "linux");
+        let mut out = Vec::new();
+        let code = execute_on(
+            &["luigi", "db", "migrate"],
+            &host,
+            &mut out,
+            &mut FailingWriter,
+        );
+        assert_eq!(code, 2);
+    }
+
+    #[test]
+    fn execute_when_db_has_no_subcommand_shows_usage_error() {
+        let (code, _, err) = run(&["luigi", "db"], KvmStatus::Available);
+        assert_eq!(code, 2);
+        assert!(err.contains("migrate"));
     }
 
     #[test]
@@ -319,7 +416,7 @@ mod tests {
     fn execute_when_output_write_fails_returns_two_without_panic() {
         let mut err = Vec::new();
         let host = factory(KvmStatus::Available, "linux");
-        let code = execute(["luigi", "doctor"], &host, &mut FailingWriter, &mut err);
+        let code = execute_on(&["luigi", "doctor"], &host, &mut FailingWriter, &mut err);
         assert_eq!(code, 2);
         assert_ne!(err.len(), 0);
     }
@@ -329,14 +426,14 @@ mod tests {
         assert!(FailingWriter.flush().is_ok());
         let mut err = Vec::new();
         let host = factory(KvmStatus::Available, "linux");
-        let code = execute(["luigi", "--help"], &host, &mut FailingWriter, &mut err);
+        let code = execute_on(&["luigi", "--help"], &host, &mut FailingWriter, &mut err);
         assert_eq!(code, 2);
     }
 
     #[test]
     fn run_from_environment_when_test_binary_args_returns_usage_error() {
         let (mut out, mut err) = (Vec::new(), Vec::new());
-        let code = run_from_environment(&mut out, &mut err);
+        let code = run_from_environment(&runtime(), &mut out, &mut err);
         assert_ne!(code, 0);
     }
 
@@ -344,9 +441,10 @@ mod tests {
     fn run_on_system_host_when_doctor_is_requested_prints_a_report_for_this_host() {
         let (mut out, mut err) = (Vec::new(), Vec::new());
         let args = ["luigi", "doctor", "--format", "json"].map(OsString::from);
-        let code = run_on_system_host(args.to_vec(), &mut out, &mut err);
+        let code = run_on_system_host(args.to_vec(), &runtime(), &mut out, &mut err);
         assert!(code <= 1);
         let text = String::from_utf8(out).unwrap();
         assert!(text.contains("\"guest-image\""));
+        assert!(text.contains("\"database\""));
     }
 }

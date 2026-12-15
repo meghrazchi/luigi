@@ -1,5 +1,27 @@
 //! `RepositoryPort`, `PostgreSQL` adapter, migrations and the per-attempt event log.
+//!
+//! This crate holds the database foundation from ADR-0012: the forward-only migrations in
+//! `migrations/` (roles, the append-only event log, projections, the audit log and monthly
+//! partitions), the connection settings ([`config::StoreConfig`]), the pool
+//! ([`pool::connect`]), schema upkeep ([`schema::migrate`], [`schema::ensure_partitions`]) and
+//! the database part of `luigi doctor` ([`doctor::doctor_check`]).
+//!
+//! The adapters of the asynchronous ports (ADR-0055 d) are [`repository::PgRunRepository`]
+//! (`RunRepositoryPort`) and [`audit::PgAuditLog`] (`AuditLogPort`). Their queries are checked at
+//! compile time against the migrations; the offline query data lives in `.sqlx/` at the
+//! workspace root, so builds need no database (`SQLX_OFFLINE=true`).
 #![forbid(unsafe_code)]
+
+pub mod audit;
+pub mod config;
+pub mod doctor;
+pub mod error;
+pub mod pool;
+pub mod repository;
+pub mod schema;
+#[cfg(test)]
+#[doc(hidden)]
+pub mod test_doubles;
 
 /// Returns the Cargo package name of this crate.
 ///
