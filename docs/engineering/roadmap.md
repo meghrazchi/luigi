@@ -141,7 +141,7 @@ Built before Phase 2c because it needs only PostgreSQL and Docker, not a KVM hos
   - `luigi db migrate` and the `database` check of `luigi doctor` ([ADR-0056](../adr/0056-phase-3-cli-database-commands-and-stored-text.md)); CLI only, MCP parity is a documented gap until Phase 5 ([CLI reference](../reference/cli.md#interface-parity))
 - [x] **Batched database writer** with back-pressure; a run completes only when persisted = scheduled.
 - [x] **Rule judge:** canary detection, tool-call log, output-encoding and pattern checks.
-- [x] Reliability: startup reconciliation, `run resume`, graceful shutdown, chaos tests ([ADR-0034](../adr/0034-reliability-and-crash-recovery.md)). Resume is in the engine; the `luigi run resume` command comes with the Phase 4 CLI.
+- [x] Reliability: startup reconciliation, `run resume`, graceful shutdown, chaos tests ([ADR-0034](../adr/0034-reliability-and-crash-recovery.md)). Resume is in the engine; the `luigi run resume` command came with the Phase 4 CLI ([ADR-0059](../adr/0059-run-resume-command.md)).
 - [x] Redaction and the live-mode encryption hook ([ADR-0033](../adr/0033-evidence-data-protection.md)); hash-chained audit log.
 - [x] Basic observability: tracing spans run → attempt → step, Prometheus metrics (queue depth, in-flight attempts, writer lag, tokens/s).
 - [x] Criterion and load benchmarks for throughput and writer latency, with a CI regression gate (the `load` CI job: 100,000 attempts at ≥ 300 attempts/s; the Criterion benchmark is compile-checked in CI).
@@ -161,12 +161,12 @@ Built before Phase 2c on top of Phase 3. Scenario facts in the event log, the be
   - top techniques, non-determinism
   - cost and latency, OWASP LLM / ATLAS coverage, engine health
 - [x] **Automatic run summary** at the end of every run.
-- [ ] CLI:
+- [x] CLI:
   - [x] `run --category 21-ai-ml-llm` with live progress
   - [x] `stats`, `compare <run-a> <run-b>`, `runs`, `findings`, `evidence show` (full transcript)
   - [x] `report --format json|csv`, `abort`, `doctor`, `init`, `demo`
   - [x] `--format json` everywhere, `--tz`
-  - [ ] `run resume` (the engine resumes; the command is not built yet)
+  - [x] `run resume <run-id>` for interrupted sandbox runs, with a run lock so one process drives a run ([ADR-0059](../adr/0059-run-resume-command.md))
 - [x] Snapshot tests for all outputs; property tests showing the stats math matches a reference implementation.
 
 **Exit:** the run summary for 100k attempts appears in < 1 s; stats rebuilt from events exactly match live aggregates; three test users can explain what the run summary means without reading docs.
@@ -178,7 +178,7 @@ Built before Phase 2c on top of Phase 3. Scenario facts in the event log, the be
   that the facts match; the CLI integration test checks that `luigi run`, `stats`, `compare`, `findings` and `report`
   agree on the same runs.
 - The three-user explanation test has not been done: it needs three people who read a run summary without the docs.
-- `luigi run resume` is still missing, so the phase is not closed.
+  It is the only open item, so the phase closes once it is done.
 
 ## Phase 4b: Real LLM app testing (M) · `v0.5.x` ([ADR-0048](../adr/0048-real-llm-app-targets.md))
 
