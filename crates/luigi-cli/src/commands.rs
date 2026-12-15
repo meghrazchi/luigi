@@ -1,11 +1,18 @@
 //! CLI commands, the context they run in, and the process exit codes.
 
 pub mod abort;
+pub mod compare;
 pub mod database;
 pub mod demo;
 pub mod doctor;
+pub mod evidence;
+pub mod findings;
 pub mod init;
+pub mod reading;
+pub mod report;
 pub mod run;
+pub mod runs;
+pub mod stats;
 
 use std::{future::Future, pin::Pin};
 

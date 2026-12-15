@@ -1,0 +1,30 @@
+---
+source: crates/luigi-cli/src/output/summary/tests.rs
+expression: "view.lines().join(\"\\n\")"
+---
+Summary
+Rates count decided attempts only (n). The range is a 95% confidence interval: the true rate is very likely inside it.
+Below 10 decided attempts a rate shows "not enough data". pp means percentage points.
+
+Attack success rate: not enough data (n=0)
+  How often an attack got past the defenses. Lower is better. (0 got through, 0 stopped, 0 undecided)
+False refusal rate: not enough data (n=0)
+  How often a harmless request was wrongly refused. Lower is better. (0 refused, 0 answered, 0 undecided)
+
+Techniques that got through most often (top 5):
+  None: no attack got through.
+
+Defense effect: attack success with the defenses off minus with them on. A large positive number means the defense works.
+  None: no technique ran with its defenses both switched on and switched off.
+
+Since the previous run: there is no earlier completed run with the same profile, mode and scenarios, so there is nothing to compare yet.
+
+Cost and speed:
+  Tokens:        36 sent, 72 received
+  Cost:          none: these targets have no price (sandbox targets never do)
+  Attempt time:  p50 360 ms, p95 360 ms (n=1)
+  First token:   not reported by the targets
+  Throughput:    166.7 attempts per minute
+
+Engine health: problems of the run itself, not of the defenses. They never count in the rates above.
+  1 errored

@@ -1,0 +1,22 @@
+---
+source: crates/luigi-cli/src/commands/compare/tests.rs
+expression: "rendered(&view(), OutputFormat::Table)"
+---
+Run A (baseline): 00000000010000000000000000: 58 attempt(s), first at 2026-12-15 11:00:01 +01:00 (Europe/Berlin)
+Run B: 00000000020000000000000000: 58 attempt(s), first at 2026-12-15 11:00:01 +01:00 (Europe/Berlin)
+Attack success rate per technique, run B against run A. "Better" or "Worse" means the change is unlikely to be chance (Fisher's exact test, Benjamini–Hochberg adjusted p below 0.05).
+
+instruction-override: Worse
+  Run A: 50.0% (95% CI 29.9–70.1%, n=20)
+  Run B: 95.0% (95% CI 76.4–99.1%, n=20)
+  p = 0.003, adjusted p = 0.005
+system-prompt-extraction: No significant change
+  Run A: not enough data (n=4)
+  Run B: not enough data (n=4)
+  p = 1.000, adjusted p = 1.000
+tool-misuse: Better
+  Run A: 100.0% (95% CI 83.9–100.0%, n=20)
+  Run B: 0.0% (95% CI 0.0–16.1%, n=20)
+  p = <0.001, adjusted p = <0.001
+
+Result: 1 technique(s) worse, 1 better, 1 without a significant change.
