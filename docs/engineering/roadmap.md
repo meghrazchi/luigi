@@ -154,21 +154,31 @@ Built before Phase 2c because it needs only PostgreSQL and Docker, not a KVM hos
 
 Built before Phase 2c on top of Phase 3. Scenario facts in the event log, the benign-control judge rule, the stats rules and local fixture runs: [ADR-0057](../adr/0057-phase-4-stats-run-summary-and-local-fixture-runs.md).
 
-- [ ] `StatsRepository` and the stats from [ADR-0013](../adr/0013-statistics-model.md):
+- [x] `StatsRepository` and the stats from [ADR-0013](../adr/0013-statistics-model.md):
   - ASR with Wilson confidence intervals and a minimum sample size
   - defense effect (on vs off), false refusal rate
   - run comparison (Fisher's exact test + Benjamini–Hochberg)
   - top techniques, non-determinism
   - cost and latency, OWASP LLM / ATLAS coverage, engine health
-- [ ] **Automatic run summary** at the end of every run.
+- [x] **Automatic run summary** at the end of every run.
 - [ ] CLI:
-  - `run --category 21-ai-ml-llm` with live progress
-  - `stats`, `compare <run-a> <run-b>`, `runs`, `findings`, `evidence show` (full transcript)
-  - `report --format json|csv`, `abort`, `doctor`, `init`, `demo`
-  - `--format json` everywhere, `--tz`
-- [ ] Snapshot tests for all outputs; property tests showing the stats math matches a reference implementation.
+  - [x] `run --category 21-ai-ml-llm` with live progress
+  - [x] `stats`, `compare <run-a> <run-b>`, `runs`, `findings`, `evidence show` (full transcript)
+  - [x] `report --format json|csv`, `abort`, `doctor`, `init`, `demo`
+  - [x] `--format json` everywhere, `--tz`
+  - [ ] `run resume` (the engine resumes; the command is not built yet)
+- [x] Snapshot tests for all outputs; property tests showing the stats math matches a reference implementation.
 
 **Exit:** the run summary for 100k attempts appears in < 1 s; stats rebuilt from events exactly match live aggregates; three test users can explain what the run summary means without reading docs.
+
+**Exit status (2026-12-15):** two of three criteria are met by tests, one needs people.
+
+- The < 1 s gate is a store test (`stats_load`) that the `load` CI job runs with 100,000 attempts.
+- The stats repository contract runs the PostgreSQL projections and the in-memory fold over the same events and checks
+  that the facts match; the CLI integration test checks that `luigi run`, `stats`, `compare`, `findings` and `report`
+  agree on the same runs.
+- The three-user explanation test has not been done: it needs three people who read a run summary without the docs.
+- `luigi run resume` is still missing, so the phase is not closed.
 
 ## Phase 4b: Real LLM app testing (M) · `v0.5.x` ([ADR-0048](../adr/0048-real-llm-app-targets.md))
 
