@@ -1,0 +1,12 @@
+---
+source: crates/luigi-cli/src/output.rs
+expression: "rendered_migration(&report, OutputFormat::Json)"
+---
+{
+  "database": "localhost:5432/luigi",
+  "is_up_to_date_already": false,
+  "latest_applied": 20261215000007,
+  "newly_applied": [
+    20261215000007
+  ]
+}

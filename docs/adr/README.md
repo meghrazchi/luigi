@@ -66,3 +66,4 @@ Every decision for the Luigi engine is recorded here, including the project owne
 | [ADR-0053](0053-host-support-messages.md) | Host support messages and `luigi doctor` results | Accepted | Owner |
 | [ADR-0054](0054-firecracker-sandbox-guest-image-and-kvm-ci.md) | Firecracker sandbox, guest image and KVM CI | Accepted | Engineering |
 | [ADR-0055](0055-phase-3-engine-store-and-judge-seams.md) | Phase 3 engine, store and judge seams | Proposed | Engineering |
+| [ADR-0056](0056-phase-3-cli-database-commands-and-stored-text.md) | Phase 3 CLI database commands, role declarations and stored target text | Proposed | Engineering |

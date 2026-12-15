@@ -7,6 +7,7 @@
 mod cancellation;
 mod completion;
 mod failures;
+mod postgres;
 mod recovery;
 mod validation;
 

@@ -17,6 +17,7 @@
     "MD007": false, // ul indent: nested list style in a few plans
     "MD056": false, // table column count: one existing plan table
     "MD012": false, // multiple blank lines: one existing skill file
+    "MD024": { "siblings_only": true }, // Keep a Changelog repeats section names per version
     "MD010": { "code_blocks": false } // hard tabs allowed inside code blocks only
   },
   "ignores": ["**/node_modules/**", "target/**"]

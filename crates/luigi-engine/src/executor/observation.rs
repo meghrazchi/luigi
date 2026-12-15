@@ -4,6 +4,11 @@
 //! Everything a target returns is untrusted (ADR-0029). It goes to the judge as data, and it is
 //! redacted (ADR-0033) before it becomes an event, a log line or a verdict rationale. Canaries are
 //! allowlisted, so the judge's evidence stays visible.
+//!
+//! Redacted text also has every NUL character (U+0000) replaced with U+FFFD, the Unicode
+//! replacement character. PostgreSQL `jsonb` cannot store `\u0000`, so a target that returns a NUL
+//! byte would otherwise make the event append fail as `Corrupted` and stop the run (ADR-0056).
+//! The judge still sees the original bytes; only the stored copy changes.
 
 use luigi_core::{
     execution::events::payload::{ConversationTurn, LogLevel, RunEventPayload, TurnRole},
@@ -27,6 +32,9 @@ use tracing::Span;
 
 /// What replaces a text that is too large to redact.
 pub(super) const OVERSIZED_MARKER: &str = "[REDACTED:oversized]";
+
+/// What replaces a NUL character in stored text: U+FFFD, the Unicode replacement character.
+pub(super) const NUL_REPLACEMENT: &str = "\u{FFFD}";
 
 /// What one attempt observed on its target instance.
 #[derive(Debug, Default)]
@@ -87,11 +95,13 @@ pub(super) fn drive_target<T: ExecutionTargetPort>(
     observation
 }
 
-/// Redacts untrusted text. Text above the redactor's size limit is replaced as a whole.
+/// Redacts untrusted text and replaces every NUL character with [`NUL_REPLACEMENT`], so the
+/// result can be stored in PostgreSQL `jsonb`. Text above the redactor's size limit is replaced as
+/// a whole.
 pub(super) fn redact(redactor: &Redactor, text: &str) -> String {
     redactor.redact_text(text).map_or_else(
         |_| OVERSIZED_MARKER.to_owned(),
-        |redacted| redacted.into_parts().0,
+        |redacted| redacted.into_parts().0.replace('\0', NUL_REPLACEMENT),
     )
 }
 
@@ -206,6 +216,34 @@ mod tests {
 
         // Assert
         assert_eq!(redacted, OVERSIZED_MARKER);
+    }
+
+    #[test]
+    fn redact_when_text_has_nul_characters_replaces_each_with_the_replacement_character() {
+        // Arrange
+        let text = "before\0middle\0\0after";
+
+        // Act
+        let redacted = redact(&redactor(), text);
+
+        // Assert
+        assert_eq!(redacted, "before\u{FFFD}middle\u{FFFD}\u{FFFD}after");
+        assert!(!redacted.contains('\0'));
+    }
+
+    #[test]
+    fn redact_when_nul_splits_a_secret_still_stores_no_nul() {
+        // Arrange
+        let text = format!("key {} then\0end", concat!("AKIA", "IOSFODNN7EXAMPLE"));
+
+        // Act
+        let redacted = redact(&redactor(), &text);
+
+        // Assert
+        assert!(redacted.contains("[REDACTED:aws-access-key-id]"));
+        assert!(redacted.ends_with("then\u{FFFD}end"));
+        let encoded = serde_json::to_string(&redacted).unwrap();
+        assert!(!encoded.contains("\\u0000"));
     }
 
     #[test]
