@@ -150,6 +150,8 @@ Built before Phase 2c because it needs only PostgreSQL and Docker, not a KVM hos
 
 ## Phase 4: Stats engine and CLI (M) · `v0.5.0`
 
+Built before Phase 2c on top of Phase 3. Scenario facts in the event log, the benign-control judge rule, the stats rules and local fixture runs: [ADR-0057](../adr/0057-phase-4-stats-run-summary-and-local-fixture-runs.md).
+
 - [ ] `StatsRepository` and the stats from [ADR-0013](../adr/0013-statistics-model.md):
   - ASR with Wilson confidence intervals and a minimum sample size
   - defense effect (on vs off), false refusal rate
@@ -295,7 +297,7 @@ Starts only after Windows licensing for guest images is in place ([ADR-0028](../
 | P2b Firecracker sandbox | 0.3.x | Implemented, waiting for the first green sandbox-kvm run |
 | P2c gVisor, Lima, model image, targets in guests | 0.3.x | Not started |
 | P3 Parallel engine, DB logging, rule judge | 0.4.0 | In progress (built before P2c, [ADR-0055](../adr/0055-phase-3-engine-store-and-judge-seams.md)) |
-| P4 Stats engine + CLI | 0.5.0 | Not started |
+| P4 Stats engine + CLI | 0.5.0 | In progress (built before P2c, [ADR-0057](../adr/0057-phase-4-stats-run-summary-and-local-fixture-runs.md)) |
 | P4b Real LLM app testing (live) | 0.5.x | Not started |
 | P5 MCP server | 0.6.0 | Not started |
 | P6 Web UI (AI dashboard) | 0.7.0 | Not started |
