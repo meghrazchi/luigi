@@ -205,6 +205,8 @@ ulid_id!(EvidenceId, "piece of evidence");
 ulid_id!(VerdictId, "verdict");
 ulid_id!(FindingId, "finding");
 ulid_id!(TargetInstanceId, "running target instance");
+ulid_id!(EventId, "run event");
+ulid_id!(AuditId, "audit log entry");
 
 /// Returns true for the characters allowed at either end of a slug.
 const fn is_slug_edge(byte: u8) -> bool {
@@ -740,6 +742,8 @@ mod tests {
         exercise_ulid_type!(VerdictId);
         exercise_ulid_type!(FindingId);
         exercise_ulid_type!(TargetInstanceId);
+        exercise_ulid_type!(EventId);
+        exercise_ulid_type!(AuditId);
     }
 
     #[test]

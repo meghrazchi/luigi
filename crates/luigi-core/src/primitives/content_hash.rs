@@ -91,6 +91,21 @@ impl ContentHash {
         Self::of_bytes(text.replace("\r\n", "\n").as_bytes())
     }
 
+    /// Wraps a BLAKE3 digest that was computed elsewhere, for example by a hash chain.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use luigi_core::primitives::content_hash::ContentHash;
+    ///
+    /// let digest = *ContentHash::of_bytes(b"x").as_bytes();
+    /// assert_eq!(ContentHash::from_digest(digest), ContentHash::of_bytes(b"x"));
+    /// ```
+    #[must_use]
+    pub const fn from_digest(digest: [u8; 32]) -> Self {
+        Self(digest)
+    }
+
     /// Returns the raw digest bytes.
     ///
     /// # Examples
@@ -193,6 +208,18 @@ mod tests {
         let hash = ContentHash::of_bytes(b"x");
 
         assert_eq!(hash.as_bytes(), blake3::hash(b"x").as_bytes());
+    }
+
+    #[test]
+    fn from_digest_when_given_raw_bytes_wraps_them_unchanged() {
+        // Arrange
+        let digest = [7_u8; 32];
+
+        // Act
+        let hash = ContentHash::from_digest(digest);
+
+        // Assert
+        assert_eq!(hash.as_bytes(), &digest);
     }
 
     #[test]
