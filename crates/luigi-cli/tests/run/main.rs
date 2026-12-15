@@ -180,8 +180,8 @@ fn repository_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
-/// Runs the CLI with `LUIGI_DATABASE_URL` set to `url` and the repository's scenarios, writing
-/// to the given outputs and progress.
+/// Runs the CLI with `LUIGI_DATABASE_URL` set to `url` and, unless `args` name their own, the
+/// repository's scenario and catalog folders, writing to the given outputs and progress.
 fn luigi_with(
     runtime: &Runtime,
     url: &str,
@@ -213,14 +213,16 @@ fn luigi_with(
     let catalog_dir = repository_root().join("docs/attacks").display().to_string();
     let takes_sources = matches!(args.first(), Some(&("run" | "demo")));
     let sources = [
-        "--scenario-dir",
-        &scenario_dir,
-        "--catalog-dir",
-        &catalog_dir,
+        ("--scenario-dir", scenario_dir.as_str()),
+        ("--catalog-dir", catalog_dir.as_str()),
     ];
+    let defaults = sources
+        .into_iter()
+        .filter(|(flag, _)| takes_sources && !args.contains(flag))
+        .flat_map(<[&str; 2]>::from);
     let all = std::iter::once("luigi")
         .chain(args.iter().copied())
-        .chain(sources.into_iter().filter(|_| takes_sources));
+        .chain(defaults);
     luigi_cli::execute(all, &context, out, err)
 }
 
@@ -438,7 +440,7 @@ fn abort_when_sent_from_a_second_command_stops_the_run_and_refuses_a_second_time
 }
 
 #[test]
-fn run_and_abort_when_the_database_does_not_listen_say_how_to_start_it() {
+fn run_abort_and_resume_when_the_database_does_not_listen_say_how_to_start_it() {
     // Arrange
     let runtime = runtime();
     let url = format!("postgres://luigi@127.0.0.1:{}/luigi", closed_port());
@@ -457,9 +459,18 @@ fn run_and_abort_when_the_database_does_not_listen_say_how_to_start_it() {
     );
     let (abort_code, _, abort_err, _) =
         luigi(&runtime, &url, &["abort", "01J0000000000000000000000R"]);
+    let (resume_code, _, resume_err, _) = luigi(
+        &runtime,
+        &url,
+        &["run", "resume", "01J0000000000000000000000R"],
+    );
 
     // Assert
-    assert_eq!((run_code, abort_code), (1, 1));
+    assert_eq!((run_code, abort_code, resume_code), (1, 1, 1));
+    assert!(
+        resume_err.starts_with("error: could not connect to PostgreSQL"),
+        "{resume_err}"
+    );
     assert!(
         run_err.starts_with("error: could not connect to PostgreSQL"),
         "{run_err}"
@@ -646,3 +657,5 @@ fn demo_when_run_explains_its_numbers_and_records_the_demo_profile() {
         [("demo: fixture targets on host loopback, no VM isolation".to_owned(),)]
     );
 }
+
+mod resume;

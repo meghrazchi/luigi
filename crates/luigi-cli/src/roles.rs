@@ -8,7 +8,7 @@
 //! phase). Until then the CLI runs locally: the host account and the database credentials are
 //! what limit it. `luigi db migrate`, for example, needs the database owner's credentials.
 
-use crate::arguments::{Command, DbCommand, EvidenceCommand};
+use crate::arguments::{Command, DbCommand, EvidenceCommand, RunAction};
 
 /// The least-privileged role that may run a command (ADR-0027). Ordered from least to most
 /// privileged in the run path; `live-approver` and `admin` are separate duties.
@@ -80,7 +80,11 @@ impl Command {
                 DbCommand::Migrate(_) => RequiredRole::Admin,
             },
             // ADR-0057 calls this duty "operator"; ADR-0027's role for sandbox runs is runner.
-            Self::Run(_) | Self::Abort(_) | Self::Demo(_) | Self::Init(_) => RequiredRole::Runner,
+            // `luigi run resume` drives a sandbox run too (ADR-0059 a).
+            Self::Run(command) => match command.action {
+                None | Some(RunAction::Resume(_)) => RequiredRole::Runner,
+            },
+            Self::Abort(_) | Self::Demo(_) | Self::Init(_) => RequiredRole::Runner,
             // ADR-0057 (h): every read command needs only `viewer`.
             Self::Evidence(arguments) => match arguments.command {
                 EvidenceCommand::Show(_) => RequiredRole::Analyst,
@@ -103,7 +107,7 @@ mod tests {
     use crate::arguments::CliArguments;
 
     /// The documented authorization matrix: command path and role.
-    const MATRIX: [(&str, &str); 12] = [
+    const MATRIX: [(&str, &str); 13] = [
         ("abort", "runner"),
         ("compare", "viewer"),
         ("db migrate", "admin"),
@@ -114,11 +118,13 @@ mod tests {
         ("init", "runner"),
         ("report", "viewer"),
         ("run", "runner"),
+        ("run resume", "runner"),
         ("runs", "viewer"),
         ("stats", "viewer"),
     ];
 
-    /// Every leaf command path, such as `db migrate`.
+    /// Every runnable command path, such as `db migrate`: each leaf, and each command whose
+    /// subcommand is optional, such as `run` next to `run resume`.
     fn leaf_commands(command: &clap::Command, prefix: &str, paths: &mut Vec<String>) {
         for subcommand in command.get_subcommands() {
             let path = format!("{prefix}{}", subcommand.get_name())
@@ -126,7 +132,8 @@ mod tests {
                 .to_owned();
             if subcommand.has_subcommands() {
                 leaf_commands(subcommand, &format!("{path} "), paths);
-            } else {
+            }
+            if !subcommand.is_subcommand_required_set() {
                 paths.push(path);
             }
         }
@@ -141,7 +148,7 @@ mod tests {
         assert_eq!(paths, documented);
         for (path, role) in MATRIX {
             let required: &[&str] = match path {
-                "abort" | "evidence show" => &["01J0000000000000000000000R"],
+                "abort" | "evidence show" | "run resume" => &["01J0000000000000000000000R"],
                 "run" => &["--category", "21-ai-ml-llm"],
                 "compare" => &["01J0000000000000000000000R", "01J0000000000000000000000S"],
                 "report" => &["--run", "01J0000000000000000000000R"],

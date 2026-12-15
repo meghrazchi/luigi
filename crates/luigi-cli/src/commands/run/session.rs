@@ -1,4 +1,5 @@
-//! Drives one run to its end: progress on standard error, `luigi abort` requests and Ctrl-C.
+//! Drives one session of a run to its end, a new run or a resume: progress on standard error,
+//! `luigi abort` requests and Ctrl-C.
 
 use std::{future::Future, sync::Arc, time::Duration};
 
@@ -7,12 +8,12 @@ use luigi_core::{
         audit_log::AuditLogPort, execution_target::ExecutionTargetPort, judge::JudgePort,
         run_repository::RunRepositoryPort,
     },
-    primitives::ids::RunId,
+    primitives::{ids::RunId, time::UtcTimestamp},
 };
 use luigi_engine::{
     control::RunControl,
     error::EngineError,
-    executor::{RunExecutor, RunReport},
+    executor::{ResumeRequest, RunExecutor, RunReport},
     plan::RunPlan,
 };
 use luigi_store::{abort::PgAbortRequests, error::StoreError};
@@ -36,12 +37,55 @@ pub trait AbortRequests: Sync {
     ) -> impl Future<Output = Result<bool, StoreError>> + Send;
 }
 
-impl AbortRequests for PgAbortRequests {
+/// The abort requests one session honors: those made at or after the session started.
+///
+/// A request left over from an earlier session, such as an abort of a crashed run that nothing
+/// was driving, does not stop a later `luigi run resume` (ADR-0059).
+pub struct SessionAbortRequests {
+    /// The stored requests.
+    pub requests: PgAbortRequests,
+    /// When this session started.
+    pub session_started_at: UtcTimestamp,
+}
+
+impl AbortRequests for SessionAbortRequests {
     fn is_abort_requested(
         &self,
         run_id: RunId,
     ) -> impl Future<Output = Result<bool, StoreError>> + Send {
-        Self::is_abort_requested(self, run_id)
+        self.requests
+            .is_abort_requested_since(run_id, self.session_started_at)
+    }
+}
+
+/// What one session does: start a new run, or resume a stored one (ADR-0059).
+#[derive(Clone, Debug)]
+pub enum SessionWork {
+    /// Executes a new run.
+    Start(Box<RunPlan>),
+    /// Resumes a stored run.
+    Resume(Box<ResumeRequest>),
+}
+
+impl SessionWork {
+    /// The run this session drives.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use luigi_cli::commands::run::session::SessionWork;
+    ///
+    /// # fn example(request: luigi_engine::executor::ResumeRequest) {
+    /// let run_id = request.run_id;
+    /// assert_eq!(SessionWork::Resume(Box::new(request)).run_id(), run_id);
+    /// # }
+    /// ```
+    #[must_use]
+    pub const fn run_id(&self) -> RunId {
+        match self {
+            Self::Start(plan) => plan.start.run_id,
+            Self::Resume(request) => request.run_id,
+        }
     }
 }
 
@@ -71,7 +115,7 @@ pub struct SessionEnd {
     pub duration_milliseconds: u64,
 }
 
-/// Executes `plan` and watches progress, abort requests and Ctrl-C until the run ends.
+/// Executes or resumes the run and watches progress, abort requests and Ctrl-C until it ends.
 ///
 /// An abort request or Ctrl-C aborts the run through its [`RunControl`]: no new attempt starts,
 /// the attempts in flight are cancelled, every unfinished attempt is recorded as `Interrupted`,
@@ -83,7 +127,7 @@ pub struct SessionEnd {
 /// Returns the executor's [`EngineError`].
 pub async fn drive<R, T, J, A, P>(
     executor: &RunExecutor<ObservedRepository<R>, T, J, A>,
-    plan: RunPlan,
+    work: SessionWork,
     tally: &Arc<RunTally>,
     hooks: SessionHooks<'_, P>,
 ) -> Result<SessionEnd, EngineError>
@@ -95,9 +139,14 @@ where
     P: AbortRequests,
 {
     let started = Instant::now();
-    let run_id = plan.start.run_id;
+    let run_id = work.run_id();
     let control = RunControl::default();
-    let mut execution = Box::pin(executor.execute(plan, &control));
+    let mut execution = Box::pin(async {
+        match work {
+            SessionWork::Start(plan) => executor.execute(*plan, &control).await,
+            SessionWork::Resume(request) => executor.resume(*request, &control).await,
+        }
+    });
     let mut printer = hooks.progress;
     let mut progress_ticks = interval(
         printer

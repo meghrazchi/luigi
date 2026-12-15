@@ -185,6 +185,35 @@ fn outcomes_when_attempts_were_retried_or_are_unfinished_counts_only_final_attem
 }
 
 #[test]
+fn resume_counts_when_attempts_finished_were_interrupted_or_retried_splits_kept_from_requeued() {
+    // Arrange
+    let tally = RunTally::default();
+    tally.apply(vec![
+        scheduled(1, ProbeKind::Adversarial, "on", None),
+        scheduled(2, ProbeKind::Adversarial, "on", Some(1)),
+        scheduled(3, ProbeKind::Adversarial, "on", None),
+        scheduled(4, ProbeKind::Benign, "on", None),
+        scheduled(5, ProbeKind::Adversarial, "on", None),
+        TallyChange::Finished(attempt(1), Outcome::Interrupted),
+        TallyChange::Finished(attempt(2), Outcome::ControlHeld),
+        TallyChange::Finished(attempt(3), Outcome::Interrupted),
+        TallyChange::Finished(attempt(4), Outcome::Errored),
+    ]);
+
+    // Act
+    let counts = tally.resume_counts();
+
+    // Assert
+    assert_eq!(
+        counts,
+        ResumeCounts {
+            kept: 2,
+            requeued: 2
+        }
+    );
+}
+
+#[test]
 fn outcome_tally_count_when_the_outcome_is_missing_is_zero() {
     assert_eq!(OutcomeTally::default().count(Outcome::ControlHeld), 0);
 }

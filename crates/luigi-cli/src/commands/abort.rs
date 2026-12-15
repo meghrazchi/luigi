@@ -3,12 +3,17 @@
 //! Required role: `runner`. The command stores an abort request in the append-only
 //! `abort_requests` table; the run checks for one about every second and aborts through its run
 //! control, exactly as Ctrl-C does. The request and every refusal are written to the audit log.
-//! A run that was never started, or that already finished, is refused with a clear message.
+//! A run that was never started, or that already finished, is refused with a clear message. A
+//! finished run that `luigi run resume` drives again holds its run lock (ADR-0059 d), so it counts
+//! as running and can be aborted like any other.
 
 use std::{future::Future, io::Write};
 
 use luigi_core::{
-    ports::audit_log::{AuditLogError, AuditLogPort, AuditReceipt},
+    ports::{
+        audit_log::{AuditLogError, AuditLogPort, AuditReceipt},
+        run_lock::{RunLockError, RunLockPort},
+    },
     primitives::{
         ids::{AuditId, IdSourcePort, RunId},
         time::UtcTimestamp,
@@ -20,6 +25,7 @@ use luigi_store::{
     abort::{PgAbortRequests, RunPhase},
     audit::PgAuditLog,
     error::StoreError,
+    run_lock::PgRunLocks,
 };
 use serde_json::json;
 
@@ -61,6 +67,9 @@ pub enum AbortCommandError {
     /// Reading the run or storing the request failed.
     #[error(transparent)]
     Store(StoreError),
+    /// Checking whether a finished run is being resumed failed.
+    #[error(transparent)]
+    Lock(RunLockError),
     /// The audit log refused the entry.
     #[error("{0}; the abort request may already be stored, so check the run before retrying")]
     Audit(#[source] AuditLogError),
@@ -71,6 +80,11 @@ pub trait AbortStore: Sync {
     /// Whether the run is unknown, running or finished.
     fn run_phase(&self, run_id: RunId)
     -> impl Future<Output = Result<RunPhase, StoreError>> + Send;
+    /// Whether a process holds the run's lock, so it drives the run (ADR-0059 d).
+    fn is_run_driven(
+        &self,
+        run_id: RunId,
+    ) -> impl Future<Output = Result<bool, RunLockError>> + Send;
     /// Stores one abort request.
     fn request_abort(
         &self,
@@ -88,6 +102,7 @@ pub trait AbortStore: Sync {
 /// The PostgreSQL [`AbortStore`].
 struct PgAbortStore {
     requests: PgAbortRequests,
+    locks: PgRunLocks,
     audit_log: PgAuditLog,
 }
 
@@ -97,6 +112,13 @@ impl AbortStore for PgAbortStore {
         run_id: RunId,
     ) -> impl Future<Output = Result<RunPhase, StoreError>> + Send {
         self.requests.run_phase(run_id)
+    }
+
+    fn is_run_driven(
+        &self,
+        run_id: RunId,
+    ) -> impl Future<Output = Result<bool, RunLockError>> + Send {
+        self.locks.is_run_locked(run_id)
     }
 
     fn request_abort(
@@ -141,13 +163,14 @@ fn actor_name(actor: &AuditActor) -> String {
 
 /// Checks the run, stores the request when it is running, and audits the outcome.
 ///
-/// A refusal is audited too, so the log shows every attempt to stop a run.
+/// A run whose log ends finished, but whose lock a process holds, is being resumed: it counts as
+/// running. A refusal is audited too, so the log shows every attempt to stop a run.
 ///
 /// # Errors
 ///
 /// [`AbortCommandError::UnknownRun`] and [`AbortCommandError::AlreadyFinished`] for a run that
-/// cannot be aborted, [`AbortCommandError::Store`] or [`AbortCommandError::Audit`] when the
-/// database fails.
+/// cannot be aborted, [`AbortCommandError::Store`], [`AbortCommandError::Lock`] or
+/// [`AbortCommandError::Audit`] when the database fails.
 pub async fn request_run_abort<S: AbortStore>(
     store: &S,
     run_id: RunId,
@@ -156,10 +179,20 @@ pub async fn request_run_abort<S: AbortStore>(
     ids: &dyn IdSourcePort,
 ) -> Result<AbortReceipt, AbortCommandError> {
     let requested_by = actor_name(&actor);
-    let phase = store
+    let stored_phase = store
         .run_phase(run_id)
         .await
         .map_err(AbortCommandError::Store)?;
+    let is_resumed = stored_phase == RunPhase::Finished
+        && store
+            .is_run_driven(run_id)
+            .await
+            .map_err(AbortCommandError::Lock)?;
+    let phase = if is_resumed {
+        RunPhase::Running
+    } else {
+        stored_phase
+    };
     let decision = match phase {
         RunPhase::Running => store
             .request_abort(run_id, now, &requested_by)
@@ -238,6 +271,7 @@ pub fn run_abort(
                     .map_err(AbortCommandError::Setup)?;
                 let store = PgAbortStore {
                     requests: PgAbortRequests::new(pool.clone()),
+                    locks: PgRunLocks::new(pool.clone()),
                     audit_log: PgAuditLog::new(pool),
                 };
                 request_run_abort(

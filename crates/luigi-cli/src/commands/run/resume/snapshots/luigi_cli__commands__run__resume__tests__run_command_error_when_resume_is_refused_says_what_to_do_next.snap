@@ -1,0 +1,15 @@
+---
+source: crates/luigi-cli/src/commands/run/resume/tests.rs
+expression: "text.join(\"\\n\\n\")"
+---
+[exit 1] run 00000000070000000000000007 is still being driven by another process; abort it with `luigi abort 00000000070000000000000007` or wait
+
+[exit 1] run 00000000070000000000000007 is not known to this database; check the run ID that `luigi run` printed (`luigi runs` lists the stored runs) and that LUIGI_DATABASE_URL points at the database the run writes to
+
+[exit 2] run 00000000070000000000000007 is a live run, and live mode is not available: it arrives in Phase 8 with the ADR-0004 guardrails; only sandbox runs can be resumed, and nothing was changed
+
+[exit 1] run 00000000070000000000000007 already ended completed, and a finished run is never run again; start a new run with `luigi run --category <category>`
+
+[exit 1] run 00000000070000000000000007 already ended aborted, and a finished run is never run again; start a new run with `luigi run --category <category>`
+
+[exit 1] run 00000000070000000000000007 cannot be resumed: its scenarios changed since it started (missing from today's manifests: deleted; plan content hash, controls, probes or defense settings changed: setup-code-extraction); the results of one run must come from one definition of each scenario, so start a new run with `luigi run --category 21-ai-ml-llm`, or point --scenario-dir and --catalog-dir at the folders the run used

@@ -201,6 +201,45 @@ impl PgAbortRequests {
         .await
         .map_err(query_failed("checking for abort requests"))
     }
+
+    /// Whether anyone asked to abort the run at or after `since`.
+    ///
+    /// A driving session passes the time it started, so a request left over from an earlier
+    /// session (for example an abort of a crashed run that nothing was driving) does not stop a
+    /// later `luigi run resume` (ADR-0059).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`StoreError::Query`] when the database cannot be read.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # async fn example(requests: luigi_store::abort::PgAbortRequests, run_id: luigi_core::primitives::ids::RunId) -> Result<(), Box<dyn std::error::Error>> {
+    /// let is_requested = requests
+    ///     .is_abort_requested_since(run_id, "2026-12-15T10:00:00Z".parse()?)
+    ///     .await?;
+    /// println!("abort requested in this session: {is_requested}");
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub async fn is_abort_requested_since(
+        &self,
+        run_id: RunId,
+        since: UtcTimestamp,
+    ) -> Result<bool, StoreError> {
+        sqlx::query_scalar!(
+            r#"SELECT EXISTS (
+                SELECT 1 FROM abort_requests
+                WHERE run_id = $1 AND requested_at >= $2::text::timestamptz
+            ) AS "is_requested!""#,
+            to_uuid(run_id.as_ulid()),
+            since.to_string()
+        )
+        .fetch_one(self.pool.as_pg_pool())
+        .await
+        .map_err(query_failed("checking for abort requests"))
+    }
 }
 
 #[cfg(test)]

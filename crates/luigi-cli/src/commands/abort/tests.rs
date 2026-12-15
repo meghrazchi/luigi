@@ -12,6 +12,7 @@ use crate::test_harness::{FailAfter, SharedBuffer, assert_fails_at_every_offset,
 /// A store with a fixed run phase that can fail each step.
 struct FakeStore {
     phase: Option<RunPhase>,
+    is_driven: Option<bool>,
     is_request_refused: bool,
     is_audit_refused: bool,
     requests: Mutex<Vec<(RunId, String)>>,
@@ -22,6 +23,7 @@ impl FakeStore {
     fn new(phase: Option<RunPhase>) -> Self {
         Self {
             phase,
+            is_driven: Some(false),
             is_request_refused: false,
             is_audit_refused: false,
             requests: Mutex::new(Vec::new()),
@@ -36,6 +38,15 @@ impl AbortStore for FakeStore {
         _run_id: RunId,
     ) -> impl Future<Output = Result<RunPhase, StoreError>> + Send {
         ready(self.phase.ok_or(StoreError::MissingDatabaseUrl))
+    }
+
+    fn is_run_driven(
+        &self,
+        _run_id: RunId,
+    ) -> impl Future<Output = Result<bool, RunLockError>> + Send {
+        ready(self.is_driven.ok_or_else(|| RunLockError::Unavailable {
+            reason: "lock check failed".to_owned(),
+        }))
     }
 
     fn request_abort(
@@ -159,6 +170,43 @@ fn request_run_abort_when_the_run_is_unknown_or_finished_refuses_and_audits_the_
             json!({ "run_phase": name, "requested": false })
         );
     }
+}
+
+#[test]
+fn request_run_abort_when_a_finished_run_is_being_resumed_stores_the_request() {
+    // Arrange
+    let store = FakeStore {
+        is_driven: Some(true),
+        ..FakeStore::new(Some(RunPhase::Finished))
+    };
+
+    // Act
+    let stored = request(&store);
+
+    // Assert
+    assert!(stored.is_ok(), "{stored:?}");
+    assert_eq!(store.requests.lock().unwrap().len(), 1);
+    assert_eq!(
+        store.entries.lock().unwrap().first().unwrap().details,
+        json!({ "run_phase": "running", "requested": true })
+    );
+}
+
+#[test]
+fn request_run_abort_when_the_lock_check_fails_reports_it_and_audits_nothing() {
+    // Arrange
+    let store = FakeStore {
+        is_driven: None,
+        ..FakeStore::new(Some(RunPhase::Finished))
+    };
+
+    // Act
+    let error = request(&store).unwrap_err();
+
+    // Assert
+    assert!(matches!(error, AbortCommandError::Lock(_)), "{error:?}");
+    assert!(error.to_string().contains("lock check failed"));
+    assert!(store.entries.lock().unwrap().is_empty());
 }
 
 #[test]

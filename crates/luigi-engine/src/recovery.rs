@@ -147,54 +147,137 @@ where
             repository.list_unfinished_runs()
         })
         .await?;
-    let audit = AuditRecorder {
+    let mut report = ReconcileReport::default();
+    for run_id in run_ids {
+        let stored = StoredRun::load(repository, run_id, backoff).await?;
+        interrupt_unfinished_run(repository, audit_log, stamps, backoff, &stored).await?;
+        report.interrupted_runs.push(run_id);
+    }
+    Ok(report)
+}
+
+/// Reconciles one run, as [`reconcile_on_startup`] does for every unfinished run.
+///
+/// When the run is unfinished, its unfinished attempts get `AttemptFinished { Interrupted }`,
+/// the run gets `RunFinished { Interrupted }`, and the run is audited. A finished run is left
+/// unchanged.
+///
+/// Call it only while no engine drives the run; `luigi run resume` holds the run's lock
+/// (ADR-0059 d) before it reconciles a run that a crash left `Running`.
+///
+/// Returns whether the run was unfinished and is now `Interrupted`.
+///
+/// # Errors
+///
+/// The errors of [`reconcile_on_startup`] for this run, including
+/// [`EngineError::RunNotFound`] for a run without `RunStarted`.
+///
+/// # Examples
+///
+/// ```
+/// use std::sync::Arc;
+///
+/// use luigi_core::primitives::{ids::RunId, time::UtcTimestamp};
+/// use luigi_engine::backoff::StorageBackoff;
+/// use luigi_engine::error::EngineError;
+/// use luigi_engine::recovery::reconcile_run;
+/// use luigi_engine::writer::EventStamps;
+/// use luigi_test_support::fakes::audit_log::InMemoryAuditLog;
+/// use luigi_test_support::fakes::run_repository::InMemoryRunRepository;
+/// use luigi_test_support::fixed_clock::FixedClock;
+/// use luigi_test_support::sequential_id_source::SequentialIdSource;
+///
+/// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+/// let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
+/// let stamps = EventStamps {
+///     id_source: Arc::new(SequentialIdSource::new(1)),
+///     clock: Arc::new(FixedClock::new(UtcTimestamp::from_unix_milliseconds(0)?)),
+/// };
+/// let run_id = RunId::from_ulid(ulid::Ulid::from_parts(9, 9));
+/// let result = runtime.block_on(reconcile_run(
+///     &InMemoryRunRepository::new(),
+///     &InMemoryAuditLog::new(),
+///     &stamps,
+///     StorageBackoff::DEFAULT,
+///     run_id,
+/// ));
+/// assert_eq!(result, Err(EngineError::RunNotFound { run_id }));
+/// # Ok(())
+/// # }
+/// ```
+pub async fn reconcile_run<R, A>(
+    repository: &R,
+    audit_log: &A,
+    stamps: &EventStamps,
+    backoff: StorageBackoff,
+    run_id: RunId,
+) -> Result<bool, EngineError>
+where
+    R: RunRepositoryPort,
+    A: AuditLogPort,
+{
+    let stored = StoredRun::load(repository, run_id, backoff).await?;
+    if stored.final_status.is_some() {
+        return Ok(false);
+    }
+    interrupt_unfinished_run(repository, audit_log, stamps, backoff, &stored).await?;
+    Ok(true)
+}
+
+/// Marks one unfinished run `Interrupted` and audits it.
+async fn interrupt_unfinished_run<R, A>(
+    repository: &R,
+    audit_log: &A,
+    stamps: &EventStamps,
+    backoff: StorageBackoff,
+    stored: &StoredRun,
+) -> Result<(), EngineError>
+where
+    R: RunRepositoryPort,
+    A: AuditLogPort,
+{
+    let run_id = stored.run.run_id();
+    let mut sequencer = RunEventSequencer::resume_after(run_id, stored.progress.last_sequence());
+    let now = stamps.clock.now();
+    let envelopes = stored
+        .unfinished()
+        .into_iter()
+        .map(|attempt_id| (Some(attempt_id), interrupted_attempt()))
+        .chain(iter::once((
+            None,
+            RunEventPayload::RunFinished {
+                status: RunStatus::Interrupted,
+            },
+        )))
+        .map(|(attempt_id, payload)| {
+            sequencer.seal(
+                EventId::generate(stamps.id_source.as_ref()),
+                attempt_id,
+                now,
+                payload,
+            )
+        })
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|source| EngineError::Event { run_id, source })?;
+    for chunk in envelopes.chunks(MAX_APPEND_BATCH_EVENTS) {
+        backoff
+            .retry(RunRepositoryError::is_retryable, || {
+                repository.append_events(chunk.to_vec())
+            })
+            .await?;
+    }
+    AuditRecorder {
         audit_log,
         clock: &stamps.clock,
         id_source: &stamps.id_source,
         backoff,
-    };
-    let mut report = ReconcileReport::default();
-    for run_id in run_ids {
-        let stored = StoredRun::load(repository, run_id, backoff).await?;
-        let mut sequencer =
-            RunEventSequencer::resume_after(run_id, stored.progress.last_sequence());
-        let now = stamps.clock.now();
-        let envelopes = stored
-            .unfinished()
-            .into_iter()
-            .map(|attempt_id| (Some(attempt_id), interrupted_attempt()))
-            .chain(iter::once((
-                None,
-                RunEventPayload::RunFinished {
-                    status: RunStatus::Interrupted,
-                },
-            )))
-            .map(|(attempt_id, payload)| {
-                sequencer.seal(
-                    EventId::generate(stamps.id_source.as_ref()),
-                    attempt_id,
-                    now,
-                    payload,
-                )
-            })
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(|source| EngineError::Event { run_id, source })?;
-        for chunk in envelopes.chunks(MAX_APPEND_BATCH_EVENTS) {
-            backoff
-                .retry(RunRepositoryError::is_retryable, || {
-                    repository.append_events(chunk.to_vec())
-                })
-                .await?;
-        }
-        audit
-            .record(
-                &engine_actor(),
-                RUN_INTERRUPT_ACTION,
-                run_id,
-                serde_json::json!({ "status": "interrupted", "reason": RECONCILE_REASON }),
-            )
-            .await?;
-        report.interrupted_runs.push(run_id);
     }
-    Ok(report)
+    .record(
+        &engine_actor(),
+        RUN_INTERRUPT_ACTION,
+        run_id,
+        serde_json::json!({ "status": "interrupted", "reason": RECONCILE_REASON }),
+    )
+    .await?;
+    Ok(())
 }

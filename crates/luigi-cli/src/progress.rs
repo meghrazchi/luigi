@@ -108,6 +108,19 @@ impl ProgressCounts {
     }
 }
 
+/// What a resume does with the stored attempts of a run (ADR-0034).
+///
+/// # Examples
+///
+/// See [`RunTally::resume_counts`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ResumeCounts {
+    /// Finished attempts that are kept and never run again.
+    pub kept: u64,
+    /// Unfinished or interrupted attempts that run again as new attempts.
+    pub requeued: u64,
+}
+
 /// The final outcomes of a run. Only the last attempt of a retry chain counts (ADR-0057 d).
 ///
 /// # Examples
@@ -242,6 +255,37 @@ impl RunTally {
                 counts.finished = counts.finished.saturating_add(1);
             } else if attempt.is_started {
                 counts.in_flight = counts.in_flight.saturating_add(1);
+            }
+        }
+        drop(state);
+        counts
+    }
+
+    /// How a resume treats the stored attempts: attempts that are unfinished or `Interrupted`,
+    /// and not retried yet, run again as new attempts; every other attempt is kept.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use luigi_cli::progress::{ResumeCounts, RunTally};
+    ///
+    /// assert_eq!(RunTally::default().resume_counts(), ResumeCounts { kept: 0, requeued: 0 });
+    /// ```
+    #[must_use]
+    pub fn resume_counts(&self) -> ResumeCounts {
+        let state = self.state();
+        let mut counts = ResumeCounts::default();
+        for (attempt_id, attempt) in &state.attempts {
+            if state.retried.contains(attempt_id) {
+                continue;
+            }
+            if attempt
+                .outcome
+                .is_none_or(|outcome| outcome == Outcome::Interrupted)
+            {
+                counts.requeued = counts.requeued.saturating_add(1);
+            } else {
+                counts.kept = counts.kept.saturating_add(1);
             }
         }
         drop(state);

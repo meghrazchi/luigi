@@ -29,7 +29,7 @@ use crate::{
         CliContext, ExitStatusCode, SUCCESS, USAGE_ERROR, abort::run_abort, compare::run_compare,
         ctrl_c, database::run_db_migrate, demo::run_demo, doctor::run_doctor,
         evidence::run_evidence_show, findings::run_findings, init::run_init, report::run_report,
-        run::run_run, runs::run_runs, stats::run_stats,
+        run::run_run_command, runs::run_runs, stats::run_stats,
     },
     output::OutputError,
     progress::ProgressSink,
@@ -120,7 +120,7 @@ fn run_command(
         Command::Database(arguments) => match &arguments.command {
             DbCommand::Migrate(migrate) => run_db_migrate(migrate, context, out, err),
         },
-        Command::Run(arguments) => run_run(arguments, context, out, err),
+        Command::Run(command) => run_run_command(command, context, out, err),
         Command::Abort(arguments) => run_abort(arguments, context, out, err),
         Command::Demo(arguments) => run_demo(arguments, context, out, err),
         Command::Init(arguments) => run_init(arguments, out, err),

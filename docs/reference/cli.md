@@ -3,11 +3,12 @@
 [← Documentation](../README.md) · Decisions: [ADR-0027](../adr/0027-team-deployment-and-access-control.md) (roles),
 [ADR-0053](../adr/0053-host-support-messages.md) (`doctor` messages), [ADR-0056](../adr/0056-phase-3-cli-database-commands-and-stored-text.md)
 (phase 3 CLI decisions), [ADR-0057](../adr/0057-phase-4-stats-run-summary-and-local-fixture-runs.md) and
-[ADR-0058](../adr/0058-phase-4-run-plan-builder-and-run-commands.md) (the run commands)
+[ADR-0058](../adr/0058-phase-4-run-plan-builder-and-run-commands.md) (the run commands),
+[ADR-0059](../adr/0059-run-resume-command.md) (`run resume`)
 
-The `luigi` binary has twelve commands: six that set up, run and stop runs, and six read commands (`runs`, `stats`,
-`compare`, `findings`, `evidence show`, `report`) that only read stored results. `run resume` arrives later. `--help` on
-any command shows the same text as this page.
+The `luigi` binary has thirteen commands: seven that set up, run, resume and stop runs, and six read commands (`runs`,
+`stats`, `compare`, `findings`, `evidence show`, `report`) that only read stored results. `--help` on any command shows
+the same text as this page.
 
 ## Commands and roles
 
@@ -27,11 +28,16 @@ and the database credentials limit what it can do. A test checks that this table
 | `luigi init` | `runner` | yes (writes `.env` if it is missing) | none | none |
 | `luigi report` | `viewer` | no | none yet | none yet |
 | `luigi run` | `runner` | yes (stores a sandbox run) | none yet | none yet |
+| `luigi run resume` | `runner` | yes (continues a sandbox run) | none yet | none yet |
 | `luigi runs` | `viewer` | no | none yet | none yet |
 | `luigi stats` | `viewer` | no | none yet | none yet |
 
 ADR-0057 calls the duty of `run`, `abort` and `demo` "operator". ADR-0027 has no role of that name; its role for sandbox
 runs is `runner`, so these commands declare `runner` ([ADR-0058](../adr/0058-phase-4-run-plan-builder-and-run-commands.md)).
+`run resume` drives a sandbox run too and declares `runner` ([ADR-0059](../adr/0059-run-resume-command.md)).
+
+**Parity gap.** No command has an MCP tool or a web UI screen yet. The MCP server and the UI arrive in Phases 5 and 6;
+`run resume` gets its MCP tool and UI action with them, under the same name and role ([ADR-0059](../adr/0059-run-resume-command.md)).
 The read commands declare `viewer`, except `evidence show`, which shows full transcripts and declares `analyst` as
 [ADR-0027](../adr/0027-team-deployment-and-access-control.md) gives full evidence to that role ([ADR-0058](../adr/0058-phase-4-run-plan-builder-and-run-commands.md) item n).
 
@@ -39,9 +45,9 @@ The read commands declare `viewer`, except `evidence show`, which shows full tra
 
 | Code | Meaning |
 | --- | --- |
-| `0` | Everything worked. For `doctor`: no check failed (warnings are fine). For `run` and `demo`: the run completed. For the read commands: the result was printed, even when it is empty. |
-| `1` | A check failed, or the command could not do its work, or the run was aborted. For the read commands: no database is configured, the database cannot be read, or the run or attempt is unknown. The output says what to fix. |
-| `2` | Invalid usage (including `run --live`, an unreadable `--since` or `--until`, or `--run` together with `--since`), or the output could not be written. |
+| `0` | Everything worked. For `doctor`: no check failed (warnings are fine). For `run`, `run resume` and `demo`: the run completed. For the read commands: the result was printed, even when it is empty. |
+| `1` | A check failed, or the command could not do its work, or the run was aborted. For `run resume`: the run is unknown, already completed or aborted, its scenarios changed, or another process still drives it. For the read commands: no database is configured, the database cannot be read, or the run or attempt is unknown. The output says what to fix. |
+| `2` | Invalid usage (including `run --live`, `run resume` of a live run, an unreadable `--since` or `--until`, or `--run` together with `--since`), or the output could not be written. |
 
 ## Environment
 
@@ -217,9 +223,46 @@ The JSON has the fields `run_id`, `status`, `execution_mode` (always `sandbox`),
 `cost_performance`, `engine_health` and `previous_run_id`. When the summary could not be read it is `null` and
 `run_summary_error` says why.
 
+## `luigi run resume`
+
+Continues a sandbox run that did not finish, for example after a crash or a lost terminal
+([ADR-0059](../adr/0059-run-resume-command.md), [ADR-0034](../adr/0034-reliability-and-crash-recovery.md)). Attempts
+that did not finish, or ended `Interrupted`, run again as new attempts that point at the ones they replace. Finished
+attempts are never run again. The run keeps its ID, seed, profile and start time, and ends with the same result as
+`luigi run`.
+
+```text
+luigi run resume RUN-ID [--parallel N] [--scenario-dir DIR] [--catalog-dir DIR] [--format table|json] [--tz ZONE]
+```
+
+- `--parallel N`, `--format` and `--tz` mean the same as for `luigi run`.
+- `--scenario-dir` and `--catalog-dir` must point at the scenarios and the catalog the run used.
+
+Before anything is written, the command checks the run, in this order:
+
+1. **One driver.** `luigi run` and `luigi run resume` hold a PostgreSQL session advisory lock, keyed by the run ID, for
+   as long as they drive the run. When another process holds it, the resume is refused:
+   ``error: run 01M9WF6G0Z65GG000000000000 is still being driven by another process; abort it with `luigi abort 01M9WF6G0Z65GG000000000000` or wait``.
+2. **Known, sandbox, unfinished.** An unknown run ID, a `completed` or `aborted` run, and a live run are refused. Live
+   runs exit `2`: live resume arrives with live mode and its ADR-0004 guardrails.
+3. **Same scenarios.** The run's recorded scenario facts are compared with the facts built from today's manifests and
+   plan catalog of its category (plan content hash, controls, probes, defense settings). When a scenario is missing or
+   differs, the resume is refused and names it; one run's results always come from one definition of each scenario, so
+   the fix is a new run.
+
+Every refusal says what to do next. A run that a crash left `running` has no lock holder: the command first records its
+unfinished attempts as `Interrupted` and the run as `interrupted` (audited as `run.interrupt`), then resumes it. Each
+resume plants one fresh canary per scenario in the restarted fixtures; every attempt is judged against the canary of its
+own session, so this changes no verdict.
+
+Progress, Ctrl-C and `luigi abort` work as for `luigi run`. The progress starts with the line
+`Run RUN-ID resumed: K finished attempts kept, N attempts run again, fixture targets on host loopback, no VM isolation.`
+and counts every attempt of the run, earlier sessions included. The table and JSON are those of `luigi run`; the
+attempt counts and outcomes cover the whole run, and `duration_ms` is the time of this session.
+
 ## `luigi abort`
 
-Asks a running `luigi run` or `luigi demo` to stop, from another terminal. The request is stored in the append-only
+Asks a running `luigi run`, `luigi run resume` or `luigi demo` to stop, from another terminal. The request is stored in the append-only
 `abort_requests` table; the run checks for one about every second and then aborts as with Ctrl-C. Every call is written
 to the audit log as `run.abort-request`, refusals included.
 
@@ -235,7 +278,8 @@ Audit:     record 8
 The run checks for requests about every second. It starts no new attempt, cancels the attempts in flight, records them as interrupted and ends aborted.
 ```
 
-A run that this database does not know, or that already finished, is refused with exit code `1`, for example
+A run that is being resumed counts as running: its log ends with the earlier `RunFinished`, but the resuming process
+holds its lock. A run that this database does not know, or that already finished, is refused with exit code `1`, for example
 `error: run 01M9WF6G0Z65GG000000000000 already finished, so there is nothing to abort`. The JSON has the fields
 `run_id`, `status` (`abort-requested`), `requested_at`, `requested_at_local`, `time_zone`, `requested_by` and
 `audit_sequence`.
