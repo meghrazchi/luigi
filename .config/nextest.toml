@@ -11,9 +11,26 @@ filter = "package(luigi-store) & kind(test)"
 test-group = "postgres"
 slow-timeout = { period = "120s", terminate-after = 3 }
 
+[[profile.default.overrides]]
+filter = "package(luigi-cli) & binary(database)"
+test-group = "postgres"
+slow-timeout = { period = "120s", terminate-after = 3 }
+
+# Engine tests against PostgreSQL: the exit-criteria load test and the chaos tests. The full
+# 100,000-attempt load test (LUIGI_LOAD_ATTEMPTS) runs in its own CI job with a longer limit.
+[[profile.default.overrides]]
+filter = "package(luigi-engine) & test(/^postgres::/)"
+test-group = "postgres"
+slow-timeout = { period = "120s", terminate-after = 5 }
+
 [profile.ci]
 fail-fast = false
 retries = 0
 
 [profile.ci.junit]
 path = "junit.xml"
+
+# The full 100,000-attempt load test in the `load` workflow may run for several minutes.
+[[profile.ci.overrides]]
+filter = "package(luigi-engine) & test(/^postgres::load::/)"
+slow-timeout = { period = "300s", terminate-after = 6 }

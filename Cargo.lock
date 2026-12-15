@@ -1827,9 +1827,16 @@ name = "luigi-cli"
 version = "0.2.0"
 dependencies = [
  "clap",
+ "insta",
  "luigi-sandbox",
+ "luigi-store",
+ "secrecy",
  "serde_json",
+ "sqlx",
+ "testcontainers",
+ "testcontainers-modules",
  "thiserror",
+ "tokio",
 ]
 
 [[package]]
@@ -1855,11 +1862,16 @@ dependencies = [
  "jiff 1.1.1",
  "luigi-core",
  "luigi-judge",
+ "luigi-store",
  "luigi-telemetry",
  "luigi-test-support",
  "prometheus-client",
+ "secrecy",
  "serde",
  "serde_json",
+ "sqlx",
+ "testcontainers",
+ "testcontainers-modules",
  "thiserror",
  "tokio",
  "tokio-util",
