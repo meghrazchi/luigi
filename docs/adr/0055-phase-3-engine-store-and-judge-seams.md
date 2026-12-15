@@ -102,6 +102,22 @@ queries use the compile-time checked `query!` macros. Idempotent event appends g
 
 **(k) Metric labels** use closed enums, or operator-configured target IDs, which are validated slugs. Content from targets is never used as a label.
 
+**(l) Run end states and resume.** These rules are implemented in `luigi_engine::recovery`:
+
+- A run is `Completed` only when every planned cell was scheduled and every event is persisted. The final event is acknowledged before `execute` returns.
+- On abort, admission stops and every unfinished attempt is recorded `Interrupted`, then the run is recorded `Aborted`.
+- On graceful shutdown, in-flight attempts may finish until the grace deadline (default 30 s). The run is then recorded `Interrupted`.
+- After a crash, `reconcile_on_startup` records open attempts and the run as `Interrupted`.
+- Only `Interrupted` runs can be resumed. Resume re-queues only unfinished attempts, each as a new attempt with `retry_of`. Finished attempts are never re-run. Live runs are refused until the Phase 8 guardrails exist (ADR-0004).
+- The writer retries a storage outage up to 30 times with backoff. If the outage outlasts that, the run stays unfinished for reconcile and resume.
+- The repository stores what it is given. The engine redacts untrusted text and replaces NUL characters before an event is built, because PostgreSQL `jsonb` rejects them.
+
+**Open questions for the owner:**
+
+- Should there be a dedicated `RunResumed` event? Today a later `RunFinished` supersedes the earlier one.
+- Canaries are per scenario today; ADR-0045 asks for one per attempt.
+- On resume, `Errored` and `TimedOut` attempts whose retry was not scheduled before the crash are not retried.
+
 ## Alternatives considered
 
 - **Phase 2c first.** It is next in order, but it cannot be verified on the current development hosts, so the work
@@ -127,6 +143,7 @@ queries use the compile-time checked `query!` macros. Idempotent event appends g
 
 ## History
 
+- 2026-12-15: Added run end states, resume rules and open questions from the engine implementation.
 - 2026-12-15: Added scheduling defaults, cancellation mapping, store query split and metric label rule.
 - 2026-12-15: sqlx TLS feature changed to `tls-rustls-ring-native-roots` (OS trust store, no extra licence exception).
 - 2026-12-15: Created.
