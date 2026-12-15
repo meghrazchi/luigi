@@ -1,0 +1,52 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT sequence, previous_hash, entry_hash FROM audit_log WHERE entry_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "sequence",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "audit_log",
+            "name": "sequence"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "previous_hash",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "audit_log",
+            "name": "previous_hash"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "entry_hash",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "audit_log",
+            "name": "entry_hash"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "cece290cb05a828cbe04c13f9bb3a3147a750c342c3a5e919e273b36082844bd"
+}

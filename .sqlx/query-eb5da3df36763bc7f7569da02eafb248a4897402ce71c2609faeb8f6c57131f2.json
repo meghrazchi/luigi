@@ -1,0 +1,34 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        WITH batch AS (\n            SELECT *\n            FROM unnest(\n                $1::uuid[], $2::uuid[], $3::jsonb[], $4::bigint[], $5::text[], $6::text[],\n                $7::jsonb[]\n            ) AS batch (event_id, run_id, attempt_ref, sequence, occurred_at, kind, payload)\n        ), fresh AS (\n            INSERT INTO event_ids (event_id, run_id, sequence, occurred_at)\n            SELECT event_id, run_id, sequence, occurred_at::timestamptz FROM batch\n            ON CONFLICT (event_id) DO NOTHING\n            RETURNING event_id\n        )\n        INSERT INTO events (event_id, run_id, attempt_id, sequence, occurred_at, kind, payload)\n        SELECT batch.event_id, batch.run_id, (batch.attempt_ref #>> '{}')::uuid, batch.sequence,\n               batch.occurred_at::timestamptz, batch.kind, batch.payload\n        FROM batch JOIN fresh USING (event_id)\n        RETURNING event_id\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "event_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "events",
+            "name": "event_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "UuidArray",
+        "JsonbArray",
+        "Int8Array",
+        "TextArray",
+        "TextArray",
+        "JsonbArray"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "eb5da3df36763bc7f7569da02eafb248a4897402ce71c2609faeb8f6c57131f2"
+}

@@ -2,7 +2,7 @@
 
 use crate::TestCluster;
 
-const LZ4_COLUMNS: [(&str, &str); 19] = [
+const LZ4_COLUMNS: [(&str, &str); 20] = [
     ("events", "payload"),
     ("conversation_turns", "content"),
     ("sampling_parameters", "stop_sequences"),
@@ -16,6 +16,7 @@ const LZ4_COLUMNS: [(&str, &str); 19] = [
     ("evidence", "content"),
     ("verdicts", "rationale"),
     ("audit_log", "details"),
+    ("audit_log", "entry"),
     ("events_PARTITION", "payload"),
     ("conversation_turns_PARTITION", "content"),
     ("tool_calls_PARTITION", "arguments"),

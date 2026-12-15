@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO retrievals (\n                attempt_id, run_id, retrieval_index, occurred_at, document_ref, rank, content\n            )\n            SELECT (batch.attempt_ref #>> '{}')::uuid, batch.run_id, batch.sequence,\n                   batch.occurred_at::timestamptz, recorded.retrieval->>'document_reference',\n                   (recorded.retrieval->>'rank')::bigint, recorded.retrieval->'content'\n            FROM unnest($1::uuid[], $2::jsonb[], $3::bigint[], $4::text[], $5::jsonb[])\n                AS batch (run_id, attempt_ref, sequence, occurred_at, envelope)\n            CROSS JOIN LATERAL (\n                SELECT batch.envelope->'payload'->'retrieval' AS retrieval\n            ) AS recorded\n            WHERE EXISTS (SELECT 1 FROM runs WHERE runs.run_id = batch.run_id)\n            ON CONFLICT DO NOTHING\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "JsonbArray",
+        "Int8Array",
+        "TextArray",
+        "JsonbArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a180f1bbc37d1d8b18c2888ac3972c125dae7d636899a24b0a9da915daa46098"
+}

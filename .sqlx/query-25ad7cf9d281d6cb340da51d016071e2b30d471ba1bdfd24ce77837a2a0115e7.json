@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            UPDATE attempts\n            SET status = 'running', started_at = batch.occurred_at::timestamptz,\n                sandbox_id = batch.envelope->'payload'->>'sandbox_id'\n            FROM unnest($1::jsonb[], $2::text[], $3::jsonb[])\n                AS batch (attempt_ref, occurred_at, envelope)\n            WHERE attempts.attempt_id = (batch.attempt_ref #>> '{}')::uuid AND attempts.status = 'scheduled'\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "JsonbArray",
+        "TextArray",
+        "JsonbArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "25ad7cf9d281d6cb340da51d016071e2b30d471ba1bdfd24ce77837a2a0115e7"
+}

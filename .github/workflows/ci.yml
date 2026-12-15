@@ -30,6 +30,9 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: "0"
+  # sqlx::query! macros read the committed `.sqlx/` query data, never a live database (ADR-0055 j).
+  # Regenerate it with `cargo sqlx prepare --workspace -- --all-targets` after changing a query.
+  SQLX_OFFLINE: "true"
 
 jobs:
   fmt:

@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT batch.event_id AS \"event_id!\"\n        FROM unnest($1::uuid[], $2::uuid[], $3::bigint[], $4::jsonb[]) WITH ORDINALITY\n            AS batch (event_id, run_id, sequence, payload, position)\n        JOIN event_ids AS stored ON stored.event_id = batch.event_id\n        LEFT JOIN events AS logged\n            ON logged.event_id = stored.event_id AND logged.occurred_at = stored.occurred_at\n        WHERE stored.run_id <> batch.run_id\n            OR stored.sequence <> batch.sequence\n            OR (logged.event_id IS NOT NULL AND logged.payload <> batch.payload)\n        ORDER BY batch.position\n        LIMIT 1\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "event_id!",
+        "type_info": "Uuid",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "UuidArray",
+        "Int8Array",
+        "JsonbArray"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "72796eb7aa6111209c0635da133166129b94ba812dd95320a3cc5f9c8cc176d1"
+}

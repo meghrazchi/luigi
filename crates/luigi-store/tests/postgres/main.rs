@@ -7,19 +7,23 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 mod append_only;
+mod audit;
 mod compression;
 mod connect;
 mod doctor;
 mod migrations;
 mod partitions;
+mod repository;
 
 // Shared helpers. They are private items of the crate root, so every test module can use them.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use luigi_store::{
+    audit::PgAuditLog,
     config::StoreConfig,
     pool::{StorePool, connect},
+    repository::PgRunRepository,
     schema::migrate,
 };
 use secrecy::SecretString;
@@ -30,6 +34,13 @@ use uuid::Uuid;
 
 /// The server version under test (ADR-0012), the same as `compose.yaml`.
 const POSTGRES_TAG: &str = "17";
+
+/// When the contract suites' fixture events happened; their month needs partitions.
+const FIXTURE_TIME: &str = "2026-12-15T10:00:00Z";
+
+/// The login role the role tests create, a member of `luigi_app`.
+const APP_LOGIN: &str = "luigi_app_login";
+const APP_PASSWORD: &str = "app-test-only";
 
 static DATABASE_COUNTER: AtomicU64 = AtomicU64::new(0);
 
@@ -86,6 +97,42 @@ impl TestCluster {
         let database = self.create_database().await;
         migrate(&database.pool).await.unwrap();
         database
+    }
+
+    /// A fresh migrated database with partitions for the fixture month, as a run repository
+    /// connected as the superuser.
+    async fn run_repository(&self) -> (TestDatabase, PgRunRepository) {
+        let database = self.create_migrated_database().await;
+        let repository = PgRunRepository::new(database.pool.clone());
+        repository
+            .prepare_partitions(FIXTURE_TIME.parse().unwrap())
+            .await
+            .unwrap();
+        (database, repository)
+    }
+
+    /// A fresh migrated database as an audit log connected as the superuser.
+    async fn audit_log(&self) -> (TestDatabase, PgAuditLog) {
+        let database = self.create_migrated_database().await;
+        let audit_log = PgAuditLog::new(database.pool.clone());
+        (database, audit_log)
+    }
+
+    /// Creates the login role [`APP_LOGIN`] as a member of `luigi_app`. Call once per cluster,
+    /// after the first migration created `luigi_app`.
+    async fn create_app_login(&self, database: &TestDatabase) {
+        sqlx::query(AssertSqlSafe(format!(
+            "CREATE ROLE {APP_LOGIN} LOGIN PASSWORD '{APP_PASSWORD}' IN ROLE luigi_app"
+        )))
+        .execute(database.pool_handle())
+        .await
+        .unwrap();
+    }
+
+    /// Connects to `database` as [`APP_LOGIN`].
+    async fn connect_as_app(&self, database: &TestDatabase) -> StorePool {
+        self.connect_as(APP_LOGIN, APP_PASSWORD, &database.name)
+            .await
     }
 
     async fn connect_as(&self, user: &str, password: &str, database: &str) -> StorePool {
