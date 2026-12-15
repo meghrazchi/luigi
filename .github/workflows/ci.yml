@@ -2,6 +2,8 @@
 #
 # Job graph:
 #   fmt -> clippy -> (deny, machete) -> (test, test-shuffled) -> coverage -> build
+#   The 100,000-attempt load test is a separate workflow (load.yml): nightly, on demand and on
+#   pull requests labelled `load-test`.
 #   docs runs after coverage, in parallel with nothing else; build needs coverage, docs
 #   and sandbox-kvm.
 #   clippy -> sandbox-kvm (real Firecracker on KVM, ADR-0054; about 15 to 25 runner minutes;
@@ -135,6 +137,10 @@ jobs:
         run: cargo nextest run --workspace --locked --profile ci
       - name: Doc tests
         run: cargo test --doc --workspace --locked
+      # The writer and throughput benchmarks must keep compiling. The throughput regression gate
+      # is the load workflow (.github/workflows/load.yml, ADR-0056 (g)).
+      - name: Benchmarks compile
+        run: cargo bench -p luigi-engine --no-run --locked
 
   test-shuffled:
     name: test (shuffled)
