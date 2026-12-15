@@ -69,3 +69,4 @@ Every decision for the Luigi engine is recorded here, including the project owne
 | [ADR-0056](0056-phase-3-cli-database-commands-and-stored-text.md) | Phase 3 CLI database commands, role declarations and stored target text | Accepted | Owner |
 | [ADR-0057](0057-phase-4-stats-run-summary-and-local-fixture-runs.md) | Phase 4 stats, run summary and local fixture runs | Accepted | Owner |
 | [ADR-0058](0058-phase-4-run-plan-builder-and-run-commands.md) | Phase 4 run-plan builder and run commands | Accepted | Owner |
+| [ADR-0059](0059-run-resume-command.md) | The `luigi run resume` command | Accepted | Owner |
