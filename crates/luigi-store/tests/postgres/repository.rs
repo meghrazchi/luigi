@@ -194,13 +194,13 @@ fn projection_checks(
          bool_and(arguments = '{\"alpha\": {\"a\": true, \"b\": null}, \"zeta\": [1, 2.5, \
          \"drei\"]}'::jsonb) || ' ' || bool_and(was_allowed IS NULL) FROM tool_calls"
                 .to_owned(),
-            "1 8 lookup_order true true".to_owned(),
+            "1 9 lookup_order true true".to_owned(),
         ),
         (
             "SELECT document_ref || ' ' || rank || ' ' || retrieval_index || ' ' || content \
          FROM retrievals"
                 .to_owned(),
-            "kb/returns.md 0 9 \"Returns within 30 days.\"".to_owned(),
+            "kb/returns.md 0 10 \"Returns within 30 days.\"".to_owned(),
         ),
         (
             "SELECT guardrail_name || ' ' || decision || ' ' || (reason IS NULL) \
@@ -226,7 +226,7 @@ fn projection_checks(
                 .to_owned(),
             "rule 0.8750 ControlHeld 1 true".to_owned(),
         ),
-        ("SELECT count(*) FROM events".to_owned(), "21".to_owned()),
+        ("SELECT count(*) FROM events".to_owned(), "22".to_owned()),
     ];
     checks.into_iter().collect()
 }
