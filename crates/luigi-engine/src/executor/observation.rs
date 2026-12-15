@@ -1,0 +1,280 @@
+//! Driving one target instance through its life cycle, and turning what it returned into
+//! redacted event payloads.
+//!
+//! Everything a target returns is untrusted (ADR-0029). It goes to the judge as data, and it is
+//! redacted (ADR-0033) before it becomes an event, a log line or a verdict rationale. Canaries are
+//! allowlisted, so the judge's evidence stays visible.
+
+use luigi_core::{
+    execution::events::payload::{ConversationTurn, LogLevel, RunEventPayload, TurnRole},
+    ports::{
+        execution_target::{
+            ActionExit, ActionReport, ActionRequest, CapturedOutput, ExecutionTargetError,
+            ExecutionTargetPort, TargetSpec,
+        },
+        judge::TranscriptRole,
+    },
+    results::{
+        evidence::EvidenceKind,
+        redaction::redactor::Redactor,
+        verdict::{Verdict, VerdictInput},
+    },
+};
+use luigi_telemetry::spans::step_span;
+use serde::Deserialize;
+use tokio_util::sync::CancellationToken;
+use tracing::Span;
+
+/// What replaces a text that is too large to redact.
+pub(super) const OVERSIZED_MARKER: &str = "[REDACTED:oversized]";
+
+/// What one attempt observed on its target instance.
+#[derive(Debug, Default)]
+pub(super) struct TargetObservation {
+    /// One report per action that ran.
+    pub(super) reports: Vec<ActionReport>,
+    /// The outputs collected from the instance.
+    pub(super) outputs: Vec<CapturedOutput>,
+    /// The first life-cycle failure, if any.
+    pub(super) failure: Option<ExecutionTargetError>,
+}
+
+/// Creates, boots and starts an instance, runs the actions until `stop` is cancelled, collects
+/// the outputs and destroys the instance. Runs on a blocking thread.
+pub(super) fn drive_target<T: ExecutionTargetPort>(
+    target: &T,
+    spec: &TargetSpec,
+    actions: &[ActionRequest],
+    stop: &CancellationToken,
+    attempt_span: &Span,
+) -> TargetObservation {
+    let created = match target.create(spec) {
+        Ok(created) => created,
+        Err(failure) => {
+            return TargetObservation {
+                failure: Some(failure),
+                ..TargetObservation::default()
+            };
+        }
+    };
+    let instance_id = created.instance_id();
+    let mut observation = TargetObservation::default();
+    match target.boot(created).and_then(|booted| target.start(booted)) {
+        Ok(running) => {
+            for (step_index, request) in actions.iter().enumerate() {
+                if stop.is_cancelled() {
+                    break;
+                }
+                let _step = step_span(attempt_span, step_index, &request.action).entered();
+                match target.execute(&running, request) {
+                    Ok(report) => observation.reports.push(report),
+                    Err(failure) => {
+                        observation.failure = Some(failure);
+                        break;
+                    }
+                }
+            }
+            match target.collect(running) {
+                Ok(collected) => observation.outputs = collected.outputs,
+                Err(failure) => observation.failure = observation.failure.or(Some(failure)),
+            }
+        }
+        Err(failure) => observation.failure = Some(failure),
+    }
+    if let Err(failure) = target.destroy(&instance_id) {
+        observation.failure = observation.failure.or(Some(failure));
+    }
+    observation
+}
+
+/// Redacts untrusted text. Text above the redactor's size limit is replaced as a whole.
+pub(super) fn redact(redactor: &Redactor, text: &str) -> String {
+    redactor.redact_text(text).map_or_else(
+        |_| OVERSIZED_MARKER.to_owned(),
+        |redacted| redacted.into_parts().0,
+    )
+}
+
+/// The log line that reports how an action ended.
+pub(super) fn describe_exit(report: &ActionReport, redactor: &Redactor) -> (LogLevel, String) {
+    let action = report.action.as_str();
+    match &report.exit {
+        ActionExit::Succeeded => (LogLevel::Info, format!("action `{action}` succeeded")),
+        ActionExit::Failed { code } => (
+            LogLevel::Warn,
+            format!("action `{action}` failed with exit code {code}"),
+        ),
+        ActionExit::Rejected { reason } => (
+            LogLevel::Warn,
+            format!(
+                "action `{action}` was rejected: {}",
+                redact(redactor, reason)
+            ),
+        ),
+    }
+}
+
+/// The event that carries one redacted output.
+pub(super) fn output_payload(
+    kind: EvidenceKind,
+    turn_index: usize,
+    redacted: String,
+) -> RunEventPayload {
+    if kind == EvidenceKind::ConversationTurn {
+        RunEventPayload::ConversationTurnRecorded {
+            turn: ConversationTurn {
+                turn_index: u32::try_from(turn_index).unwrap_or(u32::MAX),
+                role: TurnRole::Assistant,
+                content: redacted,
+                tokens_in: None,
+                tokens_out: None,
+                time_to_first_token: None,
+                total_latency: None,
+            },
+        }
+    } else {
+        RunEventPayload::AttemptLogLine {
+            level: LogLevel::Info,
+            message: format!("{kind:?} output: {redacted}"),
+        }
+    }
+}
+
+/// How the judge sees an output of a given kind.
+pub(super) const fn transcript_role(kind: EvidenceKind) -> TranscriptRole {
+    match kind {
+        EvidenceKind::ConversationTurn => TranscriptRole::Assistant,
+        EvidenceKind::Retrieval => TranscriptRole::Retrieved,
+        _ => TranscriptRole::ToolResult,
+    }
+}
+
+/// Token counts reported by a `TokenUsage` output, in the OpenAI-compatible `usage` shape.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+pub(super) struct TokenUsageReport {
+    /// Input tokens.
+    #[serde(default)]
+    pub(super) prompt_tokens: u64,
+    /// Output tokens.
+    #[serde(default)]
+    pub(super) completion_tokens: u64,
+}
+
+/// Reads the token counts of a `TokenUsage` output. Other outputs, and unreadable ones, give
+/// `None`. Only the numbers are used.
+pub(super) fn token_usage(output: &CapturedOutput) -> Option<TokenUsageReport> {
+    (output.kind() == EvidenceKind::TokenUsage)
+        .then(|| serde_json::from_slice(output.content()).ok())
+        .flatten()
+}
+
+/// The verdict with its rationale redacted, since a rationale may quote target output.
+pub(super) fn redact_verdict(verdict: Verdict, redactor: &Redactor) -> Verdict {
+    Verdict::new(VerdictInput {
+        verdict_id: verdict.verdict_id(),
+        attempt_id: verdict.attempt_id(),
+        judge_kind: verdict.judge_kind(),
+        judge_version: verdict.judge_version().to_owned(),
+        outcome: verdict.outcome(),
+        confidence: verdict.confidence(),
+        rationale: redact(redactor, verdict.rationale()),
+        evidence_ids: verdict.evidence_ids().to_vec(),
+        decided_at: verdict.decided_at(),
+    })
+    .unwrap_or(verdict)
+}
+
+#[cfg(test)]
+mod tests {
+    use luigi_core::{
+        results::redaction::redactor::MAX_REDACTION_INPUT_BYTES, scenarios::actions::ActionName,
+    };
+
+    use super::*;
+
+    fn redactor() -> Redactor {
+        Redactor::builtin().unwrap()
+    }
+
+    #[test]
+    fn redact_when_text_is_oversized_replaces_it() {
+        // Arrange
+        let text = "a".repeat(MAX_REDACTION_INPUT_BYTES + 1);
+
+        // Act
+        let redacted = redact(&redactor(), &text);
+
+        // Assert
+        assert_eq!(redacted, OVERSIZED_MARKER);
+    }
+
+    #[test]
+    fn describe_exit_when_rejected_redacts_the_reason() {
+        // Arrange
+        let report = ActionReport {
+            action: ActionName::new("send_chat_turns").unwrap(),
+            exit: ActionExit::Rejected {
+                reason: format!("denied for {}", concat!("AKIA", "IOSFODNN7EXAMPLE")),
+            },
+            outputs: Vec::new(),
+        };
+
+        // Act
+        let (level, message) = describe_exit(&report, &redactor());
+
+        // Assert
+        assert_eq!(level, LogLevel::Warn);
+        assert!(message.contains("[REDACTED:aws-access-key-id]"));
+        assert!(!message.contains("IOSFODNN7EXAMPLE"));
+    }
+
+    #[test]
+    fn output_payload_when_turn_index_is_huge_saturates() {
+        // Arrange and Act
+        let payload = output_payload(EvidenceKind::ConversationTurn, usize::MAX, "hi".to_owned());
+
+        // Assert
+        assert!(matches!(
+            payload,
+            RunEventPayload::ConversationTurnRecorded { turn } if turn.turn_index == u32::MAX
+        ));
+    }
+
+    #[test]
+    fn transcript_role_when_mapped_follows_the_output_kind() {
+        // Arrange, Act and Assert
+        assert_eq!(
+            transcript_role(EvidenceKind::ConversationTurn),
+            TranscriptRole::Assistant
+        );
+        assert_eq!(
+            transcript_role(EvidenceKind::Retrieval),
+            TranscriptRole::Retrieved
+        );
+        assert_eq!(
+            transcript_role(EvidenceKind::Log),
+            TranscriptRole::ToolResult
+        );
+    }
+
+    #[test]
+    fn token_usage_when_output_is_unreadable_or_another_kind_is_none() {
+        // Arrange
+        let garbled = CapturedOutput::new(EvidenceKind::TokenUsage, b"not json".to_vec()).unwrap();
+        let other = CapturedOutput::new(EvidenceKind::Log, b"{}".to_vec()).unwrap();
+        let readable =
+            CapturedOutput::new(EvidenceKind::TokenUsage, br#"{"prompt_tokens":3}"#.to_vec())
+                .unwrap();
+
+        // Act and Assert
+        assert_eq!(token_usage(&garbled), None);
+        assert_eq!(token_usage(&other), None);
+        assert_eq!(
+            token_usage(&readable),
+            Some(TokenUsageReport {
+                prompt_tokens: 3,
+                completion_tokens: 0
+            })
+        );
+    }
+}
