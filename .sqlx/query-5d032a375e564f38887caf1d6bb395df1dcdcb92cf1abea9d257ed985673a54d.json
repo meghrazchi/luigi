@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        WITH recorded AS (\n            INSERT INTO run_scenarios (\n                run_id, scenario_id, plan_id, category, severity, recorded_sequence, facts\n            )\n            SELECT DISTINCT ON (batch.run_id, scenario.facts->>'scenario_id')\n                   batch.run_id, scenario.facts->>'scenario_id', scenario.facts->>'plan_id',\n                   scenario.facts->>'category', scenario.facts->>'severity', batch.sequence,\n                   scenario.facts\n            FROM unnest($1::uuid[], $2::bigint[], $3::jsonb[]) AS batch (run_id, sequence, envelope)\n            CROSS JOIN LATERAL (\n                SELECT batch.envelope->'payload'->'scenario' AS facts\n            ) AS scenario\n            WHERE EXISTS (SELECT 1 FROM runs WHERE runs.run_id = batch.run_id)\n            ORDER BY batch.run_id, scenario.facts->>'scenario_id', batch.sequence\n            ON CONFLICT (run_id, scenario_id) DO UPDATE\n            SET plan_id = excluded.plan_id, category = excluded.category,\n                severity = excluded.severity, recorded_sequence = excluded.recorded_sequence,\n                facts = excluded.facts\n            WHERE excluded.recorded_sequence < run_scenarios.recorded_sequence\n            RETURNING run_id, scenario_id, plan_id, category, severity\n        )\n        UPDATE attempts\n        SET plan_id = recorded.plan_id, category = recorded.category,\n            severity = recorded.severity\n        FROM recorded\n        WHERE attempts.run_id = recorded.run_id AND attempts.scenario_id = recorded.scenario_id\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "Int8Array",
+        "JsonbArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5d032a375e564f38887caf1d6bb395df1dcdcb92cf1abea9d257ed985673a54d"
+}

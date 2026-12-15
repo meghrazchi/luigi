@@ -14,6 +14,8 @@ mod doctor;
 mod migrations;
 mod partitions;
 mod repository;
+mod stats;
+mod stats_load;
 
 // Shared helpers. They are private items of the crate root, so every test module can use them.
 

@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            WITH current_run AS (\n                SELECT run_id, profile, execution_mode, started_at,\n                       ARRAY(\n                           SELECT scenario_id FROM run_scenarios\n                           WHERE run_scenarios.run_id = runs.run_id ORDER BY scenario_id\n                       ) AS scenarios\n                FROM runs\n                WHERE run_id = $1\n            )\n            SELECT (\n                SELECT candidate.run_id\n                FROM runs AS candidate\n                WHERE candidate.status = 'completed'\n                    AND candidate.profile = current_run.profile\n                    AND candidate.execution_mode = current_run.execution_mode\n                    AND (candidate.started_at, candidate.run_id)\n                        < (current_run.started_at, current_run.run_id)\n                    AND ARRAY(\n                        SELECT scenario_id FROM run_scenarios\n                        WHERE run_scenarios.run_id = candidate.run_id ORDER BY scenario_id\n                    ) = current_run.scenarios\n                ORDER BY candidate.started_at DESC, candidate.run_id DESC\n                LIMIT 1\n            ) AS previous\n            FROM current_run\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "previous",
+        "type_info": "Uuid",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "3ff091de073a2dc090a624badd020fd981b90661d822e33a429b9e277cb27ed2"
+}
