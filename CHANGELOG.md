@@ -16,10 +16,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Documentation
 
 - CLI reference, ADR-0056 and phase 3 roadmap status
+- CLI reference for run, abort, demo and init, and ADR-0058
 
 ### Features
 
 - **cli:** Db migrate and database checks in doctor, with a required role on every command
+- **cli:** Run-plan builder and `luigi run` on the loopback fixtures, with live progress, Ctrl-C abort and headline rates
+- **cli:** `luigi abort`, `luigi demo` and `luigi init`
+- **store:** Append-only abort requests table
+- **core:** Grouped attempt matrix, so each scenario runs only on its own targets
 
 ### Testing
 
