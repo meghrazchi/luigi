@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO sampling_parameters (\n                attempt_id, run_id, model, temperature, top_p, max_output_tokens, seed,\n                recorded_at\n            )\n            SELECT (batch.attempt_ref #>> '{}')::uuid, batch.run_id, recorded.parameters->>'model',\n                   (recorded.parameters->>'temperature')::double precision,\n                   (recorded.parameters->>'top_p')::double precision,\n                   (recorded.parameters->>'max_output_tokens')::bigint,\n                   (recorded.parameters->>'seed')::numeric(20, 0),\n                   batch.occurred_at::timestamptz\n            FROM unnest($1::uuid[], $2::jsonb[], $3::text[], $4::jsonb[])\n                AS batch (run_id, attempt_ref, occurred_at, envelope)\n            CROSS JOIN LATERAL (\n                SELECT batch.envelope->'payload'->'parameters' AS parameters\n            ) AS recorded\n            WHERE EXISTS (SELECT 1 FROM runs WHERE runs.run_id = batch.run_id)\n            ON CONFLICT (attempt_id) DO NOTHING\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "JsonbArray",
+        "TextArray",
+        "JsonbArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "acb82983851dd74e240a54fd90dac7958aa9126df967ee59ec63e4d6fb50311c"
+}

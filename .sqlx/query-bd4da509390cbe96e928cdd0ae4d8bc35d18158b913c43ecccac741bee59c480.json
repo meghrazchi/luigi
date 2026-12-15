@@ -1,0 +1,54 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT stored.run_id, stored.sequence, stored.event_id\n            FROM unnest($1::uuid[], $2::uuid[], $3::bigint[]) WITH ORDINALITY\n                AS batch (event_id, run_id, sequence, position)\n            JOIN event_ids AS stored\n                ON stored.run_id = batch.run_id AND stored.sequence = batch.sequence\n                AND stored.event_id <> batch.event_id\n            ORDER BY batch.position\n            LIMIT 1\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "run_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "event_ids",
+            "name": "run_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "sequence",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "event_ids",
+            "name": "sequence"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "event_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "event_ids",
+            "name": "event_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "UuidArray",
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "bd4da509390cbe96e928cdd0ae4d8bc35d18158b913c43ecccac741bee59c480"
+}

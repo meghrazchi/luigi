@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            UPDATE attempts\n            SET status = 'finished', outcome = batch.envelope->'payload'->>'outcome',\n                finished_at = greatest(batch.occurred_at::timestamptz, attempts.started_at)\n            FROM unnest($1::jsonb[], $2::text[], $3::jsonb[])\n                AS batch (attempt_ref, occurred_at, envelope)\n            WHERE attempts.attempt_id = (batch.attempt_ref #>> '{}')::uuid AND attempts.status <> 'finished'\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "JsonbArray",
+        "TextArray",
+        "JsonbArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e6cf72f05a23118070759a80e3e214c6120b9e225af847337b889af7769de4e4"
+}

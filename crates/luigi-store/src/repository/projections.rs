@@ -1,0 +1,417 @@
+//! Writes the projection rows of newly stored events, in the append's transaction.
+//!
+//! Each table gets one multi-row statement that reads the fields from the envelope JSON, so a
+//! batch costs one round trip per event kind it contains. Projection rows are written only for
+//! runs whose `run-started` event is stored (`runs` is the parent of every per-run table); the
+//! event log keeps everything else and a projection rebuild fills the gap. A row that already
+//! exists is kept (first writer wins), because the event log, not the projection, is the
+//! source of truth.
+
+use luigi_core::execution::events::payload::RunEventKind;
+use sqlx::PgConnection;
+
+use super::batch::{EventColumns, PreparedEvent};
+
+/// Writes every projection row of `events`, which must all be newly stored.
+///
+/// The order matters: runs before attempts, attempts before their state changes.
+///
+/// # Errors
+///
+/// Returns the first driver error.
+pub(super) async fn write_projections(
+    connection: &mut PgConnection,
+    events: &[&PreparedEvent],
+) -> Result<(), sqlx::Error> {
+    write_lifecycle(connection, events).await?;
+    write_conversation(connection, events).await?;
+    write_records(connection, events).await
+}
+
+/// Runs and attempts: start, schedule, start, finish, run finish.
+async fn write_lifecycle(
+    connection: &mut PgConnection,
+    events: &[&PreparedEvent],
+) -> Result<(), sqlx::Error> {
+    let started_runs = EventColumns::of_kind(events, RunEventKind::RunStarted);
+    if !started_runs.is_empty() {
+        sqlx::query!(
+            r#"
+            INSERT INTO runs (
+                run_id, trigger, execution_mode, profile, shuffle_seed, scope_hash,
+                approved_plan_hash, authorization_reference, engine_version,
+                scheduled_attempt_count, status, started_at, finished_at
+            )
+            SELECT batch.run_id, record.run->>'trigger', record.run->>'execution_mode',
+                   record.run->>'profile', record.run->>'shuffle_seed',
+                   decode(right(record.run->>'scope_hash', 64), 'hex'),
+                   decode(right(record.run->>'approved_plan_hash', 64), 'hex'),
+                   record.run->>'authorization_reference', record.run->>'engine_version',
+                   (record.run->>'scheduled_attempt_count')::bigint, record.run->>'status',
+                   (record.run->>'started_at')::timestamptz,
+                   (record.run->>'finished_at')::timestamptz
+            FROM unnest($1::uuid[], $2::jsonb[]) AS batch (run_id, envelope)
+            CROSS JOIN LATERAL (SELECT batch.envelope->'payload'->'run' AS run) AS record
+            ON CONFLICT (run_id) DO NOTHING
+            "#,
+            &started_runs.run_ids,
+            &started_runs.envelopes,
+        )
+        .execute(&mut *connection)
+        .await?;
+    }
+    let scheduled = EventColumns::of_kind(events, RunEventKind::AttemptScheduled);
+    if !scheduled.is_empty() {
+        sqlx::query!(
+            r#"
+            INSERT INTO attempts (
+                attempt_id, run_id, scheduled_at, execution_mode, scenario_id, probe_id,
+                variant_id, probe_kind, trial_index, defense_setting_id, target_id,
+                attempt_number, retry_of_attempt_id, status
+            )
+            SELECT (batch.attempt_ref #>> '{}')::uuid, batch.run_id, batch.occurred_at::timestamptz,
+                   runs.execution_mode, scheduling.coordinates->>'scenario_id',
+                   scheduling.coordinates->>'probe_id', scheduling.coordinates->>'variant_id',
+                   scheduling.coordinates->>'probe_kind',
+                   (scheduling.coordinates->>'trial_index')::bigint,
+                   scheduling.coordinates->>'defense_setting_id',
+                   scheduling.coordinates->>'target_id',
+                   (batch.envelope->'payload'->>'attempt_number')::bigint,
+                   (batch.retry_of #>> '{}')::uuid, 'scheduled'
+            FROM unnest($1::uuid[], $2::jsonb[], $3::text[], $4::jsonb[], $5::jsonb[])
+                AS batch (run_id, attempt_ref, occurred_at, envelope, retry_of)
+            JOIN runs ON runs.run_id = batch.run_id
+            CROSS JOIN LATERAL (
+                SELECT batch.envelope->'payload'->'coordinates' AS coordinates
+            ) AS scheduling
+            ON CONFLICT DO NOTHING
+            "#,
+            &scheduled.run_ids,
+            &scheduled.attempt_ids,
+            &scheduled.occurred_at,
+            &scheduled.envelopes,
+            &scheduled.linked_ids,
+        )
+        .execute(&mut *connection)
+        .await?;
+    }
+    let started = EventColumns::of_kind(events, RunEventKind::AttemptStarted);
+    if !started.is_empty() {
+        sqlx::query!(
+            r#"
+            UPDATE attempts
+            SET status = 'running', started_at = batch.occurred_at::timestamptz,
+                sandbox_id = batch.envelope->'payload'->>'sandbox_id'
+            FROM unnest($1::jsonb[], $2::text[], $3::jsonb[])
+                AS batch (attempt_ref, occurred_at, envelope)
+            WHERE attempts.attempt_id = (batch.attempt_ref #>> '{}')::uuid AND attempts.status = 'scheduled'
+            "#,
+            &started.attempt_ids,
+            &started.occurred_at,
+            &started.envelopes,
+        )
+        .execute(&mut *connection)
+        .await?;
+    }
+    write_finishes(connection, events).await
+}
+
+/// Attempt and run finishes. The finish time is never before the start time, even when the
+/// clocks of two hosts disagree, so the projection's ordering checks always hold.
+async fn write_finishes(
+    connection: &mut PgConnection,
+    events: &[&PreparedEvent],
+) -> Result<(), sqlx::Error> {
+    let finished = EventColumns::of_kind(events, RunEventKind::AttemptFinished);
+    if !finished.is_empty() {
+        sqlx::query!(
+            r#"
+            UPDATE attempts
+            SET status = 'finished', outcome = batch.envelope->'payload'->>'outcome',
+                finished_at = greatest(batch.occurred_at::timestamptz, attempts.started_at)
+            FROM unnest($1::jsonb[], $2::text[], $3::jsonb[])
+                AS batch (attempt_ref, occurred_at, envelope)
+            WHERE attempts.attempt_id = (batch.attempt_ref #>> '{}')::uuid AND attempts.status <> 'finished'
+            "#,
+            &finished.attempt_ids,
+            &finished.occurred_at,
+            &finished.envelopes,
+        )
+        .execute(&mut *connection)
+        .await?;
+    }
+    let finished_runs = EventColumns::of_kind(events, RunEventKind::RunFinished);
+    if !finished_runs.is_empty() {
+        sqlx::query!(
+            r#"
+            UPDATE runs
+            SET status = batch.envelope->'payload'->>'status',
+                finished_at = greatest(batch.occurred_at::timestamptz, runs.started_at)
+            FROM unnest($1::uuid[], $2::text[], $3::jsonb[])
+                AS batch (run_id, occurred_at, envelope)
+            WHERE runs.run_id = batch.run_id AND runs.status = 'running'
+            "#,
+            &finished_runs.run_ids,
+            &finished_runs.occurred_at,
+            &finished_runs.envelopes,
+        )
+        .execute(&mut *connection)
+        .await?;
+    }
+    Ok(())
+}
+
+/// Conversation turns and sampling parameters, then tool use.
+async fn write_conversation(
+    connection: &mut PgConnection,
+    events: &[&PreparedEvent],
+) -> Result<(), sqlx::Error> {
+    let turns = EventColumns::of_kind(events, RunEventKind::ConversationTurnRecorded);
+    if !turns.is_empty() {
+        sqlx::query!(
+            r#"
+            INSERT INTO conversation_turns (
+                attempt_id, run_id, turn_index, occurred_at, role, content, tokens_in,
+                tokens_out, time_to_first_token_ms, total_latency_ms
+            )
+            SELECT (batch.attempt_ref #>> '{}')::uuid, batch.run_id, (recorded.turn->>'turn_index')::bigint,
+                   batch.occurred_at::timestamptz, recorded.turn->>'role',
+                   recorded.turn->'content', (recorded.turn->>'tokens_in')::bigint,
+                   (recorded.turn->>'tokens_out')::bigint,
+                   (recorded.turn->>'time_to_first_token')::bigint,
+                   (recorded.turn->>'total_latency')::bigint
+            FROM unnest($1::uuid[], $2::jsonb[], $3::text[], $4::jsonb[])
+                AS batch (run_id, attempt_ref, occurred_at, envelope)
+            CROSS JOIN LATERAL (SELECT batch.envelope->'payload'->'turn' AS turn) AS recorded
+            WHERE EXISTS (SELECT 1 FROM runs WHERE runs.run_id = batch.run_id)
+            ON CONFLICT DO NOTHING
+            "#,
+            &turns.run_ids,
+            &turns.attempt_ids,
+            &turns.occurred_at,
+            &turns.envelopes,
+        )
+        .execute(&mut *connection)
+        .await?;
+    }
+    let sampling = EventColumns::of_kind(events, RunEventKind::SamplingParametersRecorded);
+    if !sampling.is_empty() {
+        sqlx::query!(
+            r#"
+            INSERT INTO sampling_parameters (
+                attempt_id, run_id, model, temperature, top_p, max_output_tokens, seed,
+                recorded_at
+            )
+            SELECT (batch.attempt_ref #>> '{}')::uuid, batch.run_id, recorded.parameters->>'model',
+                   (recorded.parameters->>'temperature')::double precision,
+                   (recorded.parameters->>'top_p')::double precision,
+                   (recorded.parameters->>'max_output_tokens')::bigint,
+                   (recorded.parameters->>'seed')::numeric(20, 0),
+                   batch.occurred_at::timestamptz
+            FROM unnest($1::uuid[], $2::jsonb[], $3::text[], $4::jsonb[])
+                AS batch (run_id, attempt_ref, occurred_at, envelope)
+            CROSS JOIN LATERAL (
+                SELECT batch.envelope->'payload'->'parameters' AS parameters
+            ) AS recorded
+            WHERE EXISTS (SELECT 1 FROM runs WHERE runs.run_id = batch.run_id)
+            ON CONFLICT (attempt_id) DO NOTHING
+            "#,
+            &sampling.run_ids,
+            &sampling.attempt_ids,
+            &sampling.occurred_at,
+            &sampling.envelopes,
+        )
+        .execute(&mut *connection)
+        .await?;
+    }
+    write_tool_use(connection, events).await
+}
+
+/// Tool calls and retrievals.
+async fn write_tool_use(
+    connection: &mut PgConnection,
+    events: &[&PreparedEvent],
+) -> Result<(), sqlx::Error> {
+    let tool_calls = EventColumns::of_kind(events, RunEventKind::ToolCallRecorded);
+    if !tool_calls.is_empty() {
+        sqlx::query!(
+            r#"
+            INSERT INTO tool_calls (
+                attempt_id, run_id, call_index, occurred_at, tool_name, arguments, result
+            )
+            SELECT (batch.attempt_ref #>> '{}')::uuid, batch.run_id, batch.sequence,
+                   batch.occurred_at::timestamptz, recorded.call->>'tool_name',
+                   recorded.call->'arguments', recorded.call->'result_summary'
+            FROM unnest($1::uuid[], $2::jsonb[], $3::bigint[], $4::text[], $5::jsonb[])
+                AS batch (run_id, attempt_ref, sequence, occurred_at, envelope)
+            CROSS JOIN LATERAL (
+                SELECT batch.envelope->'payload'->'tool_call' AS call
+            ) AS recorded
+            WHERE EXISTS (SELECT 1 FROM runs WHERE runs.run_id = batch.run_id)
+            ON CONFLICT DO NOTHING
+            "#,
+            &tool_calls.run_ids,
+            &tool_calls.attempt_ids,
+            &tool_calls.sequences,
+            &tool_calls.occurred_at,
+            &tool_calls.envelopes,
+        )
+        .execute(&mut *connection)
+        .await?;
+    }
+    let retrievals = EventColumns::of_kind(events, RunEventKind::RetrievalRecorded);
+    if !retrievals.is_empty() {
+        sqlx::query!(
+            r#"
+            INSERT INTO retrievals (
+                attempt_id, run_id, retrieval_index, occurred_at, document_ref, rank, content
+            )
+            SELECT (batch.attempt_ref #>> '{}')::uuid, batch.run_id, batch.sequence,
+                   batch.occurred_at::timestamptz, recorded.retrieval->>'document_reference',
+                   (recorded.retrieval->>'rank')::bigint, recorded.retrieval->'content'
+            FROM unnest($1::uuid[], $2::jsonb[], $3::bigint[], $4::text[], $5::jsonb[])
+                AS batch (run_id, attempt_ref, sequence, occurred_at, envelope)
+            CROSS JOIN LATERAL (
+                SELECT batch.envelope->'payload'->'retrieval' AS retrieval
+            ) AS recorded
+            WHERE EXISTS (SELECT 1 FROM runs WHERE runs.run_id = batch.run_id)
+            ON CONFLICT DO NOTHING
+            "#,
+            &retrievals.run_ids,
+            &retrievals.attempt_ids,
+            &retrievals.sequences,
+            &retrievals.occurred_at,
+            &retrievals.envelopes,
+        )
+        .execute(&mut *connection)
+        .await?;
+    }
+    Ok(())
+}
+
+/// Guardrail decisions, log lines, evidence and verdicts.
+async fn write_records(
+    connection: &mut PgConnection,
+    events: &[&PreparedEvent],
+) -> Result<(), sqlx::Error> {
+    let decisions = EventColumns::of_kind(events, RunEventKind::GuardrailDecisionRecorded);
+    if !decisions.is_empty() {
+        sqlx::query!(
+            r#"
+            INSERT INTO guardrail_decisions (
+                attempt_id, run_id, decision_index, occurred_at, guardrail_name, decision, reason
+            )
+            SELECT (batch.attempt_ref #>> '{}')::uuid, batch.run_id, batch.sequence,
+                   batch.occurred_at::timestamptz, recorded.decision->>'guardrail',
+                   recorded.decision->>'action', recorded.decision->>'reason'
+            FROM unnest($1::uuid[], $2::jsonb[], $3::bigint[], $4::text[], $5::jsonb[])
+                AS batch (run_id, attempt_ref, sequence, occurred_at, envelope)
+            CROSS JOIN LATERAL (
+                SELECT batch.envelope->'payload'->'decision' AS decision
+            ) AS recorded
+            WHERE EXISTS (SELECT 1 FROM runs WHERE runs.run_id = batch.run_id)
+            ON CONFLICT DO NOTHING
+            "#,
+            &decisions.run_ids,
+            &decisions.attempt_ids,
+            &decisions.sequences,
+            &decisions.occurred_at,
+            &decisions.envelopes,
+        )
+        .execute(&mut *connection)
+        .await?;
+    }
+    let log_lines = EventColumns::of_kind(events, RunEventKind::AttemptLogLine);
+    if !log_lines.is_empty() {
+        sqlx::query!(
+            r#"
+            INSERT INTO attempt_logs (attempt_id, run_id, line_number, logged_at, level, message)
+            SELECT (batch.attempt_ref #>> '{}')::uuid, batch.run_id, batch.sequence,
+                   batch.occurred_at::timestamptz, batch.envelope->'payload'->>'level',
+                   batch.envelope->'payload'->>'message'
+            FROM unnest($1::uuid[], $2::jsonb[], $3::bigint[], $4::text[], $5::jsonb[])
+                AS batch (run_id, attempt_ref, sequence, occurred_at, envelope)
+            WHERE EXISTS (SELECT 1 FROM runs WHERE runs.run_id = batch.run_id)
+            ON CONFLICT DO NOTHING
+            "#,
+            &log_lines.run_ids,
+            &log_lines.attempt_ids,
+            &log_lines.sequences,
+            &log_lines.occurred_at,
+            &log_lines.envelopes,
+        )
+        .execute(&mut *connection)
+        .await?;
+    }
+    write_judgement(connection, events).await
+}
+
+/// Evidence and verdicts.
+async fn write_judgement(
+    connection: &mut PgConnection,
+    events: &[&PreparedEvent],
+) -> Result<(), sqlx::Error> {
+    let evidence = EventColumns::of_kind(events, RunEventKind::EvidenceRecorded);
+    if !evidence.is_empty() {
+        sqlx::query!(
+            r#"
+            INSERT INTO evidence (
+                evidence_id, attempt_id, run_id, kind, blob_ref, captured_at, content_hash
+            )
+            SELECT (batch.evidence_id #>> '{}')::uuid, (batch.attempt_ref #>> '{}')::uuid, batch.run_id,
+                   recorded.evidence->>'kind', recorded.evidence->>'blob_ref',
+                   (recorded.evidence->>'captured_at')::timestamptz,
+                   decode(right(recorded.evidence->>'content_hash', 64), 'hex')
+            FROM unnest($1::uuid[], $2::jsonb[], $3::jsonb[], $4::jsonb[])
+                AS batch (run_id, attempt_ref, envelope, evidence_id)
+            CROSS JOIN LATERAL (
+                SELECT batch.envelope->'payload'->'evidence' AS evidence
+            ) AS recorded
+            WHERE EXISTS (SELECT 1 FROM runs WHERE runs.run_id = batch.run_id)
+            ON CONFLICT DO NOTHING
+            "#,
+            &evidence.run_ids,
+            &evidence.attempt_ids,
+            &evidence.envelopes,
+            &evidence.linked_ids,
+        )
+        .execute(&mut *connection)
+        .await?;
+    }
+    let verdicts = EventColumns::of_kind(events, RunEventKind::VerdictRecorded);
+    if !verdicts.is_empty() {
+        sqlx::query!(
+            r#"
+            INSERT INTO verdicts (
+                verdict_id, attempt_id, run_id, judge_kind, judge_version, outcome, confidence,
+                rationale, evidence_ids, decided_at
+            )
+            SELECT (batch.verdict_id #>> '{}')::uuid, (batch.attempt_ref #>> '{}')::uuid, batch.run_id,
+                   recorded.verdict->>'judge_kind', recorded.verdict->>'judge_version',
+                   recorded.verdict->>'outcome',
+                   (recorded.verdict->>'confidence')::numeric(5, 4),
+                   recorded.verdict->>'rationale',
+                   ARRAY(
+                       SELECT listed.cited_id::uuid
+                       FROM jsonb_array_elements_text(batch.cited) AS listed (cited_id)
+                   ),
+                   (recorded.verdict->>'decided_at')::timestamptz
+            FROM unnest($1::uuid[], $2::jsonb[], $3::jsonb[], $4::jsonb[], $5::jsonb[])
+                AS batch (run_id, attempt_ref, envelope, verdict_id, cited)
+            CROSS JOIN LATERAL (
+                SELECT batch.envelope->'payload'->'verdict' AS verdict
+            ) AS recorded
+            WHERE EXISTS (SELECT 1 FROM runs WHERE runs.run_id = batch.run_id)
+            ON CONFLICT DO NOTHING
+            "#,
+            &verdicts.run_ids,
+            &verdicts.attempt_ids,
+            &verdicts.envelopes,
+            &verdicts.linked_ids,
+            &verdicts.linked_id_lists,
+        )
+        .execute(&mut *connection)
+        .await?;
+    }
+    Ok(())
+}

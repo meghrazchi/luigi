@@ -14,9 +14,9 @@ async fn database_with_one_event_and_audit_entry(cluster: &TestCluster) -> TestD
         .unwrap();
     sqlx::query(
         "INSERT INTO audit_log (sequence, entry_id, occurred_at, actor, action, details, \
-                                previous_hash, entry_hash) \
+                                previous_hash, entry_hash, entry) \
          VALUES (1, gen_random_uuid(), now(), 'tester', 'run.start', '{}'::jsonb, \
-                 decode(repeat('00', 32), 'hex'), decode(repeat('11', 32), 'hex'))",
+                 decode(repeat('00', 32), 'hex'), decode(repeat('11', 32), 'hex'), '{}'::jsonb)",
     )
     .execute(database.pool_handle())
     .await

@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO verdicts (\n                verdict_id, attempt_id, run_id, judge_kind, judge_version, outcome, confidence,\n                rationale, evidence_ids, decided_at\n            )\n            SELECT (batch.verdict_id #>> '{}')::uuid, (batch.attempt_ref #>> '{}')::uuid, batch.run_id,\n                   recorded.verdict->>'judge_kind', recorded.verdict->>'judge_version',\n                   recorded.verdict->>'outcome',\n                   (recorded.verdict->>'confidence')::numeric(5, 4),\n                   recorded.verdict->>'rationale',\n                   ARRAY(\n                       SELECT listed.cited_id::uuid\n                       FROM jsonb_array_elements_text(batch.cited) AS listed (cited_id)\n                   ),\n                   (recorded.verdict->>'decided_at')::timestamptz\n            FROM unnest($1::uuid[], $2::jsonb[], $3::jsonb[], $4::jsonb[], $5::jsonb[])\n                AS batch (run_id, attempt_ref, envelope, verdict_id, cited)\n            CROSS JOIN LATERAL (\n                SELECT batch.envelope->'payload'->'verdict' AS verdict\n            ) AS recorded\n            WHERE EXISTS (SELECT 1 FROM runs WHERE runs.run_id = batch.run_id)\n            ON CONFLICT DO NOTHING\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "JsonbArray",
+        "JsonbArray",
+        "JsonbArray",
+        "JsonbArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e581a9cdd9f2986465099003f2a6c4ca3debeafc26a3eb1b000775f678cb7309"
+}
