@@ -1372,6 +1372,27 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn faulty_repository_when_read_as_run_repository_answers_like_the_fake() {
+        // Arrange
+        let repository = FaultyRepository {
+            inner: InMemoryStatsRepository::new(),
+            fault: Fault::FailCall(0),
+            calls: Arc::new(AtomicUsize::new(0)),
+        };
+        let run_id = StatsRepositoryContract::main_run_id();
+
+        // Act
+        let progress = repository.load_run_progress(run_id).await;
+        let unfinished = repository.list_unfinished_runs().await;
+        let events = repository.load_run_events(run_id).await;
+
+        // Assert
+        assert_eq!(progress, Ok(None));
+        assert_eq!(unfinished, Ok(Vec::new()));
+        assert_eq!(events, Ok(Vec::new()));
+    }
+
+    #[tokio::test]
     async fn verify_when_retries_are_ignored_names_the_fold_check() {
         // Arrange
         let fault = Fault::IgnoreRetries;

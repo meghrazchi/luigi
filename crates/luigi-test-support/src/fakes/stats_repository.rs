@@ -476,4 +476,51 @@ mod tests {
         );
         assert_eq!(unfinished, vec![run_id]);
     }
+
+    #[tokio::test]
+    async fn reading_when_events_are_shared_answers_from_the_shared_events() {
+        // Arrange
+        let events = Arc::new(InMemoryRunRepository::new());
+        let repository = InMemoryStatsRepository::reading(Arc::clone(&events));
+        let story = RunRepositoryContract::new()
+            .unwrap()
+            .story_events()
+            .to_vec();
+
+        // Act
+        events.append_events(story).await.unwrap();
+        let listed = repository
+            .list_runs(&RunListFilter::default())
+            .await
+            .unwrap();
+
+        // Assert
+        assert!(Arc::ptr_eq(repository.run_repository(), &events));
+        assert_eq!(
+            listed.iter().map(|run| run.run_id).collect::<Vec<_>>(),
+            vec![fixture_run_id(1)]
+        );
+    }
+
+    #[tokio::test]
+    async fn load_attempt_facts_when_the_run_never_started_reports_run_not_found() {
+        // Arrange
+        let repository = InMemoryStatsRepository::new();
+        let story = RunRepositoryContract::new()
+            .unwrap()
+            .story_events()
+            .to_vec();
+        let without_start: Vec<RunEventEnvelope> = story
+            .into_iter()
+            .filter(|event| !matches!(event.payload(), RunEventPayload::RunStarted { .. }))
+            .collect();
+        let run_id = fixture_run_id(1);
+        repository.append_events(without_start).await.unwrap();
+
+        // Act
+        let result = repository.load_attempt_facts(run_id).await;
+
+        // Assert
+        assert_eq!(result, Err(StatsRepositoryError::RunNotFound { run_id }));
+    }
 }

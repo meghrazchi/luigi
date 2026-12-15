@@ -632,3 +632,15 @@ proptest! {
         prop_assert_eq!(folded, expected);
     }
 }
+
+#[test]
+fn fold_run_events_when_there_are_no_events_returns_no_facts() {
+    // Arrange
+    let events: Vec<RunEventEnvelope> = Vec::new();
+
+    // Act
+    let facts = fold_run_events(&events);
+
+    // Assert
+    assert_eq!(facts, Ok(Vec::new()));
+}
