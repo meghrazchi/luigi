@@ -243,6 +243,7 @@ All of these must hold before Track B starts:
 - [ ] Live mode for other target kinds (configuration reads, cloud), with cloud provider rules ([ADR-0039](../adr/0039-cloud-provider-testing-rules.md)).
 - [ ] Browser-driven connector for chat UIs without an API.
 - [ ] UI: approvals, setup wizard, roles; evidence encryption for live runs.
+- [ ] Random ULIDs (OS entropy) for run, attempt and event IDs before workers on several hosts share one database. Today `SystemIdSource` builds IDs from the clock, the low 16 bits of the process ID and a process-wide counter: unique on one host, but not across hosts, and predictable.
 
 **Exit:** out-of-scope, expired, unconfirmed or self-approved live runs are always refused (property-tested); a live LLM run stays within its token budget.
 
