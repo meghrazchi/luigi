@@ -43,6 +43,21 @@ fn drive_with(
     progress: Option<ProgressPrinter>,
     plan: RunPlan,
 ) -> Result<SessionEnd, EngineError> {
+    drive_work(
+        answer,
+        interrupt,
+        progress,
+        SessionWork::Start(Box::new(plan)),
+    )
+}
+
+/// Drives one session of any kind on fakes.
+fn drive_work(
+    answer: Option<bool>,
+    interrupt: InterruptFuture,
+    progress: Option<ProgressPrinter>,
+    work: SessionWork,
+) -> Result<SessionEnd, EngineError> {
     let (executor, tally, _repository) = fake_executor();
     let aborts = ScriptedAborts { answer };
     let runtime = tokio::runtime::Builder::new_current_thread()
@@ -51,7 +66,7 @@ fn drive_with(
         .unwrap();
     runtime.block_on(drive(
         &executor,
-        plan,
+        work,
         &tally,
         SessionHooks {
             abort_requests: &aborts,
@@ -65,6 +80,29 @@ fn drive_with(
 
 fn plan() -> RunPlan {
     small_plan("setup-code-extraction", 1)
+}
+
+#[test]
+fn drive_when_resuming_a_run_that_was_never_stored_returns_the_engine_error() {
+    // Arrange
+    let RunPlan {
+        start,
+        resources,
+        actor,
+        ..
+    } = plan();
+    let run_id = start.run_id;
+    let work = SessionWork::Resume(Box::new(luigi_engine::executor::ResumeRequest {
+        run_id,
+        resources,
+        actor,
+    }));
+
+    // Act
+    let result = drive_work(Some(false), never(), None, work);
+
+    // Assert
+    assert_eq!(result.err(), Some(EngineError::RunNotFound { run_id }));
 }
 
 #[test]

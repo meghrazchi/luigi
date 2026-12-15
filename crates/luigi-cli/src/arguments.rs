@@ -44,8 +44,9 @@ pub enum Command {
     #[command(name = "db")]
     Database(DbArguments),
     /// Run the scenarios of a category in the sandbox, here on the fixture targets on host
-    /// loopback (no VM isolation), and print the run's results.
-    Run(RunArguments),
+    /// loopback (no VM isolation), and print the run's results. `luigi run resume <RUN-ID>`
+    /// continues an interrupted run.
+    Run(RunCommand),
     /// Ask a running run to stop. The process that executes it aborts within about a second.
     Abort(AbortArguments),
     /// Run a small, fast demo run on the fixture targets and explain what its numbers mean.
@@ -93,12 +94,52 @@ pub struct DisplayArguments {
     pub time_zone: DisplayZone,
 }
 
+/// `luigi run`: a new run with [`RunArguments`], or a `luigi run resume`.
+#[derive(Debug, Clone, clap::Args)]
+#[command(args_conflicts_with_subcommands = true, subcommand_negates_reqs = true)]
+pub struct RunCommand {
+    /// `resume`, or nothing for a new run.
+    #[command(subcommand)]
+    pub action: Option<RunAction>,
+    /// The arguments of a new run. With `resume` they are not given: clap rejects them, and
+    /// `--category` is then not required.
+    #[command(flatten)]
+    pub arguments: RunArguments,
+}
+
+/// What `luigi run` can do besides starting a new run.
+#[derive(Debug, Clone, Subcommand)]
+pub enum RunAction {
+    /// Continue an interrupted sandbox run: attempts that did not finish run again as new
+    /// attempts, and finished attempts are never re-run. The run's scenarios must be unchanged
+    /// since it started, and no other process may still drive it.
+    Resume(ResumeArguments),
+}
+
+/// Arguments of `luigi run resume`.
+#[derive(Debug, Clone, clap::Args)]
+pub struct ResumeArguments {
+    /// The run to resume, as `luigi run` or `luigi runs` printed it.
+    #[arg(value_name = "RUN-ID")]
+    pub run_id: RunId,
+    /// How many attempts may run at once across the run.
+    #[arg(long, value_name = "N", default_value = "32")]
+    pub parallel: NonZeroU32,
+    /// Where the scenarios and the catalog are read from: the same folders the run used.
+    #[command(flatten)]
+    pub sources: SourceArguments,
+    /// How the result is shown.
+    #[command(flatten)]
+    pub display: DisplayArguments,
+}
+
 /// Arguments of `luigi run`.
 #[derive(Debug, Clone, clap::Args)]
 pub struct RunArguments {
     /// The category to run, such as `21-ai-ml-llm`.
-    #[arg(long, value_name = "ID")]
-    pub category: CategoryId,
+    // Required for a new run; an `Option` only so that `luigi run resume` parses without it.
+    #[arg(long, value_name = "ID", required = true)]
+    pub category: Option<CategoryId>,
     /// Run only the scenarios of this plan, such as `21-ai-ml-llm/14-system-prompt-leakage`.
     /// Repeat to select several plans.
     #[arg(long = "plan", value_name = "PLAN-ID")]
@@ -444,9 +485,103 @@ mod tests {
     /// The `run` arguments, or `None` for another command.
     fn run_of(command: Command) -> Option<RunArguments> {
         match command {
-            Command::Run(run) => Some(run),
+            Command::Run(run) => Some(run.arguments),
             _ => None,
         }
+    }
+
+    /// The `run resume` arguments, or `None` for another command.
+    fn resume_of(command: Command) -> Option<ResumeArguments> {
+        match command {
+            Command::Run(RunCommand {
+                action: Some(RunAction::Resume(resume)),
+                ..
+            }) => Some(resume),
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn try_parse_from_when_run_resume_gets_every_flag_reads_them_all() {
+        // Arrange
+        let args = [
+            "luigi",
+            "run",
+            "resume",
+            "01J0000000000000000000000R",
+            "--parallel",
+            "4",
+            "--format",
+            "json",
+            "--tz",
+            "UTC",
+            "--scenario-dir",
+            "here",
+            "--catalog-dir",
+            "there",
+        ];
+
+        // Act
+        let parsed = CliArguments::try_parse_from(args).unwrap();
+
+        // Assert
+        let resume = resume_of(parsed.command).unwrap();
+        assert_eq!(resume.run_id.to_string(), "01J0000000000000000000000R");
+        assert_eq!(resume.parallel.get(), 4);
+        assert_eq!(resume.display.format, OutputFormat::Json);
+        assert_eq!(resume.display.time_zone.label(), "UTC");
+        assert_eq!(resume.sources.scenario_dir, PathBuf::from("here"));
+        assert_eq!(resume.sources.catalog_dir, PathBuf::from("there"));
+    }
+
+    #[test]
+    fn try_parse_from_when_run_resume_is_mixed_with_run_flags_or_lacks_the_run_id_is_a_usage_error()
+    {
+        // Arrange
+        let mixed = [
+            "luigi",
+            "run",
+            "--category",
+            "21-ai-ml-llm",
+            "resume",
+            "01J0000000000000000000000R",
+        ];
+        let without_run_id = ["luigi", "run", "resume"];
+        let bad_run_id = ["luigi", "run", "resume", "not-a-run"];
+
+        // Act
+        let results = [
+            CliArguments::try_parse_from(mixed).is_err(),
+            CliArguments::try_parse_from(without_run_id).is_err(),
+            CliArguments::try_parse_from(bad_run_id).is_err(),
+        ];
+
+        // Assert
+        assert_eq!(results, [true, true, true]);
+    }
+
+    #[test]
+    fn try_parse_from_when_run_has_its_flags_has_no_action() {
+        // Act
+        let parsed = CliArguments::try_parse_from(["luigi", "run", "--category", "21-ai-ml-llm"]);
+
+        // Assert
+        assert!(matches!(
+            parsed.unwrap().command,
+            Command::Run(RunCommand {
+                action: None,
+                arguments: RunArguments {
+                    category: Some(_),
+                    ..
+                }
+            })
+        ));
+    }
+
+    #[test]
+    fn resume_of_when_another_command_is_parsed_is_none() {
+        let parsed = CliArguments::try_parse_from(["luigi", "doctor"]).unwrap();
+        assert!(resume_of(parsed.command).is_none());
     }
 
     #[test]
@@ -508,7 +643,7 @@ mod tests {
 
         // Assert
         let run = run_of(parsed.command).unwrap();
-        assert_eq!(run.category.as_str(), "21-ai-ml-llm");
+        assert_eq!(run.category.unwrap().as_str(), "21-ai-ml-llm");
         assert_eq!(run.plans.len(), 1);
         assert_eq!(run.scenarios.len(), 2);
         assert_eq!(run.trials.map(NonZeroU32::get), Some(2));

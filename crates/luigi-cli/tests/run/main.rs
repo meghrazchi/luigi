@@ -180,8 +180,8 @@ fn repository_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
-/// Runs the CLI with `LUIGI_DATABASE_URL` set to `url` and the repository's scenarios, writing
-/// to the given outputs and progress.
+/// Runs the CLI with `LUIGI_DATABASE_URL` set to `url` and, unless `args` name their own, the
+/// repository's scenario and catalog folders, writing to the given outputs and progress.
 fn luigi_with(
     runtime: &Runtime,
     url: &str,
@@ -213,14 +213,16 @@ fn luigi_with(
     let catalog_dir = repository_root().join("docs/attacks").display().to_string();
     let takes_sources = matches!(args.first(), Some(&("run" | "demo")));
     let sources = [
-        "--scenario-dir",
-        &scenario_dir,
-        "--catalog-dir",
-        &catalog_dir,
+        ("--scenario-dir", scenario_dir.as_str()),
+        ("--catalog-dir", catalog_dir.as_str()),
     ];
+    let defaults = sources
+        .into_iter()
+        .filter(|(flag, _)| takes_sources && !args.contains(flag))
+        .flat_map(<[&str; 2]>::from);
     let all = std::iter::once("luigi")
         .chain(args.iter().copied())
-        .chain(sources.into_iter().filter(|_| takes_sources));
+        .chain(defaults);
     luigi_cli::execute(all, &context, out, err)
 }
 
@@ -646,3 +648,5 @@ fn demo_when_run_explains_its_numbers_and_records_the_demo_profile() {
         [("demo: fixture targets on host loopback, no VM isolation".to_owned(),)]
     );
 }
+
+mod resume;

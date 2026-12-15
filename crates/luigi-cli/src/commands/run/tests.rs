@@ -85,9 +85,40 @@ fn run_run_when_the_live_refusal_cannot_be_written_returns_the_output_error() {
     assert!(result.is_err());
 }
 
+#[test]
+fn run_run_when_no_category_was_given_is_a_usage_error() {
+    // Arrange
+    let arguments = RunArguments {
+        category: None,
+        ..parsed_arguments()
+    };
+    let mut err = Vec::new();
+
+    // Act
+    let code = with_context(&no_database, &SharedBuffer::default(), |context| {
+        run_run(&arguments, context, &mut Vec::new(), &mut err).unwrap()
+    });
+    let unwritable = with_context(&no_database, &SharedBuffer::default(), |context| {
+        run_run(
+            &arguments,
+            context,
+            &mut Vec::new(),
+            &mut FailAfter { remaining: 0 },
+        )
+    });
+
+    // Assert
+    assert_eq!(code, USAGE_ERROR);
+    assert_eq!(
+        String::from_utf8(err).unwrap(),
+        format!("error: {MISSING_RUN_ARGUMENTS}\n")
+    );
+    assert!(unwritable.is_err());
+}
+
 fn parsed_arguments() -> RunArguments {
     RunArguments {
-        category: category(),
+        category: Some(category()),
         plans: Vec::new(),
         scenarios: Vec::new(),
         trials: None,

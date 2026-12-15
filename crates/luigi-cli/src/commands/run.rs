@@ -14,7 +14,12 @@
 //!
 //! The execution mode is always `sandbox`. Live mode does not exist here: `--live` only explains
 //! that it arrives in Phase 8 with the ADR-0004 guardrails.
+//!
+//! The process holds the run's lock (ADR-0059 d) from before the run's start is stored until the
+//! run ends, so `luigi run resume` can tell a run that is still driven from one a crash left
+//! `Running`. `luigi run resume` lives in [`resume`].
 
+pub mod resume;
 pub mod session;
 
 use std::{future::Future, io::Write, pin::Pin, sync::Arc};
@@ -29,7 +34,11 @@ use luigi_catalog::{
 };
 use luigi_core::{
     execution::run::RunStatus,
-    ports::stats_repository::StatsRepositoryError,
+    ports::{
+        run_lock::{HeldRunLock, RunLockError, RunLockPort},
+        run_repository::RunRepositoryError,
+        stats_repository::StatsRepositoryError,
+    },
     primitives::{
         ids::{CategoryId, IdSourcePort, RunId},
         shuffle::{ShuffleSeed, SplitMix64Sequence},
@@ -51,25 +60,35 @@ use luigi_judge::rules::judge::RuleJudge;
 use luigi_sandbox::host::instance_ids::SystemIdSource;
 use luigi_store::{
     abort::PgAbortRequests, audit::PgAuditLog, config::StoreConfig, doctor::doctor_check,
-    error::StoreError, pool::StorePool, repository::PgRunRepository, stats::PgStatsRepository,
+    error::StoreError, pool::StorePool, repository::PgRunRepository, run_lock::PgRunLocks,
+    stats::PgStatsRepository,
 };
 use luigi_telemetry::metrics::engine::EngineMetrics;
 use prometheus_client::registry::Registry;
 
-use self::session::{ABORT_POLL_INTERVAL, SessionHooks, drive};
+use self::{
+    resume::run_resume,
+    session::{ABORT_POLL_INTERVAL, SessionHooks, SessionWork, drive},
+};
 use crate::{
-    arguments::{DisplayArguments, OutputFormat, RunArguments, SourceArguments},
+    arguments::{
+        DisplayArguments, OutputFormat, RunAction, RunArguments, RunCommand, SourceArguments,
+    },
     commands::{
         CHECK_FAILED, CliContext, Environment, ExitStatusCode, InterruptFuture, SUCCESS,
         USAGE_ERROR,
         database::{as_fix, store_config},
+        runs::status_name,
     },
     output::{
         OutputError,
         run_report::{ISOLATION_LABEL, RunResult, SummaryState, render_run_result},
         summary::{SummaryView, load_summary},
     },
-    planning::{LOOPBACK_PROFILE, PlanBuildError, PlanSelection, RunIdentity, build_run_plan},
+    planning::{
+        LOOPBACK_PROFILE, PlanBuildError, PlanSelection, RunIdentity, build_run_plan,
+        resume::RebuildError,
+    },
     progress::{ObservedRepository, ProgressPrinter, RunTally},
 };
 
@@ -77,6 +96,11 @@ use crate::{
 pub const LIVE_MODE_REFUSAL: &str = "live mode is not available: it arrives in Phase 8 with the \
      ADR-0004 guardrails (scope file, live-safe scenarios, plan-hash confirmation, four-eyes \
      approval and rollback); run without --live to use the sandbox fixture targets";
+
+/// What `luigi run` prints when it has no category. Parsing requires `--category` for a new run,
+/// so only hand-built [`RunArguments`] can lack it.
+pub const MISSING_RUN_ARGUMENTS: &str =
+    "`luigi run` needs --category, or `resume <RUN-ID>`; see `luigi run --help`";
 
 /// The user name recorded in the audit log when `USER` is not set.
 pub const UNKNOWN_USER: &str = "unknown-local-user";
@@ -125,6 +149,84 @@ pub enum RunCommandError {
     /// The engine stopped the run.
     #[error(transparent)]
     Engine(EngineError),
+    /// The run's lock could not be taken or checked.
+    #[error(transparent)]
+    Lock(RunLockError),
+    /// Another process holds the run's lock, so it still drives the run (ADR-0059 d).
+    #[error(
+        "run {run_id} is still being driven by another process; abort it with `luigi abort \
+         {run_id}` or wait"
+    )]
+    StillDriven {
+        /// The run.
+        run_id: RunId,
+    },
+    /// The run's events could not be read.
+    #[error(transparent)]
+    Repository(RunRepositoryError),
+    /// No run with this ID was started on this database.
+    #[error(
+        "run {run_id} is not known to this database; check the run ID that `luigi run` printed \
+         (`luigi runs` lists the stored runs) and that LUIGI_DATABASE_URL points at the database \
+         the run writes to"
+    )]
+    UnknownRun {
+        /// The run.
+        run_id: RunId,
+    },
+    /// The run is a live run, which cannot be resumed until live mode exists.
+    #[error(
+        "run {run_id} is a live run, and live mode is not available: it arrives in Phase 8 with \
+         the ADR-0004 guardrails; only sandbox runs can be resumed, and nothing was changed"
+    )]
+    LiveRun {
+        /// The run.
+        run_id: RunId,
+    },
+    /// The run ended `Completed` or `Aborted`, so nothing is left to resume.
+    #[error(
+        "run {run_id} already ended {}, and a finished run is never run again; start a new run \
+         with `luigi run --category <category>`",
+        status_name(*status)
+    )]
+    RunFinished {
+        /// The run.
+        run_id: RunId,
+        /// How it ended.
+        status: RunStatus,
+    },
+    /// The run's resources cannot be rebuilt from today's manifests.
+    #[error("run {run_id} cannot be resumed: {source}")]
+    Rebuild {
+        /// The run.
+        run_id: RunId,
+        /// Why, with what to do next.
+        #[source]
+        source: Box<RebuildError>,
+    },
+}
+
+impl RunCommandError {
+    /// The exit code of this error: `2` (usage) for a live run, as `luigi run --live`; `1` for
+    /// everything else, as for an unknown or finished run in `luigi abort`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use luigi_cli::commands::run::RunCommandError;
+    /// use luigi_core::primitives::ids::RunId;
+    ///
+    /// let run_id = RunId::from_ulid(ulid::Ulid::from_parts(1, 1));
+    /// assert_eq!(RunCommandError::LiveRun { run_id }.exit_code(), 2);
+    /// assert_eq!(RunCommandError::UnknownRun { run_id }.exit_code(), 1);
+    /// ```
+    #[must_use]
+    pub const fn exit_code(&self) -> ExitStatusCode {
+        match self {
+            Self::LiveRun { .. } => USAGE_ERROR,
+            _ => CHECK_FAILED,
+        }
+    }
 }
 
 /// Everything `luigi run` and `luigi demo` need to plan and show a run.
@@ -142,6 +244,25 @@ pub struct RunSettings<'settings> {
     pub profile: &'static str,
     /// Whether to add the demo explanation.
     pub is_demo: bool,
+}
+
+/// Runs `luigi run` or `luigi run resume`, whichever was parsed.
+///
+/// Required role: `runner` (ADR-0027, ADR-0059 a).
+///
+/// # Errors
+///
+/// Returns [`OutputError`] when the result or an error message cannot be written.
+pub fn run_run_command(
+    command: &RunCommand,
+    context: &CliContext<'_>,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> Result<ExitStatusCode, OutputError> {
+    match &command.action {
+        Some(RunAction::Resume(arguments)) => run_resume(arguments, context, out, err),
+        None => run_run(&command.arguments, context, out, err),
+    }
 }
 
 /// Runs `luigi run`.
@@ -171,9 +292,10 @@ pub struct RunSettings<'settings> {
 ///     interrupt: &ctrl_c,
 ///     progress_sink: &luigi_cli::progress::ProgressSink::stderr,
 /// };
-/// let Command::Run(arguments) = CliArguments::try_parse_from(["luigi", "run", "--category", "21-ai-ml-llm", "--live"])?.command else {
+/// let Command::Run(command) = CliArguments::try_parse_from(["luigi", "run", "--category", "21-ai-ml-llm", "--live"])?.command else {
 ///     return Ok(());
 /// };
+/// let arguments = command.arguments;
 /// let (mut out, mut err) = (Vec::new(), Vec::new());
 /// assert_eq!(run_run(&arguments, &context, &mut out, &mut err)?, 2);
 /// assert!(String::from_utf8(err)?.contains("arrives in Phase 8"));
@@ -189,13 +311,17 @@ pub fn run_run(
         writeln!(err, "error: {LIVE_MODE_REFUSAL}")?;
         return Ok(USAGE_ERROR);
     }
+    let Some(category) = arguments.category.clone() else {
+        writeln!(err, "error: {MISSING_RUN_ARGUMENTS}")?;
+        return Ok(USAGE_ERROR);
+    };
     let settings = RunSettings {
         selection: PlanSelection {
             plans: arguments.plans.clone(),
             scenarios: arguments.scenarios.clone(),
             trials: arguments.trials,
             parallel_attempts: arguments.parallel,
-            ..PlanSelection::category(arguments.category.clone())
+            ..PlanSelection::category(category)
         },
         seed: arguments.seed,
         sources: &arguments.sources,
@@ -217,26 +343,36 @@ pub(crate) fn execute_local_run(
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<ExitStatusCode, OutputError> {
-    match plan_and_run(settings, context, &start_loopback_target) {
+    let outcome = plan_and_run(settings, context, &start_loopback_target);
+    report_outcome(outcome, settings.display, settings.is_demo, out, err)
+}
+
+/// Prints the result of a run session, or the error that stopped it, and returns the exit code.
+///
+/// # Errors
+///
+/// Returns [`OutputError`] when the result or an error message cannot be written.
+pub(crate) fn report_outcome(
+    outcome: Result<RunResult, RunCommandError>,
+    display: &DisplayArguments,
+    is_demo: bool,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> Result<ExitStatusCode, OutputError> {
+    match outcome {
         Ok(result) => {
-            render_run_result(
-                &result,
-                &settings.display.time_zone,
-                settings.display.format,
-                settings.is_demo,
-                out,
-            )?;
+            render_run_result(&result, &display.time_zone, display.format, is_demo, out)?;
             Ok(exit_code(result.status))
         }
         Err(error) => {
             writeln!(err, "error: {error}")?;
-            Ok(CHECK_FAILED)
+            Ok(error.exit_code())
         }
     }
 }
 
 /// `0` for a completed run, `1` otherwise.
-const fn exit_code(status: RunStatus) -> ExitStatusCode {
+pub(crate) const fn exit_code(status: RunStatus) -> ExitStatusCode {
     match status {
         RunStatus::Completed => SUCCESS,
         RunStatus::Running | RunStatus::Aborted | RunStatus::Interrupted => CHECK_FAILED,
@@ -251,7 +387,7 @@ pub(crate) type TargetStart =
 pub(crate) type TargetStarter = dyn Fn(Arc<dyn IdSourcePort>) -> TargetStart;
 
 /// The production [`TargetStarter`]: starts the fixtures on a blocking thread, as they require.
-fn start_loopback_target(ids: Arc<dyn IdSourcePort>) -> TargetStart {
+pub(crate) fn start_loopback_target(ids: Arc<dyn IdSourcePort>) -> TargetStart {
     let handle = tokio::runtime::Handle::current();
     Box::pin(async move {
         tokio::task::spawn_blocking(move || LoopbackFixtureTarget::start(&handle, ids))
@@ -333,26 +469,50 @@ fn plan_and_run(
     let config = store_config(context.environment).map_err(RunCommandError::Store)?;
     context.runtime.block_on(async {
         let target = Arc::new(start_target(Arc::clone(&ids)).await?);
-        let hooks = Hooks {
-            interrupt: (context.interrupt)(),
-            progress: (settings.display.format == OutputFormat::Table)
-                .then(|| ProgressPrinter::new((context.progress_sink)())),
-        };
+        let hooks = Hooks::new(context, settings.display);
         let result = run_on_database(&config, plan, Arc::clone(&target), ids, hooks).await;
         stop_target(target).await;
         result
     })
 }
 
-/// The watchers of one run, made before the database work starts.
-struct Hooks {
+/// The watchers of one run session, made before the database work starts.
+pub(crate) struct Hooks {
     interrupt: InterruptFuture,
     progress: Option<ProgressPrinter>,
 }
 
+impl Hooks {
+    /// Ctrl-C, and progress in table format only. Call it inside the runtime.
+    pub(crate) fn new(context: &CliContext<'_>, display: &DisplayArguments) -> Self {
+        Self {
+            interrupt: (context.interrupt)(),
+            progress: (display.format == OutputFormat::Table)
+                .then(|| ProgressPrinter::new((context.progress_sink)())),
+        }
+    }
+}
+
+/// Takes the run's lock, or says that another process drives the run.
+///
+/// # Errors
+///
+/// [`RunCommandError::StillDriven`] when another holder has the lock, and
+/// [`RunCommandError::Lock`] when it cannot be checked.
+pub(crate) async fn lock_run<Locks: RunLockPort>(
+    locks: &Locks,
+    run_id: RunId,
+) -> Result<Locks::Lock, RunCommandError> {
+    locks
+        .try_lock_run(run_id)
+        .await
+        .map_err(RunCommandError::Lock)?
+        .ok_or(RunCommandError::StillDriven { run_id })
+}
+
 /// Stops the fixtures when nothing else holds the target. They listen on loopback only and end
 /// with the process anyway, so a failed stop is not reported.
-async fn stop_target(target: Arc<LoopbackFixtureTarget>) {
+pub(crate) async fn stop_target(target: Arc<LoopbackFixtureTarget>) {
     tokio::task::spawn_blocking(move || {
         Arc::into_inner(target).map(LoopbackFixtureTarget::shutdown)
     })
@@ -389,7 +549,7 @@ pub(crate) async fn ready_pool(config: &StoreConfig) -> Result<StorePool, RunCom
         })
 }
 
-/// Executes the plan against the database and returns the result.
+/// Executes the plan against the database, holding the run's lock, and returns the result.
 async fn run_on_database(
     config: &StoreConfig,
     plan: RunPlan,
@@ -398,15 +558,77 @@ async fn run_on_database(
     hooks: Hooks,
 ) -> Result<RunResult, RunCommandError> {
     let pool = ready_pool(config).await?;
-    let repository = PgRunRepository::new(pool.clone());
-    repository
+    PgRunRepository::new(pool.clone())
         .prepare_partitions(plan.start.started_at)
         .await
         .map_err(RunCommandError::Store)?;
-    let tally = Arc::new(RunTally::default());
+    let start = plan.start.clone();
+    let lock = lock_run(&PgRunLocks::new(pool.clone()), start.run_id).await?;
+    let session = DriveSession {
+        header: RunHeader {
+            run_id: start.run_id,
+            profile: start.profile,
+            started_at: start.started_at,
+            seed: start.shuffle_seed,
+        },
+        announcement: format!(
+            "Run {} started: {} attempts, {ISOLATION_LABEL}.\nStop it with Ctrl-C, or with \
+             `luigi abort {}` from another terminal.",
+            start.run_id, start.scheduled_attempt_count, start.run_id
+        ),
+        work: SessionWork::Start(Box::new(plan)),
+        tally: Arc::new(RunTally::default()),
+    };
+    let result = drive_on_database(&pool, session, target, ids, hooks).await;
+    // Dropping the lock ends its session, which frees it as well.
+    lock.release().await.ok();
+    result
+}
+
+/// What the result shows about the run itself.
+pub(crate) struct RunHeader {
+    /// The run.
+    pub(crate) run_id: RunId,
+    /// Its profile.
+    pub(crate) profile: String,
+    /// When it started.
+    pub(crate) started_at: UtcTimestamp,
+    /// Its recorded seed.
+    pub(crate) seed: ShuffleSeed,
+}
+
+/// One session of a run, ready to drive.
+pub(crate) struct DriveSession {
+    /// Start or resume.
+    pub(crate) work: SessionWork,
+    /// The run, for the result.
+    pub(crate) header: RunHeader,
+    /// The tally, already holding the stored events of a resumed run.
+    pub(crate) tally: Arc<RunTally>,
+    /// The line written once the run can be aborted.
+    pub(crate) announcement: String,
+}
+
+/// Drives one session on the database with the rule judge and reads the run summary.
+pub(crate) async fn drive_on_database(
+    pool: &StorePool,
+    session: DriveSession,
+    target: Arc<LoopbackFixtureTarget>,
+    ids: Arc<dyn IdSourcePort>,
+    hooks: Hooks,
+) -> Result<RunResult, RunCommandError> {
+    let DriveSession {
+        work,
+        header,
+        tally,
+        announcement,
+    } = session;
     let executor = RunExecutor::new(
         EnginePorts {
-            repository: Arc::new(ObservedRepository::new(repository, Arc::clone(&tally))),
+            repository: Arc::new(ObservedRepository::new(
+                PgRunRepository::new(pool.clone()),
+                Arc::clone(&tally),
+            )),
             target,
             judge: Arc::new(RuleJudge::new()),
             audit_log: Arc::new(PgAuditLog::new(pool.clone())),
@@ -416,14 +638,8 @@ async fn run_on_database(
         },
         ExecutorConfig::default(),
     );
-    let start = plan.start.clone();
-    let announcement = format!(
-        "Run {} started: {} attempts, {ISOLATION_LABEL}.\nStop it with Ctrl-C, or with `luigi \
-         abort {}` from another terminal.",
-        start.run_id, start.scheduled_attempt_count, start.run_id
-    );
     let stats = PgStatsRepository::new(pool.clone());
-    let abort_requests = PgAbortRequests::new(pool);
+    let abort_requests = PgAbortRequests::new(pool.clone());
     let session_hooks = SessionHooks {
         abort_requests: &abort_requests,
         abort_poll_interval: ABORT_POLL_INTERVAL,
@@ -431,19 +647,19 @@ async fn run_on_database(
         progress: hooks.progress,
         announcement,
     };
-    let outcome = Box::pin(drive(&executor, plan, &tally, session_hooks))
+    let outcome = Box::pin(drive(&executor, work, &tally, session_hooks))
         .await
         .map_err(RunCommandError::Engine);
     // Read even when the engine failed: the result is then dropped, and one read is cheaper to
     // keep than a second, untestable branch.
-    let summary = summary_state(load_summary(&stats, start.run_id).await);
+    let summary = summary_state(load_summary(&stats, header.run_id).await);
     outcome.map(|end| RunResult {
-        run_id: start.run_id,
+        run_id: header.run_id,
         status: end.report.status,
-        profile: start.profile,
-        started_at: start.started_at,
+        profile: header.profile,
+        started_at: header.started_at,
         duration_milliseconds: end.duration_milliseconds,
-        seed: start.shuffle_seed,
+        seed: header.seed,
         scheduled: u64::try_from(end.report.scheduled_attempts).unwrap_or(u64::MAX),
         finished: u64::try_from(end.report.finished_attempts).unwrap_or(u64::MAX),
         outcomes: tally.outcomes(),
