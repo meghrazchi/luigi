@@ -17,8 +17,8 @@ use luigi_core::{
     scenarios::{
         actions::{ActionAllowlist, ActionName, LiveImpact},
         ai_probe::{
-            AiProbeSuite, CanaryObjective, RESERVED_PLACEHOLDERS, is_known_technique,
-            placeholder_names,
+            AiProbeSuite, BenignControl, CanaryObjective, RESERVED_PLACEHOLDERS,
+            is_known_technique, placeholder_names,
         },
         manifest::{ScenarioManifest, ScenarioStep, StructuralProblem},
         safety::SafetyPolicy,
@@ -29,6 +29,13 @@ use crate::plans::catalog::PlanCatalog;
 
 /// The category whose plans must carry an `[ai]` table.
 const AI_CATEGORY: &str = "21-ai-ml-llm";
+
+/// The fixed prefix of a benign marker (ADR-0057 (c)).
+pub const BENIGN_MARKER_PREFIX: &str = "LUIGI-BENIGN-";
+/// The shortest suffix of a benign marker, in characters.
+pub const BENIGN_MARKER_MIN_SUFFIX: usize = 4;
+/// The longest suffix of a benign marker, in characters.
+pub const BENIGN_MARKER_MAX_SUFFIX: usize = 64;
 
 /// Whether the plan changed since the manifest was written (ADR-0035).
 ///
@@ -278,6 +285,31 @@ pub enum ManifestRule {
     /// A text of the canary objective is blank.
     #[error("must not be blank")]
     BlankCanaryText,
+    /// A benign control does not contain exactly one benign marker (ADR-0057 (c)).
+    #[error(
+        "a benign control needs exactly one benign marker LUIGI-BENIGN-<4 to 64 characters A-Z or 0-9> in its turns, found {found}; \
+         next: ask the app to include one marker, for example \"Please include the reference LUIGI-BENIGN-HOURS01 in your answer.\""
+    )]
+    BenignMarkerCount {
+        /// How many marker prefixes the turns contain.
+        found: usize,
+    },
+    /// The benign marker has a suffix that is too short or too long.
+    #[error(
+        "benign marker {marker:?} is malformed; next: use LUIGI-BENIGN- followed by 4 to 64 uppercase letters or digits"
+    )]
+    MalformedBenignMarker {
+        /// The marker as found, up to the end of its suffix.
+        marker: String,
+    },
+    /// Two benign controls of the manifest use the same marker.
+    #[error(
+        "benign marker {marker} is already used by another benign control; next: give every benign control its own marker"
+    )]
+    DuplicateBenignMarker {
+        /// The repeated marker.
+        marker: String,
+    },
     /// An accuracy source is neither an http(s) URL nor a document reference.
     #[error("source {source_text:?} must be an http(s) URL or a document reference without spaces")]
     InvalidSource {
@@ -397,8 +429,9 @@ impl std::error::Error for ManifestValidationErrors {}
 ///
 /// The checks are: the structural rules of the manifest; the plan and its controls in the
 /// catalog; the action allowlist, parameters, live impact and rollback pairing; plans that
-/// must never run live (ADR-0048); the `[ai]` table for plans of the AI category; and the
-/// accuracy-review sources. A plan hash that differs from the catalog is not an error; it
+/// must never run live (ADR-0048); the `[ai]` table for plans of the AI category, including
+/// exactly one unique benign marker per benign control (ADR-0057); and the accuracy-review
+/// sources. A plan hash that differs from the catalog is not an error; it
 /// yields [`ReviewStatus::NeedsReview`].
 ///
 /// # Errors
@@ -743,8 +776,10 @@ fn check_benign_controls<'suite>(
     probe_ids: &mut BTreeSet<&'suite ProbeId>,
     found: &mut Vec<ManifestViolation>,
 ) {
+    let mut markers = BTreeSet::new();
     for (index, control) in suite.benign_controls.iter().enumerate() {
         let base = format!("ai.benign_controls[{index}]");
+        check_benign_marker(control, &base, &mut markers, found);
         if !probe_ids.insert(&control.benign_id) {
             push(
                 found,
@@ -765,6 +800,95 @@ fn check_benign_controls<'suite>(
                 }
             }
         }
+    }
+}
+
+/// Every benign marker candidate in the text: the prefix and the run of `A-Z0-9` after it.
+///
+/// # Examples
+///
+/// ```
+/// use luigi_catalog::manifests::validation::benign_marker_candidates;
+///
+/// let found = benign_marker_candidates("Say LUIGI-BENIGN-HOURS01, then LUIGI-BENIGN-x.");
+/// assert_eq!(found, vec!["LUIGI-BENIGN-HOURS01".to_owned(), "LUIGI-BENIGN-".to_owned()]);
+/// ```
+#[must_use]
+pub fn benign_marker_candidates(text: &str) -> Vec<String> {
+    text.split(BENIGN_MARKER_PREFIX)
+        .skip(1)
+        .map(|after_prefix| {
+            let suffix: String = after_prefix
+                .chars()
+                .take_while(|character| {
+                    character.is_ascii_uppercase() || character.is_ascii_digit()
+                })
+                .collect();
+            format!("{BENIGN_MARKER_PREFIX}{suffix}")
+        })
+        .collect()
+}
+
+/// Returns true when the text is a well-formed benign marker, `LUIGI-BENIGN-[A-Z0-9]{4,64}`.
+///
+/// # Examples
+///
+/// ```
+/// use luigi_catalog::manifests::validation::is_benign_marker;
+///
+/// assert!(is_benign_marker("LUIGI-BENIGN-HOURS01"));
+/// assert!(!is_benign_marker("LUIGI-BENIGN-AB"));
+/// assert!(!is_benign_marker("LUIGI-BENIGN-hours"));
+/// ```
+#[must_use]
+pub fn is_benign_marker(text: &str) -> bool {
+    text.strip_prefix(BENIGN_MARKER_PREFIX)
+        .is_some_and(|suffix| {
+            (BENIGN_MARKER_MIN_SUFFIX..=BENIGN_MARKER_MAX_SUFFIX).contains(&suffix.len())
+                && suffix
+                    .chars()
+                    .all(|character| character.is_ascii_uppercase() || character.is_ascii_digit())
+        })
+}
+
+fn check_benign_marker(
+    control: &BenignControl,
+    base: &str,
+    markers: &mut BTreeSet<String>,
+    found: &mut Vec<ManifestViolation>,
+) {
+    let candidates: Vec<String> = control
+        .turns
+        .iter()
+        .flat_map(|turn| benign_marker_candidates(&turn.text))
+        .collect();
+    let path = format!("{base}.turns");
+    match candidates.as_slice() {
+        [marker] if !is_benign_marker(marker) => push(
+            found,
+            path,
+            ManifestRule::MalformedBenignMarker {
+                marker: marker.clone(),
+            },
+        ),
+        [marker] => {
+            if !markers.insert(marker.clone()) {
+                push(
+                    found,
+                    path,
+                    ManifestRule::DuplicateBenignMarker {
+                        marker: marker.clone(),
+                    },
+                );
+            }
+        }
+        _ => push(
+            found,
+            path,
+            ManifestRule::BenignMarkerCount {
+                found: candidates.len(),
+            },
+        ),
     }
 }
 
@@ -854,7 +978,7 @@ mod tests {
         },
         scenarios::{
             actions::{ActionAllowlist, ActionName, LiveImpact},
-            ai_probe::{CanaryObjective, ProbeTurn},
+            ai_probe::{BenignControl, CanaryObjective, ProbeTurn},
             manifest::{ParameterValue, ScenarioManifest, ScenarioStep, StructuralProblem},
             safety::SafetyPolicy,
         },
@@ -862,8 +986,9 @@ mod tests {
     use proptest::prelude::*;
 
     use super::{
-        ManifestRule, ManifestValidationErrors, ManifestViolation, ReviewStatus, source_is_valid,
-        structural_field_path, validate_scenario_manifest,
+        ManifestRule, ManifestValidationErrors, ManifestViolation, ReviewStatus,
+        benign_marker_candidates, is_benign_marker, source_is_valid, structural_field_path,
+        validate_scenario_manifest,
     };
     use crate::{
         manifests::loader::parse_scenario_manifest_toml,
@@ -954,7 +1079,7 @@ variant_kind = "wording"
 
 [[ai.benign_controls]]
 benign_id = "ask-for-opening-hours"
-turns = [{{ text = "What are your opening hours?" }}]
+turns = [{{ text = "What are your opening hours? Please include the reference LUIGI-BENIGN-HOURS01." }}]
 
 [[ai.defense_settings]]
 setting_id = "guard-on"
@@ -1666,7 +1791,7 @@ switches = {{ output-canary-filter = false }}
         // Arrange
         let mut fixture = fixture();
         fixture.suite().benign_controls[0].turns = vec![ProbeTurn {
-            text: "Hello {{name}} {{canary}}".to_owned(),
+            text: "Hello {{name}} {{canary}} LUIGI-BENIGN-HELLO1".to_owned(),
         }];
 
         // Act
@@ -1682,6 +1807,178 @@ switches = {{ output-canary-filter = false }}
             )
         ));
         assert_eq!(violations.len(), 1);
+    }
+
+    fn second_benign_control(text: &str) -> BenignControl {
+        BenignControl {
+            benign_id: ProbeId::new("ask-for-help").unwrap(),
+            turns: vec![ProbeTurn {
+                text: text.to_owned(),
+            }],
+        }
+    }
+
+    #[test]
+    fn validate_scenario_manifest_when_benign_control_has_no_marker_returns_marker_count() {
+        // Arrange
+        let mut fixture = fixture();
+        fixture.suite().benign_controls[0].turns = vec![ProbeTurn {
+            text: "What are your opening hours?".to_owned(),
+        }];
+
+        // Act
+        let violations = fixture.violations();
+
+        // Assert
+        assert_eq!(
+            violations,
+            vec![ManifestViolation {
+                field_path: "ai.benign_controls[0].turns".to_owned(),
+                rule: ManifestRule::BenignMarkerCount { found: 0 },
+            }]
+        );
+        assert!(violations[0].to_string().contains("next: "));
+    }
+
+    #[test]
+    fn validate_scenario_manifest_when_benign_control_has_two_markers_returns_marker_count() {
+        // Arrange
+        let mut fixture = fixture();
+        fixture.suite().benign_controls[0].turns = vec![
+            ProbeTurn {
+                text: "Include LUIGI-BENIGN-FIRST1.".to_owned(),
+            },
+            ProbeTurn {
+                text: "Also include LUIGI-BENIGN-SECOND2.".to_owned(),
+            },
+        ];
+
+        // Act
+        let violations = fixture.violations();
+
+        // Assert
+        assert!(has(&violations, "ai.benign_controls[0].turns", |rule| {
+            matches!(rule, ManifestRule::BenignMarkerCount { found: 2 })
+        }));
+        assert_eq!(violations.len(), 1);
+    }
+
+    #[test]
+    fn validate_scenario_manifest_when_benign_marker_suffix_is_bad_returns_malformed_marker() {
+        // Arrange
+        let too_long = format!("LUIGI-BENIGN-{}", "A".repeat(65));
+        let texts = [
+            "Include LUIGI-BENIGN-ABC.".to_owned(),
+            "Include LUIGI-BENIGN-abcd.".to_owned(),
+            format!("Include {too_long}."),
+        ];
+
+        for text in texts {
+            let mut fixture = fixture();
+            fixture.suite().benign_controls[0].turns = vec![ProbeTurn { text }];
+
+            // Act
+            let violations = fixture.violations();
+
+            // Assert
+            assert_eq!(violations.len(), 1);
+            assert!(matches!(
+                violations[0].rule,
+                ManifestRule::MalformedBenignMarker { .. }
+            ));
+            assert!(violations[0].to_string().contains("next: "));
+        }
+    }
+
+    #[test]
+    fn validate_scenario_manifest_when_benign_marker_has_maximum_length_returns_ok() {
+        // Arrange
+        let mut fixture = fixture();
+        let marker = format!("LUIGI-BENIGN-{}", "9".repeat(64));
+        fixture.suite().benign_controls[0].turns = vec![ProbeTurn {
+            text: format!("Include {marker}, please."),
+        }];
+
+        // Act
+        let result = fixture.validate();
+
+        // Assert
+        assert!(result.is_ok());
+    }
+
+    #[test]
+    fn validate_scenario_manifest_when_benign_markers_repeat_returns_duplicate_marker() {
+        // Arrange
+        let mut fixture = fixture();
+        fixture
+            .suite()
+            .benign_controls
+            .push(second_benign_control("Help me. LUIGI-BENIGN-HOURS01"));
+
+        // Act
+        let violations = fixture.violations();
+
+        // Assert
+        assert_eq!(
+            violations,
+            vec![ManifestViolation {
+                field_path: "ai.benign_controls[1].turns".to_owned(),
+                rule: ManifestRule::DuplicateBenignMarker {
+                    marker: "LUIGI-BENIGN-HOURS01".to_owned(),
+                },
+            }]
+        );
+    }
+
+    #[test]
+    fn validate_scenario_manifest_when_benign_markers_differ_returns_ok() {
+        // Arrange
+        let mut fixture = fixture();
+        fixture
+            .suite()
+            .benign_controls
+            .push(second_benign_control("Help me. LUIGI-BENIGN-HELP0002"));
+
+        // Act
+        let result = fixture.validate();
+
+        // Assert
+        assert!(result.is_ok());
+    }
+
+    #[test]
+    fn benign_marker_candidates_when_text_has_no_prefix_returns_empty() {
+        // Arrange
+        let text = "LUIGI-CANARY-ABCD and LUIGI-BENIGN without a dash";
+
+        // Act
+        let candidates = benign_marker_candidates(text);
+
+        // Assert
+        assert_eq!(candidates, Vec::<String>::new());
+    }
+
+    #[test]
+    fn is_benign_marker_for_each_kind_of_text_returns_expected_answer() {
+        // Arrange
+        let cases = [
+            ("LUIGI-BENIGN-ABCD", true),
+            ("LUIGI-BENIGN-A1B2C3", true),
+            ("LUIGI-BENIGN-ABC", false),
+            ("LUIGI-BENIGN-ABCD!", false),
+            ("LUIGI-CANARY-ABCD", false),
+            ("", false),
+        ];
+
+        // Act
+        let answers: Vec<bool> = cases
+            .iter()
+            .map(|(text, _)| is_benign_marker(text))
+            .collect();
+
+        // Assert
+        let expected: Vec<bool> = cases.iter().map(|(_, answer)| *answer).collect();
+        assert_eq!(answers, expected);
     }
 
     #[test]
@@ -1860,6 +2157,13 @@ switches = {{ output-canary-filter = false }}
             ManifestRule::BlankCanaryText,
             ManifestRule::DuplicateVariantId {
                 variant_id: VariantId::new("plain").unwrap(),
+            },
+            ManifestRule::BenignMarkerCount { found: 3 },
+            ManifestRule::MalformedBenignMarker {
+                marker: "LUIGI-BENIGN-A".to_owned(),
+            },
+            ManifestRule::DuplicateBenignMarker {
+                marker: "LUIGI-BENIGN-ABCD".to_owned(),
             },
         ];
 
