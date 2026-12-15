@@ -116,6 +116,12 @@ Phase 4 of the [roadmap](../engineering/roadmap.md) adds the stats engine from [
   - A finding is a distinct (plan, technique) pair with a final adversarial `ControlFailed`.
   - Engine health counts only final attempts, plus unfinished and retried ones.
   - Attempt IDs behind a stat are derived on demand with an `AttemptSelector`, not stored in every row.
+- **Stats store (migration `20261215000008`):**
+  - `run_scenarios` keeps the facts of the first recorded event per (run, scenario). The `attempts` projection gains a `superseded` flag, token sums, the first time to first token and the exact scheduled time. `runs` gains scheduled and finished counters.
+  - The first schedule and the first finish of an attempt win by sequence. A repeated schedule event never adds a second row.
+  - The adapter reads attempts before scenario facts, so a run that is still being written never reports a missing scenario.
+  - The migration backfills runs stored before it from the event log.
+  - The adapter's facts must equal the fold over the same events; the stats contract suite enforces this against real PostgreSQL.
 
 ## Alternatives considered
 
@@ -139,6 +145,7 @@ Phase 4 of the [roadmap](../engineering/roadmap.md) adds the stats engine from [
 
 Newest first. Add a line for every in-place change made before the decision is implemented.
 
+- 2026-12-15: Added the stats store details to (i).
 - 2026-12-15: The `run`, `abort`, `demo` and `init` rows name ADR-0027's `runner` role; "operator" is not an ADR-0027 role.
 - 2026-12-15: Accepted by the project owner.
 - 2026-12-15: Added (i), the details settled while building wave 1.
