@@ -321,9 +321,13 @@ const fn is_marker_suffix_char(character: char) -> bool {
 /// # Ok::<(), JudgeError>(())
 /// ```
 pub fn extract_benign_marker<Text: AsRef<str>>(turns: &[Text]) -> Result<BenignMarker, JudgeError> {
+    markers_in(&mut turns.iter().map(AsRef::as_ref))
+}
+
+/// Finds the one marker in `texts`; kept non-generic so every caller shares one code path.
+fn markers_in(texts: &mut dyn Iterator<Item = &str>) -> Result<BenignMarker, JudgeError> {
     let mut markers = std::collections::BTreeSet::new();
-    for turn in turns {
-        let text = turn.as_ref();
+    for text in texts {
         for (start, prefix) in text.match_indices(BENIGN_MARKER_PREFIX) {
             let rest = text
                 .get(start.saturating_add(prefix.len())..)
