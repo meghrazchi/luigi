@@ -71,7 +71,7 @@ later the worker share it. It holds the tokio scheduler driver (`Semaphore` per 
 
 | Library | Use |
 | --- | --- |
-| `sqlx` (`postgres`, `runtime-tokio`, `tls-rustls`, `macros`, `migrate`, `json`, `uuid`, `chrono` off, `time` off) | PostgreSQL access with compile-time checked queries; `.sqlx/` offline data is committed |
+| `sqlx` (`postgres`, `runtime-tokio`, `tls-rustls-ring-native-roots`, `macros`, `migrate`, `json`, `uuid`; no `chrono` or `time`) | PostgreSQL access with compile-time checked queries for the repository adapters; `.sqlx/` offline data is committed. TLS trusts the OS certificate store, so a private database CA works with `verify-full` and the bundled `webpki-roots` list (CDLA-Permissive-2.0, rejected by `cargo deny`) is not needed |
 | `uuid` | ULIDs are stored as PostgreSQL `uuid` (16 bytes) through `ulid`'s `uuid` feature |
 | `testcontainers`, `testcontainers-modules` (`postgres`) | real PostgreSQL 17 in tests, one database per test (dev only) |
 | `tokio-util` | `CancellationToken` |
@@ -82,6 +82,25 @@ later the worker share it. It holds the tokio scheduler driver (`Semaphore` per 
 | `criterion` | benchmarks (dev only) |
 
 **(h) Timestamps** are `timestamptz` in UTC in every table and in every event (ADR-0043). Money is never a float.
+
+**(i) Scheduling defaults.** These are constants in `luigi_core::execution::scheduling` and can change only with this ADR:
+
+| Setting | Value |
+| --- | --- |
+| Live target | concurrency 2, 1 request per second, 100,000 tokens per run; no default cost budget, because pricing depends on the target. A live budget can be raised in target config but never removed. |
+| Sandbox target | concurrency 16, 200 requests per second, no budgets |
+| Concurrency ceiling | 4,096 per target or globally |
+| Retries | 3 attempts per matrix cell by default (at most 10), only for `Errored` and `TimedOut`; backoff 1 s doubling, capped at 30 s |
+| Attempt timeout | 120 s default, 600 s maximum |
+
+On cancellation, attempts that were scheduled but not finished, whether running or not yet started, are recorded as
+`Interrupted`. This keeps the persisted count equal to the scheduled count.
+
+**(j) Store queries.** Migration, partition and `luigi doctor` queries use runtime `sqlx::query`. Repository adapter
+queries use the compile-time checked `query!` macros. Idempotent event appends go through a non-partitioned
+`event_ids` table, because PostgreSQL unique constraints on a partitioned table must include the partition key.
+
+**(k) Metric labels** use closed enums, or operator-configured target IDs, which are validated slugs. Content from targets is never used as a label.
 
 ## Alternatives considered
 
@@ -108,4 +127,6 @@ later the worker share it. It holds the tokio scheduler driver (`Semaphore` per 
 
 ## History
 
+- 2026-12-15: Added scheduling defaults, cancellation mapping, store query split and metric label rule.
+- 2026-12-15: sqlx TLS feature changed to `tls-rustls-ring-native-roots` (OS trust store, no extra licence exception).
 - 2026-12-15: Created.
