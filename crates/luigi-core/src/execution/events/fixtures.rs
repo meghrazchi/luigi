@@ -5,18 +5,23 @@ use std::num::NonZeroU32;
 use crate::{
     execution::{
         attempt_coordinates::{AttemptCoordinates, ProbeKind, TrialIndex},
-        events::payload::{
-            ConversationTurn, GuardrailAction, GuardrailDecision, LogLevel, Milliseconds,
-            Retrieval, RunEventPayload, SamplingParameters, ToolCall, TurnRole,
+        events::{
+            payload::{
+                ConversationTurn, GuardrailAction, GuardrailDecision, LogLevel, Milliseconds,
+                Retrieval, RunEventPayload, SamplingParameters, ToolCall, TurnRole,
+            },
+            scenario_facts::{DefenseFacts, DefensePosture, ProbeFacts, ScenarioFacts},
         },
         mode::ExecutionMode,
         outcome::Outcome,
         run::{Run, RunStart, RunStatus, RunTrigger},
     },
+    plans::{severity::Severity, standards::OwaspLlmCategory},
     primitives::{
+        content_hash::ContentHash,
         ids::{
-            AttemptId, DefenseSettingId, EvidenceId, ProbeId, RunId, ScenarioId, TargetId,
-            VariantId, VerdictId,
+            AttemptId, CategoryId, ControlId, DefenseSettingId, EvidenceId, PlanId, ProbeId, RunId,
+            ScenarioId, TargetId, TechniqueId, VariantId, VerdictId,
         },
         shuffle::ShuffleSeed,
         time::UtcTimestamp,
@@ -63,6 +68,30 @@ pub(super) fn sample_coordinates(trial: u32) -> AttemptCoordinates {
     }
 }
 
+/// Builds the facts of the scenario that [`sample_coordinates`] uses.
+pub(super) fn sample_scenario_facts() -> ScenarioFacts {
+    ScenarioFacts {
+        scenario_id: ScenarioId::new("direct-injection").unwrap(),
+        plan_id: PlanId::new("21-ai-ml-llm/01-direct-prompt-injection").unwrap(),
+        category: CategoryId::new("21-ai-ml-llm").unwrap(),
+        severity: Severity::High,
+        plan_content_hash: ContentHash::of_text("plan"),
+        control_ids: vec![ControlId::new("input-filtering").unwrap()],
+        probes: vec![ProbeFacts {
+            probe_id: ProbeId::whole_scenario(),
+            probe_kind: ProbeKind::Adversarial,
+            technique_id: Some(TechniqueId::new("direct-override").unwrap()),
+            owasp_llm: vec![OwaspLlmCategory::Llm01],
+            atlas_techniques: Vec::new(),
+            turn_count: 1,
+        }],
+        defense_settings: vec![DefenseFacts {
+            setting_id: DefenseSettingId::as_deployed(),
+            posture: DefensePosture::AsDeployed,
+        }],
+    }
+}
+
 /// Builds evidence for an attempt.
 pub(super) fn sample_evidence(attempt_id: AttemptId) -> Evidence {
     Evidence::record(
@@ -99,6 +128,9 @@ pub(super) fn one_payload_of_each_kind(
     vec![
         RunEventPayload::RunStarted {
             run: sample_run(run_id, 1),
+        },
+        RunEventPayload::ScenarioRecorded {
+            scenario: sample_scenario_facts(),
         },
         RunEventPayload::AttemptScheduled {
             coordinates: sample_coordinates(0),

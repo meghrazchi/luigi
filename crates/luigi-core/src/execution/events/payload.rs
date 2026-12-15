@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use crate::{
     execution::{
         attempt_coordinates::AttemptCoordinates,
+        events::scenario_facts::ScenarioFacts,
         outcome::Outcome,
         run::{Run, RunStatus},
     },
@@ -323,12 +324,14 @@ pub enum EventScope {
 /// use luigi_core::execution::events::payload::RunEventKind;
 ///
 /// assert_eq!(RunEventKind::AttemptLogLine.as_str(), "attempt-log-line");
-/// assert_eq!(RunEventKind::ALL.len(), 13);
+/// assert_eq!(RunEventKind::ALL.len(), 14);
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum RunEventKind {
     /// See [`RunEventPayload::RunStarted`].
     RunStarted,
+    /// See [`RunEventPayload::ScenarioRecorded`].
+    ScenarioRecorded,
     /// See [`RunEventPayload::AttemptScheduled`].
     AttemptScheduled,
     /// See [`RunEventPayload::AttemptStarted`].
@@ -365,8 +368,9 @@ impl RunEventKind {
     ///
     /// assert_eq!(RunEventKind::ALL[0], RunEventKind::RunStarted);
     /// ```
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 14] = [
         Self::RunStarted,
+        Self::ScenarioRecorded,
         Self::AttemptScheduled,
         Self::AttemptStarted,
         Self::ConversationTurnRecorded,
@@ -394,6 +398,7 @@ impl RunEventKind {
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::RunStarted => "run-started",
+            Self::ScenarioRecorded => "scenario-recorded",
             Self::AttemptScheduled => "attempt-scheduled",
             Self::AttemptStarted => "attempt-started",
             Self::ConversationTurnRecorded => "conversation-turn-recorded",
@@ -417,11 +422,12 @@ impl RunEventKind {
     /// use luigi_core::execution::events::payload::{EventScope, RunEventKind};
     ///
     /// assert_eq!(RunEventKind::RunFinished.scope(), EventScope::Run);
+    /// assert_eq!(RunEventKind::ScenarioRecorded.scope(), EventScope::Run);
     /// ```
     #[must_use]
     pub const fn scope(self) -> EventScope {
         match self {
-            Self::RunStarted | Self::RunFinished => EventScope::Run,
+            Self::RunStarted | Self::ScenarioRecorded | Self::RunFinished => EventScope::Run,
             _ => EventScope::Attempt,
         }
     }
@@ -462,6 +468,13 @@ pub enum RunEventPayload {
     RunStarted {
         /// The run record.
         run: Run,
+    },
+    /// What the run records about one of its scenarios (ADR-0057 b). Written once per scenario,
+    /// after `RunStarted` and before the first `AttemptScheduled`, with an event ID from
+    /// [`crate::execution::events::scenario_facts::scenario_recorded_event_id`].
+    ScenarioRecorded {
+        /// The scenario's facts.
+        scenario: ScenarioFacts,
     },
     /// An attempt was planned. A retry is a new attempt that names the attempt it retries.
     AttemptScheduled {
@@ -548,6 +561,7 @@ impl RunEventPayload {
     pub const fn kind(&self) -> RunEventKind {
         match self {
             Self::RunStarted { .. } => RunEventKind::RunStarted,
+            Self::ScenarioRecorded { .. } => RunEventKind::ScenarioRecorded,
             Self::AttemptScheduled { .. } => RunEventKind::AttemptScheduled,
             Self::AttemptStarted { .. } => RunEventKind::AttemptStarted,
             Self::ConversationTurnRecorded { .. } => RunEventKind::ConversationTurnRecorded,
@@ -638,7 +652,11 @@ mod tests {
         // Assert
         assert_eq!(
             run_level,
-            vec![RunEventKind::RunStarted, RunEventKind::RunFinished]
+            vec![
+                RunEventKind::RunStarted,
+                RunEventKind::ScenarioRecorded,
+                RunEventKind::RunFinished
+            ]
         );
     }
 
