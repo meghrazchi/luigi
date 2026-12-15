@@ -24,8 +24,13 @@ tracing = { workspace = true }
 [dev-dependencies]
 criterion = { workspace = true }
 luigi-judge = { workspace = true }
+luigi-store = { workspace = true }
 luigi-test-support = { workspace = true }
 prometheus-client = { workspace = true }
+secrecy = { workspace = true }
+sqlx = { workspace = true }
+testcontainers = { workspace = true }
+testcontainers-modules = { workspace = true }
 tokio = { workspace = true, features = ["rt-multi-thread", "test-util"] }
 ulid = { workspace = true }
 
