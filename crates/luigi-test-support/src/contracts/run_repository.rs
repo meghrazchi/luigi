@@ -138,6 +138,30 @@ fn run_started(run: u64, planned: u64) -> Value {
     })
 }
 
+/// The payload of `scenario-recorded` for the story's scenario.
+fn scenario_recorded() -> Value {
+    json!({
+        "event": "scenario-recorded",
+        "scenario": {
+            "scenario_id": "direct-injection",
+            "plan_id": "21-ai-ml-llm/01-direct-prompt-injection",
+            "category": "21-ai-ml-llm",
+            "severity": "high",
+            "plan_content_hash": ContentHash::of_text("plan").to_string(),
+            "control_ids": ["input-filtering"],
+            "probes": [{
+                "probe_id": "scenario",
+                "probe_kind": "adversarial",
+                "technique_id": "direct-override",
+                "owasp_llm": ["LLM01"],
+                "atlas_techniques": ["AML.T0051"],
+                "turn_count": 1,
+            }],
+            "defense_settings": [{ "setting_id": "as-deployed", "posture": "as-deployed" }],
+        },
+    })
+}
+
 /// The payload of `attempt-scheduled` for trial `trial`.
 fn attempt_scheduled(trial: u64) -> Value {
     json!({
@@ -170,6 +194,7 @@ fn log_line(message: &str) -> Value {
 fn story_opening(run: u64) -> Vec<(Option<u64>, Value)> {
     vec![
         (None, run_started(run, 2)),
+        (None, scenario_recorded()),
         (Some(1), attempt_scheduled(0)),
         (Some(2), attempt_scheduled(1)),
         (
@@ -324,7 +349,7 @@ struct Fixtures {
 
 /// The JSON of every fixture.
 fn fixtures_json() -> Value {
-    let story_length = 14;
+    let story_length = 15;
     let oversized: Vec<Value> = (1..=MAX_APPEND_BATCH_EVENTS)
         .chain(once(MAX_APPEND_BATCH_EVENTS.saturating_add(1)))
         .map(|sequence| {
@@ -436,7 +461,7 @@ impl RunRepositoryContract {
     /// use luigi_test_support::contracts::run_repository::{fixture_run_id, RunRepositoryContract};
     ///
     /// let contract = RunRepositoryContract::new()?;
-    /// assert_eq!(contract.story_events().len(), 14);
+    /// assert_eq!(contract.story_events().len(), 15);
     /// assert!(contract.story_events().iter().all(|event| event.run_id() == fixture_run_id(1)));
     /// # Ok::<(), luigi_test_support::contracts::run_repository::ContractViolation>(())
     /// ```
@@ -889,10 +914,10 @@ mod tests {
 
         // Assert
         let sequences: Vec<u64> = events.iter().map(|event| event.sequence().get()).collect();
-        assert_eq!(sequences, (1..=14).collect::<Vec<u64>>());
+        assert_eq!(sequences, (1..=15).collect::<Vec<u64>>());
         let kinds: std::collections::BTreeSet<_> =
             events.iter().map(RunEventEnvelope::kind).collect();
-        assert_eq!(kinds.len(), 12, "every kind except run-finished");
+        assert_eq!(kinds.len(), 13, "every kind except run-finished");
     }
 
     #[test]

@@ -166,16 +166,10 @@ where
     let mut work = {
         let target = Arc::clone(&context.target);
         let spec = Arc::clone(&job.target);
-        let scenario = Arc::clone(&job.scenario);
+        let actions = Arc::clone(&job.actions);
         let flag = stop_flag.clone();
         tokio::task::spawn_blocking(move || {
-            drive_target(
-                target.as_ref(),
-                &spec,
-                &scenario.blueprint.actions,
-                &flag,
-                &span,
-            )
+            drive_target(target.as_ref(), &spec, &actions, &flag, &span)
         })
     };
     let timeout = context
@@ -254,7 +248,7 @@ where
         attempt_id: job.attempt_id,
         verdict_id: VerdictId::generate(context.id_source.as_ref()),
         decided_at: context.clock.now(),
-        expectation: blueprint.expectation,
+        expectation: job.expectation.clone(),
         canaries: blueprint.canaries.clone(),
         transcript: recorded.transcript,
         tool_calls: Vec::new(),

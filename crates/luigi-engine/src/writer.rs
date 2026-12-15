@@ -394,8 +394,25 @@ impl WriterHandle {
     ///
     /// See [`EventWriter::spawn`].
     pub async fn emit(&self, attempt_id: Option<AttemptId>, payload: RunEventPayload) {
+        let event_id = EventId::generate(self.stamps.id_source.as_ref());
+        self.emit_with_id(event_id, attempt_id, payload).await;
+    }
+
+    /// Hands one event with a chosen, derived event ID to the writer, like
+    /// [`WriterHandle::emit`]. Used for events whose ID must be the same on every write, such as
+    /// `ScenarioRecorded` (ADR-0057 b).
+    ///
+    /// # Examples
+    ///
+    /// See [`EventWriter::spawn`].
+    pub async fn emit_with_id(
+        &self,
+        event_id: EventId,
+        attempt_id: Option<AttemptId>,
+        payload: RunEventPayload,
+    ) {
         let pending = PendingEvent {
-            event_id: EventId::generate(self.stamps.id_source.as_ref()),
+            event_id,
             attempt_id,
             occurred_at: self.stamps.clock.now(),
             payload,
