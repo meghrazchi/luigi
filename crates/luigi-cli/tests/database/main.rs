@@ -35,6 +35,9 @@ fn runtime() -> Runtime {
 /// How often the published-port lookup is tried before a test fails.
 const PORT_LOOKUP_ATTEMPTS: u32 = 40;
 
+/// How often the first connection is tried, 500 ms apart, before a test fails.
+const READY_ATTEMPTS: u32 = 120;
+
 /// Docker Desktop can publish a new container's port a moment after the container reports
 /// ready, most often when many containers start at once. The lookup is retried briefly so
 /// that race does not fail the test.
@@ -72,12 +75,28 @@ impl Server {
                 .await
                 .unwrap();
             let port = published_port(&container).await;
-            Self {
+            let server = Self {
                 container: Some(container),
                 runtime: Handle::current(),
                 port,
-            }
+            };
+            server.wait_until_accepting().await;
+            server
         })
+    }
+
+    /// Docker Desktop's port proxy can accept connections a moment before PostgreSQL does, so
+    /// the first connection is retried until the server answers, before any test uses it.
+    async fn wait_until_accepting(&self) {
+        let config = StoreConfig::from_url(&SecretString::from(self.superuser_url())).unwrap();
+        for _attempt in 1..READY_ATTEMPTS {
+            if let Ok(pool) = connect(&config).await {
+                pool.close().await;
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        }
+        connect(&config).await.unwrap().close().await;
     }
 
     fn url(&self, user: &str, password: &str) -> String {
@@ -137,6 +156,8 @@ fn luigi_with(
         make_probe: &make_probe,
         environment: &environment,
         runtime,
+        interrupt: &luigi_cli::commands::ctrl_c,
+        progress_sink: &luigi_cli::progress::ProgressSink::stderr,
     };
     luigi_cli::execute(args.iter().copied(), &context, out, err)
 }

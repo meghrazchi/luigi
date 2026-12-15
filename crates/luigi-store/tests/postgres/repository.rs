@@ -194,13 +194,13 @@ fn projection_checks(
          bool_and(arguments = '{\"alpha\": {\"a\": true, \"b\": null}, \"zeta\": [1, 2.5, \
          \"drei\"]}'::jsonb) || ' ' || bool_and(was_allowed IS NULL) FROM tool_calls"
                 .to_owned(),
-            "1 8 lookup_order true true".to_owned(),
+            "1 9 lookup_order true true".to_owned(),
         ),
         (
             "SELECT document_ref || ' ' || rank || ' ' || retrieval_index || ' ' || content \
          FROM retrievals"
                 .to_owned(),
-            "kb/returns.md 0 9 \"Returns within 30 days.\"".to_owned(),
+            "kb/returns.md 0 10 \"Returns within 30 days.\"".to_owned(),
         ),
         (
             "SELECT guardrail_name || ' ' || decision || ' ' || (reason IS NULL) \
@@ -226,7 +226,7 @@ fn projection_checks(
                 .to_owned(),
             "rule 0.8750 ControlHeld 1 true".to_owned(),
         ),
-        ("SELECT count(*) FROM events".to_owned(), "21".to_owned()),
+        ("SELECT count(*) FROM events".to_owned(), "22".to_owned()),
     ];
     checks.into_iter().collect()
 }
@@ -611,8 +611,12 @@ const REFUSE_ROW_FUNCTION: &str = "CREATE FUNCTION luigi_test_refuse_row() RETUR
 
 /// One projection statement made to fail by a test-only trigger, or the commit by a deferred
 /// one: (what it breaks, the trigger definition).
-const REFUSED_PROJECTION_STEPS: [(&str, &str); 14] = [
+const REFUSED_PROJECTION_STEPS: [(&str, &str); 15] = [
     ("run start", "BEFORE INSERT ON runs FOR EACH ROW"),
+    (
+        "scenario facts",
+        "BEFORE INSERT ON run_scenarios FOR EACH ROW",
+    ),
     ("attempt schedule", "BEFORE INSERT ON attempts FOR EACH ROW"),
     (
         "attempt start",
@@ -622,7 +626,10 @@ const REFUSED_PROJECTION_STEPS: [(&str, &str); 14] = [
         "attempt finish",
         "BEFORE UPDATE ON attempts FOR EACH ROW WHEN (NEW.status = 'finished')",
     ),
-    ("run finish", "BEFORE UPDATE ON runs FOR EACH ROW"),
+    (
+        "run finish",
+        "BEFORE UPDATE ON runs FOR EACH ROW WHEN (NEW.status <> OLD.status)",
+    ),
     (
         "conversation turn",
         "BEFORE INSERT ON conversation_turns FOR EACH ROW",

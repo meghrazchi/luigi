@@ -361,7 +361,11 @@ fn request_for(
             ParameterValue::Integer(millis),
         );
     }
-    let request = ActionRequest { action, parameters };
+    let request = ActionRequest {
+        action,
+        parameters,
+        probe: None,
+    };
     parse_isolation_request(&request)?;
     Ok(request)
 }
@@ -551,6 +555,7 @@ mod tests {
                 .iter()
                 .map(|(name, value)| ((*name).to_owned(), value.clone()))
                 .collect(),
+            probe: None,
         }
     }
 

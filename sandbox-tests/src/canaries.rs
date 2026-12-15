@@ -896,6 +896,7 @@ mod vm_canaries {
         Ok(ActionRequest {
             action: ActionName::new(name).map_err(|error| error.to_string())?,
             parameters: std::collections::BTreeMap::new(),
+            probe: None,
         })
     }
 }

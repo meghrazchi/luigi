@@ -980,6 +980,7 @@ mod tests {
         ActionRequest {
             action: ActionName::new("run_shell_command").unwrap(),
             parameters: BTreeMap::new(),
+            probe: None,
         }
     }
 

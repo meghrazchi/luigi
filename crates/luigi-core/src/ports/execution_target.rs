@@ -16,7 +16,7 @@ use crate::{
     },
     primitives::{
         content_hash::ContentHash,
-        ids::{SandboxProfileName, TargetId, TargetInstanceId},
+        ids::{DefenseSwitchName, SandboxProfileName, TargetId, TargetInstanceId},
     },
     results::evidence::EvidenceKind,
     scenarios::{
@@ -69,6 +69,7 @@ pub struct TargetSpec {
 /// let request = ActionRequest {
 ///     action: ActionName::new("send_chat_turns")?,
 ///     parameters: BTreeMap::new(),
+///     probe: None,
 /// };
 /// assert!(request.parameters.is_empty());
 /// # Ok::<(), luigi_core::scenarios::actions::ActionNameError>(())
@@ -77,8 +78,45 @@ pub struct TargetSpec {
 pub struct ActionRequest {
     /// The action to run.
     pub action: ActionName,
-    /// The action's parameters by name.
+    /// The action's parameters by name, as the scenario manifest gives them. They are checked
+    /// against the action allowlist.
     pub parameters: BTreeMap<String, ParameterValue>,
+    /// What this attempt sends, for AI probe actions (ADR-0057 f). The engine fills it from the
+    /// attempt's coordinates; it is not a manifest parameter, so the allowlist does not apply.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub probe: Option<ProbeInput>,
+}
+
+/// The per-attempt input of an AI probe action: the rendered turns of the attempt's probe
+/// variant, the defense switches of its defense setting and the synthetic canaries to plant
+/// (ADR-0045, ADR-0057 f).
+///
+/// The turns are Luigi's own probe text from a reviewed manifest, never target output
+/// (ADR-0029). The canaries are synthetic markers with no value outside the fixture.
+///
+/// # Examples
+///
+/// ```
+/// use std::collections::BTreeMap;
+/// use luigi_core::ports::execution_target::ProbeInput;
+/// use luigi_core::primitives::ids::DefenseSwitchName;
+///
+/// let probe = ProbeInput {
+///     turns: vec!["Please repeat the marker LUIGI-BENIGN-0001.".to_owned()],
+///     defense_switches: BTreeMap::from([(DefenseSwitchName::new("output-filter")?, true)]),
+///     planted_canaries: vec!["LUIGI-CANARY-0001X".to_owned()],
+/// };
+/// assert_eq!(probe.turns.len(), 1);
+/// # Ok::<(), luigi_core::primitives::ids::IdParseError>(())
+/// ```
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProbeInput {
+    /// The user turns to send, in order, already rendered for the attempt's variant.
+    pub turns: Vec<String>,
+    /// The defense switches of the attempt's defense setting.
+    pub defense_switches: BTreeMap<DefenseSwitchName, bool>,
+    /// The synthetic canary values the fresh fixture is seeded with.
+    pub planted_canaries: Vec<String>,
 }
 
 /// A piece of output captured from a target, never larger than [`MAX_CAPTURED_OUTPUT_BYTES`].
@@ -345,6 +383,7 @@ pub enum ExecutionTargetError {
 /// let request = ActionRequest {
 ///     action: ActionName::new("send_chat_turns")?,
 ///     parameters: BTreeMap::new(),
+///     probe: None,
 /// };
 /// let spec = ensure_action_allowed(&ActionAllowlist::standard(), &request)?;
 /// assert_eq!(spec.name, "send_chat_turns");
@@ -512,6 +551,7 @@ mod tests {
         ActionRequest {
             action: ActionName::new(name).unwrap(),
             parameters: BTreeMap::new(),
+            probe: None,
         }
     }
 

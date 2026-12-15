@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT\n                coalesce(bool_or(kind = 'run-started'), false) AS \"has_started!\",\n                coalesce(bool_or(kind = 'run-finished'), false) AS \"has_finished!\"\n            FROM events\n            WHERE run_id = $1 AND kind IN ('run-started', 'run-finished')\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "has_started!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "has_finished!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "61e24d87524d1e8ff3906b0f5db6d00f117eade530d981299486cb2ad33dd191"
+}

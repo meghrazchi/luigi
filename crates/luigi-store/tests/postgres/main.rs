@@ -6,6 +6,7 @@
 // Test helpers outside `#[test]` functions fail loudly on setup errors, like the tests do.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+mod abort;
 mod append_only;
 mod audit;
 mod compression;
@@ -14,6 +15,8 @@ mod doctor;
 mod migrations;
 mod partitions;
 mod repository;
+mod stats;
+mod stats_load;
 
 // Shared helpers. They are private items of the crate root, so every test module can use them.
 
@@ -43,6 +46,9 @@ const APP_LOGIN: &str = "luigi_app_login";
 const APP_PASSWORD: &str = "app-test-only";
 
 static DATABASE_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+/// How often the first connection is tried, 500 ms apart, before a test fails.
+const READY_ATTEMPTS: u32 = 120;
 
 /// How often the published-port lookup is tried before a test fails.
 const PORT_LOOKUP_ATTEMPTS: u32 = 40;
@@ -74,13 +80,34 @@ impl TestCluster {
             .start()
             .await
             .unwrap();
-        let host = container.get_host().await.unwrap().to_string();
+        let host = match container.get_host().await.unwrap().to_string().as_str() {
+            // `localhost` can resolve to `::1`, where another local process may listen on the
+            // same port number; the published port is on IPv4.
+            "localhost" => "127.0.0.1".to_owned(),
+            other => other.to_owned(),
+        };
         let port = published_port(&container).await;
-        Self {
+        let cluster = Self {
             _container: container,
             host,
             port,
+        };
+        cluster.wait_until_accepting().await;
+        cluster
+    }
+
+    /// Docker Desktop's port proxy can accept connections a moment before PostgreSQL does, so
+    /// the first connection is retried until the server answers, before any test uses it.
+    async fn wait_until_accepting(&self) {
+        let config = StoreConfig::from_url(&self.url("postgres", "postgres", "postgres")).unwrap();
+        for _attempt in 1..READY_ATTEMPTS {
+            if let Ok(pool) = connect(&config).await {
+                pool.close().await;
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
         }
+        connect(&config).await.unwrap().close().await;
     }
 
     fn url(&self, user: &str, password: &str, database: &str) -> SecretString {

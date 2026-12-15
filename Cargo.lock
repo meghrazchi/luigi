@@ -1790,6 +1790,7 @@ dependencies = [
  "hyper",
  "hyper-util",
  "luigi-core",
+ "luigi-test-support",
  "proptest",
  "serde",
  "serde_json",
@@ -1828,15 +1829,28 @@ version = "0.2.0"
 dependencies = [
  "clap",
  "insta",
+ "jiff 1.1.1",
+ "luigi-ai-targets",
+ "luigi-catalog",
+ "luigi-core",
+ "luigi-engine",
+ "luigi-judge",
  "luigi-sandbox",
  "luigi-store",
+ "luigi-telemetry",
+ "luigi-test-support",
+ "prometheus-client",
+ "proptest",
+ "rustix",
  "secrecy",
  "serde_json",
  "sqlx",
+ "tempfile",
  "testcontainers",
  "testcontainers-modules",
  "thiserror",
  "tokio",
+ "ulid",
 ]
 
 [[package]]
@@ -1844,6 +1858,7 @@ name = "luigi-core"
 version = "0.2.0"
 dependencies = [
  "blake3",
+ "criterion",
  "jiff 1.1.1",
  "proptest",
  "regex",
@@ -1938,6 +1953,7 @@ dependencies = [
  "luigi-core",
  "luigi-test-support",
  "secrecy",
+ "serde",
  "serde_json",
  "sqlx",
  "testcontainers",
@@ -1968,6 +1984,7 @@ name = "luigi-test-support"
 version = "0.2.0"
 dependencies = [
  "httparse",
+ "jiff 1.1.1",
  "luigi-core",
  "luigi-guest-agent",
  "serde",

@@ -8,7 +8,7 @@
 //! phase). Until then the CLI runs locally: the host account and the database credentials are
 //! what limit it. `luigi db migrate`, for example, needs the database owner's credentials.
 
-use crate::arguments::{Command, DbCommand};
+use crate::arguments::{Command, DbCommand, EvidenceCommand};
 
 /// The least-privileged role that may run a command (ADR-0027). Ordered from least to most
 /// privileged in the run path; `live-approver` and `admin` are separate duties.
@@ -76,10 +76,21 @@ impl Command {
     #[must_use]
     pub const fn required_role(&self) -> RequiredRole {
         match self {
-            Self::Doctor(_) => RequiredRole::Viewer,
             Self::Database(arguments) => match arguments.command {
                 DbCommand::Migrate(_) => RequiredRole::Admin,
             },
+            // ADR-0057 calls this duty "operator"; ADR-0027's role for sandbox runs is runner.
+            Self::Run(_) | Self::Abort(_) | Self::Demo(_) | Self::Init(_) => RequiredRole::Runner,
+            // ADR-0057 (h): every read command needs only `viewer`.
+            Self::Evidence(arguments) => match arguments.command {
+                EvidenceCommand::Show(_) => RequiredRole::Analyst,
+            },
+            Self::Doctor(_)
+            | Self::Runs(_)
+            | Self::Stats(_)
+            | Self::Compare(_)
+            | Self::Findings(_)
+            | Self::Report(_) => RequiredRole::Viewer,
         }
     }
 }
@@ -92,7 +103,20 @@ mod tests {
     use crate::arguments::CliArguments;
 
     /// The documented authorization matrix: command path and role.
-    const MATRIX: [(&str, &str); 2] = [("db migrate", "admin"), ("doctor", "viewer")];
+    const MATRIX: [(&str, &str); 12] = [
+        ("abort", "runner"),
+        ("compare", "viewer"),
+        ("db migrate", "admin"),
+        ("demo", "runner"),
+        ("doctor", "viewer"),
+        ("evidence show", "analyst"),
+        ("findings", "viewer"),
+        ("init", "runner"),
+        ("report", "viewer"),
+        ("run", "runner"),
+        ("runs", "viewer"),
+        ("stats", "viewer"),
+    ];
 
     /// Every leaf command path, such as `db migrate`.
     fn leaf_commands(command: &clap::Command, prefix: &str, paths: &mut Vec<String>) {
@@ -116,7 +140,16 @@ mod tests {
         let documented: Vec<String> = MATRIX.iter().map(|(path, _)| (*path).to_owned()).collect();
         assert_eq!(paths, documented);
         for (path, role) in MATRIX {
-            let args = std::iter::once("luigi").chain(path.split(' '));
+            let required: &[&str] = match path {
+                "abort" | "evidence show" => &["01J0000000000000000000000R"],
+                "run" => &["--category", "21-ai-ml-llm"],
+                "compare" => &["01J0000000000000000000000R", "01J0000000000000000000000S"],
+                "report" => &["--run", "01J0000000000000000000000R"],
+                _ => &[],
+            };
+            let args = std::iter::once("luigi")
+                .chain(path.split(' '))
+                .chain(required.iter().copied());
             let parsed = CliArguments::try_parse_from(args).unwrap();
             assert_eq!(parsed.command.required_role().slug(), role, "{path}");
         }

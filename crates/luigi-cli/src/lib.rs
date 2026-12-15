@@ -4,7 +4,18 @@
 pub mod arguments;
 pub mod commands;
 pub mod output;
+pub mod planning;
+pub mod progress;
 pub mod roles;
+pub mod time_window;
+pub mod time_zone;
+
+#[cfg(test)]
+pub mod test_events;
+#[cfg(test)]
+pub mod test_facts;
+#[cfg(test)]
+pub mod test_harness;
 
 use std::{ffi::OsString, io::Write};
 
@@ -13,12 +24,15 @@ use luigi_sandbox::preflight::host_probe::{HostProbe, SystemHostProbe};
 use tokio::runtime::Runtime;
 
 use crate::{
-    arguments::{CliArguments, Command, DbCommand},
+    arguments::{CliArguments, Command, DbCommand, EvidenceCommand},
     commands::{
-        CliContext, ExitStatusCode, SUCCESS, USAGE_ERROR, database::run_db_migrate,
-        doctor::run_doctor,
+        CliContext, ExitStatusCode, SUCCESS, USAGE_ERROR, abort::run_abort, compare::run_compare,
+        ctrl_c, database::run_db_migrate, demo::run_demo, doctor::run_doctor,
+        evidence::run_evidence_show, findings::run_findings, init::run_init, report::run_report,
+        run::run_run, runs::run_runs, stats::run_stats,
     },
     output::OutputError,
+    progress::ProgressSink,
 };
 
 /// Parses arguments, runs the command and returns the process exit code.
@@ -38,7 +52,13 @@ use crate::{
 /// let make_probe = |boot_canary: bool| -> Box<dyn HostProbe> {
 ///     Box::new(SystemHostProbe::new(".".into()).with_boot_canary(boot_canary))
 /// };
-/// let context = CliContext { make_probe: &make_probe, environment: &|_| None, runtime: &runtime };
+/// let context = CliContext {
+///     make_probe: &make_probe,
+///     environment: &|_| None,
+///     runtime: &runtime,
+///     interrupt: &luigi_cli::commands::ctrl_c,
+///     progress_sink: &luigi_cli::progress::ProgressSink::stderr,
+/// };
 /// let (mut out, mut err) = (Vec::new(), Vec::new());
 /// let code = luigi_cli::execute(["luigi", "--version"], &context, &mut out, &mut err);
 /// assert_eq!(code, 0);
@@ -100,6 +120,18 @@ fn run_command(
         Command::Database(arguments) => match &arguments.command {
             DbCommand::Migrate(migrate) => run_db_migrate(migrate, context, out, err),
         },
+        Command::Run(arguments) => run_run(arguments, context, out, err),
+        Command::Abort(arguments) => run_abort(arguments, context, out, err),
+        Command::Demo(arguments) => run_demo(arguments, context, out, err),
+        Command::Init(arguments) => run_init(arguments, out, err),
+        Command::Runs(arguments) => run_runs(arguments, context, out, err),
+        Command::Stats(arguments) => run_stats(arguments, context, out, err),
+        Command::Compare(arguments) => run_compare(arguments, context, out, err),
+        Command::Findings(arguments) => run_findings(arguments, context, out, err),
+        Command::Evidence(arguments) => match &arguments.command {
+            EvidenceCommand::Show(show) => run_evidence_show(show, context, out, err),
+        },
+        Command::Report(arguments) => run_report(arguments, context, out, err),
     }
 }
 
@@ -135,6 +167,8 @@ fn run_on_system_host(
         make_probe: &make_probe,
         environment: &environment,
         runtime,
+        interrupt: &ctrl_c,
+        progress_sink: &ProgressSink::stderr,
     };
     execute(args, &context, out, err)
 }
@@ -269,6 +303,8 @@ mod tests {
             make_probe,
             environment: &no_variables,
             runtime: &runtime,
+            interrupt: &crate::commands::ctrl_c,
+            progress_sink: &crate::progress::ProgressSink::stderr,
         };
         execute(args.iter().copied(), &context, out, err)
     }

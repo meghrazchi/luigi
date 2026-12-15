@@ -33,7 +33,13 @@ use crate::{
 /// let make_probe = |boot_canary: bool| -> Box<dyn HostProbe> {
 ///     Box::new(SystemHostProbe::new(".".into()).with_boot_canary(boot_canary))
 /// };
-/// let context = CliContext { make_probe: &make_probe, environment: &|_| None, runtime: &runtime };
+/// let context = CliContext {
+///     make_probe: &make_probe,
+///     environment: &|_| None,
+///     runtime: &runtime,
+///     interrupt: &luigi_cli::commands::ctrl_c,
+///     progress_sink: &luigi_cli::progress::ProgressSink::stderr,
+/// };
 /// let arguments = DoctorArguments { format: OutputFormat::Json, boot_canary: false };
 /// let mut out = Vec::new();
 /// let code = run_doctor(&arguments, &context, &mut out)?;

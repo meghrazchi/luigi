@@ -2,9 +2,9 @@
 
 [← ADR index](README.md)
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-15
-- **Decider:** Engineering proposal: needs owner approval
+- **Decider:** Project owner
 
 ## Context
 
@@ -143,6 +143,7 @@ queries use the compile-time checked `query!` macros. Idempotent event appends g
 
 ## History
 
+- 2026-12-15: Accepted by the project owner.
 - 2026-12-15: Added run end states, resume rules and open questions from the engine implementation.
 - 2026-12-15: Added scheduling defaults, cancellation mapping, store query split and metric label rule.
 - 2026-12-15: sqlx TLS feature changed to `tls-rustls-ring-native-roots` (OS trust store, no extra licence exception).

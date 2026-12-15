@@ -35,7 +35,7 @@ pub const NOT_CONFIGURED_FIX: &str = "Set LUIGI_DATABASE_URL (for development: \
 pub const CLI_ACQUIRE_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Builds the connection settings from the environment, with a small pool for one command.
-fn store_config(environment: Environment<'_>) -> Result<StoreConfig, StoreError> {
+pub(crate) fn store_config(environment: Environment<'_>) -> Result<StoreConfig, StoreError> {
     StoreConfig::from_sources(environment, None).map(|config| {
         config.with_pool_settings(PoolSettings {
             max_connections: 2,
@@ -233,7 +233,13 @@ async fn check_configured_database(config: &StoreConfig) -> PreflightCheck {
 /// let make_probe = |_boot_canary: bool| -> Box<dyn HostProbe> {
 ///     Box::new(SystemHostProbe::new(".".into()))
 /// };
-/// let context = CliContext { make_probe: &make_probe, environment: &|_| None, runtime: &runtime };
+/// let context = CliContext {
+///     make_probe: &make_probe,
+///     environment: &|_| None,
+///     runtime: &runtime,
+///     interrupt: &luigi_cli::commands::ctrl_c,
+///     progress_sink: &luigi_cli::progress::ProgressSink::stderr,
+/// };
 /// let (mut out, mut err) = (Vec::new(), Vec::new());
 /// let code = run_db_migrate(&MigrateArguments { format: OutputFormat::Table }, &context, &mut out, &mut err)?;
 /// assert_eq!(code, 1);

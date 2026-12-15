@@ -1,10 +1,25 @@
 //! CLI commands, the context they run in, and the process exit codes.
 
+pub mod abort;
+pub mod compare;
 pub mod database;
+pub mod demo;
 pub mod doctor;
+pub mod evidence;
+pub mod findings;
+pub mod init;
+pub mod reading;
+pub mod report;
+pub mod run;
+pub mod runs;
+pub mod stats;
+
+use std::{future::Future, pin::Pin};
 
 use luigi_sandbox::preflight::host_probe::HostProbe;
 use tokio::runtime::Runtime;
+
+use crate::progress::ProgressSink;
 
 /// Builds the host probe for a run. The flag says whether `--boot-canary` was given.
 pub type ProbeFactory<'factory> = &'factory dyn Fn(bool) -> Box<dyn HostProbe>;
@@ -12,6 +27,26 @@ pub type ProbeFactory<'factory> = &'factory dyn Fn(bool) -> Box<dyn HostProbe>;
 /// Looks up an environment variable by name. Pass `&|name| std::env::var(name).ok()` for the
 /// process environment.
 pub type Environment<'environment> = &'environment dyn Fn(&str) -> Option<String>;
+
+/// A future that resolves when the user presses Ctrl-C. An error means no handler could be
+/// installed, so the run goes on without one.
+pub type InterruptFuture = Pin<Box<dyn Future<Output = std::io::Result<()>> + Send>>;
+
+/// Makes the Ctrl-C future for one run. Pass [`ctrl_c`] for the real signal.
+pub type InterruptSource<'source> = &'source dyn Fn() -> InterruptFuture;
+
+/// The real Ctrl-C signal, through [`tokio::signal::ctrl_c`]. Call it inside the runtime.
+///
+/// # Examples
+///
+/// ```
+/// let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
+/// let _pending = runtime.block_on(async { luigi_cli::commands::ctrl_c() });
+/// # Ok::<(), std::io::Error>(())
+/// ```
+pub fn ctrl_c() -> InterruptFuture {
+    Box::pin(tokio::signal::ctrl_c())
+}
 
 /// Process exit codes.
 pub type ExitStatusCode = u8;
@@ -35,7 +70,13 @@ pub const USAGE_ERROR: ExitStatusCode = 2;
 /// let make_probe = |boot_canary: bool| -> Box<dyn HostProbe> {
 ///     Box::new(SystemHostProbe::new(".".into()).with_boot_canary(boot_canary))
 /// };
-/// let context = CliContext { make_probe: &make_probe, environment: &|_| None, runtime: &runtime };
+/// let context = CliContext {
+///     make_probe: &make_probe,
+///     environment: &|_| None,
+///     runtime: &runtime,
+///     interrupt: &luigi_cli::commands::ctrl_c,
+///     progress_sink: &luigi_cli::progress::ProgressSink::stderr,
+/// };
 /// assert!((context.environment)("LUIGI_DATABASE_URL").is_none());
 /// # Ok::<(), std::io::Error>(())
 /// ```
@@ -46,4 +87,8 @@ pub struct CliContext<'context> {
     pub environment: Environment<'context>,
     /// The async runtime that database work runs on. The binary builds it once in `main`.
     pub runtime: &'context Runtime,
+    /// Ctrl-C, which aborts a running `luigi run` or `luigi demo`.
+    pub interrupt: InterruptSource<'context>,
+    /// Where run progress goes. Pass [`ProgressSink::stderr`] for standard error.
+    pub progress_sink: &'context dyn Fn() -> ProgressSink,
 }

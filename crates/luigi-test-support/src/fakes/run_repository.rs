@@ -123,6 +123,25 @@ impl InMemoryRunRepository {
         self.lock().events.len()
     }
 
+    /// Every stored event, ordered by run and then sequence. Injected failures do not apply.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use luigi_test_support::fakes::run_repository::InMemoryRunRepository;
+    ///
+    /// assert!(InMemoryRunRepository::new().stored_events().is_empty());
+    /// ```
+    #[must_use]
+    pub fn stored_events(&self) -> Vec<RunEventEnvelope> {
+        let state = self.lock();
+        state
+            .positions
+            .values()
+            .filter_map(|event_id| state.events.get(event_id).cloned())
+            .collect()
+    }
+
     /// Locks the state, recovering from a poisoned lock.
     fn lock(&self) -> MutexGuard<'_, RepositoryState> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
@@ -306,6 +325,22 @@ mod tests {
         );
         assert_eq!(recovered.unwrap().newly_stored, events.len());
         assert_eq!(repository.stored_event_count(), events.len());
+    }
+
+    #[tokio::test]
+    async fn stored_events_when_runs_were_appended_out_of_order_lists_them_by_run_and_sequence() {
+        // Arrange
+        let repository = InMemoryRunRepository::new();
+        let events = story();
+        let reversed: Vec<RunEventEnvelope> = events.iter().rev().cloned().collect();
+        repository.append_events(reversed).await.unwrap();
+        repository.fail_next_calls(1);
+
+        // Act
+        let stored = repository.stored_events();
+
+        // Assert
+        assert_eq!(stored, events);
     }
 
     #[test]

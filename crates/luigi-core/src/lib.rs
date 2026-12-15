@@ -7,6 +7,7 @@ pub mod ports;
 pub mod primitives;
 pub mod results;
 pub mod scenarios;
+pub mod stats;
 
 /// Returns the Cargo package name of this crate.
 ///

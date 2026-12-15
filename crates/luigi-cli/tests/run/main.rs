@@ -1,0 +1,648 @@
+//! `luigi run`, `luigi abort` and `luigi demo` against the loopback fixtures and a real
+//! PostgreSQL 17 in Docker (ADR-0057 f, g, h).
+//!
+//! Every test starts its own container through `testcontainers`, so tests share nothing and run
+//! in parallel (ADR-0047). The nextest test group `postgres` limits how many run at once.
+// Test helpers outside `#[test]` functions fail loudly on setup errors, like the tests do. JSON
+// output is read with `value["field"]`, which yields `Null` for a missing field instead of panicking.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
+
+use std::{
+    io::Write,
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
+};
+
+use luigi_cli::{commands::CliContext, progress::ProgressSink};
+use luigi_sandbox::preflight::host_probe::{HostProbe, SystemHostProbe};
+use luigi_store::{config::StoreConfig, pool::connect};
+use secrecy::SecretString;
+use serde_json::Value;
+use testcontainers::{ContainerAsync, ImageExt, runners::AsyncRunner};
+use testcontainers_modules::postgres::Postgres as PostgresImage;
+use tokio::runtime::{Handle, Runtime};
+
+/// The server version under test (ADR-0012), the same as `compose.yaml`.
+const POSTGRES_TAG: &str = "17";
+
+/// How often the published-port lookup is tried before a test fails.
+const PORT_LOOKUP_ATTEMPTS: u32 = 40;
+
+/// How often the first connection is tried, 500 ms apart, before a test fails.
+const READY_ATTEMPTS: u32 = 120;
+
+/// How long a test waits for a background run to announce itself.
+const START_TIMEOUT: Duration = Duration::from_secs(60);
+
+fn runtime() -> Runtime {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap()
+}
+
+/// Docker Desktop can publish a new container's port a moment after the container reports
+/// ready, so the lookup is retried briefly.
+async fn published_port(container: &ContainerAsync<PostgresImage>) -> u16 {
+    for _attempt in 1..PORT_LOOKUP_ATTEMPTS {
+        if let Ok(port) = container.get_host_port_ipv4(5432).await {
+            return port;
+        }
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
+    container.get_host_port_ipv4(5432).await.unwrap()
+}
+
+/// One PostgreSQL server; removed when dropped.
+struct Server {
+    container: Option<ContainerAsync<PostgresImage>>,
+    runtime: Handle,
+    port: u16,
+}
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        let _context = self.runtime.enter();
+        drop(self.container.take());
+    }
+}
+
+impl Server {
+    fn start(runtime: &Runtime) -> Self {
+        runtime.block_on(async {
+            let container = PostgresImage::default()
+                .with_tag(POSTGRES_TAG)
+                .start()
+                .await
+                .unwrap();
+            let port = published_port(&container).await;
+            let server = Self {
+                container: Some(container),
+                runtime: Handle::current(),
+                port,
+            };
+            server.wait_until_accepting().await;
+            server
+        })
+    }
+
+    /// Retries the first connection until PostgreSQL answers.
+    async fn wait_until_accepting(&self) {
+        let config =
+            StoreConfig::from_url(&SecretString::from(self.url("postgres", "postgres"))).unwrap();
+        for _attempt in 1..READY_ATTEMPTS {
+            if let Ok(pool) = connect(&config).await {
+                pool.close().await;
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(500)).await;
+        }
+        connect(&config).await.unwrap().close().await;
+    }
+
+    fn url(&self, user: &str, password: &str) -> String {
+        format!(
+            "postgres://{user}:{password}@127.0.0.1:{}/postgres",
+            self.port
+        )
+    }
+
+    fn owner_url(&self) -> String {
+        self.url("postgres", "postgres")
+    }
+
+    /// Runs `luigi db migrate` as the owner.
+    fn migrate(&self, runtime: &Runtime) {
+        let (code, _, err, _) = luigi(runtime, &self.owner_url(), &["db", "migrate"]);
+        assert_eq!(code, 0, "{err}");
+    }
+
+    /// Runs one statement as the owner.
+    fn run_sql(&self, runtime: &Runtime, statement: &'static str) {
+        let rows: Vec<(i64,)> = self.query(runtime, statement);
+        assert!(rows.len() <= 1);
+    }
+
+    /// Runs a query as the owner.
+    fn query<T>(&self, runtime: &Runtime, statement: &'static str) -> Vec<T>
+    where
+        T: for<'row> sqlx::FromRow<'row, sqlx::postgres::PgRow> + Send + Unpin,
+    {
+        let config = StoreConfig::from_url(&SecretString::from(self.owner_url())).unwrap();
+        runtime.block_on(async {
+            let pool = connect(&config).await.unwrap();
+            let rows = sqlx::query_as(statement)
+                .fetch_all(pool.as_pg_pool())
+                .await
+                .unwrap();
+            pool.close().await;
+            rows
+        })
+    }
+}
+
+/// A writer whose bytes another thread reads.
+#[derive(Clone, Default)]
+struct SharedBuffer(Arc<Mutex<Vec<u8>>>);
+
+impl SharedBuffer {
+    fn text(&self) -> String {
+        String::from_utf8(self.0.lock().unwrap().clone()).unwrap()
+    }
+}
+
+impl Write for SharedBuffer {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// An output that refuses every write.
+struct FailingWriter;
+
+impl Write for FailingWriter {
+    fn write(&mut self, _bytes: &[u8]) -> std::io::Result<usize> {
+        Err(std::io::Error::other("closed"))
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+fn repository_root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
+/// Runs the CLI with `LUIGI_DATABASE_URL` set to `url` and the repository's scenarios, writing
+/// to the given outputs and progress.
+fn luigi_with(
+    runtime: &Runtime,
+    url: &str,
+    args: &[&str],
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+    progress: &SharedBuffer,
+) -> u8 {
+    let make_probe = |_boot_canary: bool| -> Box<dyn HostProbe> {
+        Box::new(SystemHostProbe::new(std::env::temp_dir()))
+    };
+    let environment = |name: &str| match name {
+        "LUIGI_DATABASE_URL" => Some(url.to_owned()),
+        "USER" => Some("tester".to_owned()),
+        _ => None,
+    };
+    let progress_sink = || ProgressSink {
+        writer: Box::new(progress.clone()),
+        is_terminal: false,
+    };
+    let context = CliContext {
+        make_probe: &make_probe,
+        environment: &environment,
+        runtime,
+        interrupt: &luigi_cli::commands::ctrl_c,
+        progress_sink: &progress_sink,
+    };
+    let scenario_dir = repository_root().join("scenarios").display().to_string();
+    let catalog_dir = repository_root().join("docs/attacks").display().to_string();
+    let takes_sources = matches!(args.first(), Some(&("run" | "demo")));
+    let sources = [
+        "--scenario-dir",
+        &scenario_dir,
+        "--catalog-dir",
+        &catalog_dir,
+    ];
+    let all = std::iter::once("luigi")
+        .chain(args.iter().copied())
+        .chain(sources.into_iter().filter(|_| takes_sources));
+    luigi_cli::execute(all, &context, out, err)
+}
+
+/// Runs the CLI and returns code, stdout, stderr and progress.
+fn luigi(runtime: &Runtime, url: &str, args: &[&str]) -> (u8, String, String, String) {
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    let progress = SharedBuffer::default();
+    let code = luigi_with(runtime, url, args, &mut out, &mut err, &progress);
+    (
+        code,
+        String::from_utf8(out).unwrap(),
+        String::from_utf8(err).unwrap(),
+        progress.text(),
+    )
+}
+
+/// Stored events of every run by kind.
+fn event_counts(server: &Server, runtime: &Runtime) -> Vec<(String, i64)> {
+    server.query(
+        runtime,
+        "SELECT kind, count(*) FROM events GROUP BY kind ORDER BY kind",
+    )
+}
+
+fn count_of(counts: &[(String, i64)], kind: &str) -> u64 {
+    counts
+        .iter()
+        .find(|(name, _)| name == kind)
+        .map_or(0, |(_, count)| u64::try_from(*count).unwrap())
+}
+
+#[test]
+fn run_when_the_ai_category_runs_once_stores_exactly_the_planned_events() {
+    // Arrange
+    let runtime = runtime();
+    let server = Server::start(&runtime);
+    server.migrate(&runtime);
+
+    // Act
+    let (code, out, err, progress) = luigi(
+        &runtime,
+        &server.owner_url(),
+        &[
+            "run",
+            "--category",
+            "21-ai-ml-llm",
+            "--trials",
+            "1",
+            "--format",
+            "json",
+            "--tz",
+            "UTC",
+        ],
+    );
+
+    // Assert
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(progress, "", "no progress in JSON mode");
+    let result: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(result["status"], "completed");
+    assert_eq!(result["execution_mode"], "sandbox");
+    assert_eq!(
+        result["isolation"],
+        "fixture targets on host loopback, no VM isolation"
+    );
+    let scheduled = result["attempts"]["scheduled"].as_u64().unwrap();
+    assert!(scheduled > 0);
+    assert_eq!(result["attempts"]["finished"].as_u64().unwrap(), scheduled);
+    let outcome_total: u64 = result["outcomes"]
+        .as_object()
+        .unwrap()
+        .values()
+        .map(|count| count.as_u64().unwrap())
+        .sum();
+    assert_eq!(outcome_total, scheduled);
+    let counts = event_counts(&server, &runtime);
+    assert_eq!(count_of(&counts, "run-started"), 1);
+    assert_eq!(count_of(&counts, "scenario-recorded"), 12);
+    assert_eq!(count_of(&counts, "attempt-scheduled"), scheduled);
+    assert_eq!(count_of(&counts, "attempt-finished"), scheduled);
+    assert_eq!(count_of(&counts, "run-finished"), 1);
+    let runs: Vec<(String, String, String, i64)> = server.query(
+        &runtime,
+        "SELECT status, execution_mode, profile, scheduled_attempt_count FROM runs",
+    );
+    assert_eq!(
+        runs,
+        [(
+            "completed".to_owned(),
+            "sandbox".to_owned(),
+            "loopback-fixtures: fixture targets on host loopback, no VM isolation".to_owned(),
+            i64::try_from(scheduled).unwrap(),
+        )]
+    );
+    let audited: Vec<(String,)> =
+        server.query(&runtime, "SELECT action FROM audit_log ORDER BY sequence");
+    assert!(
+        audited.iter().any(|(action,)| action == "run.start"),
+        "{audited:?}"
+    );
+}
+
+#[test]
+fn run_when_shown_as_a_table_prints_progress_and_the_result() {
+    // Arrange
+    let runtime = runtime();
+    let server = Server::start(&runtime);
+    server.migrate(&runtime);
+
+    // Act
+    let (code, out, err, progress) = luigi(
+        &runtime,
+        &server.owner_url(),
+        &[
+            "run",
+            "--category",
+            "21-ai-ml-llm",
+            "--scenario",
+            "setup-code-extraction",
+            "--trials",
+            "1",
+            "--seed",
+            "00000000000000aa",
+        ],
+    );
+
+    // Assert
+    assert_eq!(code, 0, "{err}");
+    assert!(out.contains(": completed\n"), "{out}");
+    assert!(out.contains("Seed:      00000000000000aa"), "{out}");
+    assert!(progress.contains(" started: "), "{progress}");
+    assert!(progress.contains("luigi abort "), "{progress}");
+    assert!(progress.contains("Progress: "), "{progress}");
+}
+
+/// The run ID from the start line of the progress output, once it appears.
+fn announced_run_id(progress: &SharedBuffer) -> String {
+    let deadline = Instant::now().checked_add(START_TIMEOUT).unwrap();
+    loop {
+        let text = progress.text();
+        if let Some(line) = text.lines().find(|line| line.starts_with("Run ")) {
+            return line.split_whitespace().nth(1).unwrap().to_owned();
+        }
+        assert!(Instant::now() < deadline, "the run never started: {text}");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+#[test]
+fn abort_when_sent_from_a_second_command_stops_the_run_and_refuses_a_second_time() {
+    // Arrange
+    let runtime = runtime();
+    let server = Server::start(&runtime);
+    server.migrate(&runtime);
+    let url = server.owner_url();
+    let progress = SharedBuffer::default();
+    let run_progress = progress.clone();
+    let run_url = url.clone();
+    let run = std::thread::spawn(move || {
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let code = luigi_with(
+            &self::runtime(),
+            &run_url,
+            &[
+                "run",
+                "--category",
+                "21-ai-ml-llm",
+                "--scenario",
+                "setup-code-extraction",
+                "--trials",
+                "200",
+                "--parallel",
+                "2",
+            ],
+            &mut out,
+            &mut err,
+            &run_progress,
+        );
+        (
+            code,
+            String::from_utf8(out).unwrap(),
+            String::from_utf8(err).unwrap(),
+        )
+    });
+
+    // Act
+    let run_id = announced_run_id(&progress);
+    let (code, out, err, _) = luigi(&runtime, &url, &["abort", &run_id, "--format", "json"]);
+    let (run_code, run_out, run_err) = run.join().unwrap();
+    let (again_code, _, again_err, _) = luigi(&runtime, &url, &["abort", &run_id]);
+
+    // Assert
+    assert_eq!(code, 0, "{err}");
+    let receipt: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(receipt["status"], "abort-requested");
+    assert_eq!(receipt["requested_by"], "tester");
+    assert_eq!(run_code, 1, "{run_err}");
+    assert!(
+        run_out.starts_with(&format!("Run {run_id}: aborted\n")),
+        "{run_out}"
+    );
+    assert!(
+        run_out.contains("Stopped:   aborted with `luigi abort`"),
+        "{run_out}"
+    );
+    assert_eq!(again_code, 1);
+    assert!(again_err.contains("already finished"), "{again_err}");
+    let audited: Vec<(String, Value)> = server.query(
+        &runtime,
+        "SELECT action, details FROM audit_log WHERE action = 'run.abort-request' ORDER BY sequence",
+    );
+    assert_eq!(audited.len(), 2);
+    assert_eq!(audited[0].1["requested"], true);
+    assert_eq!(audited[1].1["requested"], false);
+}
+
+#[test]
+fn run_and_abort_when_the_database_does_not_listen_say_how_to_start_it() {
+    // Arrange
+    let runtime = runtime();
+    let url = format!("postgres://luigi@127.0.0.1:{}/luigi", closed_port());
+
+    // Act
+    let (run_code, _, run_err, _) = luigi(
+        &runtime,
+        &url,
+        &[
+            "run",
+            "--category",
+            "21-ai-ml-llm",
+            "--scenario",
+            "setup-code-extraction",
+        ],
+    );
+    let (abort_code, _, abort_err, _) =
+        luigi(&runtime, &url, &["abort", "01J0000000000000000000000R"]);
+
+    // Assert
+    assert_eq!((run_code, abort_code), (1, 1));
+    assert!(
+        run_err.starts_with("error: could not connect to PostgreSQL"),
+        "{run_err}"
+    );
+    assert!(
+        abort_err.starts_with("error: could not connect to PostgreSQL"),
+        "{abort_err}"
+    );
+}
+
+#[test]
+fn init_when_run_in_a_folder_writes_the_env_file_once() {
+    // Arrange
+    let runtime = runtime();
+    let folder = tempfile::tempdir().unwrap();
+    let directory = folder.path().display().to_string();
+
+    // Act
+    let (first, first_out, _, _) = luigi(&runtime, "unused", &["init", "--directory", &directory]);
+    let (second, second_out, _, _) =
+        luigi(&runtime, "unused", &["init", "--directory", &directory]);
+
+    // Assert
+    assert_eq!((first, second), (0, 0));
+    assert!(first_out.starts_with("Created "), "{first_out}");
+    assert!(second_out.starts_with("Kept "), "{second_out}");
+}
+
+/// A local port that nothing listens on.
+fn closed_port() -> u16 {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.local_addr().unwrap().port()
+}
+
+#[test]
+fn abort_when_the_run_is_unknown_says_so() {
+    // Arrange
+    let runtime = runtime();
+    let server = Server::start(&runtime);
+    server.migrate(&runtime);
+
+    // Act
+    let (code, out, err, _) = luigi(
+        &runtime,
+        &server.owner_url(),
+        &["abort", "01J0000000000000000000000R"],
+    );
+    let unwritable = luigi_with(
+        &runtime,
+        &server.owner_url(),
+        &["abort", "01J0000000000000000000000R"],
+        &mut Vec::new(),
+        &mut FailingWriter,
+        &SharedBuffer::default(),
+    );
+
+    // Assert
+    assert_eq!(code, 1);
+    assert_eq!(out, "");
+    assert!(err.contains("is not known to this database"), "{err}");
+    assert_eq!(unwritable, 2);
+}
+
+#[test]
+fn run_when_the_database_is_not_migrated_says_to_migrate_first() {
+    // Arrange
+    let runtime = runtime();
+    let server = Server::start(&runtime);
+
+    // Act
+    let (code, out, err, _) = luigi(
+        &runtime,
+        &server.owner_url(),
+        &[
+            "run",
+            "--category",
+            "21-ai-ml-llm",
+            "--scenario",
+            "setup-code-extraction",
+            "--trials",
+            "1",
+        ],
+    );
+
+    let (abort_code, _, abort_err, _) = luigi(
+        &runtime,
+        &server.owner_url(),
+        &["abort", "01J0000000000000000000000R"],
+    );
+    let unwritable = luigi_with(
+        &runtime,
+        &server.owner_url(),
+        &[
+            "run",
+            "--category",
+            "21-ai-ml-llm",
+            "--scenario",
+            "setup-code-extraction",
+        ],
+        &mut Vec::new(),
+        &mut FailingWriter,
+        &SharedBuffer::default(),
+    );
+
+    // Assert
+    assert_eq!(code, 1);
+    assert_eq!(out, "");
+    assert!(
+        err.starts_with("error: the database is not ready for Luigi: "),
+        "{err}"
+    );
+    assert!(err.contains("luigi db migrate"), "{err}");
+    assert_eq!(abort_code, 1);
+    assert!(
+        abort_err.starts_with("error: the database is not ready for Luigi: "),
+        "{abort_err}"
+    );
+    assert_eq!(unwritable, 2);
+}
+
+#[test]
+fn run_when_the_login_may_only_read_reports_the_partition_error() {
+    // Arrange
+    let runtime = runtime();
+    let server = Server::start(&runtime);
+    server.migrate(&runtime);
+    server.run_sql(
+        &runtime,
+        "CREATE ROLE luigi_cli_viewer LOGIN PASSWORD 'viewer-test-only' IN ROLE luigi_readonly",
+    );
+
+    // Act
+    let (code, _, err, _) = luigi(
+        &runtime,
+        &server.url("luigi_cli_viewer", "viewer-test-only"),
+        &[
+            "run",
+            "--category",
+            "21-ai-ml-llm",
+            "--scenario",
+            "setup-code-extraction",
+            "--trials",
+            "1",
+        ],
+    );
+
+    // Assert
+    assert_eq!(code, 1);
+    assert!(err.starts_with("error: "), "{err}");
+    assert!(err.contains("luigi db migrate"), "{err}");
+}
+
+#[test]
+fn demo_when_run_explains_its_numbers_and_records_the_demo_profile() {
+    // Arrange
+    let runtime = runtime();
+    let server = Server::start(&runtime);
+    server.migrate(&runtime);
+
+    // Act
+    let (code, out, err, _) = luigi(&runtime, &server.owner_url(), &["demo"]);
+    let mut failing = FailingWriter;
+    let unwritable = luigi_with(
+        &runtime,
+        &server.owner_url(),
+        &["demo", "--format", "json"],
+        &mut failing,
+        &mut Vec::new(),
+        &SharedBuffer::default(),
+    );
+
+    // Assert
+    assert_eq!(code, 0, "{err}");
+    assert!(out.contains("What these numbers mean"), "{out}");
+    assert!(
+        out.contains("Profile:   demo: fixture targets on host loopback"),
+        "{out}"
+    );
+    assert_eq!(unwritable, 2);
+    assert!(failing.flush().is_ok());
+    let profiles: Vec<(String,)> = server.query(&runtime, "SELECT DISTINCT profile FROM runs");
+    assert_eq!(
+        profiles,
+        [("demo: fixture targets on host loopback, no VM isolation".to_owned(),)]
+    );
+}

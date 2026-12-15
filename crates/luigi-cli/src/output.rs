@@ -1,5 +1,10 @@
 //! Rendering of command output.
 
+pub mod run_report;
+pub mod stat_text;
+pub mod summary;
+pub mod untrusted;
+
 use std::io::Write;
 
 use luigi_sandbox::preflight::{

@@ -275,6 +275,7 @@ mod tests {
         ActionRequest {
             action: ActionName::new("send_chat_turns").unwrap(),
             parameters: BTreeMap::new(),
+            probe: None,
         }
     }
 
@@ -406,6 +407,7 @@ mod tests {
             .prop_map(|(name, parameters)| ActionRequest {
                 action: ActionName::new(name).unwrap(),
                 parameters,
+                probe: None,
             })
     }
 

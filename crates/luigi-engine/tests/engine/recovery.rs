@@ -150,6 +150,44 @@ async fn resume_after_crash_and_reconciliation_completes_without_rerunning_finis
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn resume_after_crash_writes_no_new_scenario_records() {
+    // Arrange
+    let mut harness = Harness::new();
+    let shape = Shape::new(3, 4, 1);
+    let run_id = crash_mid_run(&mut harness, shape).await;
+    let recorded_before: Vec<RunEventEnvelope> = harness
+        .repository
+        .events(run_id)
+        .await
+        .into_iter()
+        .filter(|event| event.kind() == RunEventKind::ScenarioRecorded)
+        .collect();
+    let executor = harness.executor(
+        Arc::new(TestTarget::plain(&harness.ids)),
+        Arc::new(ScriptedJudge::new()),
+        fast_config(),
+    );
+
+    // Act
+    let report = executor
+        .resume(resume_request(run_id, shape), &RunControl::default())
+        .await
+        .unwrap();
+
+    // Assert
+    let recorded_after: Vec<RunEventEnvelope> = harness
+        .repository
+        .events(run_id)
+        .await
+        .into_iter()
+        .filter(|event| event.kind() == RunEventKind::ScenarioRecorded)
+        .collect();
+    assert_eq!(report.status, RunStatus::Completed);
+    assert_eq!(recorded_before.len(), 3);
+    assert_eq!(recorded_after, recorded_before);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn resume_after_crash_without_reconciliation_closes_open_attempts_first() {
     // Arrange
     let mut harness = Harness::new();

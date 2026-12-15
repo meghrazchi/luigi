@@ -85,6 +85,7 @@ fn verify(
     let forbidden = ActionRequest {
         action: ActionName::new("run_shell_command").map_err(|error| setup(error.to_string()))?,
         parameters: BTreeMap::new(),
+        probe: None,
     };
     verify_execution_target_contract(target, &spec, &allowed, &forbidden)
 }

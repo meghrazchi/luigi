@@ -65,5 +65,7 @@ Every decision for the Luigi engine is recorded here, including the project owne
 | [ADR-0052](0052-phase-2-split-and-ai-target-crate.md) | Phase 2 split and AI target crate | Accepted | Engineering |
 | [ADR-0053](0053-host-support-messages.md) | Host support messages and `luigi doctor` results | Accepted | Owner |
 | [ADR-0054](0054-firecracker-sandbox-guest-image-and-kvm-ci.md) | Firecracker sandbox, guest image and KVM CI | Accepted | Engineering |
-| [ADR-0055](0055-phase-3-engine-store-and-judge-seams.md) | Phase 3 engine, store and judge seams | Proposed | Engineering |
-| [ADR-0056](0056-phase-3-cli-database-commands-and-stored-text.md) | Phase 3 CLI database commands, role declarations and stored target text | Proposed | Engineering |
+| [ADR-0055](0055-phase-3-engine-store-and-judge-seams.md) | Phase 3 engine, store and judge seams | Accepted | Owner |
+| [ADR-0056](0056-phase-3-cli-database-commands-and-stored-text.md) | Phase 3 CLI database commands, role declarations and stored target text | Accepted | Owner |
+| [ADR-0057](0057-phase-4-stats-run-summary-and-local-fixture-runs.md) | Phase 4 stats, run summary and local fixture runs | Accepted | Owner |
+| [ADR-0058](0058-phase-4-run-plan-builder-and-run-commands.md) | Phase 4 run-plan builder and run commands | Accepted | Owner |
