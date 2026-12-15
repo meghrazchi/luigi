@@ -69,6 +69,14 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: Clippy
         run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+      # The fuzz, guest-agent and sandbox-test crates have their own lockfiles. A dependency added
+      # to a workspace crate they use must be added there too, or later jobs fail on --locked.
+      - name: Lockfiles of crates outside the workspace are current
+        run: |
+          set -euo pipefail
+          for manifest in fuzz/Cargo.toml sandbox-images/guest-agent/Cargo.toml sandbox-tests/Cargo.toml; do
+            cargo metadata --manifest-path "${manifest}" --locked --format-version 1 > /dev/null
+          done
 
   deny:
     name: deny
