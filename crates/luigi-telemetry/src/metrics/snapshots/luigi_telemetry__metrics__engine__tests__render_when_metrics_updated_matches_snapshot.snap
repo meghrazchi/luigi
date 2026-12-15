@@ -1,0 +1,62 @@
+---
+source: crates/luigi-telemetry/src/metrics/engine.rs
+expression: render_metrics(&registry).unwrap()
+---
+# HELP luigi_queue_depth Attempts waiting in the scheduler queue.
+# TYPE luigi_queue_depth gauge
+luigi_queue_depth 7
+# HELP luigi_in_flight_attempts Attempts running now, by configured target.
+# TYPE luigi_in_flight_attempts gauge
+luigi_in_flight_attempts{target="mock-llm"} 1
+# HELP luigi_writer_lag Events scheduled for the database but not yet persisted.
+# TYPE luigi_writer_lag gauge
+luigi_writer_lag 50
+# HELP luigi_writer_batch_duration_seconds Time to persist one batch of events.
+# TYPE luigi_writer_batch_duration_seconds histogram
+# UNIT luigi_writer_batch_duration_seconds seconds
+luigi_writer_batch_duration_seconds_sum 0.003
+luigi_writer_batch_duration_seconds_count 1
+luigi_writer_batch_duration_seconds_bucket{le="0.0005"} 0
+luigi_writer_batch_duration_seconds_bucket{le="0.001"} 0
+luigi_writer_batch_duration_seconds_bucket{le="0.002"} 0
+luigi_writer_batch_duration_seconds_bucket{le="0.004"} 1
+luigi_writer_batch_duration_seconds_bucket{le="0.008"} 1
+luigi_writer_batch_duration_seconds_bucket{le="0.016"} 1
+luigi_writer_batch_duration_seconds_bucket{le="0.032"} 1
+luigi_writer_batch_duration_seconds_bucket{le="0.064"} 1
+luigi_writer_batch_duration_seconds_bucket{le="0.128"} 1
+luigi_writer_batch_duration_seconds_bucket{le="0.256"} 1
+luigi_writer_batch_duration_seconds_bucket{le="0.512"} 1
+luigi_writer_batch_duration_seconds_bucket{le="1.024"} 1
+luigi_writer_batch_duration_seconds_bucket{le="2.048"} 1
+luigi_writer_batch_duration_seconds_bucket{le="4.096"} 1
+luigi_writer_batch_duration_seconds_bucket{le="+Inf"} 1
+# HELP luigi_attempts Finished attempts by outcome and execution mode.
+# TYPE luigi_attempts counter
+luigi_attempts_total{outcome="ControlHeld",execution_mode="sandbox"} 2
+# HELP luigi_tokens Model tokens by direction.
+# TYPE luigi_tokens counter
+luigi_tokens_total{direction="in"} 1200
+# HELP luigi_run_duration_seconds Wall-clock time of finished runs.
+# TYPE luigi_run_duration_seconds histogram
+# UNIT luigi_run_duration_seconds seconds
+luigi_run_duration_seconds_sum 42.0
+luigi_run_duration_seconds_count 1
+luigi_run_duration_seconds_bucket{le="1.0"} 0
+luigi_run_duration_seconds_bucket{le="2.0"} 0
+luigi_run_duration_seconds_bucket{le="4.0"} 0
+luigi_run_duration_seconds_bucket{le="8.0"} 0
+luigi_run_duration_seconds_bucket{le="16.0"} 0
+luigi_run_duration_seconds_bucket{le="32.0"} 0
+luigi_run_duration_seconds_bucket{le="64.0"} 1
+luigi_run_duration_seconds_bucket{le="128.0"} 1
+luigi_run_duration_seconds_bucket{le="256.0"} 1
+luigi_run_duration_seconds_bucket{le="512.0"} 1
+luigi_run_duration_seconds_bucket{le="1024.0"} 1
+luigi_run_duration_seconds_bucket{le="2048.0"} 1
+luigi_run_duration_seconds_bucket{le="4096.0"} 1
+luigi_run_duration_seconds_bucket{le="8192.0"} 1
+luigi_run_duration_seconds_bucket{le="16384.0"} 1
+luigi_run_duration_seconds_bucket{le="32768.0"} 1
+luigi_run_duration_seconds_bucket{le="+Inf"} 1
+# EOF
