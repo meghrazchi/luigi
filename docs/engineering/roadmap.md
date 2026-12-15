@@ -2,7 +2,7 @@
 
 [← Engineering docs](README.md) · [Implementation plan](implementation-plan.md) · [Engineering standards](engineering-standards.md) · [ADRs](../adr/README.md)
 
-> **Status:** Proposed · **Last updated:** 2026-12-12
+> **Status:** Proposed · **Last updated:** 2026-12-15
 
 The roadmap has two tracks:
 
@@ -128,6 +128,8 @@ on macOS and in a Linux container. Items that need real KVM stay unchecked until
 **Exit:** the canaries pass on both adapters; the fixture apps and the mock LLM pass their defense-on/defense-off tests inside guests.
 
 ## Phase 3: Parallel engine, database logging and rule judge (L) · `v0.4.0`
+
+Built before Phase 2c because it needs only PostgreSQL and Docker, not a KVM host. Crate seams and libraries: [ADR-0055](../adr/0055-phase-3-engine-store-and-judge-seams.md).
 
 - [ ] **Parallel scheduler** ([ADR-0047](../adr/0047-parallel-execution.md)): global and per-target limits (concurrency, requests per second, tokens, cost), shuffled fair order with a recorded seed, cancellation, timeouts, retries as new attempts.
 - [ ] **PostgreSQL store, logging everything** ([ADR-0012](../adr/0012-postgresql-storage.md)):
@@ -289,7 +291,7 @@ Starts only after Windows licensing for guest images is in place ([ADR-0028](../
 | P2a Execution port, mock LLM, fixtures | 0.3.0 | Done, not released |
 | P2b Firecracker sandbox | 0.3.x | Implemented, waiting for the first green sandbox-kvm run |
 | P2c gVisor, Lima, model image, targets in guests | 0.3.x | Not started |
-| P3 Parallel engine, DB logging, rule judge | 0.4.0 | Not started |
+| P3 Parallel engine, DB logging, rule judge | 0.4.0 | In progress (built before P2c, [ADR-0055](../adr/0055-phase-3-engine-store-and-judge-seams.md)) |
 | P4 Stats engine + CLI | 0.5.0 | Not started |
 | P4b Real LLM app testing (live) | 0.5.x | Not started |
 | P5 MCP server | 0.6.0 | Not started |
