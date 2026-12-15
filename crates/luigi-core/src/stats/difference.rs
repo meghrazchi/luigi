@@ -63,10 +63,14 @@ impl RateDifference {
         match (first.estimate(), second.estimate()) {
             (Some(first_estimate), Some(second_estimate)) => {
                 let point = first_estimate.point - second_estimate.point;
-                let lower_reach = (first_estimate.point - first_estimate.interval.lower)
-                    .hypot(second_estimate.interval.upper - second_estimate.point);
-                let upper_reach = (first_estimate.interval.upper - first_estimate.point)
-                    .hypot(second_estimate.point - second_estimate.interval.lower);
+                let lower_reach = root_sum_of_squares(
+                    first_estimate.point - first_estimate.interval.lower,
+                    second_estimate.interval.upper - second_estimate.point,
+                );
+                let upper_reach = root_sum_of_squares(
+                    first_estimate.interval.upper - first_estimate.point,
+                    second_estimate.point - second_estimate.interval.lower,
+                );
                 Self::Estimated(DifferenceEstimate {
                     point,
                     interval: Interval {
@@ -125,6 +129,17 @@ impl fmt::Display for RateDifference {
             ),
         }
     }
+}
+
+/// `sqrt(first² + second²)` from correctly rounded IEEE 754 operations only.
+///
+/// `f64::hypot` comes from the platform's math library, which is not correctly rounded, so its
+/// last bit differs between macOS and Linux; stored and printed statistics must be identical on
+/// every platform. Both arguments are Wilson half-widths in `[0, 1]`, so the squares cannot
+/// overflow or lose meaningful precision.
+#[allow(clippy::imprecise_flops)] // `hypot` is what this avoids: its last bit is platform-dependent
+fn root_sum_of_squares(first: f64, second: f64) -> f64 {
+    first.mul_add(first, second * second).sqrt()
 }
 
 #[cfg(test)]

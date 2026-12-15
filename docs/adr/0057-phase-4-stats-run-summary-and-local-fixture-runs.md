@@ -53,6 +53,7 @@ Phase 4 of the [roadmap](../engineering/roadmap.md) adds the stats engine from [
 - **Cost:** cost is tokens multiplied by the target's price. Sandbox targets have no price, so their cost is reported as zero, not left out.
 - **Coverage:** OWASP LLM Top 10 and ATLAS coverage marks each item `Verified` (every adversarial attempt held), `Failing` (any failed) or `NotCovered`.
 - **Reference implementation:** a property test compares each statistic with a slow implementation in the test crate (exact rational arithmetic for Fisher's test, direct formulas for Wilson and Newcombe).
+- **Same numbers on every platform:** the interval math uses only correctly rounded IEEE 754 operations (`+`, `−`, `×`, `÷`, `sqrt`, `mul_add`), so stored and printed rates and intervals are bit-identical on macOS and Linux. `f64::hypot` is not used, because it comes from the platform math library and its last bit differs between them. Fisher's test still uses `ln`, which is not correctly rounded on every platform, but its p-values only feed the BH threshold and do not depend on the last bit.
 
 **(e) Attempt facts and the stats port.**
 
@@ -145,6 +146,7 @@ Phase 4 of the [roadmap](../engineering/roadmap.md) adds the stats engine from [
 
 Newest first. Add a line for every in-place change made before the decision is implemented.
 
+- 2026-12-15: Interval math uses only correctly rounded operations, so results match across platforms (`hypot` gave different last bits on macOS and Linux CI).
 - 2026-12-15: `evidence show` needs `analyst`, the ADR-0027 role for full evidence (owner decision).
 - 2026-12-15: Added the stats store details to (i).
 - 2026-12-15: The `run`, `abort`, `demo` and `init` rows name ADR-0027's `runner` role; "operator" is not an ADR-0027 role.
