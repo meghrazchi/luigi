@@ -10,8 +10,10 @@
 //! (`RunRepositoryPort`) and [`audit::PgAuditLog`] (`AuditLogPort`). Their queries are checked at
 //! compile time against the migrations; the offline query data lives in `.sqlx/` at the
 //! workspace root, so builds need no database (`SQLX_OFFLINE=true`).
+//! [`abort::PgAbortRequests`] carries `luigi abort` requests from one process to the run.
 #![forbid(unsafe_code)]
 
+pub mod abort;
 pub mod audit;
 pub mod config;
 pub mod doctor;
