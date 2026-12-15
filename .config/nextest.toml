@@ -1,6 +1,16 @@
 [profile.default]
 slow-timeout = { period = "60s" }
 
+# Tests that start a PostgreSQL container (ADR-0012, ADR-0055). They stay in the default run;
+# the group only limits how many containers run at once so Docker is not overloaded.
+[test-groups]
+postgres = { max-threads = 4 }
+
+[[profile.default.overrides]]
+filter = "package(luigi-store) & kind(test)"
+test-group = "postgres"
+slow-timeout = { period = "120s", terminate-after = 3 }
+
 [profile.ci]
 fail-fast = false
 retries = 0
