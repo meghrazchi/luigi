@@ -156,6 +156,8 @@ fn luigi_with(
         make_probe: &make_probe,
         environment: &environment,
         runtime,
+        interrupt: &luigi_cli::commands::ctrl_c,
+        progress_sink: &luigi_cli::progress::ProgressSink::stderr,
     };
     luigi_cli::execute(args.iter().copied(), &context, out, err)
 }

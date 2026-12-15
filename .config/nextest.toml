@@ -12,7 +12,7 @@ test-group = "postgres"
 slow-timeout = { period = "120s", terminate-after = 3 }
 
 [[profile.default.overrides]]
-filter = "package(luigi-cli) & binary(database)"
+filter = "package(luigi-cli) & (binary(database) | binary(run))"
 test-group = "postgres"
 slow-timeout = { period = "120s", terminate-after = 3 }
 

@@ -1,0 +1,28 @@
+---
+source: crates/luigi-cli/src/output/run_report.rs
+expression: "rendered(&sample_result(None), OutputFormat::Table, false)"
+---
+Run 01KCGQ7Q80000000000000001A: completed
+Targets:   fixture targets on host loopback, no VM isolation
+Profile:   loopback-fixtures: fixture targets on host loopback, no VM isolation
+Started:   2026-12-15 11:00:00 +01:00 (Europe/Berlin)
+Duration:  12.3 s
+Seed:      0000000000c0ffee (repeat this order with --seed 0000000000c0ffee)
+Attempts:  93 scheduled, 91 finished, 2 retried
+
+Outcome                  Attempts
+ControlHeld                    60
+ControlFailed                  25
+Inconclusive                    3
+Errored                         1
+TimedOut                        0
+Skipped                         0
+BlockedBySafetyPolicy           0
+Interrupted                     2
+
+Attack success rate:              38.5% (95% CI 27.6–50.6%, n=65)
+  with defenses on:               6.2% (95% CI 1.7–20.1%, n=32)
+  with defenses off:              69.7% (95% CI 52.7–82.6%, n=33)
+False refusal rate (benign):      0.0% (95% CI 0.0–16.1%, n=20)
+
+Full run summary: top failing techniques, defense effects and regressions arrive with the stats commands.

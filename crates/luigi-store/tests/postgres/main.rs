@@ -6,6 +6,7 @@
 // Test helpers outside `#[test]` functions fail loudly on setup errors, like the tests do.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+mod abort;
 mod append_only;
 mod audit;
 mod compression;

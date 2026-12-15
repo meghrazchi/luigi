@@ -1,0 +1,12 @@
+---
+source: crates/luigi-cli/src/commands/init/tests.rs
+expression: "rendered(EnvFileStatus::Created, OutputFormat::Table)"
+---
+Created project/.env with the database setting.
+
+Next steps:
+  1. docker compose up -d postgres   (start the development database)
+  2. set -a; . ./.env; set +a        (load the settings into this shell)
+  3. luigi db migrate                (create the tables and roles)
+  4. luigi doctor                    (check the host and the database)
+  5. luigi demo                      (a small run on the loopback fixtures, explained)

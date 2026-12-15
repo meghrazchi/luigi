@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO abort_requests (run_id, requested_at, requested_by) VALUES ($1, $2::text::timestamptz, $3)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "afe625e0f59ba32719f54dd9c835770658e39305909c5898c9c5a8e7290cb4b0"
+}

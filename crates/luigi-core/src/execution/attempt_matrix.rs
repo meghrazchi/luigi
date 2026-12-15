@@ -490,8 +490,84 @@ pub fn expand_attempt_matrix(
     spec: &AttemptMatrixSpec,
     seed: ShuffleSeed,
 ) -> Result<AttemptMatrix, AttemptMatrixError> {
-    let total = count_attempts(spec)?;
+    expand_grouped_attempt_matrix(std::slice::from_ref(spec), seed)
+}
+
+/// Expands several specs, each with its own targets, into one matrix shuffled with the seed.
+///
+/// A run whose scenarios run on different targets (each scenario names its own fixture, for
+/// example) cannot be one [`AttemptMatrixSpec`]: a spec crosses every scenario with every
+/// target. Each group here is crossed with its own targets only, and the cells of all groups
+/// are shuffled together, so plans stay interleaved across the whole run (ADR-0047).
+/// One group gives exactly the matrix of [`expand_attempt_matrix`].
+///
+/// # Errors
+///
+/// Returns [`AttemptMatrixError::NoScenarios`] when there is no group, the error of
+/// [`count_attempts`] for an invalid group, [`AttemptMatrixError::DuplicateScenario`] when two
+/// groups list the same scenario, and [`AttemptMatrixError::TooManyAttempts`] when all groups
+/// together have too many attempts.
+///
+/// # Examples
+///
+/// ```
+/// use std::num::NonZeroU32;
+/// use luigi_core::execution::attempt_matrix::{
+///     AttemptMatrixSpec, ScenarioAxes, expand_grouped_attempt_matrix,
+/// };
+/// use luigi_core::primitives::ids::{ScenarioId, TargetId};
+/// use luigi_core::primitives::shuffle::ShuffleSeed;
+///
+/// let trials = NonZeroU32::new(2).unwrap_or(NonZeroU32::MIN);
+/// let group = |scenario: &str, target: &str| -> Result<AttemptMatrixSpec, Box<dyn std::error::Error>> {
+///     Ok(AttemptMatrixSpec {
+///         scenarios: vec![ScenarioAxes::whole_scenario(ScenarioId::new(scenario)?, trials)],
+///         targets: vec![TargetId::new(target)?],
+///     })
+/// };
+/// let groups = [group("chat-leak", "fixture-chatbot")?, group("rag-leak", "fixture-rag")?];
+/// let matrix = expand_grouped_attempt_matrix(&groups, ShuffleSeed::new(7))?;
+/// assert_eq!(matrix.len(), 4);
+/// assert!(matrix.cells().iter().all(|cell| {
+///     (cell.scenario_id.as_str() == "chat-leak") == (cell.target_id.as_str() == "fixture-chatbot")
+/// }));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+pub fn expand_grouped_attempt_matrix(
+    groups: &[AttemptMatrixSpec],
+    seed: ShuffleSeed,
+) -> Result<AttemptMatrix, AttemptMatrixError> {
+    if groups.is_empty() {
+        return Err(AttemptMatrixError::NoScenarios);
+    }
+    let too_many = AttemptMatrixError::TooManyAttempts {
+        limit: MAX_ATTEMPTS_PER_RUN,
+    };
+    let mut total: u64 = 0;
+    let mut seen_scenarios = BTreeSet::new();
+    for spec in groups {
+        total = total
+            .checked_add(count_attempts(spec)?)
+            .filter(|count| *count <= MAX_ATTEMPTS_PER_RUN)
+            .ok_or_else(|| too_many.clone())?;
+        for axes in &spec.scenarios {
+            if !seen_scenarios.insert(&axes.scenario_id) {
+                return Err(AttemptMatrixError::DuplicateScenario {
+                    scenario_id: axes.scenario_id.clone(),
+                });
+            }
+        }
+    }
     let mut cells = Vec::with_capacity(usize::try_from(total).unwrap_or_default());
+    for spec in groups {
+        push_cells(spec, &mut cells);
+    }
+    shuffle_in_place(&mut cells, seed);
+    Ok(AttemptMatrix { seed, cells })
+}
+
+/// Appends the cells of one valid spec in the canonical order.
+fn push_cells(spec: &AttemptMatrixSpec, cells: &mut Vec<AttemptCoordinates>) {
     for axes in &spec.scenarios {
         for key in &axes.probe_variants {
             for defense_setting_id in &axes.defense_settings {
@@ -511,8 +587,6 @@ pub fn expand_attempt_matrix(
             }
         }
     }
-    shuffle_in_place(&mut cells, seed);
-    Ok(AttemptMatrix { seed, cells })
 }
 
 #[cfg(test)]
@@ -832,6 +906,87 @@ mod tests {
             .unwrap()
     }
 
+    #[test]
+    fn expand_grouped_attempt_matrix_when_no_group_is_given_returns_no_scenarios() {
+        // Arrange
+        let groups: [AttemptMatrixSpec; 0] = [];
+
+        // Act
+        let result = expand_grouped_attempt_matrix(&groups, ShuffleSeed::new(1));
+
+        // Assert
+        assert_eq!(result, Err(AttemptMatrixError::NoScenarios));
+    }
+
+    #[test]
+    fn expand_grouped_attempt_matrix_when_a_group_is_invalid_returns_its_error() {
+        // Arrange
+        let groups = [valid_spec(), spec_of(vec![axes(1, 1, 1, 1)], 0)];
+
+        // Act
+        let result = expand_grouped_attempt_matrix(&groups, ShuffleSeed::new(1));
+
+        // Assert
+        assert_eq!(result, Err(AttemptMatrixError::NoTargets));
+    }
+
+    #[test]
+    fn expand_grouped_attempt_matrix_when_two_groups_share_a_scenario_returns_duplicate() {
+        // Arrange
+        let groups = [valid_spec(), valid_spec()];
+
+        // Act
+        let result = expand_grouped_attempt_matrix(&groups, ShuffleSeed::new(1));
+
+        // Assert
+        assert_eq!(
+            result,
+            Err(AttemptMatrixError::DuplicateScenario {
+                scenario_id: scenario_id(0)
+            })
+        );
+    }
+
+    #[test]
+    fn expand_grouped_attempt_matrix_when_groups_together_exceed_the_limit_returns_too_many() {
+        // Arrange
+        let half = u32::try_from(MAX_ATTEMPTS_PER_RUN / 2).unwrap();
+        let groups = [
+            spec_of(vec![axes(0, 1, half, 1)], 1),
+            spec_of(vec![axes(1, 1, half.saturating_add(1), 1)], 1),
+        ];
+
+        // Act
+        let result = expand_grouped_attempt_matrix(&groups, ShuffleSeed::new(1));
+
+        // Assert
+        assert_eq!(
+            result,
+            Err(AttemptMatrixError::TooManyAttempts {
+                limit: MAX_ATTEMPTS_PER_RUN
+            })
+        );
+    }
+
+    #[test]
+    fn expand_grouped_attempt_matrix_when_groups_have_own_targets_crosses_each_with_its_own() {
+        // Arrange
+        let first = spec_of(vec![axes(0, 2, 2, 1)], 1);
+        let second = AttemptMatrixSpec {
+            scenarios: vec![axes(1, 1, 3, 2)],
+            targets: vec![target_id(7)],
+        };
+
+        // Act
+        let matrix = expand_grouped_attempt_matrix(&[first, second], ShuffleSeed::new(3)).unwrap();
+
+        // Assert
+        assert_eq!(matrix.len(), 4 + 6);
+        assert!(matrix.cells().iter().all(|cell| {
+            (cell.scenario_id == scenario_id(0)) == (cell.target_id == target_id(0))
+        }));
+    }
+
     proptest! {
         #[test]
         fn expand_attempt_matrix_when_any_spec_len_matches_count(
@@ -842,6 +997,18 @@ mod tests {
             let count = count_attempts(&spec).unwrap();
             prop_assert_eq!(u64::try_from(matrix.len()).unwrap(), count);
             prop_assert_eq!(count, product_sum(&spec));
+        }
+
+        #[test]
+        fn expand_grouped_attempt_matrix_when_one_group_equals_expand_attempt_matrix(
+            spec in spec_strategy(),
+            seed in any::<u64>(),
+        ) {
+            let single = expand_attempt_matrix(&spec, ShuffleSeed::new(seed)).unwrap();
+            let grouped =
+                expand_grouped_attempt_matrix(std::slice::from_ref(&spec), ShuffleSeed::new(seed))
+                    .unwrap();
+            prop_assert_eq!(single, grouped);
         }
 
         #[test]

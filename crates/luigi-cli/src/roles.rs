@@ -80,6 +80,8 @@ impl Command {
             Self::Database(arguments) => match arguments.command {
                 DbCommand::Migrate(_) => RequiredRole::Admin,
             },
+            // ADR-0057 calls this duty "operator"; ADR-0027's role for sandbox runs is runner.
+            Self::Run(_) | Self::Abort(_) | Self::Demo(_) | Self::Init(_) => RequiredRole::Runner,
         }
     }
 }
@@ -92,7 +94,14 @@ mod tests {
     use crate::arguments::CliArguments;
 
     /// The documented authorization matrix: command path and role.
-    const MATRIX: [(&str, &str); 2] = [("db migrate", "admin"), ("doctor", "viewer")];
+    const MATRIX: [(&str, &str); 6] = [
+        ("abort", "runner"),
+        ("db migrate", "admin"),
+        ("demo", "runner"),
+        ("doctor", "viewer"),
+        ("init", "runner"),
+        ("run", "runner"),
+    ];
 
     /// Every leaf command path, such as `db migrate`.
     fn leaf_commands(command: &clap::Command, prefix: &str, paths: &mut Vec<String>) {
@@ -116,7 +125,14 @@ mod tests {
         let documented: Vec<String> = MATRIX.iter().map(|(path, _)| (*path).to_owned()).collect();
         assert_eq!(paths, documented);
         for (path, role) in MATRIX {
-            let args = std::iter::once("luigi").chain(path.split(' '));
+            let required: &[&str] = match path {
+                "abort" => &["01J0000000000000000000000R"],
+                "run" => &["--category", "21-ai-ml-llm"],
+                _ => &[],
+            };
+            let args = std::iter::once("luigi")
+                .chain(path.split(' '))
+                .chain(required.iter().copied());
             let parsed = CliArguments::try_parse_from(args).unwrap();
             assert_eq!(parsed.command.required_role().slug(), role, "{path}");
         }
