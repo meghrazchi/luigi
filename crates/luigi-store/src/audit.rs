@@ -14,7 +14,7 @@ use luigi_core::{
     ports::audit_log::{AuditLogError, AuditLogPort, AuditReceipt, check_audit_range},
     primitives::content_hash::ContentHash,
     results::audit_chain::{
-        AuditChain, AuditEntry, AuditHead, AuditRecord, AuditSequence, ChainBreak,
+        AuditChain, AuditChainError, AuditEntry, AuditHead, AuditRecord, AuditSequence, ChainBreak,
         ChainBreakReason, entry_hash,
     },
 };
@@ -55,6 +55,19 @@ fn stored_sequence(sequence: i64) -> AuditSequence {
 /// A sequence number as the `bigint` column holds it; numbers past `i64::MAX` are never stored.
 fn column_sequence(sequence: AuditSequence) -> i64 {
     i64::try_from(sequence.get()).unwrap_or(i64::MAX)
+}
+
+/// The largest sequence number the `bigint` column keeps.
+const LAST_STORED_SEQUENCE: u64 = i64::MAX.unsigned_abs();
+
+/// Links `entry` to `head`. The chain runs out of sequence numbers at `u64::MAX`, the column
+/// already at `i64::MAX`, so both limits report [`AuditChainError::SequenceExhausted`].
+fn link(head: AuditHead, entry: AuditEntry) -> Result<AuditRecord, AuditLogError> {
+    let record = AuditChain::resume(head).append(entry)?;
+    if record.sequence.get() > LAST_STORED_SEQUENCE {
+        return Err(AuditChainError::SequenceExhausted.into());
+    }
+    Ok(record)
 }
 
 /// The PostgreSQL audit log.
@@ -130,7 +143,7 @@ impl PgAuditLog {
             });
         }
         let head = read_head(&mut transaction).await?;
-        let record = AuditChain::resume(head).append(entry)?;
+        let record = link(head, entry)?;
         // Serializing an entry cannot fail: every JSON object key is a string.
         let entry_json = serde_json::to_value(&record.entry).unwrap_or_default();
         sqlx::query!(
@@ -228,10 +241,60 @@ impl AuditLogPort for PgAuditLog {
 
 #[cfg(test)]
 mod tests {
-    use luigi_core::{ports::audit_log::AuditLogError, results::audit_chain::AuditSequence};
+    use luigi_core::{
+        ports::audit_log::AuditLogError,
+        primitives::{content_hash::ContentHash, ids::AuditId, time::UtcTimestamp},
+        results::audit_chain::{
+            AuditActor, AuditChainError, AuditEntry, AuditHead, AuditSafetyDecision, AuditSequence,
+        },
+    };
 
-    use super::{audit_failed, column_sequence, stored_hash, stored_sequence};
+    use super::{
+        LAST_STORED_SEQUENCE, audit_failed, column_sequence, link, stored_hash, stored_sequence,
+    };
     use crate::test_doubles::database_error;
+
+    /// A head at `sequence`.
+    fn head_at(sequence: u64) -> AuditHead {
+        AuditHead {
+            sequence: AuditSequence::new(sequence),
+            entry_hash: ContentHash::of_text("head"),
+        }
+    }
+
+    /// An audit entry.
+    fn entry() -> AuditEntry {
+        AuditEntry {
+            audit_id: AuditId::from_ulid(ulid::Ulid::from_parts(1, 1)),
+            occurred_at: UtcTimestamp::from_unix_milliseconds(0).unwrap(),
+            actor: AuditActor::CliUser {
+                user: "alice".to_owned(),
+            },
+            action: "run.start".to_owned(),
+            target: "run".to_owned(),
+            safety_decision: AuditSafetyDecision::Allowed,
+            details: serde_json::Value::Null,
+        }
+    }
+
+    #[test]
+    fn link_when_a_sequence_limit_is_reached_returns_sequence_exhausted() {
+        // Arrange
+        let exhausted = AuditLogError::from(AuditChainError::SequenceExhausted);
+
+        // Act
+        let past_column = link(head_at(LAST_STORED_SEQUENCE), entry());
+        let past_chain = link(head_at(u64::MAX), entry());
+        let last_stored = link(head_at(LAST_STORED_SEQUENCE.saturating_sub(1)), entry());
+
+        // Assert
+        assert_eq!(past_column, Err(exhausted.clone()));
+        assert_eq!(past_chain, Err(exhausted));
+        assert_eq!(
+            last_stored.map(|record| record.sequence),
+            Ok(AuditSequence::new(LAST_STORED_SEQUENCE))
+        );
+    }
 
     #[test]
     fn audit_failed_when_statement_is_refused_names_it() {

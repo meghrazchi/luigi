@@ -7,7 +7,7 @@ use luigi_core::{
         run_repository::RunRepositoryPort,
     },
     primitives::ids::AuditId,
-    results::audit_chain::{AuditEntry, AuditSequence, verify_chain},
+    results::audit_chain::{AuditChainError, AuditEntry, AuditSequence, verify_chain},
 };
 use luigi_store::{audit::PgAuditLog, repository::PgRunRepository};
 use luigi_test_support::contracts::{
@@ -175,4 +175,175 @@ async fn adapters_when_connected_as_luigi_app_pass_both_contracts() {
         app_repository.load_run_events(fixture_run_id(1)).await,
         Ok(Vec::new())
     );
+}
+
+/// How a step of the audit append is made to fail, in a test's own database.
+struct RefusedStep {
+    /// What the case breaks.
+    name: &'static str,
+    /// Statements run as the superuser before the append.
+    setup: &'static [&'static str],
+    /// Whether the append connects as a member of `luigi_app` instead of the superuser.
+    as_app: bool,
+}
+
+/// A trigger function that refuses every row it sees.
+const REFUSE_ROW_FUNCTION: &str = "CREATE FUNCTION luigi_test_refuse_row() RETURNS trigger \
+     LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'luigi test refuses this row'; END $$";
+
+/// A row-level security check that refuses the read whose text matches `pattern`.
+const REFUSE_READ_FUNCTION: &str = "CREATE FUNCTION luigi_test_refuse_read(pattern text) \
+     RETURNS boolean LANGUAGE plpgsql AS $$ BEGIN \
+     IF current_query() LIKE pattern THEN RAISE EXCEPTION 'luigi test refuses this read'; END IF; \
+     RETURN true; END $$";
+
+/// Row-level security on `audit_log` that refuses reading the head of the chain.
+const REFUSE_HEAD_READ: &[&str] = &[
+    REFUSE_READ_FUNCTION,
+    "GRANT EXECUTE ON FUNCTION luigi_test_refuse_read(text) TO luigi_app",
+    "CREATE POLICY audit_log_refuse_head ON audit_log FOR SELECT \
+     USING (luigi_test_refuse_read('%ORDER BY sequence DESC%'))",
+    "CREATE POLICY audit_log_insert ON audit_log FOR INSERT WITH CHECK (true)",
+    "ALTER TABLE audit_log ENABLE ROW LEVEL SECURITY",
+];
+
+/// One case per database statement of the append, in the order the append runs them.
+const fn refused_steps() -> [RefusedStep; 5] {
+    [
+        RefusedStep {
+            name: "advisory lock",
+            setup: &["REVOKE EXECUTE ON FUNCTION pg_advisory_xact_lock(bigint) FROM PUBLIC"],
+            as_app: true,
+        },
+        RefusedStep {
+            name: "stored entry lookup",
+            setup: &["REVOKE SELECT ON audit_log FROM luigi_app"],
+            as_app: true,
+        },
+        RefusedStep {
+            name: "head read",
+            setup: REFUSE_HEAD_READ,
+            as_app: true,
+        },
+        RefusedStep {
+            name: "insert",
+            setup: &[
+                REFUSE_ROW_FUNCTION,
+                "CREATE TRIGGER audit_log_refuse_insert BEFORE INSERT ON audit_log \
+                 FOR EACH ROW EXECUTE FUNCTION luigi_test_refuse_row()",
+            ],
+            as_app: false,
+        },
+        RefusedStep {
+            name: "commit",
+            setup: &[
+                REFUSE_ROW_FUNCTION,
+                "CREATE CONSTRAINT TRIGGER audit_log_refuse_commit AFTER INSERT ON audit_log \
+                 DEFERRABLE INITIALLY DEFERRED FOR EACH ROW \
+                 EXECUTE FUNCTION luigi_test_refuse_row()",
+            ],
+            as_app: false,
+        },
+    ]
+}
+
+/// Runs `statements` as the superuser.
+async fn run_setup(database: &crate::TestDatabase, statements: &[&str]) {
+    for statement in statements {
+        sqlx::query(sqlx::AssertSqlSafe(*statement))
+            .execute(database.pool_handle())
+            .await
+            .unwrap();
+    }
+}
+
+/// How many audit records are stored, read as the superuser.
+async fn stored_count(database: &crate::TestDatabase) -> i64 {
+    sqlx::query_scalar("SELECT count(*) FROM audit_log")
+        .fetch_one(database.pool_handle())
+        .await
+        .unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn append_when_the_database_refuses_a_step_fails_and_keeps_the_log() {
+    // Arrange
+    let cluster = TestCluster::start().await;
+    let first = cluster.create_migrated_database().await;
+    cluster.create_app_login(&first).await;
+    let entries = AuditLogContract::new().unwrap().entries().to_vec();
+    let (stored_entry, refused_entry) = (entries[0].clone(), entries[1].clone());
+
+    for step in refused_steps() {
+        let database = cluster.create_migrated_database().await;
+        PgAuditLog::new(database.pool.clone())
+            .append(stored_entry.clone())
+            .await
+            .unwrap();
+        run_setup(&database, step.setup).await;
+        let audit_log = if step.as_app {
+            PgAuditLog::new(cluster.connect_as_app(&database).await)
+        } else {
+            PgAuditLog::new(database.pool.clone())
+        };
+
+        // Act
+        let result = audit_log.append(refused_entry.clone()).await;
+
+        // Assert
+        assert!(
+            matches!(&result, Err(AuditLogError::Unavailable { reason }) if reason.contains("refused")),
+            "{}: {result:?}",
+            step.name
+        );
+        assert_eq!(stored_count(&database).await, 1, "{}", step.name);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn latest_head_when_the_head_read_is_refused_fails_as_unavailable() {
+    // Arrange
+    let cluster = TestCluster::start().await;
+    let (database, owner_log) = cluster.audit_log().await;
+    cluster.create_app_login(&database).await;
+    let entry = AuditLogContract::new().unwrap().entries()[0].clone();
+    owner_log.append(entry).await.unwrap();
+    run_setup(&database, REFUSE_HEAD_READ).await;
+    let audit_log = PgAuditLog::new(cluster.connect_as_app(&database).await);
+
+    // Act
+    let result = audit_log.latest_head().await;
+
+    // Assert
+    let error = result.unwrap_err();
+    assert!(error.is_retryable(), "{error}");
+    assert!(error.to_string().contains("refuses this read"), "{error}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn append_after_the_last_storable_sequence_reports_an_exhausted_chain() {
+    // Arrange
+    let cluster = TestCluster::start().await;
+    let (database, audit_log) = cluster.audit_log().await;
+    sqlx::query(
+        "INSERT INTO audit_log (sequence, entry_id, occurred_at, actor, action, details, \
+                                previous_hash, entry_hash, entry) \
+         VALUES (9223372036854775807, gen_random_uuid(), now(), 'tester', 'run.start', \
+                 '{}'::jsonb, decode(repeat('00', 32), 'hex'), decode(repeat('11', 32), 'hex'), \
+                 '{}'::jsonb)",
+    )
+    .execute(database.pool_handle())
+    .await
+    .unwrap();
+    let entry = AuditLogContract::new().unwrap().entries()[0].clone();
+
+    // Act
+    let result = audit_log.append(entry).await;
+
+    // Assert
+    assert_eq!(
+        result,
+        Err(AuditLogError::from(AuditChainError::SequenceExhausted))
+    );
+    assert_eq!(stored_count(&database).await, 1);
 }

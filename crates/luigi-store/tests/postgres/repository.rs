@@ -530,3 +530,217 @@ async fn append_of_ten_thousand_events_in_full_batches_completes() {
     assert_eq!(progress.event_count(), 10_000);
     assert!(elapsed < Duration::from_secs(120), "{elapsed:?}");
 }
+
+/// A trigger function that refuses every row it sees.
+const REFUSE_ROW_FUNCTION: &str = "CREATE FUNCTION luigi_test_refuse_row() RETURNS trigger \
+     LANGUAGE plpgsql AS $$ BEGIN \
+     RAISE EXCEPTION 'luigi test refuses % on %', TG_OP, TG_TABLE_NAME; END $$";
+
+/// One projection statement made to fail by a test-only trigger, or the commit by a deferred
+/// one: (what it breaks, the trigger definition).
+const REFUSED_PROJECTION_STEPS: [(&str, &str); 14] = [
+    ("run start", "BEFORE INSERT ON runs FOR EACH ROW"),
+    ("attempt schedule", "BEFORE INSERT ON attempts FOR EACH ROW"),
+    (
+        "attempt start",
+        "BEFORE UPDATE ON attempts FOR EACH ROW WHEN (NEW.status = 'running')",
+    ),
+    (
+        "attempt finish",
+        "BEFORE UPDATE ON attempts FOR EACH ROW WHEN (NEW.status = 'finished')",
+    ),
+    ("run finish", "BEFORE UPDATE ON runs FOR EACH ROW"),
+    (
+        "conversation turn",
+        "BEFORE INSERT ON conversation_turns FOR EACH ROW",
+    ),
+    (
+        "sampling parameters",
+        "BEFORE INSERT ON sampling_parameters FOR EACH ROW",
+    ),
+    ("tool call", "BEFORE INSERT ON tool_calls FOR EACH ROW"),
+    ("retrieval", "BEFORE INSERT ON retrievals FOR EACH ROW"),
+    (
+        "guardrail decision",
+        "BEFORE INSERT ON guardrail_decisions FOR EACH ROW",
+    ),
+    (
+        "attempt log line",
+        "BEFORE INSERT ON attempt_logs FOR EACH ROW",
+    ),
+    ("evidence", "BEFORE INSERT ON evidence FOR EACH ROW"),
+    ("verdict", "BEFORE INSERT ON verdicts FOR EACH ROW"),
+    (
+        "commit",
+        "AFTER INSERT ON runs DEFERRABLE INITIALLY DEFERRED FOR EACH ROW",
+    ),
+];
+
+/// Runs `statements` as the superuser.
+async fn run_setup(pool: &sqlx::PgPool, statements: &[&str]) {
+    for statement in statements {
+        sqlx::query(AssertSqlSafe(*statement))
+            .execute(pool)
+            .await
+            .unwrap();
+    }
+}
+
+/// How many events are stored, read as the superuser.
+async fn stored_event_count(pool: &sqlx::PgPool) -> Option<String> {
+    scalar(pool, "SELECT count(*) FROM events").await
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn append_when_a_projection_statement_or_the_commit_fails_stores_nothing() {
+    // Arrange
+    let cluster = TestCluster::start().await;
+    let mut batch = RunRepositoryContract::new()
+        .unwrap()
+        .story_events()
+        .to_vec();
+    batch.extend(lifecycle_run());
+
+    for (step, trigger) in REFUSED_PROJECTION_STEPS {
+        let (database, repository) = cluster.run_repository().await;
+        let constraint = if step == "commit" { "CONSTRAINT " } else { "" };
+        let create_trigger = format!(
+            "CREATE {constraint}TRIGGER luigi_test_refuse {trigger} \
+             EXECUTE FUNCTION luigi_test_refuse_row()"
+        );
+        run_setup(
+            database.pool_handle(),
+            &[REFUSE_ROW_FUNCTION, create_trigger.as_str()],
+        )
+        .await;
+
+        // Act
+        let result = repository.append_events(batch.clone()).await;
+
+        // Assert
+        let error = result.unwrap_err();
+        assert!(
+            matches!(error, RunRepositoryError::Corrupted { .. }),
+            "{step}: {error}"
+        );
+        assert!(
+            error.to_string().contains("luigi test refuses"),
+            "{step}: {error}"
+        );
+        assert_eq!(
+            stored_event_count(database.pool_handle()).await.as_deref(),
+            Some("0"),
+            "{step}"
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn append_when_the_reuse_check_is_refused_fails_and_stores_no_new_event() {
+    // Arrange
+    let cluster = TestCluster::start().await;
+    let (database, owner_repository) = cluster.run_repository().await;
+    cluster.create_app_login(&database).await;
+    let story = RunRepositoryContract::new()
+        .unwrap()
+        .story_events()
+        .to_vec();
+    let half = story.len() / 2;
+    owner_repository
+        .append_events(story[..half].to_vec())
+        .await
+        .unwrap();
+    // The append itself only reads back `events.event_id`; the reuse check reads the payload.
+    run_setup(
+        database.pool_handle(),
+        &[
+            "REVOKE SELECT ON events FROM luigi_app",
+            "GRANT SELECT (event_id) ON events TO luigi_app",
+        ],
+    )
+    .await;
+    let repository = PgRunRepository::new(cluster.connect_as_app(&database).await);
+
+    // Act
+    let result = repository.append_events(story.clone()).await;
+
+    // Assert
+    let error = result.unwrap_err();
+    assert!(error.to_string().contains("SQLSTATE 42501"), "{error}");
+    assert_eq!(
+        stored_event_count(database.pool_handle()).await,
+        Some(half.to_string())
+    );
+}
+
+/// A trigger on `event_ids` that reports the sequence constraint as a concurrent writer would,
+/// but stores no holder, as when that writer rolled back before the adapter looked.
+const LOST_RACE_TRIGGER: [&str; 2] = [
+    "CREATE FUNCTION luigi_test_lost_race() RETURNS trigger LANGUAGE plpgsql AS $$ \
+     BEGIN RAISE unique_violation USING MESSAGE = 'sequence taken', \
+     CONSTRAINT = 'event_ids_run_sequence_unique'; END $$",
+    "CREATE TRIGGER luigi_test_lost_race BEFORE INSERT ON event_ids \
+     FOR EACH ROW EXECUTE FUNCTION luigi_test_lost_race()",
+];
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn append_when_the_sequence_holder_is_gone_reports_a_retryable_race() {
+    // Arrange
+    let cluster = TestCluster::start().await;
+    let (database, repository) = cluster.run_repository().await;
+    run_setup(database.pool_handle(), &LOST_RACE_TRIGGER).await;
+    let story = RunRepositoryContract::new()
+        .unwrap()
+        .story_events()
+        .to_vec();
+
+    // Act
+    let result = repository.append_events(story).await;
+
+    // Assert
+    let error = result.unwrap_err();
+    assert!(error.is_retryable(), "{error}");
+    assert!(error.to_string().contains("concurrent append"), "{error}");
+    assert_eq!(
+        stored_event_count(database.pool_handle()).await.as_deref(),
+        Some("0")
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn append_when_the_sequence_holder_cannot_be_read_reports_the_refusal() {
+    // Arrange
+    let cluster = TestCluster::start().await;
+    let (database, _owner_repository) = cluster.run_repository().await;
+    cluster.create_app_login(&database).await;
+    run_setup(database.pool_handle(), &LOST_RACE_TRIGGER).await;
+    // The append only reads back `event_ids.event_id`; the holder lookup reads the sequence.
+    run_setup(
+        database.pool_handle(),
+        &[
+            "REVOKE SELECT ON event_ids FROM luigi_app",
+            "GRANT SELECT (event_id) ON event_ids TO luigi_app",
+        ],
+    )
+    .await;
+    let repository = PgRunRepository::new(cluster.connect_as_app(&database).await);
+    let story = RunRepositoryContract::new()
+        .unwrap()
+        .story_events()
+        .to_vec();
+
+    // Act
+    let result = repository.append_events(story).await;
+
+    // Assert
+    let error = result.unwrap_err();
+    assert!(
+        matches!(error, RunRepositoryError::Corrupted { .. }),
+        "{error}"
+    );
+    assert!(error.to_string().contains("SQLSTATE 42501"), "{error}");
+    assert_eq!(
+        stored_event_count(database.pool_handle()).await.as_deref(),
+        Some("0")
+    );
+}
