@@ -47,6 +47,19 @@ clap = { version = "4", default-features = false, features = [
 rustix = { version = "1", default-features = false, features = ["std", "process", "fs"] }
 sha2 = { version = "0.11", default-features = false }
 httparse = { version = "1", default-features = false, features = ["std"] }
+# Linear-time matching for redaction and judge patterns (ADR-0055).
+regex = { version = "1", default-features = false, features = ["std", "perf", "unicode"] }
+# Structured logs and spans (ADR-0021, ADR-0055).
+tracing = { version = "0.1", default-features = false, features = ["std"] }
+tracing-subscriber = { version = "0.3", default-features = false, features = [
+  "std",
+  "fmt",
+  "json",
+  "env-filter",
+  "registry",
+] }
+# Metrics without a global registry, so parallel tests stay independent (ADR-0047, ADR-0055).
+prometheus-client = "0.26"
 # Dev-only.
 proptest = "1"
 insta = { version = "1", features = ["json"] }
