@@ -2,9 +2,9 @@
 
 [← ADR index](README.md)
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-15
-- **Decider:** Engineering proposal: needs owner approval
+- **Decider:** Project owner
 
 ## Context
 
@@ -139,5 +139,6 @@ Phase 4 of the [roadmap](../engineering/roadmap.md) adds the stats engine from [
 
 Newest first. Add a line for every in-place change made before the decision is implemented.
 
+- 2026-12-15: Accepted by the project owner.
 - 2026-12-15: Added (i), the details settled while building wave 1.
 - 2026-12-15: Created.
