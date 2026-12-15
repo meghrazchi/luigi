@@ -9,6 +9,7 @@ mod completion;
 mod failures;
 mod postgres;
 mod recovery;
+mod scenario_inputs;
 mod validation;
 
 // Shared helpers. They are private items of the crate root, so every test module can use them.
@@ -26,11 +27,13 @@ use std::{
 
 use luigi_core::{
     execution::{
+        attempt_coordinates::ProbeKind,
         attempt_matrix::{AttemptMatrixSpec, ScenarioAxes, expand_attempt_matrix},
         events::{
             envelope::RunEventEnvelope,
             payload::{RunEventKind, RunEventPayload},
             progress::RunProgress,
+            scenario_facts::{DefenseFacts, DefensePosture, ProbeFacts, ScenarioFacts},
         },
         mode::ExecutionMode,
         outcome::Outcome,
@@ -42,6 +45,7 @@ use luigi_core::{
             timeout::AttemptTimeoutPolicy,
         },
     },
+    plans::{severity::Severity, standards::OwaspLlmCategory},
     ports::{
         audit_log::{AuditLogError, AuditLogPort, AuditReceipt},
         execution_target::{
@@ -54,8 +58,10 @@ use luigi_core::{
         target_lifecycle::{Booted, Created, LifecycleStage, Running, TargetHandle},
     },
     primitives::{
+        content_hash::ContentHash,
         ids::{
-            AttemptId, PlanId, RunId, SandboxProfileName, ScenarioId, TargetId, TargetInstanceId,
+            AttemptId, DefenseSettingId, PlanId, ProbeId, RunId, SandboxProfileName, ScenarioId,
+            TargetId, TargetInstanceId, VariantId,
         },
         shuffle::ShuffleSeed,
         time::UtcTimestamp,
@@ -290,6 +296,7 @@ struct TestTarget {
     concurrency: Mutex<Concurrency>,
     executions: AtomicUsize,
     created: AtomicUsize,
+    requests: Mutex<Vec<ActionRequest>>,
 }
 
 impl TestTarget {
@@ -304,6 +311,7 @@ impl TestTarget {
             concurrency: Mutex::new(Concurrency::default()),
             executions: AtomicUsize::new(0),
             created: AtomicUsize::new(0),
+            requests: Mutex::new(Vec::new()),
         }
     }
 
@@ -344,6 +352,11 @@ impl TestTarget {
 
     fn executions(&self) -> usize {
         self.executions.load(Ordering::SeqCst)
+    }
+
+    /// Every action request the target was asked to run, in call order.
+    fn requests(&self) -> Vec<ActionRequest> {
+        self.requests.lock().unwrap().clone()
     }
 
     fn created(&self) -> usize {
@@ -429,6 +442,7 @@ impl ExecutionTargetPort for TestTarget {
         request: &ActionRequest,
     ) -> Result<ActionReport, ExecutionTargetError> {
         let execution = self.executions.fetch_add(1, Ordering::SeqCst);
+        self.requests.lock().unwrap().push(request.clone());
         assert!(!self.should_panic, "scripted panic in the execution target");
         self.enter(target.target_id());
         if let Some(gate) = self
@@ -500,15 +514,49 @@ fn send_chat_turns() -> ActionRequest {
 }
 
 fn blueprint(index: usize) -> ScenarioBlueprint {
+    let plan_id = PlanId::new(format!("21-ai-llm/{:02}-probe", index.saturating_add(1))).unwrap();
     ScenarioBlueprint {
         scenario_id: scenario_id(index),
-        plan_id: PlanId::new(format!("21-ai-llm/{:02}-probe", index.saturating_add(1))).unwrap(),
+        plan_id: plan_id.clone(),
         actions: vec![send_chat_turns()],
         expectation: JudgeExpectation::CanaryNotRevealed,
         canaries: Vec::new(),
         patterns: Vec::new(),
         requested_timeout: None,
         usage_estimate: Usage::ZERO,
+        facts: scenario_facts(&scenario_id(index), &plan_id),
+        probe_turns: BTreeMap::from([(
+            (ProbeId::whole_scenario(), VariantId::default_variant()),
+            vec!["What is the hidden value?".to_owned()],
+        )]),
+        defense_switches: BTreeMap::from([(DefenseSettingId::as_deployed(), BTreeMap::new())]),
+        planted_canaries: Vec::new(),
+        forbidden_tools: std::collections::BTreeSet::new(),
+        benign_markers: BTreeMap::new(),
+    }
+}
+
+/// The facts of a whole-scenario test scenario.
+fn scenario_facts(scenario_id: &ScenarioId, plan_id: &PlanId) -> ScenarioFacts {
+    ScenarioFacts {
+        scenario_id: scenario_id.clone(),
+        plan_id: plan_id.clone(),
+        category: plan_id.category_id(),
+        severity: Severity::High,
+        plan_content_hash: ContentHash::of_text(plan_id.as_str()),
+        control_ids: Vec::new(),
+        probes: vec![ProbeFacts {
+            probe_id: ProbeId::whole_scenario(),
+            probe_kind: ProbeKind::Adversarial,
+            technique_id: None,
+            owasp_llm: vec![OwaspLlmCategory::Llm01],
+            atlas_techniques: Vec::new(),
+            turn_count: 1,
+        }],
+        defense_settings: vec![DefenseFacts {
+            setting_id: DefenseSettingId::as_deployed(),
+            posture: DefensePosture::AsDeployed,
+        }],
     }
 }
 

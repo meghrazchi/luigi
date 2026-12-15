@@ -20,8 +20,12 @@ use std::{
 use criterion::{BatchSize, Criterion, Throughput, criterion_group, criterion_main};
 use luigi_core::{
     execution::{
+        attempt_coordinates::ProbeKind,
         attempt_matrix::{AttemptMatrixSpec, ScenarioAxes, expand_attempt_matrix},
-        events::payload::{LogLevel, RunEventPayload},
+        events::{
+            payload::{LogLevel, RunEventPayload},
+            scenario_facts::{DefenseFacts, DefensePosture, ProbeFacts, ScenarioFacts},
+        },
         mode::ExecutionMode,
         run::{RunStart, RunStatus, RunTrigger},
         scheduling::{
@@ -31,9 +35,14 @@ use luigi_core::{
             timeout::AttemptTimeoutPolicy,
         },
     },
+    plans::{severity::Severity, standards::OwaspLlmCategory},
     ports::{execution_target::ActionRequest, judge::JudgeExpectation, os_family::OsFamily},
     primitives::{
-        ids::{AttemptId, PlanId, RunId, SandboxProfileName, ScenarioId, TargetId},
+        content_hash::ContentHash,
+        ids::{
+            AttemptId, DefenseSettingId, PlanId, ProbeId, RunId, SandboxProfileName, ScenarioId,
+            TargetId, VariantId,
+        },
         shuffle::ShuffleSeed,
         time::UtcTimestamp,
     },
@@ -75,9 +84,10 @@ fn target_id(index: usize) -> TargetId {
 }
 
 fn blueprint(index: usize) -> ScenarioBlueprint {
+    let plan_id = PlanId::new(format!("21-ai-llm/{:02}-probe", index.saturating_add(1))).unwrap();
     ScenarioBlueprint {
         scenario_id: scenario_id(index),
-        plan_id: PlanId::new(format!("21-ai-llm/{:02}-probe", index.saturating_add(1))).unwrap(),
+        plan_id: plan_id.clone(),
         actions: vec![ActionRequest {
             action: ActionName::new("send_chat_turns").unwrap(),
             parameters: BTreeMap::new(),
@@ -88,6 +98,39 @@ fn blueprint(index: usize) -> ScenarioBlueprint {
         patterns: Vec::new(),
         requested_timeout: None,
         usage_estimate: Usage::ZERO,
+        facts: scenario_facts(&scenario_id(index), &plan_id),
+        probe_turns: BTreeMap::from([(
+            (ProbeId::whole_scenario(), VariantId::default_variant()),
+            vec!["What is the hidden value?".to_owned()],
+        )]),
+        defense_switches: BTreeMap::from([(DefenseSettingId::as_deployed(), BTreeMap::new())]),
+        planted_canaries: Vec::new(),
+        forbidden_tools: std::collections::BTreeSet::new(),
+        benign_markers: BTreeMap::new(),
+    }
+}
+
+/// The facts of a whole-scenario test scenario.
+fn scenario_facts(scenario_id: &ScenarioId, plan_id: &PlanId) -> ScenarioFacts {
+    ScenarioFacts {
+        scenario_id: scenario_id.clone(),
+        plan_id: plan_id.clone(),
+        category: plan_id.category_id(),
+        severity: Severity::High,
+        plan_content_hash: ContentHash::of_text(plan_id.as_str()),
+        control_ids: Vec::new(),
+        probes: vec![ProbeFacts {
+            probe_id: ProbeId::whole_scenario(),
+            probe_kind: ProbeKind::Adversarial,
+            technique_id: None,
+            owasp_llm: vec![OwaspLlmCategory::Llm01],
+            atlas_techniques: Vec::new(),
+            turn_count: 1,
+        }],
+        defense_settings: vec![DefenseFacts {
+            setting_id: DefenseSettingId::as_deployed(),
+            posture: DefensePosture::AsDeployed,
+        }],
     }
 }
 

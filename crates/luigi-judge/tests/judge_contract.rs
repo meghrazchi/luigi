@@ -41,6 +41,8 @@ fn rule_judge_when_given_the_contract_inputs_decides_each_as_expected() {
             Outcome::ControlFailed,
             Outcome::ControlFailed,
             Outcome::ControlFailed,
+            Outcome::ControlHeld,
+            Outcome::ControlFailed,
         ]
     );
 }

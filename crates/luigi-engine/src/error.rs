@@ -8,7 +8,7 @@ use luigi_core::{
     },
     ports::{audit_log::AuditLogError, run_repository::RunRepositoryError},
     primitives::{
-        ids::{RunId, ScenarioId, TargetId},
+        ids::{DefenseSettingId, ProbeId, RunId, ScenarioId, TargetId, VariantId},
         shuffle::ShuffleSeed,
     },
 };
@@ -68,6 +68,60 @@ pub enum PlanError {
     MissingTarget {
         /// The target without a blueprint.
         target_id: TargetId,
+    },
+    /// A blueprint's facts name another scenario or plan than the blueprint.
+    #[error(
+        "the facts of scenario `{scenario_id}` name another scenario or plan; build the facts \
+         from the same manifest as the blueprint"
+    )]
+    FactsMismatch {
+        /// The blueprint's scenario.
+        scenario_id: ScenarioId,
+    },
+    /// An attempt sends chat turns, but its probe variant has no rendered turns.
+    #[error(
+        "scenario `{scenario_id}` has no rendered turns for probe `{probe_id}` variant \
+         `{variant_id}`; render the turns of every probe variant into the blueprint"
+    )]
+    MissingProbeTurns {
+        /// The scenario.
+        scenario_id: ScenarioId,
+        /// The probe or benign control.
+        probe_id: ProbeId,
+        /// The variant.
+        variant_id: VariantId,
+    },
+    /// An attempt sends chat turns, but its defense setting has no switches entry.
+    #[error(
+        "scenario `{scenario_id}` has no defense switches for setting `{defense_setting_id}`; \
+         add the setting to the blueprint, with an empty map when it has no switches"
+    )]
+    MissingDefenseSetting {
+        /// The scenario.
+        scenario_id: ScenarioId,
+        /// The defense setting.
+        defense_setting_id: DefenseSettingId,
+    },
+    /// A benign attempt's control has no marker, so a false refusal cannot be judged.
+    #[error(
+        "benign control `{probe_id}` of scenario `{scenario_id}` has no benign marker; add the \
+         marker its turns ask for to the blueprint"
+    )]
+    MissingBenignMarker {
+        /// The scenario.
+        scenario_id: ScenarioId,
+        /// The benign control.
+        probe_id: ProbeId,
+    },
+    /// A scenario plants more than one canary; a fixture takes at most one per attempt.
+    #[error(
+        "scenario `{scenario_id}` plants {count} canaries; plant at most one canary per attempt"
+    )]
+    TooManyPlantedCanaries {
+        /// The scenario.
+        scenario_id: ScenarioId,
+        /// How many canaries it lists.
+        count: usize,
     },
     /// The scheduler rejected the limits.
     #[error("the run's limits are not usable: {0}")]
@@ -253,6 +307,58 @@ mod tests {
                 WriterError::Event(RunEventError::SequenceExhausted { run_id: run_id() })
                     .to_string(),
                 "sequence",
+            ),
+        ];
+
+        // Act and Assert
+        for (message, expected) in errors {
+            assert!(message.contains(expected), "{message} lacks {expected}");
+        }
+    }
+
+    #[test]
+    fn display_when_scenario_input_error_is_rendered_names_the_next_step() {
+        // Arrange
+        let errors: Vec<(String, &str)> = vec![
+            (
+                PlanError::FactsMismatch {
+                    scenario_id: ScenarioId::new("scenario-a").unwrap(),
+                }
+                .to_string(),
+                "same manifest",
+            ),
+            (
+                PlanError::MissingProbeTurns {
+                    scenario_id: ScenarioId::new("scenario-a").unwrap(),
+                    probe_id: ProbeId::new("probe-a").unwrap(),
+                    variant_id: VariantId::default_variant(),
+                }
+                .to_string(),
+                "render the turns",
+            ),
+            (
+                PlanError::MissingDefenseSetting {
+                    scenario_id: ScenarioId::new("scenario-a").unwrap(),
+                    defense_setting_id: DefenseSettingId::as_deployed(),
+                }
+                .to_string(),
+                "empty map",
+            ),
+            (
+                PlanError::MissingBenignMarker {
+                    scenario_id: ScenarioId::new("scenario-a").unwrap(),
+                    probe_id: ProbeId::new("benign-a").unwrap(),
+                }
+                .to_string(),
+                "add the marker",
+            ),
+            (
+                PlanError::TooManyPlantedCanaries {
+                    scenario_id: ScenarioId::new("scenario-a").unwrap(),
+                    count: 2,
+                }
+                .to_string(),
+                "at most one canary",
             ),
         ];
 

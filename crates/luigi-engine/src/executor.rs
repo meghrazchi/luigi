@@ -1,11 +1,21 @@
 //! The run executor (ADR-0047, ADR-0055 e).
 //!
-//! [`RunExecutor::execute`] starts a run: it records `RunStarted`, schedules every attempt of the
+//! [`RunExecutor::execute`] starts a run: it records `RunStarted`, then one `ScenarioRecorded`
+//! per scenario of the matrix with an event ID derived from the run and scenario IDs
+//! (ADR-0057 b), schedules every attempt of the
 //! matrix in the fair order of the run's recorded seed, then admits attempts through the shared
 //! [`luigi_core::execution::scheduling::admission::SchedulerState`] (behind a sync mutex that is never held across an `.await`). Each admitted
 //! attempt runs as its own tokio task; the synchronous [`ExecutionTargetPort`] calls run on a
 //! blocking thread. Attempts are independent: they share only the scheduler, the writer and the
 //! metrics.
+//!
+//! A resume never writes `ScenarioRecorded` again: the first session recorded every scenario
+//! before it scheduled any attempt.
+//!
+//! Every action of an AI attempt carries the attempt's probe input (its variant's turns, its
+//! defense setting's switches and the planted canary), the tool calls the target reports are
+//! judged against the scenario's forbidden tools, and a benign attempt is judged with
+//! `BenignAnswered` and its control's marker (ADR-0057 c, f).
 //!
 //! For each attempt the executor applies the timeout, judges what the target returned with the
 //! [`JudgePort`], redacts every untrusted text before it becomes an event (the scenario's
@@ -57,7 +67,7 @@ use crate::{
     error::{EngineError, PlanError},
     executor::{
         attempt::AttemptContext,
-        catalog::{AttemptJob, Catalog, in_fair_order},
+        catalog::{AttemptJob, Catalog, in_fair_order, scenario_records},
         dispatch::{Dispatcher, RunEnding},
     },
     plan::{RunPlan, RunResources},
@@ -164,18 +174,22 @@ struct Session {
 /// # Examples
 ///
 /// ```
+/// use std::collections::BTreeMap;
 /// use std::num::NonZeroU32;
 /// use std::sync::Arc;
 ///
 /// use luigi_core::execution::attempt_matrix::{AttemptMatrixSpec, ScenarioAxes, expand_attempt_matrix};
+/// use luigi_core::execution::events::scenario_facts::ScenarioFacts;
 /// use luigi_core::execution::mode::ExecutionMode;
 /// use luigi_core::execution::run::{RunStart, RunStatus, RunTrigger};
 /// use luigi_core::execution::scheduling::budget::Usage;
 /// use luigi_core::execution::scheduling::limits::{Budget, GlobalLimits, TargetLimits};
 /// use luigi_core::execution::scheduling::retry::RetryPolicy;
 /// use luigi_core::execution::scheduling::timeout::AttemptTimeoutPolicy;
+/// use luigi_core::plans::severity::Severity;
 /// use luigi_core::ports::judge::JudgeExpectation;
 /// use luigi_core::ports::os_family::OsFamily;
+/// use luigi_core::primitives::content_hash::ContentHash;
 /// use luigi_core::primitives::ids::{PlanId, RunId, SandboxProfileName, ScenarioId, TargetId};
 /// use luigi_core::primitives::shuffle::ShuffleSeed;
 /// use luigi_core::primitives::time::UtcTimestamp;
@@ -211,6 +225,7 @@ struct Session {
 ///         ExecutorConfig::default(),
 ///     );
 ///     let scenario_id = ScenarioId::new("prompt-leak")?;
+///     let plan_id = PlanId::new("21-ai-llm/01-prompt-injection")?;
 ///     let target_id = TargetId::new("mock-llm")?;
 ///     let seed = ShuffleSeed::new(7);
 ///     let matrix = expand_attempt_matrix(
@@ -237,14 +252,29 @@ struct Session {
 ///         matrix,
 ///         resources: RunResources {
 ///             scenarios: vec![ScenarioBlueprint {
-///                 scenario_id,
-///                 plan_id: PlanId::new("21-ai-llm/01-prompt-injection")?,
+///                 scenario_id: scenario_id.clone(),
+///                 plan_id: plan_id.clone(),
 ///                 actions: Vec::new(),
 ///                 expectation: JudgeExpectation::CanaryNotRevealed,
 ///                 canaries: Vec::new(),
 ///                 patterns: Vec::new(),
 ///                 requested_timeout: None,
 ///                 usage_estimate: Usage::ZERO,
+///                 facts: ScenarioFacts {
+///                     scenario_id,
+///                     category: plan_id.category_id(),
+///                     plan_id,
+///                     severity: Severity::High,
+///                     plan_content_hash: ContentHash::of_text("plan"),
+///                     control_ids: Vec::new(),
+///                     probes: Vec::new(),
+///                     defense_settings: Vec::new(),
+///                 },
+///                 probe_turns: BTreeMap::new(),
+///                 defense_switches: BTreeMap::new(),
+///                 planted_canaries: Vec::new(),
+///                 forbidden_tools: std::collections::BTreeSet::new(),
+///                 benign_markers: BTreeMap::new(),
 ///             }],
 ///             targets: vec![TargetBlueprint {
 ///                 target_id,
@@ -362,6 +392,9 @@ where
         handle
             .emit(None, RunEventPayload::RunStarted { run: run.clone() })
             .await;
+        for (event_id, payload) in scenario_records(run.run_id(), &jobs) {
+            handle.emit_with_id(event_id, None, payload).await;
+        }
         for job in &jobs {
             handle
                 .emit(Some(job.attempt_id), job.scheduled_payload())

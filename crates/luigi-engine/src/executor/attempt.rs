@@ -20,7 +20,9 @@ use luigi_core::{
     },
     ports::{
         execution_target::ExecutionTargetPort,
-        judge::{JudgeError, JudgeInput, JudgePort, TranscriptEntry, UntrustedContent},
+        judge::{
+            JudgeError, JudgeInput, JudgePort, RecordedToolCall, TranscriptEntry, UntrustedContent,
+        },
     },
     primitives::{
         ids::{EvidenceId, IdSourcePort, VerdictId},
@@ -42,8 +44,8 @@ use crate::{
     executor::{
         catalog::AttemptJob,
         observation::{
-            TargetObservation, describe_exit, drive_target, output_payload, redact, redact_verdict,
-            token_usage, transcript_role,
+            TargetObservation, describe_exit, drive_target, output_payload, recorded_tool_call,
+            redact, redact_verdict, token_usage, transcript_role,
         },
     },
     writer::WriterHandle,
@@ -166,16 +168,10 @@ where
     let mut work = {
         let target = Arc::clone(&context.target);
         let spec = Arc::clone(&job.target);
-        let scenario = Arc::clone(&job.scenario);
+        let actions = Arc::clone(&job.actions);
         let flag = stop_flag.clone();
         tokio::task::spawn_blocking(move || {
-            drive_target(
-                target.as_ref(),
-                &spec,
-                &scenario.blueprint.actions,
-                &flag,
-                &span,
-            )
+            drive_target(target.as_ref(), &spec, &actions, &flag, &span)
         })
     };
     let timeout = context
@@ -254,10 +250,10 @@ where
         attempt_id: job.attempt_id,
         verdict_id: VerdictId::generate(context.id_source.as_ref()),
         decided_at: context.clock.now(),
-        expectation: blueprint.expectation,
+        expectation: job.expectation.clone(),
         canaries: blueprint.canaries.clone(),
         transcript: recorded.transcript,
-        tool_calls: Vec::new(),
+        tool_calls: recorded.tool_calls,
         patterns: blueprint.patterns.clone(),
         evidence_ids: recorded.evidence_ids,
     };
@@ -300,6 +296,8 @@ async fn record_judgement(
 struct RecordedOutputs {
     /// The judge's view of the outputs (unredacted, untrusted data).
     transcript: Vec<TranscriptEntry>,
+    /// The tool calls the target reported (untrusted data).
+    tool_calls: Vec<RecordedToolCall>,
     /// The evidence recorded for them.
     evidence_ids: Vec<EvidenceId>,
     /// Tokens reported by the target, if any.
@@ -321,9 +319,11 @@ where
     let redactor = &job.scenario.redactor;
     let mut recorded = RecordedOutputs {
         transcript: Vec::with_capacity(observation.outputs.len()),
+        tool_calls: Vec::new(),
         evidence_ids: Vec::with_capacity(observation.outputs.len()),
         tokens: None,
     };
+    let forbidden_tools = &job.scenario.blueprint.forbidden_tools;
     for (output_index, output) in observation.outputs.iter().enumerate() {
         let redacted = redact(redactor, &String::from_utf8_lossy(output.content()));
         // A non-empty reference is always valid, so this yields exactly one record.
@@ -368,6 +368,9 @@ where
                     .saturating_add(usage.completion_tokens),
             );
         }
+        recorded
+            .tool_calls
+            .extend(recorded_tool_call(output, forbidden_tools));
         recorded.transcript.push(TranscriptEntry {
             role: transcript_role(output.kind()),
             content: UntrustedContent::new(output.content().to_vec()),

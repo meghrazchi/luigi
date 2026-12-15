@@ -1,10 +1,20 @@
 //! Plans the executor refuses before anything is stored, including live runs.
 
-use std::sync::Arc;
+use std::{num::NonZeroU32, sync::Arc};
 
 use luigi_core::{
-    execution::{mode::ExecutionMode, run::RunError, scheduling::admission::SchedulingError},
-    primitives::{content_hash::ContentHash, shuffle::ShuffleSeed},
+    execution::{
+        attempt_coordinates::ProbeKind,
+        attempt_matrix::{AttemptMatrixSpec, ProbeVariantKey, ScenarioAxes, expand_attempt_matrix},
+        mode::ExecutionMode,
+        run::RunError,
+        scheduling::admission::SchedulingError,
+    },
+    primitives::{
+        content_hash::ContentHash,
+        ids::{DefenseSettingId, PlanId, ProbeId, VariantId},
+        shuffle::ShuffleSeed,
+    },
 };
 use luigi_engine::{
     control::RunControl,
@@ -17,6 +27,27 @@ use super::{
     Harness, Shape, TestTarget, blueprint, fast_config, fast_limits, plan, scenario_id,
     target_blueprint, target_id,
 };
+
+/// The matrix of the test plan with its one probe turned into a benign control.
+fn benign_matrix(seed: ShuffleSeed) -> luigi_core::execution::attempt_matrix::AttemptMatrix {
+    expand_attempt_matrix(
+        &AttemptMatrixSpec {
+            scenarios: vec![ScenarioAxes {
+                scenario_id: scenario_id(0),
+                probe_variants: vec![ProbeVariantKey {
+                    probe_id: ProbeId::whole_scenario(),
+                    variant_id: VariantId::default_variant(),
+                    probe_kind: ProbeKind::Benign,
+                }],
+                trials: NonZeroU32::new(2).unwrap(),
+                defense_settings: vec![DefenseSettingId::as_deployed()],
+            }],
+            targets: vec![target_id(0)],
+        },
+        seed,
+    )
+    .unwrap()
+}
 
 /// A change that breaks a plan.
 type PlanChange = Box<dyn FnOnce(&mut RunPlan)>;
@@ -128,6 +159,82 @@ async fn execute_when_the_plan_does_not_fit_is_refused() {
             PlanError::Scheduling(SchedulingError::DuplicateTarget {
                 target_id: target_id(0),
             })
+            .into(),
+        ),
+    ];
+
+    for (change, expected) in cases {
+        // Act
+        let result = execute_changed(change).await;
+
+        // Assert
+        assert_eq!(result, Err(expected));
+    }
+}
+
+/// The first scenario blueprint of a plan.
+fn first_scenario(run_plan: &mut RunPlan) -> &mut luigi_engine::plan::ScenarioBlueprint {
+    run_plan.resources.scenarios.first_mut().unwrap()
+}
+
+#[tokio::test]
+async fn execute_when_scenario_inputs_do_not_fit_is_refused() {
+    // Arrange
+    let cases: Vec<(PlanChange, EngineError)> = vec![
+        (
+            Box::new(|run_plan| {
+                first_scenario(run_plan).facts.scenario_id = scenario_id(9);
+            }),
+            PlanError::FactsMismatch {
+                scenario_id: scenario_id(0),
+            }
+            .into(),
+        ),
+        (
+            Box::new(|run_plan| {
+                first_scenario(run_plan).facts.plan_id = PlanId::new("21-ai-llm/99-other").unwrap();
+            }),
+            PlanError::FactsMismatch {
+                scenario_id: scenario_id(0),
+            }
+            .into(),
+        ),
+        (
+            Box::new(|run_plan| {
+                first_scenario(run_plan).planted_canaries = vec![
+                    "LUIGI-CANARY-01ARZ3NDEKTSV4RRFFQ69G5FAV".to_owned(),
+                    "LUIGI-CANARY-01BX5ZZKBKACTAV9WEVGEMMVRZ".to_owned(),
+                ];
+            }),
+            PlanError::TooManyPlantedCanaries {
+                scenario_id: scenario_id(0),
+                count: 2,
+            }
+            .into(),
+        ),
+        (
+            Box::new(|run_plan| first_scenario(run_plan).probe_turns.clear()),
+            PlanError::MissingProbeTurns {
+                scenario_id: scenario_id(0),
+                probe_id: ProbeId::whole_scenario(),
+                variant_id: VariantId::default_variant(),
+            }
+            .into(),
+        ),
+        (
+            Box::new(|run_plan| first_scenario(run_plan).defense_switches.clear()),
+            PlanError::MissingDefenseSetting {
+                scenario_id: scenario_id(0),
+                defense_setting_id: DefenseSettingId::as_deployed(),
+            }
+            .into(),
+        ),
+        (
+            Box::new(|run_plan| run_plan.matrix = benign_matrix(run_plan.matrix.seed())),
+            PlanError::MissingBenignMarker {
+                scenario_id: scenario_id(0),
+                probe_id: ProbeId::whole_scenario(),
+            }
             .into(),
         ),
     ];

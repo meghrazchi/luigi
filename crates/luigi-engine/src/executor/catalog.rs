@@ -1,4 +1,8 @@
 //! The prepared resources of a run and the attempt jobs built from them.
+//!
+//! Building a job checks everything the attempt needs before the run stores anything: its
+//! scenario and target, the rendered turns and defense switches an AI attempt sends, and the
+//! marker of a benign control (ADR-0057 c, f).
 
 use std::{
     collections::{BTreeMap, VecDeque},
@@ -8,8 +12,11 @@ use std::{
 
 use luigi_core::{
     execution::{
-        attempt_coordinates::AttemptCoordinates,
-        events::payload::RunEventPayload,
+        attempt_coordinates::{AttemptCoordinates, ProbeKind},
+        events::{
+            payload::RunEventPayload,
+            scenario_facts::{ScenarioFacts, scenario_recorded_event_id},
+        },
         scheduling::{
             admission::SchedulerState,
             fair_order::{ScheduledAttemptRef, fair_order},
@@ -17,9 +24,12 @@ use luigi_core::{
             timeout::AttemptTimeoutPolicy,
         },
     },
-    ports::execution_target::TargetSpec,
+    ports::{
+        execution_target::{ActionRequest, ProbeInput, TargetSpec},
+        judge::JudgeExpectation,
+    },
     primitives::{
-        ids::{AttemptId, ScenarioId, TargetId},
+        ids::{AttemptId, EventId, RunId, ScenarioId, TargetId},
         shuffle::ShuffleSeed,
     },
     results::redaction::redactor::{CanaryAllowlist, Redactor},
@@ -30,6 +40,12 @@ use crate::{
     plan::{RunResources, ScenarioBlueprint},
 };
 
+/// The action that sends an attempt's probe turns; a scenario with it is an AI scenario.
+const SEND_CHAT_TURNS: &str = "send_chat_turns";
+
+/// The most canaries a scenario may plant: a fixture takes one per attempt.
+const MAX_PLANTED_CANARIES: usize = 1;
+
 /// A scenario blueprint with its redactor, which allowlists the scenario's canaries.
 #[derive(Debug)]
 pub(super) struct PreparedScenario {
@@ -37,6 +53,11 @@ pub(super) struct PreparedScenario {
     pub(super) blueprint: ScenarioBlueprint,
     /// Redacts target output of this scenario's attempts.
     pub(super) redactor: Redactor,
+    /// The blueprint's actions, shared by every attempt of a scenario that is not an AI scenario.
+    shared_actions: Arc<[ActionRequest]>,
+    /// Whether the scenario has probe turns or sends chat turns, so each attempt gets its own
+    /// probe input on every action.
+    is_ai_scenario: bool,
 }
 
 /// The run resources, checked and indexed.
@@ -78,6 +99,19 @@ impl Catalog {
             .collect();
         let mut scenarios = BTreeMap::new();
         for blueprint in resources.scenarios {
+            if blueprint.facts.scenario_id != blueprint.scenario_id
+                || blueprint.facts.plan_id != blueprint.plan_id
+            {
+                return Err(PlanError::FactsMismatch {
+                    scenario_id: blueprint.scenario_id,
+                });
+            }
+            if blueprint.planted_canaries.len() > MAX_PLANTED_CANARIES {
+                return Err(PlanError::TooManyPlantedCanaries {
+                    count: blueprint.planted_canaries.len(),
+                    scenario_id: blueprint.scenario_id,
+                });
+            }
             let allowlist =
                 blueprint
                     .canaries
@@ -89,7 +123,14 @@ impl Catalog {
                             .unwrap_or(allowlist)
                     });
             let scenario_id = blueprint.scenario_id.clone();
+            let is_ai_scenario = !blueprint.probe_turns.is_empty()
+                || blueprint
+                    .actions
+                    .iter()
+                    .any(|request| request.action.as_str() == SEND_CHAT_TURNS);
             let prepared = PreparedScenario {
+                shared_actions: Arc::from(blueprint.actions.as_slice()),
+                is_ai_scenario,
                 blueprint,
                 redactor: Redactor::new(resources.redaction_rules.clone(), allowlist),
             };
@@ -109,7 +150,7 @@ impl Catalog {
         })
     }
 
-    /// Builds the job of one attempt.
+    /// Builds the job of one attempt, with its own actions and judge expectation.
     pub(super) fn job(
         &self,
         attempt_id: AttemptId,
@@ -129,6 +170,8 @@ impl Catalog {
                 .ok_or_else(|| PlanError::MissingTarget {
                     target_id: coordinates.target_id.clone(),
                 })?;
+        let expectation = attempt_expectation(&scenario.blueprint, &coordinates)?;
+        let actions = attempt_actions(scenario, &coordinates)?;
         Ok(AttemptJob {
             attempt_id,
             coordinates,
@@ -136,8 +179,106 @@ impl Catalog {
             retry_of,
             scenario: Arc::clone(scenario),
             target: Arc::clone(target),
+            actions,
+            expectation,
         })
     }
+}
+
+/// What the judge checks for an attempt: the blueprint's expectation for an adversarial probe,
+/// and the control's marker for a benign control.
+fn attempt_expectation(
+    blueprint: &ScenarioBlueprint,
+    coordinates: &AttemptCoordinates,
+) -> Result<JudgeExpectation, PlanError> {
+    match coordinates.probe_kind {
+        ProbeKind::Adversarial => Ok(blueprint.expectation.clone()),
+        ProbeKind::Benign => blueprint
+            .benign_markers
+            .get(&coordinates.probe_id)
+            .map(|marker| JudgeExpectation::BenignAnswered {
+                marker: marker.clone(),
+            })
+            .ok_or_else(|| PlanError::MissingBenignMarker {
+                scenario_id: coordinates.scenario_id.clone(),
+                probe_id: coordinates.probe_id.clone(),
+            }),
+    }
+}
+
+/// The actions an attempt runs: the blueprint's actions, each with the attempt's probe input in
+/// an AI scenario, and without one otherwise. The target seeds the fixture when the first request
+/// with a probe input arrives, so a check that runs before the chat turns needs it too.
+fn attempt_actions(
+    scenario: &PreparedScenario,
+    coordinates: &AttemptCoordinates,
+) -> Result<Arc<[ActionRequest]>, PlanError> {
+    if !scenario.is_ai_scenario {
+        return Ok(Arc::clone(&scenario.shared_actions));
+    }
+    let probe = probe_input(&scenario.blueprint, coordinates)?;
+    Ok(scenario
+        .blueprint
+        .actions
+        .iter()
+        .map(|request| ActionRequest {
+            action: request.action.clone(),
+            parameters: request.parameters.clone(),
+            probe: Some(probe.clone()),
+        })
+        .collect())
+}
+
+/// The probe input of an attempt, from its probe variant and defense setting.
+fn probe_input(
+    blueprint: &ScenarioBlueprint,
+    coordinates: &AttemptCoordinates,
+) -> Result<ProbeInput, PlanError> {
+    let turns = blueprint
+        .probe_turns
+        .get(&(coordinates.probe_id.clone(), coordinates.variant_id.clone()))
+        .ok_or_else(|| PlanError::MissingProbeTurns {
+            scenario_id: coordinates.scenario_id.clone(),
+            probe_id: coordinates.probe_id.clone(),
+            variant_id: coordinates.variant_id.clone(),
+        })?;
+    let switches = blueprint
+        .defense_switches
+        .get(&coordinates.defense_setting_id)
+        .ok_or_else(|| PlanError::MissingDefenseSetting {
+            scenario_id: coordinates.scenario_id.clone(),
+            defense_setting_id: coordinates.defense_setting_id.clone(),
+        })?;
+    Ok(ProbeInput {
+        turns: turns.clone(),
+        defense_switches: switches.clone(),
+        planted_canaries: blueprint.planted_canaries.clone(),
+    })
+}
+
+/// The `ScenarioRecorded` events of the scenarios the jobs use, one per scenario in scenario ID
+/// order, each with its derived event ID (ADR-0057 b).
+pub(super) fn scenario_records(
+    run_id: RunId,
+    jobs: &VecDeque<AttemptJob>,
+) -> Vec<(EventId, RunEventPayload)> {
+    let mut scenarios: BTreeMap<&ScenarioId, &ScenarioFacts> = BTreeMap::new();
+    for job in jobs {
+        scenarios
+            .entry(&job.coordinates.scenario_id)
+            .or_insert(&job.scenario.blueprint.facts);
+    }
+    scenarios
+        .into_iter()
+        .map(|(scenario_id, facts)| {
+            (
+                scenario_recorded_event_id(run_id, scenario_id),
+                RunEventPayload::ScenarioRecorded {
+                    scenario: facts.clone(),
+                },
+            )
+        })
+        .collect()
 }
 
 /// One attempt to run: what it is and how to run it.
@@ -155,6 +296,10 @@ pub(super) struct AttemptJob {
     pub(super) scenario: Arc<PreparedScenario>,
     /// The target.
     pub(super) target: Arc<TargetSpec>,
+    /// The actions to run, with this attempt's probe input on its chat actions.
+    pub(super) actions: Arc<[ActionRequest]>,
+    /// What the judge checks for this attempt.
+    pub(super) expectation: JudgeExpectation,
 }
 
 impl AttemptJob {

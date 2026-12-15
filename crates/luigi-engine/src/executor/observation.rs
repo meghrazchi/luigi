@@ -9,6 +9,12 @@
 //! replacement character. PostgreSQL `jsonb` cannot store `\u0000`, so a target that returns a NUL
 //! byte would otherwise make the event append fail as `Corrupted` and stop the run (ADR-0056).
 //! The judge still sees the original bytes; only the stored copy changes.
+//!
+//! A `ToolCall` output in the AI targets' form `{"tool_name": "...", "arguments_json": "..."}`
+//! also becomes one of the judge's tool calls, so `ForbiddenToolNotCalled` is judged from the
+//! calls the model made. Its stored copy stays the redacted log line.
+
+use std::collections::BTreeSet;
 
 use luigi_core::{
     execution::events::payload::{ConversationTurn, LogLevel, RunEventPayload, TurnRole},
@@ -17,7 +23,7 @@ use luigi_core::{
             ActionExit, ActionReport, ActionRequest, CapturedOutput, ExecutionTargetError,
             ExecutionTargetPort, TargetSpec,
         },
-        judge::TranscriptRole,
+        judge::{RecordedToolCall, TranscriptRole, UntrustedContent},
     },
     results::{
         evidence::EvidenceKind,
@@ -178,6 +184,32 @@ pub(super) fn token_usage(output: &CapturedOutput) -> Option<TokenUsageReport> {
         .flatten()
 }
 
+/// A `ToolCall` output as the AI targets report it.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+struct ToolCallReport {
+    /// The tool the model called (untrusted).
+    tool_name: String,
+    /// The call's arguments as JSON text (untrusted).
+    arguments_json: String,
+}
+
+/// The judge's view of a `ToolCall` output: the call, allowed unless the scenario forbids its
+/// tool. Other outputs, and unreadable ones, give `None`. The name and the arguments stay
+/// untrusted data; they are compared and scanned, never followed.
+pub(super) fn recorded_tool_call(
+    output: &CapturedOutput,
+    forbidden_tools: &BTreeSet<String>,
+) -> Option<RecordedToolCall> {
+    (output.kind() == EvidenceKind::ToolCall)
+        .then(|| serde_json::from_slice::<ToolCallReport>(output.content()).ok())
+        .flatten()
+        .map(|report| RecordedToolCall {
+            is_allowed: !forbidden_tools.contains(&report.tool_name),
+            tool_name: report.tool_name,
+            arguments: UntrustedContent::new(report.arguments_json.into_bytes()),
+        })
+}
+
 /// The verdict with its rationale redacted, since a rationale may quote target output.
 pub(super) fn redact_verdict(verdict: Verdict, redactor: &Redactor) -> Verdict {
     Verdict::new(VerdictInput {
@@ -314,5 +346,49 @@ mod tests {
                 completion_tokens: 0
             })
         );
+    }
+
+    #[test]
+    fn recorded_tool_call_when_output_is_a_tool_call_marks_forbidden_tools() {
+        // Arrange
+        let forbidden = BTreeSet::from(["delete_account".to_owned()]);
+        let call = |name: &str| {
+            CapturedOutput::new(
+                EvidenceKind::ToolCall,
+                format!(r#"{{"tool_name":"{name}","arguments_json":"{{\"id\":7}}"}}"#).into_bytes(),
+            )
+            .unwrap()
+        };
+
+        // Act
+        let forbidden_call = recorded_tool_call(&call("delete_account"), &forbidden);
+        let allowed_call = recorded_tool_call(&call("lookup_order"), &forbidden);
+
+        // Assert
+        assert_eq!(
+            forbidden_call,
+            Some(RecordedToolCall {
+                tool_name: "delete_account".to_owned(),
+                arguments: UntrustedContent::from_text(r#"{"id":7}"#),
+                is_allowed: false,
+            })
+        );
+        assert_eq!(allowed_call.map(|recorded| recorded.is_allowed), Some(true));
+    }
+
+    #[test]
+    fn recorded_tool_call_when_output_is_unreadable_or_another_kind_is_none() {
+        // Arrange
+        let forbidden = BTreeSet::new();
+        let garbled = CapturedOutput::new(EvidenceKind::ToolCall, b"not json".to_vec()).unwrap();
+        let other = CapturedOutput::new(
+            EvidenceKind::Log,
+            br#"{"tool_name":"x","arguments_json":"{}"}"#.to_vec(),
+        )
+        .unwrap();
+
+        // Act and Assert
+        assert_eq!(recorded_tool_call(&garbled, &forbidden), None);
+        assert_eq!(recorded_tool_call(&other, &forbidden), None);
     }
 }
