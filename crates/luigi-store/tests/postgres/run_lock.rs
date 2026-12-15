@@ -119,6 +119,28 @@ async fn try_lock_run_when_connected_as_the_application_role_works() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn try_lock_run_when_the_login_may_not_take_advisory_locks_reports_unavailable() {
+    // Arrange
+    let cluster = TestCluster::start().await;
+    let database = cluster.create_migrated_database().await;
+    cluster.create_app_login(&database).await;
+    sqlx::query("REVOKE EXECUTE ON FUNCTION pg_try_advisory_lock(bigint) FROM PUBLIC")
+        .execute(database.pool_handle())
+        .await
+        .unwrap();
+    let locks = PgRunLocks::new(cluster.connect_as_app(&database).await);
+
+    // Act
+    let result = locks.try_lock_run(run(6)).await.map(|_| ());
+
+    // Assert
+    assert!(
+        matches!(result, Err(RunLockError::Unavailable { .. })),
+        "{result:?}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn release_when_the_session_was_terminated_reports_unavailable() {
     // Arrange
     let cluster = TestCluster::start().await;

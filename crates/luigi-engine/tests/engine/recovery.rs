@@ -405,6 +405,30 @@ async fn reconcile_run_when_the_run_already_finished_changes_nothing() {
     );
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn reconcile_run_when_the_interruption_cannot_be_audited_reports_it() {
+    // Arrange
+    let mut harness = Harness::new();
+    let run_id = crash_mid_run(&mut harness, Shape::new(1, 6, 1)).await;
+    harness.audit_log.fail_from_call(1);
+
+    // Act
+    let reconciled = reconcile_run(
+        harness.repository.as_ref(),
+        harness.audit_log.as_ref(),
+        &stamps(&harness),
+        fast_backoff(1),
+        run_id,
+    )
+    .await;
+
+    // Assert
+    assert!(
+        matches!(reconciled, Err(EngineError::Audit(_))),
+        "{reconciled:?}"
+    );
+}
+
 #[tokio::test]
 async fn reconcile_run_when_the_run_is_unknown_reports_not_found() {
     // Arrange

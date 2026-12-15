@@ -260,16 +260,15 @@ mod tests {
 
         async fn try_lock_run(&self, run_id: RunId) -> Result<Option<FaultyLock>, RunLockError> {
             check_call(&self.calls, self.fault)?;
-            Ok(self
-                .inner
-                .try_lock_run(run_id)
-                .await?
-                .map(|inner| FaultyLock {
+            let held = self.inner.try_lock_run(run_id).await;
+            held.map(|held| {
+                held.map(|inner| FaultyLock {
                     inner,
                     fault: self.fault,
                     calls: Arc::clone(&self.calls),
                     kept: Arc::clone(&self.kept),
-                }))
+                })
+            })
         }
 
         async fn is_run_locked(&self, run_id: RunId) -> Result<bool, RunLockError> {

@@ -144,11 +144,10 @@ impl InMemoryRunLock {
 
     /// Releases now, unless a failure is injected; a failed release keeps the lock until drop.
     fn release_now(mut self) -> Result<(), RunLockError> {
-        if let Some(state) = self.state.as_ref() {
-            lock_state(state).take_failure()?;
-        }
-        self.free();
-        Ok(())
+        self.state
+            .as_ref()
+            .map_or(Ok(()), |state| lock_state(state).take_failure())
+            .map(|()| self.free())
     }
 }
 
