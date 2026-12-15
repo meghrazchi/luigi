@@ -409,6 +409,20 @@ confidence interval, and is hidden below 10 attempts:
 
 A **run summary** is generated at the end of every run and shown in the CLI, MCP and UI.
 
+### 5.2 How stats are read ([ADR-0057](../adr/0057-phase-4-stats-run-summary-and-local-fixture-runs.md))
+
+Stats work on one `AttemptFact` per scheduled attempt. The definition of a fact is a pure fold, `luigi_core::stats::fold::fold_run_events`, over one run's events. It joins each attempt with the `ScenarioRecorded` facts of its run, which give the plan, category, severity, technique, OWASP and ATLAS tags, turn count and defense posture. It also marks an attempt as superseded when a later attempt retries it, and sums tokens over the attempt's turns.
+
+Reads go through `StatsRepositoryPort`. The PostgreSQL adapter (`luigi_store::stats::PgStatsRepository`) does not replay events:
+
+- The append transaction keeps two projections current, one statement per event kind per batch:
+  - `run_scenarios` holds each run's scenario facts.
+  - Each `attempts` row holds the fold's per-attempt values: the exact scheduling time, the first finish, token sums, the first time to first token, and the superseded flag.
+- The adapter reads the attempt rows of a run with one indexed query.
+- It finishes each row with the fold's own join (`AttemptTally::join`).
+
+The contract suite in `luigi-test-support` checks that the adapter returns exactly what the fold computes from the same events. It runs against the in-memory fake and against PostgreSQL, both as the owner and as `luigi_readonly`. The gate in `crates/luigi-store/tests/postgres/stats_load.rs` loads and summarises a 100,000-attempt run in under a second (`LUIGI_STATS_ATTEMPTS`, `load` workflow).
+
 ---
 
 ## 6. Observability ("monitor everything", [ADR-0021](../adr/0021-observability.md))

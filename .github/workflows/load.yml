@@ -1,8 +1,10 @@
 # Phase 3 exit criterion and throughput regression gate (ADR-0055, ADR-0056 (g)).
 #
 # Runs 100,000 attempts through the run executor against a real PostgreSQL 17 (testcontainers)
-# and fails below 300 attempts/s or on any lost event. It takes several runner minutes, so it
-# runs nightly, on demand, and on pull requests labelled `load-test`, not on every push.
+# and fails below 300 attempts/s or on any lost event. It also loads and summarises the facts of
+# a 100,000-attempt run through the stats adapter and fails above one second (ADR-0057). It takes
+# several runner minutes, so it runs nightly, on demand, and on pull requests labelled
+# `load-test`, not on every push.
 #
 # The exit criterion is measured on 8 cores. Set the repository variable LOAD_RUNNER to the label
 # of an 8-core runner (a GitHub larger runner or a self-hosted one); without it the job uses
@@ -60,6 +62,16 @@ jobs:
           set -euo pipefail
           cargo nextest run -p luigi-engine --locked --profile ci --no-capture \
             -E 'test(/^postgres::load::/)' 2>&1 | tee "${RUNNER_TEMP}/load.log"
+      # ADR-0057 (e): a 100,000-attempt run's facts load and summarise in under a second.
+      # Release build, like a deployed server.
+      - name: Stats read gate (100k attempts under one second)
+        env:
+          LUIGI_STATS_ATTEMPTS: "100000"
+        run: |
+          set -euo pipefail
+          cargo nextest run -p luigi-store --locked --release --profile ci --no-capture \
+            -E 'test(/^stats_load::/)' 2>&1 \
+            | tee "${RUNNER_TEMP}/stats-load.log"
       - name: Publish the measured rate
         if: always()
         run: |
@@ -69,4 +81,6 @@ jobs:
             echo "Runner cores: $(nproc)"
             echo
             grep -E '^load: ' "${RUNNER_TEMP}/load.log" || echo "No rate was measured."
+            echo
+            grep -E '^stats: ' "${RUNNER_TEMP}/stats-load.log" || echo "No stats read time was measured."
           } >> "${GITHUB_STEP_SUMMARY}"

@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            WITH finish AS (\n                SELECT DISTINCT ON (attempt_id) *\n                FROM (\n                    SELECT (listed.attempt_ref #>> '{}')::uuid AS attempt_id, listed.run_id,\n                           listed.occurred_at, listed.envelope, listed.sequence\n                    FROM unnest($1::uuid[], $2::jsonb[], $3::text[], $4::jsonb[], $5::bigint[])\n                        AS listed (run_id, attempt_ref, occurred_at, envelope, sequence)\n                ) AS finishing\n                ORDER BY attempt_id, sequence\n            ), finished AS (\n                UPDATE attempts\n                SET status = 'finished', outcome = finish.envelope->'payload'->>'outcome',\n                    finished_at = greatest(finish.occurred_at::timestamptz, attempts.started_at),\n                    duration_ms = (finish.envelope->'payload'->>'duration')::bigint\n                FROM finish\n                WHERE attempts.attempt_id = finish.attempt_id\n                    AND attempts.run_id = finish.run_id\n                    AND attempts.status <> 'finished'\n                RETURNING attempts.run_id\n            )\n            UPDATE runs\n            SET finished_attempts = runs.finished_attempts + counted.finished\n            FROM (SELECT run_id, count(*) AS finished FROM finished GROUP BY run_id) AS counted\n            WHERE runs.run_id = counted.run_id\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "JsonbArray",
+        "TextArray",
+        "JsonbArray",
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f1ec680336945a3c0eeab05128cf9312fa2dd554617a694c706d9c8d3376654e"
+}

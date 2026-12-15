@@ -7,7 +7,8 @@
 //! the database part of `luigi doctor` ([`doctor::doctor_check`]).
 //!
 //! The adapters of the asynchronous ports (ADR-0055 d) are [`repository::PgRunRepository`]
-//! (`RunRepositoryPort`) and [`audit::PgAuditLog`] (`AuditLogPort`). Their queries are checked at
+//! (`RunRepositoryPort`), [`stats::PgStatsRepository`] (`StatsRepositoryPort`, which reads the
+//! stats projections, ADR-0057) and [`audit::PgAuditLog`] (`AuditLogPort`). Their queries are checked at
 //! compile time against the migrations; the offline query data lives in `.sqlx/` at the
 //! workspace root, so builds need no database (`SQLX_OFFLINE=true`).
 //! [`abort::PgAbortRequests`] carries `luigi abort` requests from one process to the run.
@@ -21,6 +22,7 @@ pub mod error;
 pub mod pool;
 pub mod repository;
 pub mod schema;
+pub mod stats;
 #[cfg(test)]
 #[doc(hidden)]
 pub mod test_doubles;

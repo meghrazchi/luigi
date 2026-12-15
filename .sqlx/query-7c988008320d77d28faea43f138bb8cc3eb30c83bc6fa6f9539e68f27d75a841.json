@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            WITH batch AS (\n                SELECT listed.run_id, (listed.attempt_ref #>> '{}')::uuid AS attempt_id,\n                       listed.occurred_at, listed.sequence, listed.envelope->'payload'->'turn' AS turn\n                FROM unnest($1::uuid[], $2::jsonb[], $3::text[], $4::jsonb[], $5::bigint[])\n                    AS listed (run_id, attempt_ref, occurred_at, envelope, sequence)\n                WHERE EXISTS (SELECT 1 FROM runs WHERE runs.run_id = listed.run_id)\n            ), inserted AS (\n                INSERT INTO conversation_turns (\n                    attempt_id, run_id, turn_index, occurred_at, role, content, tokens_in,\n                    tokens_out, time_to_first_token_ms, total_latency_ms\n                )\n                SELECT batch.attempt_id, batch.run_id, (batch.turn->>'turn_index')::bigint,\n                       batch.occurred_at::timestamptz, batch.turn->>'role', batch.turn->'content',\n                       (batch.turn->>'tokens_in')::bigint, (batch.turn->>'tokens_out')::bigint,\n                       (batch.turn->>'time_to_first_token')::bigint,\n                       (batch.turn->>'total_latency')::bigint\n                FROM batch\n                ON CONFLICT DO NOTHING\n            )\n            UPDATE attempts\n            SET tokens_in = least(attempts.tokens_in + tallied.tokens_in, 9223372036854775807)::bigint,\n                tokens_out = least(attempts.tokens_out + tallied.tokens_out, 9223372036854775807)::bigint,\n                first_token = least(attempts.first_token, tallied.first_token)\n            FROM (\n                SELECT batch.attempt_id, batch.run_id,\n                       sum(coalesce((batch.turn->>'tokens_in')::numeric, 0)) AS tokens_in,\n                       sum(coalesce((batch.turn->>'tokens_out')::numeric, 0)) AS tokens_out,\n                       min(ARRAY[\n                           (batch.turn->>'turn_index')::bigint, batch.sequence,\n                           (batch.turn->>'time_to_first_token')::bigint\n                       ]) FILTER (\n                           WHERE batch.turn->>'role' = 'assistant'\n                               AND batch.turn->>'time_to_first_token' IS NOT NULL\n                       ) AS first_token\n                FROM batch\n                GROUP BY batch.attempt_id, batch.run_id\n            ) AS tallied\n            WHERE attempts.attempt_id = tallied.attempt_id AND attempts.run_id = tallied.run_id\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "JsonbArray",
+        "TextArray",
+        "JsonbArray",
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "7c988008320d77d28faea43f138bb8cc3eb30c83bc6fa6f9539e68f27d75a841"
+}

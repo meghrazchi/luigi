@@ -611,8 +611,12 @@ const REFUSE_ROW_FUNCTION: &str = "CREATE FUNCTION luigi_test_refuse_row() RETUR
 
 /// One projection statement made to fail by a test-only trigger, or the commit by a deferred
 /// one: (what it breaks, the trigger definition).
-const REFUSED_PROJECTION_STEPS: [(&str, &str); 14] = [
+const REFUSED_PROJECTION_STEPS: [(&str, &str); 15] = [
     ("run start", "BEFORE INSERT ON runs FOR EACH ROW"),
+    (
+        "scenario facts",
+        "BEFORE INSERT ON run_scenarios FOR EACH ROW",
+    ),
     ("attempt schedule", "BEFORE INSERT ON attempts FOR EACH ROW"),
     (
         "attempt start",
@@ -622,7 +626,10 @@ const REFUSED_PROJECTION_STEPS: [(&str, &str); 14] = [
         "attempt finish",
         "BEFORE UPDATE ON attempts FOR EACH ROW WHEN (NEW.status = 'finished')",
     ),
-    ("run finish", "BEFORE UPDATE ON runs FOR EACH ROW"),
+    (
+        "run finish",
+        "BEFORE UPDATE ON runs FOR EACH ROW WHEN (NEW.status <> OLD.status)",
+    ),
     (
         "conversation turn",
         "BEFORE INSERT ON conversation_turns FOR EACH ROW",

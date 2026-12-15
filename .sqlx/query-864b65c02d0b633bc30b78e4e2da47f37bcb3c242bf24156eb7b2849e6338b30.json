@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT coalesce(\n                (SELECT jsonb_agg(facts ORDER BY scenario_id)\n                 FROM run_scenarios WHERE run_scenarios.run_id = runs.run_id),\n                '[]'::jsonb\n            ) AS \"facts!\"\n            FROM runs\n            WHERE run_id = $1\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "facts!",
+        "type_info": "Jsonb",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "864b65c02d0b633bc30b78e4e2da47f37bcb3c242bf24156eb7b2849e6338b30"
+}

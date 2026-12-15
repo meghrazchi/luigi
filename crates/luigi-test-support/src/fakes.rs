@@ -10,3 +10,4 @@ pub mod firecracker_api;
 pub mod hybrid_vsock_agent;
 pub mod judge;
 pub mod run_repository;
+pub mod stats_repository;

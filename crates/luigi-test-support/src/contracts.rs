@@ -5,3 +5,4 @@ pub mod evidence_cipher;
 pub mod execution_target;
 pub mod judge;
 pub mod run_repository;
+pub mod stats_repository;

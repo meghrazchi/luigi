@@ -4,6 +4,8 @@
 //! for statistics; counts, money and durations stay integers.
 //!
 //! - [`facts`]: [`facts::AttemptFact`], the input row of every statistic.
+//! - [`fold`]: [`fold::fold_run_events`], which rebuilds a run's attempt facts from its events.
+//! - [`filter`]: [`filter::StatsFilter`], which attempts a cross-run statistic covers.
 //! - [`rate`]: rates with a 95% Wilson score interval, hidden below [`rate::MIN_SAMPLE_SIZE`].
 //! - [`difference`]: the difference of two rates with Newcombe's hybrid score interval.
 //! - [`fisher`]: Fisher's exact test and the Benjamini–Hochberg adjustment.
@@ -20,7 +22,9 @@ pub mod aggregate;
 pub mod compare;
 pub mod difference;
 pub mod facts;
+pub mod filter;
 pub mod fisher;
+pub mod fold;
 pub mod percentile;
 pub mod rate;
 pub mod summary;

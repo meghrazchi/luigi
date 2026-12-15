@@ -6,6 +6,13 @@ slow-timeout = { period = "60s" }
 [test-groups]
 postgres = { max-threads = 4 }
 
+# The stats read gate writes LUIGI_STATS_ATTEMPTS attempts before it measures the read; with
+# 100,000 attempts in the `load` workflow the write takes a few minutes.
+[[profile.default.overrides]]
+filter = "package(luigi-store) & test(/^stats_load::/)"
+test-group = "postgres"
+slow-timeout = { period = "300s", terminate-after = 4 }
+
 [[profile.default.overrides]]
 filter = "package(luigi-store) & kind(test)"
 test-group = "postgres"
