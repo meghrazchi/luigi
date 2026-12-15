@@ -474,6 +474,7 @@ mod tests {
             request: ActionRequest {
                 action: ActionName::new(action).unwrap(),
                 parameters: BTreeMap::new(),
+                probe: None,
             },
         }
     }

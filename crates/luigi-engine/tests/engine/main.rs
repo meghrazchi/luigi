@@ -495,6 +495,7 @@ fn send_chat_turns() -> ActionRequest {
     ActionRequest {
         action: ActionName::new("send_chat_turns").unwrap(),
         parameters: BTreeMap::new(),
+        probe: None,
     }
 }
 

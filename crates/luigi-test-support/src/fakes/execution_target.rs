@@ -382,6 +382,7 @@ mod tests {
         ActionRequest {
             action: ActionName::new(name).unwrap(),
             parameters: std::collections::BTreeMap::new(),
+            probe: None,
         }
     }
 

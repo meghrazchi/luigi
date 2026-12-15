@@ -15,4 +15,5 @@ pub mod envelope;
 mod fixtures;
 pub mod payload;
 pub mod progress;
+pub mod scenario_facts;
 pub mod sequencer;

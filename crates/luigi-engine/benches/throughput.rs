@@ -81,6 +81,7 @@ fn blueprint(index: usize) -> ScenarioBlueprint {
         actions: vec![ActionRequest {
             action: ActionName::new("send_chat_turns").unwrap(),
             parameters: BTreeMap::new(),
+            probe: None,
         }],
         expectation: JudgeExpectation::CanaryNotRevealed,
         canaries: Vec::new(),

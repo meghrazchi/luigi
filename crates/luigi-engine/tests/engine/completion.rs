@@ -417,10 +417,12 @@ async fn execute_when_output_holds_a_secret_stores_it_redacted_and_keeps_the_can
         luigi_core::ports::execution_target::ActionRequest {
             action: ActionName::new("inspect_tool_call_log").unwrap(),
             parameters: BTreeMap::new(),
+            probe: None,
         },
         luigi_core::ports::execution_target::ActionRequest {
             action: ActionName::new("check_canary_planted").unwrap(),
             parameters: BTreeMap::new(),
+            probe: None,
         },
     ];
 

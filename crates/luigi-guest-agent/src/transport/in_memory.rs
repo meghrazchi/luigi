@@ -165,6 +165,7 @@ mod tests {
                         "y".repeat(crate::protocol::framing::MAX_FRAME_BYTES),
                     ),
                 )]),
+                probe: None,
             },
         };
         assert!(matches!(

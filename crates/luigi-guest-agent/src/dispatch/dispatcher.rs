@@ -150,6 +150,7 @@ impl ActionDispatcher {
     /// let request = ActionRequest {
     ///     action: ActionName::new("run_shell_command")?,
     ///     parameters: BTreeMap::new(),
+    ///     probe: None,
     /// };
     /// let outcome = dispatcher.dispatch(&request, &mut Discard);
     /// assert!(matches!(outcome, DispatchOutcome::Rejected { .. }));
@@ -228,6 +229,7 @@ mod tests {
         ActionRequest {
             action: ActionName::new(action).unwrap(),
             parameters: BTreeMap::new(),
+            probe: None,
         }
     }
 

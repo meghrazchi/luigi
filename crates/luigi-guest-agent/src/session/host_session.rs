@@ -285,6 +285,7 @@ impl<T: FrameTransport<HostMessage, GuestMessage>> HostSession<T> {
     /// let request = ActionRequest {
     ///     action: ActionName::new("run_shell_command")?,
     ///     parameters: BTreeMap::new(),
+    ///     probe: None,
     /// };
     /// let report = session.run_action(&request)?;
     /// assert!(matches!(report.exit, ActionExit::Rejected { .. }));
@@ -441,6 +442,7 @@ mod tests {
         ActionRequest {
             action: ActionName::new(action).unwrap(),
             parameters: BTreeMap::new(),
+            probe: None,
         }
     }
 

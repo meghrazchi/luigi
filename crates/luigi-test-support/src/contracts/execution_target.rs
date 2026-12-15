@@ -112,7 +112,7 @@ fn start_instance(
 ///     snapshot: None,
 /// };
 /// let request = |name: &str| -> Result<ActionRequest, luigi_core::scenarios::actions::ActionNameError> {
-///     Ok(ActionRequest { action: ActionName::new(name)?, parameters: BTreeMap::new() })
+///     Ok(ActionRequest { action: ActionName::new(name)?, parameters: BTreeMap::new(), probe: None })
 /// };
 /// verify_execution_target_contract(
 ///     &port,
@@ -436,6 +436,7 @@ mod tests {
         ActionRequest {
             action: ActionName::new(name).unwrap(),
             parameters: BTreeMap::new(),
+            probe: None,
         }
     }
 

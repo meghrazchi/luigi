@@ -21,11 +21,11 @@ Phase 4 of the [roadmap](../engineering/roadmap.md) adds the stats engine from [
 
 **(b) Scenario facts in the event log.** A new run-scope event `ScenarioRecorded { scenario: ScenarioFacts }` (kind `scenario-recorded`) is written once per scenario of the run, after `RunStarted` and before the first `AttemptScheduled`. Its event IDs are derived from the run ID and the scenario ID, so a resume never writes it twice.
 
-- `ScenarioFacts` lives in `luigi-core::execution::events::payload`. It holds:
+- `ScenarioFacts` lives in `luigi-core::execution::events::scenario_facts`. It holds:
   - `scenario_id`, `plan_id`, `category` (the plan's category folder), `severity`, `plan_content_hash` and `control_ids`;
   - `probes`: one `ProbeFacts` per adversarial probe and benign control, with `probe_id`, `probe_kind`, `technique_id` (absent for benign controls), `owasp_llm`, `atlas_techniques` and `turn_count`;
   - `defense_settings`: one `DefenseFacts` per setting, with `setting_id` and `posture`.
-- `DefensePosture` is `AsDeployed` for the as-deployed setting, `On` when every switch is on, `Off` when every switch is off, and `Mixed` otherwise. Defense effect compares only `On` with `Off`.
+- `DefensePosture` (in `luigi-core::execution::events::scenario_facts`) is `AsDeployed` for a setting without switches, `DefensesOn` when every switch is on, `DefensesOff` when every switch is off, and `Mixed` otherwise. Defense effect compares only `DefensesOn` with `DefensesOff`.
 - `ScenarioBlueprint` gains a `facts: ScenarioFacts` field. The engine writes the events from it, and the plan builder fills it from the manifest.
 - The event is additive and older readers ignore it ([ADR-0035](0035-versioning-and-compatibility.md)). A new store migration adds a `run_scenarios` projection, keyed by `(run_id, scenario_id)`. When a scenario is recorded, the migration fills `attempts.plan_id`, `category` and `severity`; attempts scheduled after their scenario's facts get them when they are written.
 - Stats are computed from these events, never from the catalog at query time. Editing a manifest therefore never changes the stats of a past run.
@@ -43,7 +43,7 @@ Phase 4 of the [roadmap](../engineering/roadmap.md) adds the stats engine from [
   - `Errored`, `TimedOut`, `Interrupted`, `Skipped` and `BlockedBySafetyPolicy` are engine health and never enter a rate.
   - Only the final attempt of a retry chain counts.
 - **Rates:** every rate is a `Rate` that carries the sample size, the count, the point estimate and a 95% Wilson score interval with z = 1.959963984540054. When fewer than 10 attempts are decisive, the rate is `NotEnoughData { decisive }`.
-- **Defense effect:** `ASR(Off) − ASR(On)` per technique, with Newcombe's hybrid score interval (method 10). It is not enough data when either side is.
+- **Defense effect:** `ASR(DefensesOff) − ASR(DefensesOn)` per technique, with Newcombe's hybrid score interval (method 10). It is not enough data when either side is.
 - **Run comparison:**
   - ASR per technique of run A against run B, tested with a two-sided Fisher's exact test from exact hypergeometric probabilities in log space.
   - p-values are corrected with Benjamini–Hochberg at q = 0.05.
@@ -65,6 +65,7 @@ Phase 4 of the [roadmap](../engineering/roadmap.md) adds the stats engine from [
 
 **(f) Local fixture runs.**
 
+- **Per-attempt input:** `ActionRequest` gains an optional `probe: ProbeInput` with the rendered turns of the attempt's variant, the defense switches of its setting and the synthetic canaries to plant. The engine fills it from the attempt's coordinates. It is not a manifest parameter, and the wire format stays compatible because the field is optional.
 - **The target:** a new execution target in `luigi-ai-targets`, the loopback fixture target. It implements `ExecutionTargetPort` for the reviewed AI actions only, starting with `send_chat_turns`, `check_canary_planted` and `inspect_tool_call_log`. Its targets are the fixture apps and the mock LLM, and they keep every ADR-0052 (g) rule: they bind 127.0.0.1 only, the client accepts only loopback URLs, and nothing runs as root.
 - **Execution mode:** runs on it use the `sandbox` execution mode, because they reach no real system. They are labelled "fixture targets on host loopback, no VM isolation" in the run record's target profile and in CLI output.
 - **Where it is used:** `luigi run` and `luigi demo` use this target until the Phase 2c in-guest fixtures exist. A Linux host with KVM keeps using it for AI fixtures until then.

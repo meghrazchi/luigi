@@ -1040,6 +1040,7 @@ mod tests {
                 "check".to_owned(),
                 ParameterValue::Text("shell".to_owned()),
             )]),
+            probe: None,
         };
         let mut sink = Collector::default();
 

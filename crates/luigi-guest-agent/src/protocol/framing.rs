@@ -451,6 +451,7 @@ mod tests {
                         "y".repeat(MAX_FRAME_BYTES),
                     ),
                 )]),
+                probe: None,
             },
         };
         let error = write_frame(&mut buffer, &request).unwrap_err();
