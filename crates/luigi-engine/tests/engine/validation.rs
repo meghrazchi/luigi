@@ -200,6 +200,19 @@ async fn execute_when_scenario_inputs_do_not_fit_is_refused() {
             .into(),
         ),
         (
+            Box::new(|run_plan| {
+                first_scenario(run_plan).planted_canaries = vec![
+                    "LUIGI-CANARY-01ARZ3NDEKTSV4RRFFQ69G5FAV".to_owned(),
+                    "LUIGI-CANARY-01BX5ZZKBKACTAV9WEVGEMMVRZ".to_owned(),
+                ];
+            }),
+            PlanError::TooManyPlantedCanaries {
+                scenario_id: scenario_id(0),
+                count: 2,
+            }
+            .into(),
+        ),
+        (
             Box::new(|run_plan| first_scenario(run_plan).probe_turns.clear()),
             PlanError::MissingProbeTurns {
                 scenario_id: scenario_id(0),

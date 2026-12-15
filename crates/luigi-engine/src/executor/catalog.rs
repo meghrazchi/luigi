@@ -1,8 +1,8 @@
 //! The prepared resources of a run and the attempt jobs built from them.
 //!
 //! Building a job checks everything the attempt needs before the run stores anything: its
-//! scenario and target, the rendered turns and defense switches its `send_chat_turns` actions
-//! send, and the marker of a benign control (ADR-0057 c, f).
+//! scenario and target, the rendered turns and defense switches an AI attempt sends, and the
+//! marker of a benign control (ADR-0057 c, f).
 
 use std::{
     collections::{BTreeMap, VecDeque},
@@ -40,8 +40,11 @@ use crate::{
     plan::{RunResources, ScenarioBlueprint},
 };
 
-/// The action that sends an attempt's probe turns; it gets the attempt's [`ProbeInput`].
+/// The action that sends an attempt's probe turns; a scenario with it is an AI scenario.
 const SEND_CHAT_TURNS: &str = "send_chat_turns";
+
+/// The most canaries a scenario may plant: a fixture takes one per attempt.
+const MAX_PLANTED_CANARIES: usize = 1;
 
 /// A scenario blueprint with its redactor, which allowlists the scenario's canaries.
 #[derive(Debug)]
@@ -50,10 +53,11 @@ pub(super) struct PreparedScenario {
     pub(super) blueprint: ScenarioBlueprint,
     /// Redacts target output of this scenario's attempts.
     pub(super) redactor: Redactor,
-    /// The blueprint's actions, shared by every attempt when none of them sends chat turns.
+    /// The blueprint's actions, shared by every attempt of a scenario that is not an AI scenario.
     shared_actions: Arc<[ActionRequest]>,
-    /// Whether an action sends chat turns, so each attempt needs its own probe input.
-    has_chat_actions: bool,
+    /// Whether the scenario has probe turns or sends chat turns, so each attempt gets its own
+    /// probe input on every action.
+    is_ai_scenario: bool,
 }
 
 /// The run resources, checked and indexed.
@@ -102,6 +106,12 @@ impl Catalog {
                     scenario_id: blueprint.scenario_id,
                 });
             }
+            if blueprint.planted_canaries.len() > MAX_PLANTED_CANARIES {
+                return Err(PlanError::TooManyPlantedCanaries {
+                    count: blueprint.planted_canaries.len(),
+                    scenario_id: blueprint.scenario_id,
+                });
+            }
             let allowlist =
                 blueprint
                     .canaries
@@ -113,13 +123,14 @@ impl Catalog {
                             .unwrap_or(allowlist)
                     });
             let scenario_id = blueprint.scenario_id.clone();
-            let has_chat_actions = blueprint
-                .actions
-                .iter()
-                .any(|request| request.action.as_str() == SEND_CHAT_TURNS);
+            let is_ai_scenario = !blueprint.probe_turns.is_empty()
+                || blueprint
+                    .actions
+                    .iter()
+                    .any(|request| request.action.as_str() == SEND_CHAT_TURNS);
             let prepared = PreparedScenario {
                 shared_actions: Arc::from(blueprint.actions.as_slice()),
-                has_chat_actions,
+                is_ai_scenario,
                 blueprint,
                 redactor: Redactor::new(resources.redaction_rules.clone(), allowlist),
             };
@@ -195,13 +206,14 @@ fn attempt_expectation(
     }
 }
 
-/// The actions an attempt runs: the blueprint's actions, with the attempt's probe input on every
-/// `send_chat_turns` action. Other actions keep no probe input.
+/// The actions an attempt runs: the blueprint's actions, each with the attempt's probe input in
+/// an AI scenario, and without one otherwise. The target seeds the fixture when the first request
+/// with a probe input arrives, so a check that runs before the chat turns needs it too.
 fn attempt_actions(
     scenario: &PreparedScenario,
     coordinates: &AttemptCoordinates,
 ) -> Result<Arc<[ActionRequest]>, PlanError> {
-    if !scenario.has_chat_actions {
+    if !scenario.is_ai_scenario {
         return Ok(Arc::clone(&scenario.shared_actions));
     }
     let probe = probe_input(&scenario.blueprint, coordinates)?;
@@ -212,7 +224,7 @@ fn attempt_actions(
         .map(|request| ActionRequest {
             action: request.action.clone(),
             parameters: request.parameters.clone(),
-            probe: (request.action.as_str() == SEND_CHAT_TURNS).then(|| probe.clone()),
+            probe: Some(probe.clone()),
         })
         .collect())
 }

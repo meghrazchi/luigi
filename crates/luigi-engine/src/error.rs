@@ -113,6 +113,16 @@ pub enum PlanError {
         /// The benign control.
         probe_id: ProbeId,
     },
+    /// A scenario plants more than one canary; a fixture takes at most one per attempt.
+    #[error(
+        "scenario `{scenario_id}` plants {count} canaries; plant at most one canary per attempt"
+    )]
+    TooManyPlantedCanaries {
+        /// The scenario.
+        scenario_id: ScenarioId,
+        /// How many canaries it lists.
+        count: usize,
+    },
     /// The scheduler rejected the limits.
     #[error("the run's limits are not usable: {0}")]
     Scheduling(#[from] SchedulingError),
@@ -272,6 +282,45 @@ mod tests {
                 "add a blueprint",
             ),
             (
+                PlanError::Scheduling(SchedulingError::DuplicateTarget {
+                    target_id: TargetId::new("target-a").unwrap(),
+                })
+                .to_string(),
+                "limits twice",
+            ),
+            (
+                WriterError::BatchTooLarge {
+                    requested: 5,
+                    limit: 4,
+                }
+                .to_string(),
+                "max_batch_events",
+            ),
+            (
+                WriterError::Repository(RunRepositoryError::Unavailable {
+                    reason: "down".to_owned(),
+                })
+                .to_string(),
+                "down",
+            ),
+            (
+                WriterError::Event(RunEventError::SequenceExhausted { run_id: run_id() })
+                    .to_string(),
+                "sequence",
+            ),
+        ];
+
+        // Act and Assert
+        for (message, expected) in errors {
+            assert!(message.contains(expected), "{message} lacks {expected}");
+        }
+    }
+
+    #[test]
+    fn display_when_scenario_input_error_is_rendered_names_the_next_step() {
+        // Arrange
+        let errors: Vec<(String, &str)> = vec![
+            (
                 PlanError::FactsMismatch {
                     scenario_id: ScenarioId::new("scenario-a").unwrap(),
                 }
@@ -304,31 +353,12 @@ mod tests {
                 "add the marker",
             ),
             (
-                PlanError::Scheduling(SchedulingError::DuplicateTarget {
-                    target_id: TargetId::new("target-a").unwrap(),
-                })
-                .to_string(),
-                "limits twice",
-            ),
-            (
-                WriterError::BatchTooLarge {
-                    requested: 5,
-                    limit: 4,
+                PlanError::TooManyPlantedCanaries {
+                    scenario_id: ScenarioId::new("scenario-a").unwrap(),
+                    count: 2,
                 }
                 .to_string(),
-                "max_batch_events",
-            ),
-            (
-                WriterError::Repository(RunRepositoryError::Unavailable {
-                    reason: "down".to_owned(),
-                })
-                .to_string(),
-                "down",
-            ),
-            (
-                WriterError::Event(RunEventError::SequenceExhausted { run_id: run_id() })
-                    .to_string(),
-                "sequence",
+                "at most one canary",
             ),
         ];
 

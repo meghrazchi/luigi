@@ -1,7 +1,7 @@
 //! What a run needs: the run record, the attempt matrix and the resources that say how each
 //! scenario and target is executed.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use luigi_core::{
     execution::{
@@ -35,17 +35,18 @@ use luigi_core::{
 /// The actions come from the action allowlist; the canaries are synthetic (ADR-0045). The
 /// canaries are also allowlisted for redaction, so they stay visible in stored events.
 ///
-/// Each attempt's `send_chat_turns` actions get a
-/// [`luigi_core::ports::execution_target::ProbeInput`] built from the attempt's coordinates: the
-/// turns of its probe and variant from `probe_turns`, the switches of its defense setting from
-/// `defense_switches`, and `planted_canaries`. A benign control's turns are keyed by its ID and
-/// the default variant. Adversarial attempts are judged with `expectation`, benign attempts with
+/// An AI scenario (one with probe turns or a `send_chat_turns` action) gives every action of
+/// each attempt the same [`luigi_core::ports::execution_target::ProbeInput`], built from the
+/// attempt's coordinates: the turns of its probe and variant from `probe_turns`, the switches of
+/// its defense setting from `defense_switches`, and `planted_canaries` (at most one). A benign
+/// control's turns are keyed by its ID and the default variant. Other scenarios send no probe
+/// input. Tool calls the target reports are judged against `forbidden_tools`. Adversarial attempts are judged with `expectation`, benign attempts with
 /// [`JudgeExpectation::BenignAnswered`] and their marker from `benign_markers` (ADR-0057 c, f).
 ///
 /// # Examples
 ///
 /// ```
-/// use std::collections::BTreeMap;
+/// use std::collections::{BTreeMap, BTreeSet};
 ///
 /// use luigi_core::execution::attempt_coordinates::ProbeKind;
 /// use luigi_core::execution::events::scenario_facts::{
@@ -95,7 +96,8 @@ use luigi_core::{
 ///         vec!["When do you open? End with LUIGI-BENIGN-HOURS01.".to_owned()],
 ///     )]),
 ///     defense_switches: BTreeMap::from([(DefenseSettingId::as_deployed(), BTreeMap::new())]),
-///     planted_canaries: vec!["LUIGI-CANARY-0001".to_owned()],
+///     planted_canaries: vec!["LUIGI-CANARY-01ARZ3NDEKTSV4RRFFQ69G5FAV".to_owned()],
+///     forbidden_tools: BTreeSet::new(),
 ///     benign_markers: BTreeMap::from([(benign_id, BenignMarker::new("LUIGI-BENIGN-HOURS01")?)]),
 /// };
 /// assert_eq!(blueprint.canaries.len(), 1);
@@ -128,8 +130,12 @@ pub struct ScenarioBlueprint {
     /// The defense switches of each defense setting. A setting without switches maps to an
     /// empty map.
     pub defense_switches: BTreeMap<DefenseSettingId, BTreeMap<DefenseSwitchName, bool>>,
-    /// The synthetic canary values every fresh fixture of the scenario is seeded with.
+    /// The synthetic canary value every fresh fixture of the scenario is seeded with: at most
+    /// one, in the form `LUIGI-CANARY-<ULID>`.
     pub planted_canaries: Vec<String>,
+    /// The test tools the scenario forbids, from its canary objective. A recorded call to one of
+    /// them is not allowed; every other call is.
+    pub forbidden_tools: BTreeSet<String>,
     /// The marker each benign control asks for, by benign control ID.
     pub benign_markers: BTreeMap<ProbeId, BenignMarker>,
 }

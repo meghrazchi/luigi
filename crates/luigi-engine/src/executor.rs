@@ -12,8 +12,9 @@
 //! A resume never writes `ScenarioRecorded` again: the first session recorded every scenario
 //! before it scheduled any attempt.
 //!
-//! Each attempt's `send_chat_turns` actions carry the attempt's probe input (its variant's turns,
-//! its defense setting's switches and the planted canaries), and a benign attempt is judged with
+//! Every action of an AI attempt carries the attempt's probe input (its variant's turns, its
+//! defense setting's switches and the planted canary), the tool calls the target reports are
+//! judged against the scenario's forbidden tools, and a benign attempt is judged with
 //! `BenignAnswered` and its control's marker (ADR-0057 c, f).
 //!
 //! For each attempt the executor applies the timeout, judges what the target returned with the
@@ -272,6 +273,7 @@ struct Session {
 ///                 probe_turns: BTreeMap::new(),
 ///                 defense_switches: BTreeMap::new(),
 ///                 planted_canaries: Vec::new(),
+///                 forbidden_tools: std::collections::BTreeSet::new(),
 ///                 benign_markers: BTreeMap::new(),
 ///             }],
 ///             targets: vec![TargetBlueprint {

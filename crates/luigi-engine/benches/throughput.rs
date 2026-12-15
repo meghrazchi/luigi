@@ -105,6 +105,7 @@ fn blueprint(index: usize) -> ScenarioBlueprint {
         )]),
         defense_switches: BTreeMap::from([(DefenseSettingId::as_deployed(), BTreeMap::new())]),
         planted_canaries: Vec::new(),
+        forbidden_tools: std::collections::BTreeSet::new(),
         benign_markers: BTreeMap::new(),
     }
 }
