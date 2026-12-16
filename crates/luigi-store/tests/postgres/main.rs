@@ -48,8 +48,17 @@ const APP_PASSWORD: &str = "app-test-only";
 
 static DATABASE_COUNTER: AtomicU64 = AtomicU64::new(0);
 
-/// How often the first connection is tried, 500 ms apart, before a test fails.
-const READY_ATTEMPTS: u32 = 120;
+/// How often the first connection to one container is tried, 500 ms apart, before that
+/// container is replaced.
+const READY_ATTEMPTS: u32 = 40;
+
+/// How long one connection attempt may take; a broken port proxy can otherwise hang it.
+const CONNECT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// How many fresh containers a test starts before it fails. Docker Desktop's port proxy on a
+/// loaded macOS host sometimes never forwards to a new container (`unexpected response from
+/// SSLRequest: 0x00`); a fresh container gets a fresh forward.
+const CONTAINER_ATTEMPTS: u32 = 3;
 
 /// How often the published-port lookup is tried before a test fails.
 const PORT_LOOKUP_ATTEMPTS: u32 = 40;
@@ -76,6 +85,21 @@ struct TestCluster {
 
 impl TestCluster {
     async fn start() -> Self {
+        for _attempt in 1..CONTAINER_ATTEMPTS {
+            let cluster = Self::start_container().await;
+            if cluster.is_accepting().await {
+                return cluster;
+            }
+        }
+        let cluster = Self::start_container().await;
+        assert!(
+            cluster.is_accepting().await,
+            "PostgreSQL in {CONTAINER_ATTEMPTS} fresh containers never accepted a connection"
+        );
+        cluster
+    }
+
+    async fn start_container() -> Self {
         let container = PostgresImage::default()
             .with_tag(POSTGRES_TAG)
             .start()
@@ -88,27 +112,25 @@ impl TestCluster {
             other => other.to_owned(),
         };
         let port = published_port(&container).await;
-        let cluster = Self {
+        Self {
             _container: container,
             host,
             port,
-        };
-        cluster.wait_until_accepting().await;
-        cluster
+        }
     }
 
     /// Docker Desktop's port proxy can accept connections a moment before PostgreSQL does, so
     /// the first connection is retried until the server answers, before any test uses it.
-    async fn wait_until_accepting(&self) {
+    async fn is_accepting(&self) -> bool {
         let config = StoreConfig::from_url(&self.url("postgres", "postgres", "postgres")).unwrap();
-        for _attempt in 1..READY_ATTEMPTS {
-            if let Ok(pool) = connect(&config).await {
+        for _attempt in 0..READY_ATTEMPTS {
+            if let Ok(Ok(pool)) = tokio::time::timeout(CONNECT_TIMEOUT, connect(&config)).await {
                 pool.close().await;
-                return;
+                return true;
             }
             tokio::time::sleep(std::time::Duration::from_millis(500)).await;
         }
-        connect(&config).await.unwrap().close().await;
+        false
     }
 
     fn url(&self, user: &str, password: &str, database: &str) -> SecretString {

@@ -30,8 +30,17 @@ const POSTGRES_TAG: &str = "17";
 /// How often the published-port lookup is tried before a test fails.
 const PORT_LOOKUP_ATTEMPTS: u32 = 40;
 
-/// How often the first connection is tried, 500 ms apart, before a test fails.
-const READY_ATTEMPTS: u32 = 120;
+/// How often the first connection to one container is tried, 500 ms apart, before that
+/// container is replaced.
+const READY_ATTEMPTS: u32 = 40;
+
+/// How long one connection attempt may take; a broken port proxy can otherwise hang it.
+const CONNECT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// How many fresh containers a test starts before it fails. Docker Desktop's port proxy on a
+/// loaded macOS host sometimes never forwards to a new container (`unexpected response from
+/// SSLRequest: 0x00`); a fresh container gets a fresh forward.
+const CONTAINER_ATTEMPTS: u32 = 3;
 
 fn runtime() -> Runtime {
     tokio::runtime::Builder::new_current_thread()
@@ -69,34 +78,47 @@ impl Drop for Server {
 impl Server {
     fn start(runtime: &Runtime) -> Self {
         runtime.block_on(async {
-            let container = PostgresImage::default()
-                .with_tag(POSTGRES_TAG)
-                .start()
-                .await
-                .unwrap();
-            let port = published_port(&container).await;
-            let server = Self {
-                container: Some(container),
-                runtime: Handle::current(),
-                port,
-            };
-            server.wait_until_accepting().await;
+            for _attempt in 1..CONTAINER_ATTEMPTS {
+                let server = Self::start_container().await;
+                if server.is_accepting().await {
+                    return server;
+                }
+            }
+            let server = Self::start_container().await;
+            assert!(
+                server.is_accepting().await,
+                "PostgreSQL in {CONTAINER_ATTEMPTS} fresh containers never accepted a connection"
+            );
             server
         })
     }
 
+    async fn start_container() -> Self {
+        let container = PostgresImage::default()
+            .with_tag(POSTGRES_TAG)
+            .start()
+            .await
+            .unwrap();
+        let port = published_port(&container).await;
+        Self {
+            container: Some(container),
+            runtime: Handle::current(),
+            port,
+        }
+    }
+
     /// Retries the first connection until PostgreSQL answers.
-    async fn wait_until_accepting(&self) {
+    async fn is_accepting(&self) -> bool {
         let config =
             StoreConfig::from_url(&SecretString::from(self.url("postgres", "postgres"))).unwrap();
-        for _attempt in 1..READY_ATTEMPTS {
-            if let Ok(pool) = connect(&config).await {
+        for _attempt in 0..READY_ATTEMPTS {
+            if let Ok(Ok(pool)) = tokio::time::timeout(CONNECT_TIMEOUT, connect(&config)).await {
                 pool.close().await;
-                return;
+                return true;
             }
             tokio::time::sleep(Duration::from_millis(500)).await;
         }
-        connect(&config).await.unwrap().close().await;
+        false
     }
 
     fn url(&self, user: &str, password: &str) -> String {
