@@ -890,6 +890,7 @@ mod tests {
                 RunEventPayload::AttemptFinished {
                     outcome: Outcome::Errored,
                     duration: Milliseconds::new(0),
+                    usage: None,
                 },
             )
             .await;

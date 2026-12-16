@@ -262,7 +262,9 @@ fn engine_lines(lines: &mut Vec<String>, payload: &RunEventPayload, zone: &Displ
             ));
             lines.push(format!("    why: {}", escape_inline(verdict.rationale())));
         }
-        RunEventPayload::AttemptFinished { outcome, duration } => {
+        RunEventPayload::AttemptFinished {
+            outcome, duration, ..
+        } => {
             lines.push(format!("    outcome: {outcome} after {duration}"));
         }
         // Target text never arrives here: the use case types it as untrusted data.

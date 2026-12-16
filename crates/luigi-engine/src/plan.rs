@@ -15,6 +15,7 @@ use luigi_core::{
             timeout::AttemptTimeoutPolicy,
         },
     },
+    live::budget::Pricing,
     ports::{
         execution_target::ActionRequest,
         judge::{BenignMarker, CanaryToken, JudgeExpectation, JudgePattern},
@@ -156,6 +157,7 @@ pub struct ScenarioBlueprint {
 ///     sandbox_profile: SandboxProfileName::new("ai-fixture")?,
 ///     snapshot: None,
 ///     limits: TargetLimits::sandbox_default(),
+///     pricing: None,
 /// };
 /// assert_eq!(blueprint.target_id.as_str(), "mock-llm");
 /// # Ok::<(), luigi_core::primitives::ids::IdParseError>(())
@@ -172,6 +174,9 @@ pub struct TargetBlueprint {
     pub snapshot: Option<ContentHash>,
     /// Concurrency, rate and budget limits.
     pub limits: TargetLimits,
+    /// The prices that turn the token usage a target reports into cost (ADR-0061 g). `None` for
+    /// sandbox targets, and for live targets without `[pricing]`: their cost is zero.
+    pub pricing: Option<Pricing>,
 }
 
 /// Everything besides the matrix that executing or resuming a run needs.

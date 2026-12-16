@@ -86,6 +86,7 @@ pub(crate) const fn interrupted_attempt() -> RunEventPayload {
     RunEventPayload::AttemptFinished {
         outcome: Outcome::Interrupted,
         duration: Milliseconds::new(0),
+        usage: None,
     }
 }
 
