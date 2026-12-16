@@ -392,7 +392,8 @@ luigi mcp [--http [--port N]] [--scenario-dir DIR] [--catalog-dir DIR]
 - With `--http` it listens on `127.0.0.1` only, on `--port` or a free port. It writes a new 256-bit token to
   `$XDG_STATE_HOME/luigi/mcp-token` (or `~/.local/state/luigi/mcp-token`) with mode `0600` and prints the URL and the
   file's path to standard error, never the token. Requests without `Authorization: Bearer <token>` get 401. Ctrl-C stops
-  it.
+  it. SIGTERM does not stop it cleanly yet: runs it started are then left unfinished; continue them with
+  `luigi run resume`.
 - `--port` without `--http` is a usage error (exit `2`).
 - Every run it starts is a sandbox run, dry run by default. When it stops, it aborts the runs it started.
 

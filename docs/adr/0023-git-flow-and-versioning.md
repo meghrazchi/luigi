@@ -31,3 +31,4 @@ More merges and branches; clear release stabilization window, which [ADR-0024](0
 - 2026-12-11: Created.
 - 2026-12-12: First release. Phase 0 was never tagged on its own, so `v0.2.0` is the first tag and contains Phases 0 and 1; `v0.1.0` is skipped. Tags are annotated, not signed, until the owner sets up a signing key; then they become signed (`git tag -s`). Branch protection is not yet enabled on GitHub.
 - 2026-12-12: Owner decision: merge finished work into `develop`, and merge into `main` only when the owner says a release is ready.
+- 2026-12-16: Second release. Phases 2a, 2b, 3, 4 and 5 were finished on `develop` without their own releases, so `v0.6.0` bundles them; `v0.3.0` to `v0.5.0` are skipped. The minor version follows the latest finished phase (Phase 5). The tag is annotated, not signed, as no signing key is set up yet. Branch protection is still not enabled on GitHub.
