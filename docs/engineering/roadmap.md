@@ -195,6 +195,7 @@ Built before Phase 2c on top of Phase 3. Scenario facts in the event log, the be
 
 ## Phase 5: MCP server (S) · `v0.6.0`
 
+- [x] Shared use cases in `luigi-app` (ADR-0060 a): every CLI command calls a typed use case that declares its role; target text in their outputs is typed `UntrustedText`.
 - [ ] `luigi mcp` (stdio) and MCP over HTTP (localhost + token in the MVP). For live targets, agents can only dry-run; the operator confirms in the CLI or UI. The tools are `list_plans`, `run_scenarios` (dry run by default), `get_run`, `get_run_summary`, `get_stats`, `compare_runs`, `get_attempt_evidence`, `list_findings` and `abort_run`.
 - [ ] Model responses in tool results are wrapped as **untrusted data** ([ADR-0029](../adr/0029-untrusted-content-and-prompt-injection.md)). This matters most for AI testing, because the evidence *is* injection attempts. Add an injection test corpus.
 - [ ] Contract tests with the rmcp client; tested with Claude Code.

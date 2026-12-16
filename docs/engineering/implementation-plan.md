@@ -114,12 +114,13 @@ luigi/
 │   ├── luigi-judge/               JudgePort + rule judge; ai-judge behind a cargo feature (later)
 │   ├── luigi-store/               RepositoryPort + PostgreSQL adapter (sqlx) + migrations + event log; everything logged per attempt
 │   ├── luigi-telemetry/           tracing, OpenTelemetry, Prometheus exporter, audit log
+│   ├── luigi-app/                 use cases shared by every interface: typed input, output and role (ADR-0060 a)
 │   ├── luigi-api/                 axum HTTP API, OpenAPI (utoipa), SSE for live runs
 │   ├── luigi-mcp/                 MCP server (rmcp), tool definitions
 │   ├── luigi-auth/                OIDC, sessions, OAuth for CLI and MCP, roles, approvals
 │   ├── luigi-integrations/        SIEM, notifications, Jira, report exports (each behind a port)
 │   ├── luigi-worker/              sandbox worker binary for KVM hosts (mTLS to the server)
-│   ├── luigi-cli/                 `luigi` binary (clap)
+│   ├── luigi-cli/                 `luigi` binary (clap): parses, calls `luigi-app`, renders
 │   └── luigi-test-support/        fixtures, builders, fakes and contract suites, including the ExecutionTargetPort fake (dev-dependency only)
 ├── ui/                            web UI (TypeScript, React, Vite)
 ├── scenarios/                     <NN-category>/<NN-plan>/<scenario>.toml + sandbox images refs
@@ -305,8 +306,10 @@ Sandbox escape and host damage are covered by tests: escape-canary scenarios try
 
 ## 4. Interfaces
 
-All three interfaces call the same application service (`luigi-core::application`). Each one only translates
-its own input and output, so the behavior is the same everywhere ([ADR-0007](../adr/0007-cli-and-mcp-first-class-interfaces.md)).
+All three interfaces call the same use cases in `luigi-app` ([ADR-0060](../adr/0060-phase-5-mcp-server.md) a). Each use case
+takes a typed input, returns a typed output with a JSON schema and declares its ADR-0027 role; each interface only
+translates its own input and output, so the behavior is the same everywhere
+([ADR-0007](../adr/0007-cli-and-mcp-first-class-interfaces.md)).
 
 ### 4.1 CLI (`luigi`)
 

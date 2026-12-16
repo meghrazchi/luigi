@@ -34,6 +34,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **engine:** `reconcile_run` interrupts one unfinished run that no process drives
 - **cli:** `luigi run resume <run-id>` continues an interrupted sandbox run; it refuses unknown, finished and live runs, changed scenarios and runs another process drives (ADR-0059)
 - **cli:** `luigi abort` also stops a resumed run
+- **app:** New `luigi-app` crate with the use cases the CLI, MCP server and HTTP API share, each with a typed input, a JSON-schema output and its ADR-0027 role (ADR-0060 a); the CLI is now a thin adapter with unchanged output
+- **core:** `UntrustedText` for text recorded from a system under test, serialized as `untrusted_target_content` with control characters stripped and a size cap (ADR-0029)
 
 ### Testing
 
