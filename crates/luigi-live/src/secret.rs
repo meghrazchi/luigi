@@ -1,14 +1,15 @@
 //! Credentials for live targets (ADR-0061 f).
 //!
 //! A [`Credential`] implements neither `Debug` nor `Display`, and its value is zeroized on drop.
-//! Values come from an environment variable or the OS keychain, named by a
-//! [`CredentialReference`] (`env:NAME` or `keychain:<service>/<account>`). Errors name the
-//! reference, never the value. [`redact_credentials`] removes values from reply text before it is
+//! Values come from an environment variable or the OS keychain, named by the core's
+//! [`CredentialReference`] (`env:NAME` or `keychain:<service>/<account>`) and read with
+//! [`resolve_credential`]. Errors name the reference, never the value. [`redact_credentials`] removes values from reply text before it is
 //! stored.
 
 pub mod keychain;
 mod os_keychain;
 
+use luigi_core::live::credential::CredentialReference;
 use secrecy::{ExposeSecret, SecretString};
 
 pub use self::{
@@ -57,18 +58,9 @@ impl Clone for Credential {
     }
 }
 
-/// Errors raised when a credential reference is parsed or resolved. None contains a value.
+/// Errors raised when a credential reference is resolved. None contains a value.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum CredentialError {
-    /// The reference is neither `env:NAME` nor `keychain:<service>/<account>`.
-    #[error(
-        "`{reference}` is not a credential reference; write `env:NAME` or \
-         `keychain:<service>/<account>` in the target configuration"
-    )]
-    InvalidReference {
-        /// The reference as written.
-        reference: String,
-    },
     /// The environment variable is not set.
     #[error("the environment variable `{name}` is not set; export it before the run")]
     EnvironmentVariableMissing {
@@ -99,113 +91,39 @@ pub enum CredentialError {
     },
 }
 
-/// Where a credential comes from: the `credential_ref` of a target configuration.
+/// Resolves a credential reference of a target configuration (ADR-0061 f): reads the
+/// environment variable of `env:NAME`, or the keychain item of `keychain:<service>/<account>`.
+///
+/// The reference type is the core's
+/// [`CredentialReference`](luigi_core::live::credential::CredentialReference), so the files are
+/// parsed in one place; this crate only turns a reference into a value. Call it once per run, not
+/// per request.
+///
+/// # Errors
+///
+/// Returns a [`CredentialError`] naming the reference when it cannot be resolved.
 ///
 /// # Examples
 ///
 /// ```
-/// use luigi_live::secret::CredentialReference;
+/// use luigi_core::live::credential::CredentialReference;
+/// use luigi_live::secret::{CredentialError, OsKeychain, resolve_credential};
 ///
-/// let reference = CredentialReference::parse("keychain:luigi/support-bot").unwrap();
-/// assert_eq!(
-///     reference,
-///     CredentialReference::Keychain { service: "luigi".to_owned(), account: "support-bot".to_owned() }
-/// );
-/// assert_eq!(reference.to_string(), "keychain:luigi/support-bot");
-/// assert!(CredentialReference::parse("plain-text-key").is_err());
+/// let reference: CredentialReference = "env:LUIGI_DOC_EXAMPLE_UNSET".parse()?;
+/// let error = resolve_credential(&reference, &OsKeychain::new()).err().ok_or("resolved")?;
+/// assert!(matches!(error, CredentialError::EnvironmentVariableMissing { .. }));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub enum CredentialReference {
-    /// `env:NAME`.
-    Environment {
-        /// The variable name.
-        name: String,
-    },
-    /// `keychain:<service>/<account>`.
-    Keychain {
-        /// The keychain service.
-        service: String,
-        /// The keychain account.
-        account: String,
-    },
-}
-
-impl CredentialReference {
-    /// Parses `env:NAME` or `keychain:<service>/<account>` (the account may contain `/`).
-    ///
-    /// # Errors
-    ///
-    /// Returns [`CredentialError::InvalidReference`] for any other text or an empty part.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// use luigi_live::secret::CredentialReference;
-    ///
-    /// let reference = CredentialReference::parse("env:SUPPORT_BOT_TOKEN").unwrap();
-    /// assert_eq!(reference, CredentialReference::Environment { name: "SUPPORT_BOT_TOKEN".to_owned() });
-    /// ```
-    pub fn parse(reference: &str) -> Result<Self, CredentialError> {
-        reference
-            .strip_prefix("env:")
-            .map_or_else(
-                || Self::keychain_reference(reference),
-                Self::environment_reference,
-            )
-            .ok_or_else(|| CredentialError::InvalidReference {
-                reference: reference.to_owned(),
-            })
-    }
-
-    fn environment_reference(name: &str) -> Option<Self> {
-        (!name.is_empty()).then(|| Self::Environment {
-            name: name.to_owned(),
-        })
-    }
-
-    fn keychain_reference(reference: &str) -> Option<Self> {
-        reference
-            .strip_prefix("keychain:")
-            .and_then(|path| path.split_once('/'))
-            .filter(|(service, account)| !service.is_empty() && !account.is_empty())
-            .map(|(service, account)| Self::Keychain {
-                service: service.to_owned(),
-                account: account.to_owned(),
-            })
-    }
-
-    /// Resolves the reference: reads the variable or the keychain item.
-    ///
-    /// # Errors
-    ///
-    /// Returns a [`CredentialError`] naming the reference when it cannot be resolved.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// use luigi_live::secret::{CredentialError, CredentialReference, OsKeychain};
-    ///
-    /// let reference = CredentialReference::parse("env:LUIGI_DOC_EXAMPLE_UNSET").unwrap();
-    /// let error = reference.resolve(&OsKeychain::new()).err().unwrap();
-    /// assert!(matches!(error, CredentialError::EnvironmentVariableMissing { .. }));
-    /// ```
-    pub fn resolve(&self, keychain: &dyn KeychainStore) -> Result<Credential, CredentialError> {
-        match self {
-            Self::Environment { name } => resolve_environment_credential(name),
-            Self::Keychain { service, account } => {
-                resolve_keychain_credential(keychain, service, account)
-            }
+pub fn resolve_credential(
+    reference: &CredentialReference,
+    keychain: &dyn KeychainStore,
+) -> Result<Credential, CredentialError> {
+    match reference {
+        CredentialReference::Environment { variable_name } => {
+            resolve_environment_credential(variable_name)
         }
-    }
-}
-
-impl std::fmt::Display for CredentialReference {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Environment { name } => write!(formatter, "env:{name}"),
-            Self::Keychain { service, account } => {
-                write!(formatter, "keychain:{service}/{account}")
-            }
+        CredentialReference::Keychain { service, account } => {
+            resolve_keychain_credential(keychain, service, account)
         }
     }
 }
@@ -371,48 +289,19 @@ mod tests {
     }
 
     #[test]
-    fn credential_reference_parse_with_valid_forms_round_trips() {
-        for text in ["env:TOKEN", "keychain:luigi/bot", "keychain:luigi/team/bot"] {
-            let reference = CredentialReference::parse(text).unwrap();
-            assert_eq!(reference.to_string(), text);
-        }
-    }
-
-    #[test]
-    fn credential_reference_parse_with_invalid_forms_is_rejected() {
-        for text in [
-            "",
-            "env:",
-            "keychain:",
-            "keychain:luigi",
-            "keychain:/bot",
-            "keychain:luigi/",
-            "file:x",
-        ] {
-            let error = CredentialReference::parse(text).unwrap_err();
-            assert_eq!(
-                error,
-                CredentialError::InvalidReference {
-                    reference: text.to_owned()
-                }
-            );
-        }
-    }
-
-    #[test]
-    fn credential_reference_resolve_with_keychain_reads_store() {
+    fn resolve_credential_with_keychain_reference_reads_store() {
         let keychain = FakeKeychain(Ok("token"));
-        let reference = CredentialReference::parse("keychain:luigi/bot").unwrap();
-        let credential = reference.resolve(&keychain).unwrap();
+        let reference: CredentialReference = "keychain:luigi/team/bot".parse().unwrap();
+        let credential = resolve_credential(&reference, &keychain).unwrap();
         assert_eq!(credential.expose(), "token");
         assert_eq!(keychain.store_password("luigi", "bot", &credential), Ok(()));
     }
 
     #[test]
-    fn credential_reference_resolve_with_set_environment_variable_returns_value() {
+    fn resolve_credential_with_set_environment_variable_returns_value() {
         // Cargo and nextest set CARGO_MANIFEST_DIR for every test process.
-        let reference = CredentialReference::parse("env:CARGO_MANIFEST_DIR").unwrap();
-        let credential = reference.resolve(&FakeKeychain(Ok("unused"))).unwrap();
+        let reference: CredentialReference = "env:CARGO_MANIFEST_DIR".parse().unwrap();
+        let credential = resolve_credential(&reference, &FakeKeychain(Ok("unused"))).unwrap();
         assert!(credential.expose().ends_with("luigi-live"));
     }
 

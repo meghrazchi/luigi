@@ -317,6 +317,73 @@ impl ScopeEntry {
         self.valid_from <= now && now < self.valid_until
     }
 
+    /// Checks a live request against this entry alone, as the live adapter does before every
+    /// attempt (ADR-0061 d): the same checks as [`ScopeFile::check`], with a request for another
+    /// target refused as [`SafetyViolation::TargetOutOfScope`].
+    ///
+    /// # Errors
+    ///
+    /// Returns every [`SafetyViolation`] found.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use luigi_core::{
+    ///     live::scope::{LiveScopeRequest, ScopeFile},
+    ///     primitives::{ids::TargetId, time::UtcTimestamp},
+    ///     scenarios::safety::SafetyViolation,
+    /// };
+    ///
+    /// let scope = ScopeFile::parse(
+    ///     r#"
+    ///     format_version = 1
+    ///     [[targets]]
+    ///     target_id = "bot"
+    ///     kind = "llm-app"
+    ///     hosts = ["bot.example.com:443"]
+    ///     owner = "team"
+    ///     authorization_reference = "SEC-1"
+    ///     valid_from = "2026-12-15T08:00:00Z"
+    ///     valid_until = "2026-12-16T08:00:00Z"
+    ///     environment = "staging"
+    ///     model_provider = "other"
+    ///     "#,
+    /// )?;
+    /// let entry = &scope.entries()[0];
+    /// let destinations = ["bot.example.com:443".parse()?];
+    /// let request = LiveScopeRequest {
+    ///     target_id: &entry.target_id,
+    ///     destinations: &destinations,
+    ///     authorization: "SEC-1",
+    ///     now: "2026-12-15T09:00:00Z".parse::<UtcTimestamp>()?,
+    /// };
+    /// assert_eq!(entry.check(&request), Ok(()));
+    /// let late = LiveScopeRequest { now: "2026-12-16T08:00:00Z".parse::<UtcTimestamp>()?, ..request };
+    /// assert!(matches!(
+    ///     entry.check(&late).unwrap_err()[..],
+    ///     [SafetyViolation::OutsideAuthorizationWindow { .. }]
+    /// ));
+    /// let other = TargetId::new("other-bot")?;
+    /// assert_eq!(
+    ///     entry.check(&LiveScopeRequest { target_id: &other, ..request }),
+    ///     Err(vec![SafetyViolation::TargetOutOfScope { target_id: other.clone() }])
+    /// );
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    pub fn check(&self, request: &LiveScopeRequest<'_>) -> Result<(), Vec<SafetyViolation>> {
+        if request.target_id != &self.target_id {
+            return Err(vec![SafetyViolation::TargetOutOfScope {
+                target_id: request.target_id.clone(),
+            }]);
+        }
+        let violations = entry_violations(self, request);
+        if violations.is_empty() {
+            Ok(())
+        } else {
+            Err(violations)
+        }
+    }
+
     /// Whether the entry allows endpoints with this scheme: HTTPS always, plain HTTP only with
     /// `allow_plain_http = true`.
     ///
@@ -582,12 +649,7 @@ impl ScopeFile {
                 target_id: request.target_id.clone(),
             }]);
         };
-        let violations = entry_violations(entry, request);
-        if violations.is_empty() {
-            Ok(entry)
-        } else {
-            Err(violations)
-        }
+        entry.check(request).map(|()| entry)
     }
 }
 

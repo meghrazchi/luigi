@@ -105,7 +105,8 @@ falls back to sandbox mode for a live request, and never runs live for a sandbox
   - `concurrency` (default 2).
 - In the MVP, `concurrency` above 8 or `requests_per_second` above 10 is refused.
 - Live runs default to 5 trials per variant.
-- **Estimate.** For each turn, input tokens are `ceil(chars / 3)`: an over-estimate, kept on purpose. Output tokens are
+- **Estimate.** For each turn, input tokens are `ceil(chars / 3)`: an over-estimate, kept on purpose
+  ([ADR-0062](0062-phase-4b-live-adapter-wave-1-details.md) proposes counting the resent history). Output tokens are
   `max_output_tokens` (default 512, sent to the app where the connector supports it).
 - **Pricing.** Cost uses a `[pricing]` table in the target (`input_usd_per_million_tokens`,
   `output_usd_per_million_tokens`). Luigi ships no price list, because prices change. With `max_cost_per_run_usd` set

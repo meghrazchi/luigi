@@ -1,5 +1,10 @@
 //! One attempt as an async task: start, run the target on a blocking thread, apply the timeout and
-//! cancellation, judge, redact, record and release the admission slot.
+//! cancellation, judge, redact, seal live evidence, record and release the admission slot.
+//!
+//! The budget ledger settles each attempt to what it really used (ADR-0061 g): when the target
+//! reported token usage, its input and output tokens are priced with the target's prices;
+//! otherwise the attempt's reserved estimate is committed and its `AttemptFinished` event says
+//! the usage is estimated.
 
 use std::{
     sync::{Arc, Mutex, MutexGuard, PoisonError},
@@ -8,18 +13,19 @@ use std::{
 
 use luigi_core::{
     execution::{
-        events::payload::{LogLevel, Milliseconds, RunEventPayload},
+        events::payload::{AttemptUsage, LogLevel, Milliseconds, RunEventPayload},
         mode::ExecutionMode,
         outcome::Outcome,
         scheduling::{
             admission::{AdmissionTicket, SchedulerState},
             budget::Usage,
-            limits::TokenCount,
             timeout::AttemptTimeoutPolicy,
         },
     },
+    live::budget::{Pricing, TokenUsage},
     ports::{
-        execution_target::ExecutionTargetPort,
+        evidence_sealer::SEALING_FAILED_MARKER,
+        execution_target::{ExecutionTargetError, ExecutionTargetPort},
         judge::{
             JudgeError, JudgeInput, JudgePort, RecordedToolCall, TranscriptEntry, UntrustedContent,
         },
@@ -94,12 +100,47 @@ pub(super) struct AttemptCompletion {
     pub(super) outcome: Outcome,
 }
 
-/// The outcome and the tokens an attempt used.
+/// The outcome and the usage the target reported.
 struct AttemptResult {
     /// The outcome.
     outcome: Outcome,
-    /// Tokens reported by the target, if any.
-    tokens: Option<u64>,
+    /// Input and output tokens reported by the target, if it reported any.
+    reported: Option<TokenUsage>,
+}
+
+/// The usage the ledger commits for an attempt, and how the `AttemptFinished` event shows it.
+fn settle_usage(
+    reported: Option<TokenUsage>,
+    estimate: Usage,
+    pricing: Option<&Pricing>,
+) -> (Usage, AttemptUsage) {
+    reported.map_or_else(
+        || {
+            (
+                estimate,
+                AttemptUsage {
+                    input_tokens: None,
+                    output_tokens: None,
+                    total_tokens: estimate.tokens.get(),
+                    cost: estimate.cost,
+                    is_estimated: true,
+                },
+            )
+        },
+        |usage| {
+            let actual = usage.to_scheduling_usage(pricing);
+            (
+                actual,
+                AttemptUsage {
+                    input_tokens: Some(usage.input_tokens),
+                    output_tokens: Some(usage.output_tokens),
+                    total_tokens: actual.tokens.get(),
+                    cost: actual.cost,
+                    is_estimated: false,
+                },
+            )
+        },
+    )
 }
 
 /// How waiting for the target ended.
@@ -128,30 +169,26 @@ where
             plan_id: &job.scenario.blueprint.plan_id,
         },
     );
-    let result = execute(&context, &job, span.clone()).instrument(span).await;
     let estimate = ticket.estimate();
-    let actual = Usage::new(
-        result.tokens.map_or(estimate.tokens, TokenCount::new),
-        estimate.cost,
-    );
+    let (outcome, actual) = execute(&context, &job, estimate, span.clone())
+        .instrument(span)
+        .await;
     // The ticket was issued by this scheduler, so releasing it cannot fail.
     let _released = context.scheduler().finish(ticket, actual);
     context.metrics.attempt_stopped(&job.target.target_id);
     context
         .metrics
-        .record_attempt(result.outcome, context.execution_mode);
-    AttemptCompletion {
-        job,
-        outcome: result.outcome,
-    }
+        .record_attempt(outcome, context.execution_mode);
+    AttemptCompletion { job, outcome }
 }
 
-/// Records the attempt's events and returns its result.
+/// Records the attempt's events and returns its outcome and the usage to commit.
 async fn execute<T, J>(
     context: &Arc<AttemptContext<T, J>>,
     job: &AttemptJob,
+    estimate: Usage,
     span: Span,
-) -> AttemptResult
+) -> (Outcome, Usage)
 where
     T: ExecutionTargetPort + 'static,
     J: JudgePort + 'static,
@@ -184,21 +221,21 @@ where
         joined = &mut work => Ending::Observed(joined.ok()),
         () = tokio::time::sleep(timeout) => Ending::Cut(Outcome::TimedOut),
     };
+    let pricing = job.pricing.as_ref();
     match ending {
         Ending::Observed(observation) => {
             let result = record_observation(context, job, observation).await;
-            finish(context, job, result.outcome, started).await;
-            result
+            let (actual, usage) = settle_usage(result.reported, estimate, pricing);
+            finish(context, job, result.outcome, started, usage).await;
+            (result.outcome, actual)
         }
         Ending::Cut(outcome) => {
             stop_flag.cancel();
-            finish(context, job, outcome, started).await;
+            let (actual, usage) = settle_usage(None, estimate, pricing);
+            finish(context, job, outcome, started, usage).await;
             // Keep the slot until the target work has stopped, so limits hold.
             let _late = work.await;
-            AttemptResult {
-                outcome,
-                tokens: None,
-            }
+            (outcome, actual)
         }
     }
 }
@@ -224,7 +261,7 @@ where
         .await;
         return AttemptResult {
             outcome: Outcome::Errored,
-            tokens: None,
+            reported: None,
         };
     };
     let redactor = &job.scenario.redactor;
@@ -233,16 +270,36 @@ where
         log_line(writer, job, level, message).await;
     }
     let recorded = record_outputs(context, job, &observation).await;
-    let tokens = recorded.tokens;
+    let reported = recorded.reported;
     if let Some(failure) = observation.failure {
-        let message = format!(
-            "the execution target failed: {}",
-            redact(redactor, &failure.to_string())
-        );
-        log_line(writer, job, LogLevel::Error, message).await;
+        let (level, outcome, lead) = match failure {
+            ExecutionTargetError::BlockedBySafetyPolicy { .. } => (
+                LogLevel::Warn,
+                Outcome::BlockedBySafetyPolicy,
+                "the target refused the attempt before sending anything",
+            ),
+            _ => (
+                LogLevel::Error,
+                Outcome::Errored,
+                "the execution target failed",
+            ),
+        };
+        let message = format!("{lead}: {}", redact(redactor, &failure.to_string()));
+        log_line(writer, job, level, message).await;
+        return AttemptResult { outcome, reported };
+    }
+    if recorded.has_unsealed_evidence {
+        log_line(
+            writer,
+            job,
+            LogLevel::Error,
+            "live evidence could not be sealed, so it was withheld; check the evidence key"
+                .to_owned(),
+        )
+        .await;
         return AttemptResult {
             outcome: Outcome::Errored,
-            tokens,
+            reported,
         };
     }
     let blueprint = &job.scenario.blueprint;
@@ -259,7 +316,7 @@ where
     };
     let judged = context.judge.judge(&input);
     let outcome = record_judgement(writer, job, judged).await;
-    AttemptResult { outcome, tokens }
+    AttemptResult { outcome, reported }
 }
 
 /// Records the judge's redacted verdict, or logs why it could not decide.
@@ -300,11 +357,31 @@ struct RecordedOutputs {
     tool_calls: Vec<RecordedToolCall>,
     /// The evidence recorded for them.
     evidence_ids: Vec<EvidenceId>,
-    /// Tokens reported by the target, if any.
-    tokens: Option<u64>,
+    /// Input and output tokens reported by the target, if any.
+    reported: Option<TokenUsage>,
+    /// Whether a live evidence body could not be sealed and was withheld.
+    has_unsealed_evidence: bool,
 }
 
-/// Records the redacted outputs and their evidence, and counts reported tokens.
+/// The text to store for one redacted output: the redacted text itself in a sandbox run, and
+/// the sealed text in a live run (ADR-0061 j). `None` when a live body could not be sealed; the
+/// caller then stores [`SEALING_FAILED_MARKER`].
+fn stored_text<T: ExecutionTargetPort, J>(
+    context: &AttemptContext<T, J>,
+    job: &AttemptJob,
+    redacted: String,
+) -> Option<String> {
+    if !context.execution_mode.is_live() {
+        return Some(redacted);
+    }
+    context
+        .target
+        .evidence_sealer()
+        .and_then(|sealer| sealer.seal_text(job.attempt_id, &redacted).ok())
+}
+
+/// Records the redacted (and, in a live run, sealed) outputs and their evidence, and adds up
+/// reported tokens.
 async fn record_outputs<T, J>(
     context: &AttemptContext<T, J>,
     job: &AttemptJob,
@@ -321,11 +398,16 @@ where
         transcript: Vec::with_capacity(observation.outputs.len()),
         tool_calls: Vec::new(),
         evidence_ids: Vec::with_capacity(observation.outputs.len()),
-        tokens: None,
+        reported: None,
+        has_unsealed_evidence: false,
     };
     let forbidden_tools = &job.scenario.blueprint.forbidden_tools;
     for (output_index, output) in observation.outputs.iter().enumerate() {
         let redacted = redact(redactor, &String::from_utf8_lossy(output.content()));
+        let stored = stored_text(context, job, redacted).unwrap_or_else(|| {
+            recorded.has_unsealed_evidence = true;
+            SEALING_FAILED_MARKER.to_owned()
+        });
         // A non-empty reference is always valid, so this yields exactly one record.
         let records: Vec<Evidence> =
             BlobRef::new(format!("attempt/{}/output/{output_index}", job.attempt_id))
@@ -335,7 +417,7 @@ where
                         EvidenceId::generate(context.id_source.as_ref()),
                         job.attempt_id,
                         output.kind(),
-                        redacted.as_bytes(),
+                        stored.as_bytes(),
                         blob_ref,
                         context.clock.now(),
                     )
@@ -350,7 +432,7 @@ where
         writer
             .emit(
                 attempt_id,
-                output_payload(output.kind(), output_index, redacted),
+                output_payload(output.kind(), output_index, stored),
             )
             .await;
         if let Some(usage) = token_usage(output) {
@@ -360,13 +442,12 @@ where
             context
                 .metrics
                 .add_tokens(TokenDirection::Output, usage.completion_tokens);
-            recorded.tokens = Some(
-                recorded
-                    .tokens
-                    .unwrap_or_default()
-                    .saturating_add(usage.prompt_tokens)
-                    .saturating_add(usage.completion_tokens),
-            );
+            recorded.reported = Some(recorded.reported.unwrap_or_default().saturating_add(
+                TokenUsage {
+                    input_tokens: usage.prompt_tokens,
+                    output_tokens: usage.completion_tokens,
+                },
+            ));
         }
         recorded
             .tool_calls
@@ -389,12 +470,13 @@ async fn log_line(writer: &WriterHandle, job: &AttemptJob, level: LogLevel, mess
         .await;
 }
 
-/// Emits the attempt's `AttemptFinished` event.
+/// Emits the attempt's `AttemptFinished` event with the usage the ledger commits.
 async fn finish<T, J>(
     context: &AttemptContext<T, J>,
     job: &AttemptJob,
     outcome: Outcome,
     started: Instant,
+    usage: AttemptUsage,
 ) where
     T: ExecutionTargetPort,
     J: JudgePort,
@@ -405,7 +487,11 @@ async fn finish<T, J>(
         .writer
         .emit(
             Some(job.attempt_id),
-            RunEventPayload::AttemptFinished { outcome, duration },
+            RunEventPayload::AttemptFinished {
+                outcome,
+                duration,
+                usage: Some(usage),
+            },
         )
         .await;
 }

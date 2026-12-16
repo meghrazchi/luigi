@@ -74,6 +74,7 @@ fn announcement_when_attempts_finished_and_did_not_names_both_counts() {
         RunEventPayload::AttemptFinished {
             outcome: luigi_core::execution::outcome::Outcome::ControlHeld,
             duration: luigi_core::execution::events::payload::Milliseconds::new(5),
+            usage: None,
         },
     ));
     let tally = RunTally::default();

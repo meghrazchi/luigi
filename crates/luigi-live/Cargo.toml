@@ -20,9 +20,12 @@ hyper = { workspace = true }
 hyper-util = { workspace = true }
 keyring = { workspace = true }
 keyring-core = { workspace = true }
+luigi-core = { workspace = true }
 rustls = { workspace = true }
 rustls-platform-verifier = { workspace = true }
 secrecy = { workspace = true }
+serde_json = { workspace = true }
+serde_json_path = { workspace = true }
 sha2 = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true }
@@ -33,4 +36,5 @@ zeroize = { workspace = true }
 proptest = { workspace = true }
 rcgen = { workspace = true }
 time = { workspace = true }
-tokio = { workspace = true, features = ["io-util", "rt-multi-thread"] }
+ulid = { workspace = true }
+tokio = { workspace = true, features = ["io-util", "rt-multi-thread", "test-util"] }

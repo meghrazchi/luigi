@@ -29,6 +29,12 @@ tokio = { workspace = true }
 ulid = { workspace = true }
 
 [dev-dependencies]
+luigi-live = { workspace = true }
 luigi-test-support = { workspace = true }
 proptest = { workspace = true }
+rcgen = { workspace = true }
+rustls = { workspace = true }
 tempfile = { workspace = true }
+time = { workspace = true }
+tokio = { workspace = true, features = ["io-util", "rt-multi-thread"] }
+tokio-rustls = { workspace = true }

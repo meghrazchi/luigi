@@ -302,6 +302,27 @@ fn check_when_request_matches_returns_the_entry() {
 }
 
 #[test]
+fn entry_check_when_request_names_another_target_refuses_it() {
+    let scope = guide_scope();
+    let entry = &scope.entries()[0];
+    let other = target("other-bot");
+    let destinations = [destination("support-bot.staging.example.com:443")];
+
+    let refused = entry.check(&request(&other, &destinations, "2026-12-16T09:00:00Z"));
+    let allowed = entry.check(&request(
+        &entry.target_id,
+        &destinations,
+        "2026-12-16T09:00:00Z",
+    ));
+
+    assert_eq!(
+        refused,
+        Err(vec![SafetyViolation::TargetOutOfScope { target_id: other }])
+    );
+    assert_eq!(allowed, Ok(()));
+}
+
+#[test]
 fn check_when_authorization_has_surrounding_spaces_still_matches() {
     let scope = guide_scope();
     let target_id = target("support-bot-staging");

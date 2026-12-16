@@ -216,6 +216,7 @@ fn store_run(server: &Server, runtime: &Runtime, spec: &RunSpec<'_>) -> CrashedR
             RunEventPayload::AttemptFinished {
                 outcome: Outcome::ControlHeld,
                 duration: Milliseconds::new(5),
+                usage: None,
             },
         ));
     }

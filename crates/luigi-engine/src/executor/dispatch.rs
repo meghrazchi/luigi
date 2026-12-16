@@ -1,5 +1,11 @@
 //! The dispatcher: admits queued attempts in fair order, runs them as tasks, schedules retries,
 //! and handles abort and graceful shutdown.
+//!
+//! Two events stop a run's admission for good (ADR-0061 d, g): a budget the ledger cannot
+//! reserve from, and an attempt the target blocked by its safety policy (for example a closed
+//! live scope window). Every attempt that has not started then ends `Interrupted` with a log line
+//! that starts with its reason (`budget_reached` or `safety_stop`); attempts in flight finish, and
+//! their retries are not scheduled.
 
 use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
@@ -33,6 +39,14 @@ use crate::{
     },
 };
 
+/// The reason, at the start of its log line, that an attempt ended `Interrupted` because the
+/// budget is spent (ADR-0061 g).
+const BUDGET_REACHED: &str = "budget_reached";
+
+/// The reason, at the start of its log line, that an attempt ended `Interrupted` because an
+/// earlier attempt was blocked by the safety policy (ADR-0061 d).
+const SAFETY_STOP: &str = "safety_stop";
+
 /// How many queued attempts one admission pass looks at, so a saturated target does not block
 /// attempts for other targets.
 const ADMISSION_SCAN_WINDOW: usize = 64;
@@ -65,6 +79,8 @@ pub(super) struct Dispatcher<T, J> {
     in_flight: JoinSet<AttemptCompletion>,
     /// The retry policy.
     retry_policy: RetryPolicy,
+    /// Whether admission stopped for good: the budget is spent or a safety block happened.
+    is_halted: bool,
 }
 
 impl<T, J> Dispatcher<T, J>
@@ -85,6 +101,7 @@ where
             delayed_count: 0,
             in_flight: JoinSet::new(),
             retry_policy,
+            is_halted: false,
         }
     }
 
@@ -166,7 +183,10 @@ where
         kept.append(&mut self.queue);
         self.queue = kept;
         for (job, reason) in refused {
-            self.skip(job, &reason).await;
+            let (outcome, message) = refusal(&reason);
+            // No attempt can start after a refusal, so the run stops admitting for good.
+            self.halt(&message).await;
+            self.close_refused(job.attempt_id, outcome, &message).await;
         }
         earliest.map(|not_before| {
             let wait = not_before
@@ -186,21 +206,6 @@ where
             .spawn(run_attempt(Arc::clone(&self.context), job, ticket));
     }
 
-    /// Records a refused attempt as `Skipped`.
-    async fn skip(&self, job: AttemptJob, reason: &RefusalReason) {
-        let writer = &self.context.writer;
-        writer
-            .emit(
-                Some(job.attempt_id),
-                RunEventPayload::AttemptLogLine {
-                    level: LogLevel::Warn,
-                    message: format!("the scheduler refused the attempt: {reason:?}"),
-                },
-            )
-            .await;
-        self.close_unstarted(job.attempt_id, Outcome::Skipped).await;
-    }
-
     /// Records an attempt that never started as finished with `outcome`.
     async fn close_unstarted(&self, attempt_id: AttemptId, outcome: Outcome) {
         self.context
@@ -210,6 +215,7 @@ where
                 RunEventPayload::AttemptFinished {
                     outcome,
                     duration: Milliseconds::new(0),
+                    usage: None,
                 },
             )
             .await;
@@ -218,8 +224,56 @@ where
             .record_attempt(outcome, self.context.execution_mode);
     }
 
-    /// Schedules a retry of a failed attempt as a new attempt, after its back-off.
+    /// Stops admission for good and ends every attempt that has not started `Interrupted` with
+    /// `message` as its reason.
+    async fn halt(&mut self, message: &str) {
+        self.is_halted = true;
+        self.context.scheduler().cancel();
+        let waiting: Vec<AttemptJob> = std::mem::take(&mut self.queue)
+            .into_iter()
+            .chain(std::mem::take(&mut self.delayed).into_values())
+            .collect();
+        for job in waiting {
+            self.interrupt_unstarted(job.attempt_id, message).await;
+        }
+    }
+
+    /// Records an attempt that never started as `Interrupted`, with its reason.
+    async fn interrupt_unstarted(&self, attempt_id: AttemptId, message: &str) {
+        self.close_refused(attempt_id, Outcome::Interrupted, message)
+            .await;
+    }
+
+    /// Records an attempt that never started with a warning and `outcome`.
+    async fn close_refused(&self, attempt_id: AttemptId, outcome: Outcome, message: &str) {
+        self.context
+            .writer
+            .emit(
+                Some(attempt_id),
+                RunEventPayload::AttemptLogLine {
+                    level: LogLevel::Warn,
+                    message: message.to_owned(),
+                },
+            )
+            .await;
+        self.close_unstarted(attempt_id, outcome).await;
+    }
+
+    /// Handles a finished attempt: a safety block halts the run, and a failure is retried as a
+    /// new attempt after its back-off unless the run is halted.
     async fn schedule_retry(&mut self, completion: AttemptCompletion) {
+        if completion.outcome == Outcome::BlockedBySafetyPolicy && !self.is_halted {
+            let message = format!(
+                "{SAFETY_STOP}: attempt {} was blocked by the safety policy, so no further \
+                 attempt of this run starts; fix the scope or the authorization window and start \
+                 a new run",
+                completion.job.attempt_id
+            );
+            self.halt(&message).await;
+        }
+        if self.is_halted {
+            return;
+        }
         let decision = self
             .retry_policy
             .decide(completion.outcome, completion.job.attempt_number);
@@ -297,4 +351,42 @@ where
 /// Waits for every task in the set; their results are not needed any more.
 async fn drain(in_flight: &mut JoinSet<AttemptCompletion>) {
     while in_flight.join_next().await.is_some() {}
+}
+
+/// How a refused attempt ends, and the log line that says why: `Interrupted` for a spent budget
+/// and `Skipped` for any other refusal. Every refusal halts the run.
+fn refusal(reason: &RefusalReason) -> (Outcome, String) {
+    match reason {
+        RefusalReason::Budget(error) => (
+            Outcome::Interrupted,
+            format!(
+                "{BUDGET_REACHED}: {error}; the run's budget is spent, so this attempt did not \
+                 start; raise the budget in the target configuration or plan fewer attempts"
+            ),
+        ),
+        other => (
+            Outcome::Skipped,
+            format!("the scheduler refused the attempt: {other:?}"),
+        ),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use luigi_core::execution::{outcome::Outcome, scheduling::admission::RefusalReason};
+
+    use super::refusal;
+
+    #[test]
+    fn refusal_when_the_run_was_cancelled_skips_the_attempt() {
+        // Arrange
+        let reason = RefusalReason::Cancelled;
+
+        // Act
+        let (outcome, message) = refusal(&reason);
+
+        // Assert
+        assert_eq!(outcome, Outcome::Skipped);
+        assert_eq!(message, "the scheduler refused the attempt: Cancelled");
+    }
 }

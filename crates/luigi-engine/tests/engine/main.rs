@@ -7,6 +7,7 @@
 mod cancellation;
 mod completion;
 mod failures;
+mod live;
 mod postgres;
 mod recovery;
 mod scenario_inputs;
@@ -576,6 +577,7 @@ fn target_blueprint(index: usize, limits: TargetLimits) -> TargetBlueprint {
         sandbox_profile: SandboxProfileName::new("ai-fixture").unwrap(),
         snapshot: None,
         limits,
+        pricing: None,
     }
 }
 
