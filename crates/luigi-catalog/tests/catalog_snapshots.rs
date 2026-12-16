@@ -3,13 +3,11 @@
 
 use std::path::Path;
 
-use luigi_catalog::{
-    catalog_loader::load_catalog_from_directory, plan_parser::parse_plan_markdown,
-};
-use luigi_core::ids::PlanId;
+use luigi_catalog::plans::{loader::load_catalog_from_directory, parser::parse_plan_markdown};
+use luigi_core::primitives::ids::PlanId;
 use serde::Serialize;
 
-fn snapshot_plan(plan_id: &str, source: &str) -> luigi_core::plan::AttackPlan {
+fn snapshot_plan(plan_id: &str, source: &str) -> luigi_core::plans::plan::AttackPlan {
     let plan_id = PlanId::new(plan_id).unwrap();
     parse_plan_markdown(&plan_id, source).unwrap()
 }

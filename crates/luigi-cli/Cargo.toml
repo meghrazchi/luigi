@@ -13,3 +13,32 @@ workspace = true
 [[bin]]
 name = "luigi"
 path = "src/main.rs"
+
+[dependencies]
+luigi-app = { workspace = true }
+luigi-catalog = { workspace = true }
+luigi-core = { workspace = true }
+luigi-engine = { workspace = true }
+luigi-sandbox = { workspace = true }
+luigi-store = { workspace = true }
+luigi-mcp = { workspace = true }
+clap = { workspace = true }
+# Time zones for display only (ADR-0043): the system zone and the IANA database of the host.
+jiff = { workspace = true, features = ["tz-system", "tzdb-zoneinfo"] }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+# `signal`: Ctrl-C aborts a run gracefully. `io-std`: `luigi mcp` serves on stdin and stdout.
+tokio = { workspace = true, features = ["io-std", "signal"] }
+ulid = { workspace = true }
+
+[dev-dependencies]
+insta = { workspace = true }
+rmcp = { workspace = true, features = ["client"] }
+luigi-test-support = { workspace = true }
+proptest = { workspace = true }
+rustix = { workspace = true }
+tempfile = { workspace = true }
+secrecy = { workspace = true }
+sqlx = { workspace = true }
+testcontainers = { workspace = true }
+testcontainers-modules = { workspace = true }

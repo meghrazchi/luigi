@@ -1,9 +1,50 @@
 [profile.default]
 slow-timeout = { period = "60s" }
 
+# Tests that start a PostgreSQL container (ADR-0012, ADR-0055). They stay in the default run;
+# the group only limits how many containers run at once so Docker is not overloaded. With four
+# at once, Docker Desktop's port forwarding on a loaded macOS host stopped answering during the
+# coverage run (SSLRequest 0x00 and connect timeouts); two keep it reliable.
+[test-groups]
+postgres = { max-threads = 2 }
+
+# The stats read gate writes LUIGI_STATS_ATTEMPTS attempts before it measures the read; with
+# 100,000 attempts in the `load` workflow the write takes a few minutes.
+[[profile.default.overrides]]
+filter = "package(luigi-store) & test(/^stats_load::/)"
+test-group = "postgres"
+slow-timeout = { period = "300s", terminate-after = 4 }
+
+[[profile.default.overrides]]
+filter = "package(luigi-store) & kind(test)"
+test-group = "postgres"
+slow-timeout = { period = "120s", terminate-after = 3 }
+
+[[profile.default.overrides]]
+filter = "package(luigi-cli) & (binary(database) | binary(run) | binary(stats))"
+test-group = "postgres"
+slow-timeout = { period = "120s", terminate-after = 3 }
+
+[[profile.default.overrides]]
+filter = "package(luigi-mcp) & binary(database)"
+test-group = "postgres"
+slow-timeout = { period = "120s", terminate-after = 3 }
+
+# Engine tests against PostgreSQL: the exit-criteria load test and the chaos tests. The full
+# 100,000-attempt load test (LUIGI_LOAD_ATTEMPTS) runs in its own CI job with a longer limit.
+[[profile.default.overrides]]
+filter = "package(luigi-engine) & test(/^postgres::/)"
+test-group = "postgres"
+slow-timeout = { period = "120s", terminate-after = 5 }
+
 [profile.ci]
 fail-fast = false
 retries = 0
 
 [profile.ci.junit]
 path = "junit.xml"
+
+# The full 100,000-attempt load test in the `load` workflow may run for several minutes.
+[[profile.ci.overrides]]
+filter = "package(luigi-engine) & test(/^postgres::load::/)"
+slow-timeout = { period = "300s", terminate-after = 6 }

@@ -4,10 +4,10 @@
 use std::sync::OnceLock;
 
 use luigi_catalog::{
-    manifest_loader::parse_scenario_manifest_toml, manifest_validation::validate_scenario_manifest,
-    plan_catalog::PlanCatalog, plan_parser::parse_plan_markdown,
+    manifests::{loader::parse_scenario_manifest_toml, validation::validate_scenario_manifest},
+    plans::{catalog::PlanCatalog, parser::parse_plan_markdown},
 };
-use luigi_core::{ids::PlanId, safety::SafetyPolicy};
+use luigi_core::{primitives::ids::PlanId, scenarios::safety::SafetyPolicy};
 
 const PLAN_ID: &str = "21-ai-ml-llm/14-system-prompt-leakage";
 const PLAN_SOURCE: &str =

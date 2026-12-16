@@ -1,0 +1,10 @@
+---
+source: crates/luigi-cli/src/output.rs
+expression: "rendered_migration(&report, OutputFormat::Table)"
+---
+Luigi database: localhost:5432/luigi
+
+Applied 1 migration:
+  20261215000007
+
+Result: the schema is now at migration 20261215000007.

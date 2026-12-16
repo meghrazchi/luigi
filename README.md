@@ -23,10 +23,12 @@
 
 > [!IMPORTANT]
 > **Project status.** The **knowledge base** (458 defensive implementation plans) is complete and usable today.
-> The **Luigi engine** is in early development: the foundation (Phase 0) and the core domain, plan catalog and AI probe model (Phase 1) are done
-> (`v0.2.0`), and the MVP, **AI and LLM penetration
-> testing**, is being built. Commands shown under [Using Luigi](#using-luigi) describe the planned MVP and are marked as
-> such. See the [roadmap](docs/engineering/roadmap.md).
+> The **Luigi engine** `v0.6.0` has engine Phases 0 to 5: the plan catalog and AI probe model, the Firecracker sandbox,
+> the parallel engine with PostgreSQL logging and the rule judge, the stats engine, the CLI and the MCP server. It runs
+> the AI scenarios against Luigi's own fixture apps and mock model. The MVP, **AI and LLM penetration testing**, is still
+> in progress: testing your real LLM apps (Phase 4b), the web dashboard (Phase 6) and running the fixtures and a local
+> model inside sandbox VMs (Phase 2c) come next. Everything not yet built is marked as planned. See the
+> [roadmap](docs/engineering/roadmap.md) and the [changelog](CHANGELOG.md).
 
 ## Contents
 
@@ -61,12 +63,12 @@ Luigi closes that gap:
 
 | | Feature | What you get |
 | --- | --- | --- |
-| 🛡️ | **Sandboxed pen testing** | Every test runs in a throwaway Firecracker microVM with no network access to the outside world. Nothing touches your host. |
-| 🎯 | **Real-app testing** | Test your own deployed LLM apps (OpenAI-compatible, Anthropic Messages or any JSON chat API), within scope, budget and approval guardrails. |
+| 🛡️ | **Sandboxed pen testing** | Every test runs in a throwaway Firecracker microVM with no network access to the outside world. Nothing touches your host. (`v0.6.0` runs its fixture targets on host loopback; they move into the microVMs in Phase 2c.) |
+| 🎯 | **Real-app testing (planned)** | Test your own deployed LLM apps (OpenAI-compatible, Anthropic Messages or any JSON chat API), within scope, budget and approval guardrails. |
 | ⚡ | **Massively parallel** | Thousands of independent attempts run in parallel, with per-target limits on concurrency, rate, tokens and cost. |
 | 🗄️ | **Everything logged** | Every prompt, response, token count, latency, tool call and verdict is stored in PostgreSQL, so you can audit and replay any result. |
 | 📊 | **Meaningful statistics** | Attack success rate by technique, defense effectiveness (on vs off), false refusals, run-to-run comparison with significance tests, cost and latency. |
-| 🤖 | **CLI, desktop UI and MCP** | Same features everywhere: a scriptable CLI for servers and CI, a visual dashboard, and MCP tools so AI agents such as Claude can run and explain tests. |
+| 🤖 | **CLI, MCP and desktop UI** | Same features everywhere: a scriptable CLI for servers and CI, MCP tools so AI agents such as Claude can run and explain tests, and a visual dashboard (planned, Phase 6). |
 | 📚 | **458 defensive plans** | Each attack plan includes diagrams, exact configuration, detection rules and an incident-response playbook. |
 | 🧑‍⚖️ | **AI judge (planned)** | Optional model-based judging for open-ended results, always checked against deterministic rules and human overrides. |
 
@@ -105,7 +107,7 @@ Luigi is a **defensive** tool. Safety rules are built into the architecture, not
 | **Egress allowlist** | In live mode, all traffic goes through Luigi's proxy, which only reaches hosts in scope. |
 | **Confirm before running** | A dry run shows the targets, attempts, changes and estimated cost. You approve that exact plan, and two-person approval comes with the team server. |
 | **Reversible by default** | Any change a test makes (a seeded document, agent memory) is rolled back and the rollback is verified. |
-| **Budgets and kill switch** | Hard token and cost limits, and `luigi abort` stops everything at once. |
+| **Budgets and kill switch** | Hard token and cost limits (with live mode), and `luigi abort <run-id>` stops a run within about a second. |
 | **Cloud and provider rules** | AWS, Azure, GCP and AI model provider testing policies are encoded and enforced. |
 
 Details: [ADR-0004](docs/adr/0004-execution-modes.md) · [cloud provider rules](docs/engineering/cloud-provider-testing-rules.md) · [terms of use](TERMS.md).
@@ -139,31 +141,40 @@ See [platform coverage](docs/engineering/platform-coverage.md).
 ## Using Luigi
 
 > [!NOTE]
-> **Preview.** These are the planned MVP commands. They show how Luigi will be used, but they are not implemented yet.
+> The CLI and MCP commands below work in `v0.6.0`, in sandbox mode on Luigi's fixture targets. Real-app testing and the
+> dashboard are planned and marked as such. Exact syntax: [CLI reference](docs/reference/cli.md) ·
+> [MCP reference](docs/reference/mcp.md).
 
 ### CLI: on your laptop, a server or in CI
 
 ```bash
-# Check that the sandbox, database and permissions are ready
+# Check what this host can run, and that the database is ready
 luigi doctor
 
-# Run the AI security suite in the sandbox (the default mode)
+# Run the AI security suite in the sandbox (the default mode), with live progress and a run summary at the end
 luigi run --category 21-ai-ml-llm
 
-# See the statistics of the last run, or compare two runs
-luigi stats --by technique
+# See the statistics of a run, list what got through, or compare two runs
+luigi stats --run <run-id> --by technique
+luigi findings --run <run-id>
 luigi compare <run-a> <run-b>
 
-# Open any attempt's full transcript and verdict
+# Open any attempt's full transcript and verdict (text from the target is shown escaped)
 luigi evidence show <attempt-id>
 
-# Stop everything immediately
-luigi abort
+# Export every attempt, stop a run, or continue one that was interrupted
+luigi report --run <run-id> --format csv
+luigi abort <run-id>
+luigi run resume <run-id>
 ```
 
-Every command supports `--format json` for scripting and CI pipelines.
+Every command supports `--format json` for scripting and CI pipelines (`report` exports JSON or CSV).
 
-### Testing your real LLM app
+### Testing your real LLM app (planned, Phase 4b)
+
+> [!NOTE]
+> **Preview.** These commands are not implemented yet. In `v0.6.0`, `luigi run --live` only explains that live mode is
+> not available.
 
 ```bash
 luigi target add                         # guided setup: endpoint, auth, budgets, test accounts
@@ -180,16 +191,19 @@ Step-by-step guide: [Testing your real LLM apps](docs/guides/testing-real-llm-ap
 ### MCP: let an AI agent run and explain tests
 
 ```bash
-# Register Luigi as an MCP server in Claude Code
+# Register Luigi as an MCP server in Claude Code (run this from the root of your Luigi clone)
 claude mcp add luigi -- luigi mcp
 ```
 
-Agents get typed tools such as `list_plans`, `run_scenarios` (dry run by default), `get_run_summary`, `get_stats`,
-`compare_runs` and `get_attempt_evidence`. Live runs started by an agent always need a person's approval.
+Agents get eleven typed tools: `list_plans`, `run_scenarios` (dry run by default), `get_run`, `get_run_summary`,
+`get_stats`, `compare_runs`, `list_findings`, `get_attempt_evidence`, `export_run_report`, `resume_run` and `abort_run`.
+Each tool has the same role and output as its CLI command, and text from the systems under test only ever appears
+inside a field marked as untrusted. Every run an agent starts is a sandbox run. `luigi mcp --http` serves the same tools
+on 127.0.0.1 with a bearer token kept in a `0600` file.
 
-### Desktop and web dashboard
+### Desktop and web dashboard (planned, Phase 6)
 
-`luigi serve` starts the dashboard. It includes:
+`luigi serve` will start the dashboard. It will include:
 - a live, parallel run view with an always-visible **Abort** button;
 - an attack success heatmap by OWASP LLM category;
 - defense on/off comparisons with confidence intervals;
@@ -216,26 +230,43 @@ Cost: 3.9M tokens · est. $0.00 (local model)
 
 ## Getting started (build from source)
 
-The engine foundation builds and passes its full quality gate today.
+There are no prebuilt binaries yet, so you build Luigi from source.
 
-**Prerequisites:** macOS or Linux, [rustup](https://rustup.rs) (the toolchain is pinned in `rust-toolchain.toml`),
-Node.js with pnpm (for commit-message linting), Docker (for the development database), plus `cargo-nextest`,
-`cargo-llvm-cov`, `cargo-deny`, `cargo-machete`, `lefthook`, `typos`, `taplo`, `gitleaks` and `markdownlint-cli2`.
-Linux with KVM is needed for the Firecracker sandbox.
+**Prerequisites:** macOS or Linux, [rustup](https://rustup.rs) (the toolchain is pinned in `rust-toolchain.toml`) and
+Docker (for the development database). Linux with KVM is needed for the Firecracker sandbox checks; in `v0.6.0` every
+run uses the fixture targets on host loopback, so macOS runs the same scenarios. Run `luigi doctor` to see what your
+machine supports ([system requirements](docs/guides/system-requirements.md)).
 
 ```bash
-git clone https://github.com/meghrazchi/luigi.git
-cd luigi
-git switch develop
+git clone https://github.com/meghrazchi/luigi.git && cd luigi
+git switch --detach v0.6.0                                          # the release; use develop for the latest work
+SQLX_OFFLINE=true cargo install --locked --path crates/luigi-cli    # puts `luigi` in ~/.cargo/bin
 
+luigi init                        # writes a starter .env with LUIGI_DATABASE_URL
+docker compose up -d postgres     # PostgreSQL 17 for development
+# In .env, uncomment LUIGI_DATABASE_PASSWORD and set the compose file's development password (luigi-dev-only)
+set -a; . ./.env; set +a          # load the settings into this shell
+luigi db migrate                  # create the tables and roles
+luigi doctor                      # check the host and the database
+luigi demo                        # a small run, with its numbers explained
+luigi run --category 21-ai-ml-llm --trials 2
+```
+
+Run Luigi from the root of the clone: it reads the plans from `docs/attacks` and the scenarios from `scenarios/`.
+From another folder, pass `--catalog-dir` and `--scenario-dir`.
+
+To connect Claude Code, run `claude mcp add luigi -- luigi mcp` from the root of the clone, in a shell where the
+database settings are loaded ([MCP reference](docs/reference/mcp.md#connecting-claude-code)).
+
+**To contribute**, also install Node.js with pnpm, `cargo-nextest`, `cargo-llvm-cov`, `cargo-deny`, `cargo-machete`,
+`lefthook`, `typos`, `taplo`, `gitleaks` and `markdownlint-cli2`, then:
+
+```bash
+git switch develop
 pnpm install            # commit-message tooling
 lefthook install        # git hooks: format, lint, secrets, commit messages, tests
-
-cargo build --workspace # build all crates
 cargo nextest run       # run the tests in parallel
 cargo coverage          # tests with the 100% coverage gate
-
-docker compose up -d    # PostgreSQL 17 for development
 ```
 
 On macOS with Homebrew's `rustup`, add `export PATH="/opt/homebrew/opt/rustup/bin:$HOME/.cargo/bin:$PATH"` to your
@@ -318,36 +349,42 @@ system sits behind a trait with a test fake, which is how the code base keeps 10
 | Layer | Technology |
 | --- | --- |
 | Language | Rust (stable, edition 2024, `forbid(unsafe_code)`), TypeScript for the UI only |
-| Sandbox | Firecracker microVMs (gVisor fallback; Lima on macOS) |
+| Sandbox | Firecracker microVMs (gVisor fallback and Lima on macOS: planned) |
 | Storage | PostgreSQL 17+ via `sqlx` (compile-time checked queries), append-only event log |
-| Interfaces | `clap` CLI, MCP server (`rmcp`, stdio and HTTP), `axum` HTTP API, React + TypeScript UI |
-| Observability | `tracing`, OpenTelemetry, Prometheus, hash-chained audit log |
+| Interfaces | `clap` CLI, MCP server (`rmcp`, stdio and localhost HTTP); `axum` HTTP API and React + TypeScript UI planned |
+| Observability | `tracing`, Prometheus metrics, hash-chained audit log; OpenTelemetry export planned |
 | Quality | 100% coverage (`cargo-llvm-cov`), mutation testing, fuzzing, `clippy` pedantic with naming rules, `cargo-deny` |
 
 | Crate | Responsibility |
 | --- | --- |
 | `luigi-core` | Domain model, safety policy, attempt matrix, outcomes |
 | `luigi-catalog` | Parses the 458 plans and the scenario manifests |
-| `luigi-sandbox` | Execution targets: Firecracker, gVisor, live adapter |
-| `luigi-judge` | Rule judge, with an AI judge behind a feature flag |
-| `luigi-store` | PostgreSQL repositories, migrations, event log |
-| `luigi-telemetry` | Logs, traces, metrics, audit |
-| `luigi-api` / `luigi-mcp` / `luigi-cli` | HTTP API, MCP server, `luigi` binary |
-| `luigi-auth` / `luigi-integrations` / `luigi-worker` | SSO and roles, SIEM and ticketing, sandbox workers |
+| `luigi-sandbox` | Execution targets: Firecracker adapter and host checks (gVisor and live adapter later) |
+| `luigi-ai-targets` | Mock LLM and fixture apps with defense switches, on loopback |
+| `luigi-guest-agent` | Guest agent protocol, isolation probes and vsock transports |
+| `luigi-engine` | Parallel run executor: scheduler, batched event writer, cancellation, crash recovery and resume |
+| `luigi-judge` | Rule judge, with an AI judge behind a feature flag (later) |
+| `luigi-store` | PostgreSQL repositories, migrations, event log, run lock, audit log |
+| `luigi-telemetry` | Logs, spans, metrics |
+| `luigi-app` | Use cases shared by the CLI, the MCP server and the HTTP API, each with its role |
+| `luigi-mcp` / `luigi-cli` | MCP server, `luigi` binary |
+| `luigi-api` / `luigi-auth` / `luigi-integrations` / `luigi-worker` | HTTP API, SSO and roles, SIEM and ticketing, sandbox workers (skeletons for later phases) |
 | `luigi-test-support` | Fixtures, builders and fakes for tests |
 
-More: [implementation plan](docs/engineering/implementation-plan.md) · [engineering standards](docs/engineering/engineering-standards.md) · [49 architecture decision records](docs/adr/README.md).
+More: [implementation plan](docs/engineering/implementation-plan.md) · [engineering standards](docs/engineering/engineering-standards.md) · [60 architecture decision records](docs/adr/README.md).
 
 ## Roadmap
 
 | Track | Phase | Status |
 | --- | --- | --- |
-| **MVP: AI pen testing** | P0 Foundation: workspace, quality gate, CI | ✅ Done |
+| **MVP: AI pen testing** | P0 Foundation: workspace, quality gate, CI | ✅ Done (v0.2.0) |
 | | P1 Core, catalog and AI probe model | ✅ Done (v0.2.0) |
-| | P2 Sandbox and AI targets | ⏳ Next |
-| | P3 Parallel engine, database logging, judge | Planned |
-| | P4 Statistics and CLI, P4b real-app testing | Planned |
-| | P5 MCP server, P6 dashboard | Planned |
+| | P2a Execution port, mock LLM and fixture apps; P2b Firecracker sandbox | ✅ Done (v0.6.0) |
+| | P3 Parallel engine, database logging, rule judge | ✅ Done (v0.6.0) |
+| | P4 Statistics and CLI, with `run resume` | ✅ Done (v0.6.0; a user test of the run summary is still open) |
+| | P5 MCP server | ✅ Done (v0.6.0; the manual Claude Code check is still open) |
+| | P4b Real-app testing | ⏳ Next |
+| | P2c gVisor, Lima, local model, fixtures inside VMs; P6 dashboard | Planned |
 | **After the MVP** | AI judge, team server with SSO, more AI plans, more categories, continuous validation, v1.0 | Planned |
 
 Full plan with exit criteria: [roadmap](docs/engineering/roadmap.md).

@@ -1,0 +1,6 @@
+---
+source: crates/luigi-cli/src/commands/run/resume/tests.rs
+expression: text
+---
+Run 00000000070000000000000007 resumed: 1 finished attempts kept, 23 attempts run again, fixture targets on host loopback, no VM isolation.
+Stop it with Ctrl-C, or with `luigi abort 00000000070000000000000007` from another terminal.

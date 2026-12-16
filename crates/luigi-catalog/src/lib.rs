@@ -1,15 +1,8 @@
 //! Markdown plan parser and scenario manifest loader and validator.
 #![forbid(unsafe_code)]
 
-pub mod catalog_loader;
-pub mod controls_table;
-pub mod manifest_loader;
-pub mod manifest_schema;
-pub mod manifest_validation;
-pub mod plan_catalog;
-pub mod plan_document;
-pub mod plan_parser;
-pub mod standards_line;
+pub mod manifests;
+pub mod plans;
 
 /// Returns the Cargo package name of this crate.
 ///

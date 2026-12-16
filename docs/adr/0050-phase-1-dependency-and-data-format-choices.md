@@ -2,9 +2,9 @@
 
 [← ADR index](README.md)
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-11
-- **Decider:** Engineering proposal: needs owner approval
+- **Decider:** Engineering proposal, accepted by the owner (2026-12-12)
 
 ## Context
 
@@ -66,6 +66,7 @@ Manifest schema v1:
 
 Newest first. Add a line for every in-place change made before the decision is implemented.
 
+- 2026-12-12: Accepted by the owner.
 - 2026-12-11: Refined during Phase 1 implementation. Verified against the code:
   - Rust names differ from the spec where `min_ident_chars` rejects two-letter identifiers: `ControlPriority::Priority1..3` (labels stay `P1..P3`), `RunTrigger::WebUi` (wire form `ui`), `JudgeKind::AiModel` (wire form `ai`).
   - The `ScenarioManifest.ai` field keeps its two-letter name with a documented `allow`.

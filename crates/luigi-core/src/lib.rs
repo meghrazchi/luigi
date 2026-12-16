@@ -1,26 +1,13 @@
 //! Domain types, policies and orchestrator logic (no I/O, no async runtime).
 #![forbid(unsafe_code)]
 
-pub mod actions;
-pub mod ai_probe;
-pub mod attempt;
-pub mod attempt_coordinates;
-pub mod attempt_matrix;
-pub mod content_hash;
-pub mod evidence;
-pub mod execution_mode;
-pub mod finding;
-pub mod ids;
-pub mod outcome;
-pub mod plan;
-pub mod run;
-pub mod safety;
-pub mod scenario;
-pub mod severity;
-pub mod shuffle;
-pub mod standards;
-pub mod time;
-pub mod verdict;
+pub mod execution;
+pub mod plans;
+pub mod ports;
+pub mod primitives;
+pub mod results;
+pub mod scenarios;
+pub mod stats;
 
 /// Returns the Cargo package name of this crate.
 ///

@@ -8,9 +8,9 @@
 # Safety-critical paths:
 # /crates/luigi-sandbox/            <safety-owner-1> <safety-owner-2>
 # /crates/luigi-sandbox/**/live*    <safety-owner-1> <safety-owner-2>
-# /crates/luigi-core/src/actions*   <safety-owner-1> <safety-owner-2>
-# /crates/luigi-core/src/safety*    <safety-owner-1> <safety-owner-2>
-# /crates/luigi-core/src/scope*     <safety-owner-1> <safety-owner-2>
+# /crates/luigi-core/src/scenarios/actions* <safety-owner-1> <safety-owner-2>
+# /crates/luigi-core/src/scenarios/safety* <safety-owner-1> <safety-owner-2>
+# /crates/luigi-core/src/scenarios/scope* <safety-owner-1> <safety-owner-2>
 # /crates/luigi-auth/               <safety-owner-1> <safety-owner-2>
 # /deny.toml                        <safety-owner-1> <safety-owner-2>
 # /.github/                         <safety-owner-1> <safety-owner-2>

@@ -1,10 +1,10 @@
 [workspace]
 resolver = "3"
 members = ["crates/*"]
-exclude = ["fuzz"]
+exclude = ["fuzz", "sandbox-tests", "sandbox-images/guest-agent"]
 
 [workspace.package]
-version = "0.2.0"
+version = "0.6.0"
 edition = "2024"
 rust-version = "1.100.1"
 license = "MIT"
@@ -18,16 +18,97 @@ pulldown-cmark = { version = "0.13", default-features = false }
 ulid = { version = "3", default-features = false }
 jiff = { version = "1", default-features = false, features = ["std", "serde"] }
 schemars = "1"
-blake3 = "1"
+# "pure": no C compiler needed, so the static musl guest agent builds without a musl C toolchain.
+blake3 = { version = "1", features = ["pure"] }
 thiserror = "2"
+tokio = { version = "1", default-features = false, features = [
+  "rt",
+  "net",
+  "sync",
+  "time",
+  "macros",
+] }
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio"] }
+hyper = { version = "1", default-features = false, features = ["client", "http1"] }
+hyper-util = { version = "0.1", default-features = false, features = [
+  "client-legacy",
+  "http1",
+  "tokio",
+] }
+http-body-util = "0.1"
+bytes = "1"
+clap = { version = "4", default-features = false, features = [
+  "std",
+  "derive",
+  "help",
+  "usage",
+  "error-context",
+] }
+rustix = { version = "1", default-features = false, features = ["std", "process", "fs"] }
+sha2 = { version = "0.11", default-features = false }
+httparse = { version = "1", default-features = false, features = ["std"] }
+# Linear-time matching for redaction and judge patterns (ADR-0055).
+regex = { version = "1", default-features = false, features = ["std", "perf", "unicode"] }
+# Structured logs and spans (ADR-0021, ADR-0055).
+tracing = { version = "0.1", default-features = false, features = ["std"] }
+tracing-subscriber = { version = "0.3", default-features = false, features = [
+  "std",
+  "fmt",
+  "ansi",
+  "json",
+  "env-filter",
+  "registry",
+] }
+# Metrics without a global registry, so parallel tests stay independent (ADR-0047, ADR-0055).
+prometheus-client = "0.26"
+# PostgreSQL access (ADR-0012, ADR-0055 g). No chrono or time: timestamps cross the boundary as text.
+# rustls with ring, trusting the OS certificate store ("native roots"): a private database CA
+# installed on the host works for sslmode=verify-full, and the bundled Mozilla root list
+# (webpki-roots, CDLA-Permissive-2.0) is not needed.
+sqlx = { version = "0.9", default-features = false, features = [
+  "postgres",
+  "runtime-tokio",
+  "tls-rustls-ring-native-roots",
+  "macros",
+  "migrate",
+  "json",
+  "uuid",
+] }
+uuid = { version = "1", default-features = false, features = ["std"] }
+secrecy = "0.10"
+# Cancellation tokens for abort and graceful shutdown (ADR-0011, ADR-0055 g).
+tokio-util = { version = "0.7", default-features = false }
+# The MCP server (ADR-0009, ADR-0060): stdio and streamable HTTP on localhost.
+rmcp = { version = "3.15", default-features = false, features = [
+  "server",
+  "transport-io",
+  "transport-streamable-http-server",
+] }
+# The local MCP HTTP token: OS randomness and a constant-time comparison (ADR-0060 f).
+getrandom = { version = "0.4", default-features = false }
+subtle = { version = "2", default-features = false }
 # Dev-only.
+# Tests turn on the `log` fallback that sqlx enables in tracing macros, so those branches are covered.
+log = { version = "0.4", default-features = false }
 proptest = "1"
 insta = { version = "1", features = ["json"] }
 tempfile = "3"
+criterion = { version = "0.8", default-features = false, features = ["cargo_bench_support"] }
+testcontainers = { version = "0.29", default-features = false }
+testcontainers-modules = { version = "0.16", default-features = false, features = ["postgres"] }
 # Internal crates.
 luigi-core = { path = "crates/luigi-core" }
-luigi-catalog = { path = "crates/luigi-catalog" }
+luigi-sandbox = { path = "crates/luigi-sandbox" }
+luigi-guest-agent = { path = "crates/luigi-guest-agent" }
 luigi-test-support = { path = "crates/luigi-test-support" }
+luigi-telemetry = { path = "crates/luigi-telemetry" }
+luigi-judge = { path = "crates/luigi-judge" }
+luigi-store = { path = "crates/luigi-store" }
+luigi-engine = { path = "crates/luigi-engine" }
+luigi-catalog = { path = "crates/luigi-catalog" }
+luigi-ai-targets = { path = "crates/luigi-ai-targets" }
+luigi-app = { path = "crates/luigi-app" }
+luigi-mcp = { path = "crates/luigi-mcp" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
@@ -53,6 +134,7 @@ arithmetic_side_effects = "deny"
 as_conversions = "deny"
 large_futures = "deny"
 missing_errors_doc = "deny"
+mod_module_files = "deny"                    # folder modules use `name.rs` + `name/`, never `mod.rs` (ADR-0051)
 
 [profile.release]
 lto = "fat"

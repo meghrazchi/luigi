@@ -2,7 +2,7 @@
 
 [← Engineering docs](README.md) · [Implementation plan](implementation-plan.md) · [Engineering standards](engineering-standards.md) · [ADRs](../adr/README.md)
 
-> **Status:** Proposed · **Last updated:** 2026-12-12
+> **Status:** Proposed · **Last updated:** 2026-12-16
 
 The roadmap has two tracks:
 
@@ -13,7 +13,9 @@ The roadmap has two tracks:
 
 Track B starts only when the **MVP gate** has passed, including the full test suite.
 
-Each phase ends with a `release/*` branch, a docs sync and a tagged version on `main`. Sizes are relative
+Each phase ends with a `release/*` branch, a docs sync and a tagged version on `main`. A finished phase can also ship
+later, bundled with the next ones ([ADR-0023](../adr/0023-git-flow-and-versioning.md)): `v0.2.0` holds Phases 0–1 and
+`v0.6.0` holds Phases 2a, 2b, 3, 4 and 5. Sizes are relative
 (S ≈ 1 week, M ≈ 2–3 weeks, L ≈ 4–6 weeks for one engineer). A phase is done only when **every exit criterion** holds.
 100% coverage, green hooks and parallel tests apply to every phase.
 
@@ -25,8 +27,10 @@ gantt
   section Track A: MVP (AI security)
   P0 Foundation                       :p0, 0, 2
   P1 Core, catalog, AI probe model    :p1, after p0, 3
-  P2 Sandbox + AI targets             :p2, after p1, 5
-  P3 Parallel engine, DB logging, judge :p3, after p2, 5
+  P2a Port, mock LLM, fixtures        :p2a, after p1, 2
+  P2b Firecracker sandbox             :p2b, after p2a, 3
+  P2c gVisor, Lima, model, guests     :p2c, after p2b, 2
+  P3 Parallel engine, DB logging, judge :p3, after p2c, 5
   P4 Stats engine + CLI               :p4, after p3, 3
   P4b Real LLM app testing (live)     :p4b, after p4, 3
   P5 MCP server                       :p5, after p4b, 2
@@ -61,7 +65,7 @@ gantt
 - [x] `cliff.toml`, PR template with the definition-of-done checklist, DCO check (see [CONTRIBUTING.md](../../CONTRIBUTING.md)).
 - [ ] `CODEOWNERS` with at least two safety owners. A file with commented-out placeholders exists; this stays open until the real GitHub handles are known ([ADR-0037](../adr/0037-code-ownership-and-contributions.md)).
 - [x] `LICENSE` (MIT), `TERMS.md` (draft), `SECURITY.md`.
-- [x] ADRs 0001–0048 accepted by the owner (2026-12-11). [ADR-0049](../adr/0049-phase-0-tooling-conventions.md) (Phase 0 tooling) is proposed and awaits approval.
+- [x] ADRs 0001–0048 accepted by the owner (2026-12-11). [ADR-0049](../adr/0049-phase-0-tooling-conventions.md) (Phase 0 tooling) accepted on 2026-12-12.
 
 **Exit:** a no-op commit passes all hooks and CI; `let x = 1;` is rejected by clippy.
 
@@ -78,54 +82,117 @@ gantt
 
 **Exit:** the full catalog parses in < 50 ms with zero errors; matrix expansion is property-tested (count, uniqueness, deterministic for a given seed); 10 min of fuzzing finds no crash.
 
-> **Note (2026-12-12):** exit criteria met and released in `v0.2.0`: the 458 plans parse in under the 50 ms budget with zero errors, matrix property tests pass, both fuzz targets ran 10 minutes without a crash (3.4M runs on plans, 7.6M on manifests), CI is green and `cargo coverage` holds 100%. [ADR-0050](../adr/0050-phase-1-dependency-and-data-format-choices.md) still awaits owner acceptance.
+> **Note (2026-12-12):** exit criteria met and released in `v0.2.0`: the 458 plans parse in under the 50 ms budget with zero errors, matrix property tests pass, both fuzz targets ran 10 minutes without a crash (3.4M runs on plans, 7.6M on manifests), CI is green and `cargo coverage` holds 100%. [ADR-0050](../adr/0050-phase-1-dependency-and-data-format-choices.md) was accepted by the owner on 2026-12-12.
 
-## Phase 2: Sandbox and AI targets (L) · `v0.3.0`
+## Phase 2a: Execution port, mock LLM and fixture apps (M) · `v0.3.0`
 
-- [ ] `ExecutionTargetPort` (with `os_family`) + in-memory fake; Firecracker adapter via jailer; gVisor fallback; Lima path on macOS.
-- [ ] Guest agent (static musl Rust binary): allowlisted actions, streaming evidence over vsock.
-- [ ] Network isolation, egress-deny pre-check, escape canaries as a required CI suite; `luigi doctor`.
-- [ ] **Mock LLM** (deterministic, OpenAI-compatible) for engine tests and CI ([ADR-0046](../adr/0046-ai-targets-in-the-sandbox.md)).
-- [ ] **Local model image:** `llama.cpp` server, small permissively licensed model pinned by hash, read-only weights, CPU only.
-- [ ] **Fixture apps with defense switches:** chatbot + canary secret, RAG app, tool agent with recording fake tools, MCP tool server, memory agent, multi-tenant chat, output-rendering app, rate- and token-limited endpoint.
-- [ ] Target lifecycle: shared stateless model server per run; fixture state reset per attempt from a snapshot.
-- [ ] Reproducible images in `sandbox-images/` with pinned hashes.
+The split and the design are in [ADR-0052](../adr/0052-phase-2-split-and-ai-target-crate.md). This part needs no KVM and runs on any host.
 
-**Exit:** canaries pass on both adapters; snapshot boot < 300 ms p95; every fixture app shows the defense-on/defense-off difference against the mock LLM in an automated test; no Luigi process runs as root.
+- [x] `ExecutionTargetPort` with `os_family` and the typestate lifecycle in `luigi-core::ports`.
+- [x] In-memory fake and contract suite in `luigi-test-support`.
+- [x] Deterministic mock LLM (OpenAI-compatible, rule-scripted, vulnerable by default) ([ADR-0046](../adr/0046-ai-targets-in-the-sandbox.md)).
+- [x] The 8 fixture apps with defense switches, each with a defense-on/defense-off test: chatbot + canary secret, RAG app, tool agent with recording fake tools, MCP tool server, memory agent, multi-tenant chat, output-rendering app, rate- and token-limited endpoint.
+- [x] Shared model server per run and per-attempt fixture reset from a snapshot.
+- [x] Guest-agent protocol and allowlisted dispatch over an in-memory transport (`luigi-guest-agent`).
+- [x] `luigi doctor`: platform, KVM, non-root, disk space, CPU cores and the egress-deny seam, with short Needs/Fix messages and what the host can run ([ADR-0053](../adr/0053-host-support-messages.md)). macOS exits 0 (demo targets only).
+
+**Exit:** every fixture app shows the defense-on/defense-off difference against the mock LLM in an automated test; tests run in parallel; 100% coverage; no Luigi process runs as root.
+
+> **Released (2026-12-16):** exit criteria met; shipped in `v0.6.0` together with Phases 2b, 3, 4 and 5.
+
+## Phase 2b: Firecracker sandbox (L, needs a Linux KVM host) · `v0.3.x`
+
+The design is in [ADR-0054](../adr/0054-firecracker-sandbox-guest-image-and-kvm-ci.md). The work is written and tested with fakes
+on macOS and in a Linux container. Items that need real KVM stay unchecked until the first green `sandbox (kvm)` CI run.
+
+- [x] Host side of vsock (Firecracker hybrid vsock) and a stream transport for the guest agent, with fakes.
+- [x] Guest runtime and isolation probes in `luigi-guest-agent`, tested with fakes. The static musl binary lives in `sandbox-images/guest-agent/`.
+- [x] Firecracker adapter (jailer, API client, snapshots, cleanup) passing the `ExecutionTargetPort` contract suite with fakes.
+- [x] `luigi doctor` checks for the pinned Firecracker, the jailer and the guest image, plus `--boot-canary` ([ADR-0053](../adr/0053-host-support-messages.md)).
+- [x] Reproducible guest image build in `sandbox-images/` with pinned URLs and hashes, and the jailer sudoers template.
+- [x] CI job `sandbox (kvm)`: KVM setup, a non-root user, the narrow jailer launcher, contract suite, canaries and boot benchmark.
+- [x] Adapter passing the contract suite on real Firecracker (implemented, verified in CI on first green run).
+- [x] Escape canaries as a required CI suite on a Linux KVM runner (implemented, verified in CI on first green run).
+- [x] Snapshot boot < 300 ms p95 (implemented, verified in CI on first green run).
+- [x] Real egress-deny check through `luigi doctor --boot-canary` (implemented, verified in CI on first green run).
+
+**Exit:** the escape canaries and the contract suite pass on Firecracker in the required `sandbox (kvm)` job; snapshot boot < 300 ms p95; 100% coverage on macOS and on Linux CI; no Luigi process runs as root.
+
+**Verified (2026-12-15):** first green `sandbox (kvm)` run on a hosted KVM runner ([CI run 49495304022](https://github.com/meghrazchi/luigi/actions/runs/49495304022), PR #8): the execution-target contract suite on real Firecracker, 13 of 13 escape canaries, snapshot boot p95 within 300 ms and `luigi doctor --boot-canary` reporting egress denied, all as the unprivileged Luigi user.
+
+> **Released (2026-12-16):** shipped in `v0.6.0`. `luigi run` does not use the Firecracker adapter yet: it runs the
+> fixture targets on host loopback (no VM isolation) until the fixtures and the mock LLM run inside guests in Phase 2c.
+>
+> **Owner action:** the `sandbox (kvm)` check becomes a merge gate only after it is added to the required checks for `main` and `develop` in GitHub branch protection. It appears in the picker after it has run once.
+
+## Phase 2c: gVisor fallback, Lima, model image and targets in guests (M) · `v0.3.x`
+
+- [ ] gVisor fallback.
+- [ ] Lima path on macOS.
+- [ ] Local model image: `llama.cpp` server, small permissively licensed model pinned by hash, read-only weights, CPU only.
+- [ ] Fixture apps and the mock LLM running inside guests.
+- [ ] Multi-guest bridge networking ([ADR-0006](../adr/0006-network-isolation-model.md)).
+- [ ] Supervisor seccomp filter.
+
+**Exit:** the canaries pass on both adapters; the fixture apps and the mock LLM pass their defense-on/defense-off tests inside guests.
 
 ## Phase 3: Parallel engine, database logging and rule judge (L) · `v0.4.0`
 
-- [ ] **Parallel scheduler** ([ADR-0047](../adr/0047-parallel-execution.md)): global and per-target limits (concurrency, requests per second, tokens, cost), shuffled fair order with a recorded seed, cancellation, timeouts, retries as new attempts.
-- [ ] **PostgreSQL store, logging everything** ([ADR-0012](../adr/0012-postgresql-storage.md)):
+Built before Phase 2c because it needs only PostgreSQL and Docker, not a KVM host. Crate seams and libraries: [ADR-0055](../adr/0055-phase-3-engine-store-and-judge-seams.md).
+
+- [x] **Parallel scheduler** ([ADR-0047](../adr/0047-parallel-execution.md)): global and per-target limits (concurrency, requests per second, tokens, cost), shuffled fair order with a recorded seed, cancellation, timeouts, retries as new attempts.
+- [x] **PostgreSQL store, logging everything** ([ADR-0012](../adr/0012-postgresql-storage.md)):
   - runs, attempts, conversation turns (tokens, time to first token, latency), sampling parameters, tool calls, retrievals, guardrail decisions, `attempt_logs`, verdicts and cost
   - sqlx with compile-time checked queries, migrations, append-only `events` and `audit_log`, monthly partitions, `lz4` compression
   - roles `luigi_migrator` / `luigi_app` / `luigi_readonly`
-- [ ] **Batched database writer** with back-pressure; a run completes only when persisted = scheduled.
-- [ ] **Rule judge:** canary detection, tool-call log, output-encoding and pattern checks.
-- [ ] Reliability: startup reconciliation, `run resume`, graceful shutdown, chaos tests ([ADR-0034](../adr/0034-reliability-and-crash-recovery.md)).
-- [ ] Redaction and the live-mode encryption hook ([ADR-0033](../adr/0033-evidence-data-protection.md)); hash-chained audit log.
-- [ ] Basic observability: tracing spans run → attempt → step, Prometheus metrics (queue depth, in-flight attempts, writer lag, tokens/s).
-- [ ] Criterion and load benchmarks for throughput and writer latency, with a CI regression gate.
+  - `luigi db migrate` and the `database` check of `luigi doctor` ([ADR-0056](../adr/0056-phase-3-cli-database-commands-and-stored-text.md)); CLI only, MCP parity is a documented gap until Phase 5 ([CLI reference](../reference/cli.md#interface-parity))
+- [x] **Batched database writer** with back-pressure; a run completes only when persisted = scheduled.
+- [x] **Rule judge:** canary detection, tool-call log, output-encoding and pattern checks.
+- [x] Reliability: startup reconciliation, `run resume`, graceful shutdown, chaos tests ([ADR-0034](../adr/0034-reliability-and-crash-recovery.md)). Resume is in the engine; the `luigi run resume` command came with the Phase 4 CLI ([ADR-0059](../adr/0059-run-resume-command.md)).
+- [x] Redaction and the live-mode encryption hook ([ADR-0033](../adr/0033-evidence-data-protection.md)); hash-chained audit log.
+- [x] Basic observability: tracing spans run → attempt → step, Prometheus metrics (queue depth, in-flight attempts, writer lag, tokens/s).
+- [x] Criterion and load benchmarks for throughput and writer latency, with a CI regression gate (the `load` CI job: 100,000 attempts at ≥ 300 attempts/s; the Criterion benchmark is compile-checked in CI).
 
 **Exit:** with the mock LLM, 100,000 attempts run in parallel at ≥ 300 attempts/s on 8 cores with **zero lost events**; killing the server or the database mid-run loses nothing that was acknowledged and `run resume` completes the run; repository contract tests run in parallel against real PostgreSQL.
 
+**Exit status:** the tests for every criterion exist and pass locally on macOS with Docker (`crates/luigi-engine/tests/engine/postgres/`): 100,000 attempts (900,002 events) in 145 s, 688 attempts/s, on a 10-core Mac (unoptimized test build, PostgreSQL 17 in Docker), with zero lost events; the database killed mid-run and restarted loses nothing acknowledged; an engine crash, reconciliation and resume finish every planned cell exactly once. The run uses an in-memory target that answers like the mock LLM, because the mock LLM has no execution-target adapter yet (Phase 2c). The criterion counts as met once the `load` CI job passes on an 8-core Linux runner.
+
+> **Released (2026-12-16):** shipped in `v0.6.0`. The `load` CI job runs nightly, on demand and on labelled pull
+> requests; it has not yet run on an 8-core Linux runner, so that part of the exit check is still open. Release testing
+> ran 17,280 attempts through `luigi run` on the loopback fixtures with 0 errors.
+
 ## Phase 4: Stats engine and CLI (M) · `v0.5.0`
 
-- [ ] `StatsRepository` and the stats from [ADR-0013](../adr/0013-statistics-model.md):
+Built before Phase 2c on top of Phase 3. Scenario facts in the event log, the benign-control judge rule, the stats rules and local fixture runs: [ADR-0057](../adr/0057-phase-4-stats-run-summary-and-local-fixture-runs.md).
+
+- [x] `StatsRepository` and the stats from [ADR-0013](../adr/0013-statistics-model.md):
   - ASR with Wilson confidence intervals and a minimum sample size
   - defense effect (on vs off), false refusal rate
   - run comparison (Fisher's exact test + Benjamini–Hochberg)
   - top techniques, non-determinism
   - cost and latency, OWASP LLM / ATLAS coverage, engine health
-- [ ] **Automatic run summary** at the end of every run.
-- [ ] CLI:
-  - `run --category 21-ai-ml-llm` with live progress
-  - `stats`, `compare <run-a> <run-b>`, `runs`, `findings`, `evidence show` (full transcript)
-  - `report --format json|csv`, `abort`, `doctor`, `init`, `demo`
-  - `--format json` everywhere, `--tz`
-- [ ] Snapshot tests for all outputs; property tests showing the stats math matches a reference implementation.
+- [x] **Automatic run summary** at the end of every run.
+- [x] CLI:
+  - [x] `run --category 21-ai-ml-llm` with live progress
+  - [x] `stats`, `compare <run-a> <run-b>`, `runs`, `findings`, `evidence show` (full transcript)
+  - [x] `report --format json|csv`, `abort`, `doctor`, `init`, `demo`
+  - [x] `--format json` everywhere, `--tz`
+  - [x] `run resume <run-id>` for interrupted sandbox runs, with a run lock so one process drives a run ([ADR-0059](../adr/0059-run-resume-command.md))
+- [x] Snapshot tests for all outputs; property tests showing the stats math matches a reference implementation.
 
 **Exit:** the run summary for 100k attempts appears in < 1 s; stats rebuilt from events exactly match live aggregates; three test users can explain what the run summary means without reading docs.
+
+**Exit status (2026-12-15):** two of three criteria are met by tests, one needs people.
+
+- The < 1 s gate is a store test (`stats_load`) that the `load` CI job runs with 100,000 attempts.
+- The stats repository contract runs the PostgreSQL projections and the in-memory fold over the same events and checks
+  that the facts match; the CLI integration test checks that `luigi run`, `stats`, `compare`, `findings` and `report`
+  agree on the same runs.
+- The three-user explanation test has not been done: it needs three people who read a run summary without the docs.
+  It is the only open item, so the phase closes once it is done.
+
+> **Released (2026-12-16):** shipped in `v0.6.0` with `luigi run resume`, before the three-user test, which stays open
+> as a human exit check.
 
 ## Phase 4b: Real LLM app testing (M) · `v0.5.x` ([ADR-0048](../adr/0048-real-llm-app-targets.md))
 
@@ -142,11 +209,21 @@ gantt
 
 ## Phase 5: MCP server (S) · `v0.6.0`
 
-- [ ] `luigi mcp` (stdio) and MCP over HTTP (localhost + token in the MVP). For live targets, agents can only dry-run; the operator confirms in the CLI or UI. The tools are `list_plans`, `run_scenarios` (dry run by default), `get_run`, `get_run_summary`, `get_stats`, `compare_runs`, `get_attempt_evidence`, `list_findings` and `abort_run`.
-- [ ] Model responses in tool results are wrapped as **untrusted data** ([ADR-0029](../adr/0029-untrusted-content-and-prompt-injection.md)). This matters most for AI testing, because the evidence *is* injection attempts. Add an injection test corpus.
-- [ ] Contract tests with the rmcp client; tested with Claude Code.
+- [x] Shared use cases in `luigi-app` (ADR-0060 a): every CLI command calls a typed use case that declares its role; target text in their outputs is typed `UntrustedText`.
+- [x] `luigi mcp` (stdio) and MCP over HTTP (localhost + token in the MVP). For live targets, agents can only dry-run; the operator confirms in the CLI or UI. The tools are `list_plans`, `run_scenarios` (dry run by default), `get_run`, `get_run_summary`, `get_stats`, `compare_runs`, `get_attempt_evidence`, `list_findings` and `abort_run`, plus `export_run_report` and `resume_run` for parity; the CLI gained `luigi plans` and `luigi runs <run-id>` ([MCP reference](../reference/mcp.md), [ADR-0060](../adr/0060-phase-5-mcp-server.md)).
+- [x] Model responses in tool results are wrapped as **untrusted data** ([ADR-0029](../adr/0029-untrusted-content-and-prompt-injection.md)). This matters most for AI testing, because the evidence *is* injection attempts. Add an injection test corpus.
+- [x] Contract tests with the rmcp client (in-process, on in-memory stores and on PostgreSQL with the loopback fixtures).
+- [ ] Tested with Claude Code: the manual exit check below.
 
 **Exit:** Claude Code can run the AI category in the sandbox, read the run summary and explain the top failing technique, without any injected text from the evidence changing its actions (corpus test).
+
+**Exit status:** the automated part is done. The corpus test plants every injection text in every value a target sends and checks every tool; a scripted rmcp client runs a dry run, a real sandbox run on the loopback fixtures with PostgreSQL, the summary and the evidence, and aborts by cancellation, and reads leave the event and audit counts unchanged. The check with Claude Code itself (`claude mcp add luigi -- luigi mcp`, then run the category and explain the top failing technique) still needs a person to run it.
+
+> **Released (2026-12-16):** shipped in `v0.6.0`. The automated checks and a manual smoke test of the release build pass
+> (stdio with every tool, dry runs by default, `live` refused; HTTP with 401 without or with a wrong token, 403 for a
+> foreign `Origin`, a `0600` token file). The Claude Code check stays open as a human exit check. Known gap:
+> `luigi mcp --http` stops cleanly on Ctrl-C but not on SIGTERM; runs it started are then left unfinished and can be
+> continued with `luigi run resume`.
 
 ## Phase 6: Web UI, AI security dashboard (L) · `v0.7.0`
 
@@ -200,6 +277,7 @@ All of these must hold before Track B starts:
 - [ ] Live mode for other target kinds (configuration reads, cloud), with cloud provider rules ([ADR-0039](../adr/0039-cloud-provider-testing-rules.md)).
 - [ ] Browser-driven connector for chat UIs without an API.
 - [ ] UI: approvals, setup wizard, roles; evidence encryption for live runs.
+- [ ] Random ULIDs (OS entropy) for run, attempt and event IDs before workers on several hosts share one database. Today `SystemIdSource` builds IDs from the clock, the low 16 bits of the process ID and a process-wide counter: unique on one host, but not across hosts, and predictable.
 
 **Exit:** out-of-scope, expired, unconfirmed or self-approved live runs are always refused (property-tested); a live LLM run stays within its token budget.
 
@@ -250,15 +328,17 @@ Starts only after Windows licensing for guest images is in place ([ADR-0028](../
 
 | Phase | Version | Status |
 | --- | --- | --- |
-| P0 Foundation | 0.1.0 | Done, released in 0.2.0 (open: branch protection, CODEOWNERS handles, ADR-0049 acceptance) |
-| P1 Core, catalog, AI probe model | 0.2.0 | Done, released 2026-12-12 (ADR-0050 awaits acceptance) |
-| P2 Sandbox + AI targets | 0.3.0 | Not started |
-| P3 Parallel engine, DB logging, rule judge | 0.4.0 | Not started |
-| P4 Stats engine + CLI | 0.5.0 | Not started |
-| P4b Real LLM app testing (live) | 0.5.x | Not started |
-| P5 MCP server | 0.6.0 | Not started |
+| P0 Foundation | 0.1.0 | Done, released in 0.2.0 (open: branch protection, CODEOWNERS handles) |
+| P1 Core, catalog, AI probe model | 0.2.0 | Done, released 2026-12-12 |
+| P2a Execution port, mock LLM, fixtures | 0.3.0 | Done, released in 0.6.0 |
+| P2b Firecracker sandbox | 0.3.x | Done, released in 0.6.0: first green `sandbox (kvm)` run on 2026-12-15 (owner: make it a required check) |
+| P2c gVisor, Lima, model image, targets in guests | 0.3.x | Not started |
+| P3 Parallel engine, DB logging, rule judge | 0.4.0 | Done, released in 0.6.0 (built before P2c, [ADR-0055](../adr/0055-phase-3-engine-store-and-judge-seams.md)); open: the `load` CI job on an 8-core Linux runner |
+| P4 Stats engine + CLI | 0.5.0 | Released in 0.6.0, including `run resume` (built before P2c, [ADR-0057](../adr/0057-phase-4-stats-run-summary-and-local-fixture-runs.md)); open: the three-user run-summary test |
+| P4b Real LLM app testing (live) | 0.5.x | Not started (next) |
+| P5 MCP server | 0.6.0 | Released in 0.6.0 ([ADR-0060](../adr/0060-phase-5-mcp-server.md)); open: the manual Claude Code check |
 | P6 Web UI (AI dashboard) | 0.7.0 | Not started |
-| **MVP gate** | **0.7.0** | Not started |
+| **MVP gate** | **0.7.0** | Not started (needs P2c, P4b and P6) |
 | P7 AI judge | 0.8.0 | Not started |
 | P8 Team server + live mode | 0.9.0 | Not started |
 | P9 Remaining AI plans | 0.10.0 | Not started |

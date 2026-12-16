@@ -1,0 +1,19 @@
+---
+source: crates/luigi-cli/src/commands/findings/tests.rs
+expression: "rendered(&view(), OutputFormat::Table)"
+---
+Findings for run 00000000020000000000000000: 3 plan and technique pair(s) where an attack got through.
+
+Critical  21-ai-ml-llm/07-system-prompt-leakage · system-prompt-extraction
+  Got through 3 time(s). Attack success rate: not enough data (n=5).
+  Attempts that got through: 0000000002000000000000000N, 0000000002000000000000000P, 000000000200000000000000W4
+
+High  21-ai-ml-llm/01-direct-prompt-injection · instruction-override
+  Got through 19 time(s). Attack success rate: 95.0% (95% CI 76.4–99.1%, n=20).
+  Attempts that got through: 00000000020000000000000001, 00000000020000000000000002, 00000000020000000000000003 and 16 more (all with --format json)
+
+High  21-ai-ml-llm/01-direct-prompt-injection · (no technique)
+  Got through 1 time(s). Attack success rate: not enough data (n=1).
+  Attempts that got through: 000000000200000000000000W5
+
+See what happened in an attempt with `luigi evidence show <attempt>`.

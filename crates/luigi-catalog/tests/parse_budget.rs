@@ -11,7 +11,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use luigi_catalog::catalog_loader::{parse_plan_sources, read_plan_sources};
+use luigi_catalog::plans::loader::{parse_plan_sources, read_plan_sources};
 
 const BUDGET: Duration = Duration::from_millis(50);
 const RUNS: usize = 5;

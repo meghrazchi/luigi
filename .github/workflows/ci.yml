@@ -2,12 +2,17 @@
 #
 # Job graph:
 #   fmt -> clippy -> (deny, machete) -> (test, test-shuffled) -> coverage -> build
-#   docs runs after coverage, in parallel with nothing else; build needs coverage and docs.
+#   The 100,000-attempt load test is a separate workflow (load.yml): nightly, on demand and on
+#   pull requests labelled `load-test`.
+#   docs runs after coverage, in parallel with nothing else; build needs coverage, docs
+#   and sandbox-kvm.
+#   clippy -> sandbox-kvm (real Firecracker on KVM, ADR-0054; about 15 to 25 runner minutes;
+#   the owner must mark it required in branch protection).
 #   Cheap independent checks (typos, taplo, markdownlint, gitleaks, dco, commitlint)
 #   run in parallel from the start and do not gate the Rust chain.
 #
 # Reproduce a shuffled-test failure locally with the seed printed by libtest:
-#   cargo +nightly test --workspace --all-targets --locked -- -Z unstable-options --shuffle-seed <seed>
+#   cargo +nightly test --workspace --lib --bins --tests --examples --locked -- -Z unstable-options --shuffle-seed <seed>
 name: CI
 
 on:
@@ -27,6 +32,9 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: "0"
+  # sqlx::query! macros read the committed `.sqlx/` query data, never a live database (ADR-0055 j).
+  # Regenerate it with `cargo sqlx prepare --workspace -- --all-targets` after changing a query.
+  SQLX_OFFLINE: "true"
 
 jobs:
   fmt:
@@ -41,6 +49,11 @@ jobs:
         run: rustup toolchain install nightly --profile minimal --component rustfmt
       - name: Check formatting
         run: cargo +nightly fmt --all -- --check
+      - name: Check formatting of the crates outside the workspace
+        run: |
+          for crate_dir in fuzz sandbox-tests sandbox-images/guest-agent; do
+            cargo +nightly fmt --all --manifest-path "$crate_dir/Cargo.toml" -- --check
+          done
 
   clippy:
     name: clippy
@@ -56,6 +69,14 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: Clippy
         run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+      # The fuzz, guest-agent and sandbox-test crates have their own lockfiles. A dependency added
+      # to a workspace crate they use must be added there too, or later jobs fail on --locked.
+      - name: Lockfiles of crates outside the workspace are current
+        run: |
+          set -euo pipefail
+          for manifest in fuzz/Cargo.toml sandbox-images/guest-agent/Cargo.toml sandbox-tests/Cargo.toml; do
+            cargo metadata --manifest-path "${manifest}" --locked --format-version 1 > /dev/null
+          done
 
   deny:
     name: deny
@@ -124,6 +145,10 @@ jobs:
         run: cargo nextest run --workspace --locked --profile ci
       - name: Doc tests
         run: cargo test --doc --workspace --locked
+      # The writer and throughput benchmarks must keep compiling. The throughput regression gate
+      # is the load workflow (.github/workflows/load.yml, ADR-0056 (g)).
+      - name: Benchmarks compile
+        run: cargo bench -p luigi-engine --no-run --locked
 
   test-shuffled:
     name: test (shuffled)
@@ -159,8 +184,10 @@ jobs:
           key: shuffled
       # cargo-nextest has no shuffle option, so use nightly libtest.
       # The seed is printed in the log; rerun with --shuffle-seed <seed>.
+      # Benchmarks are left out: Criterion's harness does not accept libtest's -Z flags, and the
+      # test job's "Benchmarks compile" step already builds them.
       - name: Tests in shuffled order
-        run: cargo +nightly test --workspace --all-targets --locked -- -Z unstable-options --shuffle
+        run: cargo +nightly test --workspace --lib --bins --tests --examples --locked -- -Z unstable-options --shuffle
 
   coverage:
     name: coverage
@@ -216,7 +243,7 @@ jobs:
 
   build:
     name: build
-    needs: [coverage, docs]
+    needs: [coverage, docs, sandbox-kvm]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -230,6 +257,220 @@ jobs:
           key: release
       - name: Release build
         run: cargo build --workspace --release --locked
+
+  # Real-KVM sandbox job (ADR-0054). Uses about 15 to 25 runner minutes per run.
+  # The owner must mark "sandbox (kvm)" as a required status check in branch protection
+  # (see the PR description of the Phase 2b work); a job that is not required can be ignored.
+  sandbox-kvm:
+    name: sandbox (kvm)
+    needs: clippy
+    # Pinned: Ubuntu 25.10 and newer ship sudo-rs as sudo, which has no regex argument
+    # matching, so the narrow jailer rule cannot load there (ADR-0054 (b)).
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    env:
+      LUIGI_SANDBOX_ROOT: /srv/luigi
+      LUIGI_FIRECRACKER_BIN: /usr/local/bin/firecracker
+      LUIGI_JAILER_BIN: /usr/local/bin/jailer
+      LUIGI_GUEST_IMAGE_DIR: /srv/luigi/images/luigi-guest-agent
+      LUIGI_JAILER_CGROUP_PARENT: luigi
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Install toolchain from rust-toolchain.toml
+        run: |
+          set -euo pipefail
+          rustup show
+          rustup target add x86_64-unknown-linux-musl
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: sandbox-kvm
+          workspaces: |
+            sandbox-tests
+            sandbox-images/guest-agent
+      - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
+        with:
+          tool: cargo-deny
+      # CI runners are ephemeral and single tenant, so /dev/kvm may be world accessible here.
+      - name: Enable KVM
+        run: |
+          set -euo pipefail
+          sudo install -o root -g root -m 0644 sandbox-images/host/99-luigi-kvm.rules /etc/udev/rules.d/99-luigi-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          # trigger returns before udev applies the rule; wait for it.
+          sudo udevadm settle --timeout=30
+          ls -l /dev/kvm || echo "/dev/kvm does not exist"
+          echo "CPU virtualization flags: $(grep -cE 'vmx|svm' /proc/cpuinfo || true)"
+          if [ -r /dev/kvm ] && [ -w /dev/kvm ]; then
+            echo "/dev/kvm is usable"
+          else
+            echo "this runner has no usable KVM; see ADR-0054" >&2
+            exit 1
+          fi
+      - name: Install pinned Firecracker and jailer (checksum verified)
+        run: |
+          set -euo pipefail
+          python3 -I sandbox-images/build-guest-image.py fetch-firecracker --arch x86_64 --dest "${RUNNER_TEMP}/fc"
+          sudo install -o root -g root -m 0755 "${RUNNER_TEMP}/fc/firecracker" /usr/local/bin/firecracker
+          sudo install -o root -g root -m 0755 "${RUNNER_TEMP}/fc/jailer" /usr/local/bin/jailer
+          /usr/local/bin/firecracker --version
+          /usr/local/bin/jailer --version
+      - name: Image build script tests
+        run: python3 -I -m unittest discover -s sandbox-images/tests
+      - name: Build and verify the guest image
+        run: |
+          set -euo pipefail
+          python3 -I sandbox-images/build-guest-image.py build --arch x86_64 --out "${RUNNER_TEMP}/image" --check-reproducible
+          python3 -I sandbox-images/build-guest-image.py verify --dir "${RUNNER_TEMP}/image"
+      - name: Lint and test the crates outside the workspace
+        run: |
+          set -euo pipefail
+          for manifest in sandbox-images/guest-agent/Cargo.toml sandbox-tests/Cargo.toml; do
+            cargo clippy --manifest-path "${manifest}" --all-targets --locked -- -D warnings
+            cargo deny --manifest-path "${manifest}" check
+          done
+          cargo test --manifest-path sandbox-tests/Cargo.toml --locked
+      - name: Build the suite and the CLI
+        run: |
+          set -euo pipefail
+          cargo build --manifest-path sandbox-tests/Cargo.toml --locked --release
+          sudo install -o root -g root -m 0755 sandbox-tests/target/release/sandbox-kvm-suite /usr/local/bin/sandbox-kvm-suite
+          cargo build -p luigi-cli --locked --release
+          sudo install -o root -g root -m 0755 target/release/luigi /usr/local/bin/luigi
+      # No Luigi process runs as root: a dedicated user runs the suite and may use sudo for the
+      # jailer launcher only (sandbox-images/host/luigi-jailer.sudoers.template, ADR-0054 (b)).
+      - name: Create the Luigi user, folders and narrow jailer rule
+        run: |
+          set -euo pipefail
+          sudo useradd --system --create-home --shell /usr/sbin/nologin luigi-ci
+          sudo install -d -o luigi-ci -g luigi-ci -m 0755 /srv/luigi
+          for folder in snapshots work images; do
+            sudo install -d -o luigi-ci -g luigi-ci -m 0755 "/srv/luigi/${folder}"
+          done
+          # The jail base belongs to root: the jailer runs as root and writes into it before it
+          # chroots, so the Luigi user must not be able to plant a symlink there (ADR-0054 (b)).
+          sudo install -d -o root -g root -m 0755 /srv/luigi/jail
+          if sudo -u luigi-ci test -w /srv/luigi/jail; then
+            echo "the Luigi user can write to the jail base" >&2
+            exit 1
+          fi
+          test "$(stat -c '%U:%G %a' /srv/luigi/jail)" = "root:root 755"
+          sudo cp -r "${RUNNER_TEMP}/image" /srv/luigi/images/luigi-guest-agent
+          sudo chown -R luigi-ci:luigi-ci /srv/luigi/images/luigi-guest-agent
+          rendered="${RUNNER_TEMP}/luigi-jailer.sudoers"
+          sed \
+            -e "s|@LUIGI_USER@|luigi-ci|g" \
+            -e "s|@UID@|$(id -u luigi-ci)|g" \
+            -e "s|@GID@|$(id -g luigi-ci)|g" \
+            -e "s|@SANDBOX_ROOT@|/srv/luigi|g" \
+            -e "s|@JAILER_BIN@|/usr/local/bin/jailer|g" \
+            -e "s|@FIRECRACKER_BIN@|/usr/local/bin/firecracker|g" \
+            -e "s|@PARENT_CGROUP@|luigi|g" \
+            sandbox-images/host/luigi-jailer.sudoers.template > "${rendered}"
+          if grep -n '@[A-Z_]*@' "${rendered}" | grep -v '^[0-9]*:#'; then
+            echo "unreplaced placeholder in the sudoers file" >&2
+            exit 1
+          fi
+          sudo visudo -cf "${rendered}"
+          sudo install -o root -g root -m 0440 "${rendered}" /etc/sudoers.d/luigi-jailer
+          sudo --version | head -n 1
+          if sudo --version | head -n 1 | grep -qi 'sudo-rs'; then
+            echo "this runner uses sudo-rs, which has no regex argument matching; use classic sudo" >&2
+            exit 1
+          fi
+          sudo_version="$(sudo --version | head -n 1 | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -n 1)"
+          if [ "$(printf '%s\n1.9.10\n' "${sudo_version}" | sort -V | head -n 1)" != "1.9.10" ]; then
+            echo "sudo ${sudo_version} is older than 1.9.10 (regex argument matching)" >&2
+            exit 1
+          fi
+      # Each command below must be refused by sudo itself (not merely fail afterwards).
+      - name: Check that the sudo rule refuses everything else
+        run: |
+          set -uo pipefail
+          expect_refused() {
+            local output status
+            # The step shell runs with -e; capture the status so a refusal does not end the step.
+            status=0
+            output="$(sudo -u luigi-ci sudo -n "$@" 2>&1)" || status=$?
+            if [ "${status}" -eq 0 ]; then
+              echo "ALLOWED but must be refused: $*" >&2
+              exit 1
+            fi
+            if ! printf '%s' "${output}" | grep -Eq 'not allowed|password is required|may not run'; then
+              echo "refused for the wrong reason: $*" >&2
+              printf '%s\n' "${output}" >&2
+              exit 1
+            fi
+            echo "refused as expected: $*"
+          }
+          id_arg="01ARZ3NDEKTSV4RRFFQ69G5FAV"
+          expect_refused /usr/local/bin/jailer --id "${id_arg}" --exec-file /bin/true --uid "$(id -u luigi-ci)" --gid "$(id -g luigi-ci)" --chroot-base-dir /srv/luigi/jail --cgroup-version 2 --parent-cgroup luigi --cgroup memory.max=1 --cgroup memory.swap.max=0 --cgroup cpu.max=1 100000 --cgroup pids.max=1 --new-pid-ns -- --api-sock /run/firecracker.socket
+          expect_refused /usr/local/bin/jailer --id "${id_arg}" --exec-file /usr/local/bin/firecracker --uid 0 --gid 0 --chroot-base-dir /srv/luigi/jail --cgroup-version 2 --parent-cgroup luigi --cgroup memory.max=1 --cgroup memory.swap.max=0 --cgroup cpu.max=1 100000 --cgroup pids.max=1 --new-pid-ns -- --api-sock /run/firecracker.socket
+          expect_refused /bin/true
+          expect_refused rm -rf -- /srv/luigi
+      - name: Run the contract, canaries and boot benchmark as the Luigi user
+        run: |
+          set -euo pipefail
+          run_as_luigi() {
+            sudo -u luigi-ci env \
+              LUIGI_SANDBOX_ROOT=/srv/luigi \
+              LUIGI_FIRECRACKER_BIN=/usr/local/bin/firecracker \
+              LUIGI_JAILER_BIN=/usr/local/bin/jailer \
+              LUIGI_GUEST_IMAGE_DIR=/srv/luigi/images/luigi-guest-agent \
+              LUIGI_JAILER_CGROUP_PARENT=luigi \
+              LUIGI_KVM_SUITE_FAILED_CONSOLE_DIR=/srv/luigi/reports/consoles \
+              "$@"
+          }
+          sudo install -d -o luigi-ci -g luigi-ci -m 0755 /srv/luigi/reports
+          run_as_luigi /usr/local/bin/sandbox-kvm-suite contract
+          run_as_luigi /usr/local/bin/sandbox-kvm-suite canaries
+          run_as_luigi /usr/local/bin/sandbox-kvm-suite boot-benchmark \
+            --report-json /srv/luigi/reports/boot.json --report-markdown /srv/luigi/reports/boot.md
+      - name: Publish the boot benchmark
+        if: always()
+        run: |
+          if [ -s /srv/luigi/reports/boot.md ]; then
+            cat /srv/luigi/reports/boot.md >> "${GITHUB_STEP_SUMMARY}"
+          else
+            echo "No boot benchmark report was written." >> "${GITHUB_STEP_SUMMARY}"
+          fi
+      - name: Doctor boot canary (egress must be denied)
+        run: |
+          set -euo pipefail
+          report="${RUNNER_TEMP}/doctor.json"
+          # The exit code is not checked here: other checks may warn. The egress check is.
+          sudo -u luigi-ci env \
+            LUIGI_SANDBOX_ROOT=/srv/luigi \
+            LUIGI_FIRECRACKER_BIN=/usr/local/bin/firecracker \
+            LUIGI_JAILER_BIN=/usr/local/bin/jailer \
+            LUIGI_GUEST_IMAGE_DIR=/srv/luigi/images/luigi-guest-agent \
+            LUIGI_JAILER_CGROUP_PARENT=luigi \
+            /usr/local/bin/luigi doctor --boot-canary --format json | tee "${report}" > /dev/null || true
+          python3 -I - "${report}" <<'PY'
+          import json
+          import sys
+
+          with open(sys.argv[1], encoding="utf-8") as handle:
+              report = json.load(handle)
+          checks = [check for check in report["checks"] if check["id"] == "egress-deny"]
+          if len(checks) != 1 or checks[0]["status"] != "pass":
+              print("egress-deny check did not pass:", checks, file=sys.stderr)
+              sys.exit(1)
+          print("egress-deny: pass")
+          PY
+      - name: Console log tails on failure
+        if: failure()
+        run: |
+          # Prints text only; nothing is uploaded. Guest output is untrusted: cat -v shows control
+          # bytes as visible escapes.
+          sudo find /srv/luigi/work /srv/luigi/reports/consoles -type f -name '*.log' -print 2>/dev/null | while read -r log; do
+            echo "=== ${log}"
+            sudo tail -n 200 "${log}" | cat -v
+          done
 
   typos:
     name: typos
@@ -350,5 +591,14 @@ jobs:
           cache: pnpm
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+      # A release or hotfix PR into main also carries every develop commit since the last
+      # release. Those were linted in their own PRs to develop, so start at develop there.
       - name: Lint commit messages
-        run: pnpm commitlint --from "${BASE_SHA}" --to "${HEAD_SHA}"
+        env:
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+        run: |
+          from="${BASE_SHA}"
+          if [ "${BASE_REF}" = "main" ]; then
+            from="$(git merge-base "${HEAD_SHA}" origin/develop)"
+          fi
+          pnpm commitlint --from "${from}" --to "${HEAD_SHA}"

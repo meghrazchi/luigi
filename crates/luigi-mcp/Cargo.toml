@@ -1,6 +1,6 @@
 [package]
 name = "luigi-mcp"
-description = "MCP server and tool definitions."
+description = "The MCP server: one tool per luigi-app use case, over stdio and localhost HTTP (ADR-0009, ADR-0060)."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -9,3 +9,31 @@ publish.workspace = true
 
 [lints]
 workspace = true
+
+[dependencies]
+luigi-app = { workspace = true }
+luigi-core = { workspace = true }
+luigi-sandbox = { workspace = true }
+luigi-store = { workspace = true }
+axum = { workspace = true }
+getrandom = { workspace = true }
+rmcp = { workspace = true }
+schemars = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+subtle = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true, features = ["io-std"] }
+tokio-util = { workspace = true, features = ["rt"] }
+
+[dev-dependencies]
+luigi-catalog = { workspace = true }
+luigi-test-support = { workspace = true }
+rmcp = { workspace = true, features = ["client"] }
+secrecy = { workspace = true }
+sqlx = { workspace = true }
+testcontainers = { workspace = true }
+testcontainers-modules = { workspace = true }
+tempfile = { workspace = true }
+tokio = { workspace = true, features = ["io-util", "rt-multi-thread"] }
+ulid = { workspace = true }

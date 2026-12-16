@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO audit_log (\n                sequence, entry_id, occurred_at, actor, action, target, details, previous_hash,\n                entry_hash, entry\n            )\n            SELECT $1, $2, ($3::jsonb->>'occurred_at')::timestamptz, ($3::jsonb->'actor')::text,\n                   $3::jsonb->>'action', nullif($3::jsonb->>'target', ''), $3::jsonb->'details',\n                   $4, $5, $3::jsonb\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Uuid",
+        "Jsonb",
+        "Bytea",
+        "Bytea"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e040fa802c0ff4c3bab800f26229bc5e1c85143e83dc548afa80db111ca22da8"
+}

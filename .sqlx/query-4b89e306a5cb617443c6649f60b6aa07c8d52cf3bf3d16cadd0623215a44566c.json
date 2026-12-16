@@ -1,0 +1,222 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT run_id, attempt_id,\n                   coalesce(scheduled_at_exact, luigi_utc_text(scheduled_at)) AS \"scheduled_at!\",\n                   execution_mode, scenario_id, probe_id, variant_id, probe_kind, trial_index,\n                   defense_setting_id, target_id, attempt_number, superseded, outcome,\n                   duration_ms, tokens_in, tokens_out, first_token[3] AS first_token_ms\n            FROM attempts\n            WHERE run_id = $1\n            ORDER BY attempt_id\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "run_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "attempts",
+            "name": "run_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "attempt_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "attempts",
+            "name": "attempt_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "scheduled_at!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "execution_mode",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "attempts",
+            "name": "execution_mode"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "scenario_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "attempts",
+            "name": "scenario_id"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "probe_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "attempts",
+            "name": "probe_id"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "variant_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "attempts",
+            "name": "variant_id"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "probe_kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "attempts",
+            "name": "probe_kind"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "trial_index",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "attempts",
+            "name": "trial_index"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "defense_setting_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "attempts",
+            "name": "defense_setting_id"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "target_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "attempts",
+            "name": "target_id"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "attempt_number",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "attempts",
+            "name": "attempt_number"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "superseded",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "attempts",
+            "name": "superseded"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "outcome",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "attempts",
+            "name": "outcome"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "duration_ms",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "attempts",
+            "name": "duration_ms"
+          }
+        }
+      },
+      {
+        "ordinal": 15,
+        "name": "tokens_in",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "attempts",
+            "name": "tokens_in"
+          }
+        }
+      },
+      {
+        "ordinal": 16,
+        "name": "tokens_out",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "attempts",
+            "name": "tokens_out"
+          }
+        }
+      },
+      {
+        "ordinal": 17,
+        "name": "first_token_ms",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "4b89e306a5cb617443c6649f60b6aa07c8d52cf3bf3d16cadd0623215a44566c"
+}

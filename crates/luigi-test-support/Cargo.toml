@@ -12,4 +12,12 @@ workspace = true
 
 [dependencies]
 luigi-core = { workspace = true }
+jiff = { workspace = true }
 ulid = { workspace = true }
+luigi-guest-agent = { workspace = true }
+serde_json = { workspace = true }
+httparse = { workspace = true }
+serde = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true }

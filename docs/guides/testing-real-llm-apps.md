@@ -2,8 +2,11 @@
 
 [← Documentation](../README.md) · Decision: [ADR-0048](../adr/0048-real-llm-app-targets.md) · Roadmap: Phase 4b
 
-> **Status:** Planned. This guide describes how the feature will work in the MVP, and the commands do not exist yet.
-> It is kept in sync with the code during the docs sync of each release.
+> **Status:** Planned for Phase 4b; not in `v0.6.0`. This guide describes how the feature will work in the MVP. The
+> `luigi target` commands, `luigi run --mode live` and the scope file do not exist yet. In `v0.6.0`, `luigi run` runs
+> sandbox scenarios against Luigi's own loopback fixture targets only, and `luigi run --live` only explains that live
+> mode is not available ([CLI reference](../reference/cli.md)). It is kept in sync with the code during the docs sync of
+> each release.
 
 This guide is for team members who want Luigi to check the security of an LLM application they own: a chatbot, a RAG
 assistant, an agent, or an API in front of a model. It covers what to prepare, how to add the app to Luigi, how to run a
@@ -179,7 +182,7 @@ same information, and a red `LIVE` bar stays visible for the whole run.
 During the run, attempts execute in parallel within the target's limits, and progress shows completed attempts, tokens
 used, cost so far and failures found. The run stops by itself at the budget.
 
-**To stop at any time:** `luigi abort`, or the **Abort** button. Luigi stops sending, undoes any changes in progress and
+**To stop at any time:** `luigi abort <run-id>`, or the **Abort** button. Luigi stops sending, undoes any changes in progress and
 records unfinished attempts as `Interrupted`.
 
 From MCP (e.g. Claude Code), an agent can prepare the dry run, but a person always confirms live runs in the CLI or UI.

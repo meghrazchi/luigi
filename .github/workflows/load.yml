@@ -1,0 +1,86 @@
+# Phase 3 exit criterion and throughput regression gate (ADR-0055, ADR-0056 (g)).
+#
+# Runs 100,000 attempts through the run executor against a real PostgreSQL 17 (testcontainers)
+# and fails below 300 attempts/s or on any lost event. It also loads and summarises the facts of
+# a 100,000-attempt run through the stats adapter and fails above one second (ADR-0057). It takes
+# several runner minutes, so it runs nightly, on demand, and on pull requests labelled
+# `load-test`, not on every push.
+#
+# The exit criterion is measured on 8 cores. Set the repository variable LOAD_RUNNER to the label
+# of an 8-core runner (a GitHub larger runner or a self-hosted one); without it the job uses
+# `ubuntu-latest` (4 cores on public repositories), which is still a useful regression signal.
+name: Load
+
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+  pull_request:
+    branches: [main, develop]
+    types: [labeled, synchronize, opened, reopened]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: load-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  SQLX_OFFLINE: "true"
+
+jobs:
+  load:
+    name: load (100k attempts)
+    if: >-
+      github.event_name != 'pull_request' ||
+      contains(github.event.pull_request.labels.*.name, 'load-test')
+    runs-on: ${{ vars.LOAD_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 45
+    env:
+      LUIGI_LOAD_ATTEMPTS: "100000"
+      LUIGI_LOAD_MIN_RATE: "300"
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Install toolchain from rust-toolchain.toml
+        run: rustup show
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: load
+      - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
+        with:
+          tool: cargo-nextest
+      - name: Cores on this runner
+        run: nproc
+      # The ci profile lets this test run for up to 30 minutes (.config/nextest.toml).
+      - name: Load test (zero lost events, rate gate)
+        run: |
+          set -euo pipefail
+          cargo nextest run -p luigi-engine --locked --profile ci --no-capture \
+            -E 'test(/^postgres::load::/)' 2>&1 | tee "${RUNNER_TEMP}/load.log"
+      # ADR-0057 (e): a 100,000-attempt run's facts load and summarise in under a second.
+      # Release build, like a deployed server.
+      - name: Stats read gate (100k attempts under one second)
+        env:
+          LUIGI_STATS_ATTEMPTS: "100000"
+        run: |
+          set -euo pipefail
+          cargo nextest run -p luigi-store --locked --release --profile ci --no-capture \
+            -E 'test(/^stats_load::/)' 2>&1 \
+            | tee "${RUNNER_TEMP}/stats-load.log"
+      - name: Publish the measured rate
+        if: always()
+        run: |
+          {
+            echo "### Load test"
+            echo
+            echo "Runner cores: $(nproc)"
+            echo
+            grep -E '^load: ' "${RUNNER_TEMP}/load.log" || echo "No rate was measured."
+            echo
+            grep -E '^stats: ' "${RUNNER_TEMP}/stats-load.log" || echo "No stats read time was measured."
+          } >> "${GITHUB_STEP_SUMMARY}"

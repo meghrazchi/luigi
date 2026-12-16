@@ -1,31 +1,14 @@
-//! Tracing, `OpenTelemetry`, Prometheus exporter and audit log.
+//! Tracing setup, run → attempt → step spans and engine metrics (ADR-0021, ADR-0055).
+//!
+//! Logs are structured `tracing` events, written as JSON by default with UTC timestamps
+//! (ADR-0043). Metrics use `prometheus-client` with a registry the caller owns, so parallel
+//! tests never share state (ADR-0047). Every metric label value comes from a closed set, never
+//! from target content (ADR-0029).
 #![forbid(unsafe_code)]
 
-/// Returns the Cargo package name of this crate.
-///
-/// # Examples
-///
-/// ```
-/// assert_eq!(luigi_telemetry::crate_name(), "luigi-telemetry");
-/// ```
-#[must_use]
-pub const fn crate_name() -> &'static str {
-    env!("CARGO_PKG_NAME")
-}
-
 #[cfg(test)]
-mod tests {
-    use super::crate_name;
-
-    #[test]
-    fn crate_name_when_called_returns_package_name() {
-        // Arrange
-        let expected = "luigi-telemetry";
-
-        // Act
-        let actual = crate_name();
-
-        // Assert
-        assert_eq!(actual, expected);
-    }
-}
+mod captured_logs;
+pub mod error;
+pub mod logs;
+pub mod metrics;
+pub mod spans;

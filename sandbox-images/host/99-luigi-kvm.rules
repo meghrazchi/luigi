@@ -1,0 +1,3 @@
+# CI runners only (ephemeral, single tenant); on shared hosts add users to the kvm group instead
+# (see the system requirements guide). Makes /dev/kvm usable by every user on the runner.
+KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"

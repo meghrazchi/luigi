@@ -1,6 +1,6 @@
 [package]
 name = "luigi-sandbox"
-description = "ExecutionTargetPort with Firecracker, gVisor and live adapters plus an in-memory fake."
+description = "Sandbox adapters (Firecracker with jailer and vsock), guest image pins, host configuration and preflight checks."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -9,3 +9,22 @@ publish.workspace = true
 
 [lints]
 workspace = true
+
+[dependencies]
+luigi-core = { workspace = true }
+luigi-guest-agent = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+toml = { workspace = true }
+sha2 = { workspace = true }
+thiserror = { workspace = true }
+ulid = { workspace = true }
+rustix = { workspace = true }
+
+# The Firecracker adapter and its HTTP client only exist on Linux (ADR-0054).
+[target.'cfg(target_os = "linux")'.dependencies]
+httparse = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+luigi-test-support = { workspace = true }

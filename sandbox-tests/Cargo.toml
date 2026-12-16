@@ -1,0 +1,54 @@
+[package]
+name = "luigi-sandbox-tests"
+description = "KVM-only sandbox suite: escape canaries, the shared contract run and the snapshot boot benchmark."
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.100.1"
+license = "MIT"
+publish = false
+
+# Outside the root workspace like fuzz/: KVM-only code is not part of the coverage gate (ADR-0054 (k)).
+[workspace]
+members = ["."]
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "sandbox-kvm-suite"
+path = "src/bin/sandbox-kvm-suite.rs"
+
+[dependencies]
+luigi-core = { path = "../crates/luigi-core" }
+luigi-sandbox = { path = "../crates/luigi-sandbox" }
+luigi-guest-agent = { path = "../crates/luigi-guest-agent" }
+luigi-test-support = { path = "../crates/luigi-test-support" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+
+[lints.rust]
+unsafe_code = "forbid"
+missing_docs = "deny"
+unused_must_use = "deny"
+unreachable_pub = "deny"
+
+[lints.clippy]
+pedantic = { level = "deny", priority = -1 }
+nursery = { level = "warn", priority = -1 }
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
+dbg_macro = "deny"
+print_stdout = "deny"                        # output goes through the CLI renderer only
+min_ident_chars = "deny"
+many_single_char_names = "deny"
+disallowed_names = "deny"
+indexing_slicing = "deny"
+arithmetic_side_effects = "deny"
+as_conversions = "deny"
+large_futures = "deny"
+missing_errors_doc = "deny"
+mod_module_files = "deny"                    # folder modules use `name.rs` + `name/`, never `mod.rs` (ADR-0051)

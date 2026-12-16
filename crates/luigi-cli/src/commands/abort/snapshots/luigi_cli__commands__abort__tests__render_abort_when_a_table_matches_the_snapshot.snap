@@ -1,0 +1,9 @@
+---
+source: crates/luigi-cli/src/commands/abort/tests.rs
+expression: "rendered(OutputFormat::Table)"
+---
+Abort requested for run 01KCGQ7Q80000000000000001A.
+Requested: 2026-12-15 11:00:00 +01:00 (Europe/Berlin)
+By:        alice\u{1b}[2J
+Audit:     record 12
+The run checks for requests about every second. It starts no new attempt, cancels the attempts in flight, records them as interrupted and ends aborted.

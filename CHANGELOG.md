@@ -3,6 +3,96 @@
 All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+## [Unreleased]
+
+## [0.6.0] - 2026-12-16
+
+Engine Phases 2a, 2b, 3, 4 (with `luigi run resume`) and 5 of the roadmap, bundled in one release on top of `v0.2.0`.
+
+### Bug Fixes
+
+- **cli:** `luigi init` names the password step: the `.env` it writes leaves the password out, and the development database needs one
+- **ai-targets:** Reuse connections to the mock model and close fixture connections without lingering, so large runs no longer use up ephemeral ports and error
+- **cli:** Run listings give times to the microsecond, so Linux nanosecond clocks give the same output as macOS
+- **stats:** Newcombe intervals are identical on every platform
+- **app:** A run honors only abort requests made since its current session started, so a leftover abort of a crashed run that nothing drove no longer stops its resume at once
+- **engine:** Store NUL characters from targets as U+FFFD so jsonb appends never fail
+- **sandbox:** The guest image build also fixes every file's change time, so two builds a second apart no longer differ
+- **core:** `UntrustedText` also strips soft hyphens, the Arabic letter mark, the Mongolian vowel separator and Unicode tag characters, which the MCP injection corpus showed could reach a client
+
+### Build and CI
+
+- **ci:** `sandbox (kvm)` job on a hosted KVM runner: the execution-target contract suite on real Firecracker, the escape canaries, the snapshot boot benchmark and `luigi doctor --boot-canary` (first green run 2026-12-15)
+- **sandbox:** Reproducible guest image build in `sandbox-images/` with pinned URLs and hashes, and a jailer sudoers template
+- **ci:** Load workflow for the phase 3 exit criterion and a benchmark compile check
+- **ci:** On pull requests into main, commitlint checks only the commits that are not on develop
+
+### Documentation
+
+- **adr:** Release to `main` only when the owner says a release is ready; accept ADR-0049 and ADR-0050
+- **adr:** ADR-0051 to ADR-0060 for the module layout, the Phase 2 split, host support messages, the Firecracker sandbox, the engine, store and judge seams, the CLI database commands, stats and run summary, the run commands, `run resume` and the MCP server
+- System requirements guide with the `luigi doctor` checks
+- CLI reference, ADR-0056 and phase 3 roadmap status
+- CLI reference for run, abort, demo and init, and ADR-0058
+- CLI reference for the read commands and the run summary, ADR-0058 (j) to (p) and the phase 4 exit status
+- CLI reference for `luigi run resume`, ADR-0059 and the phase 4 roadmap status
+- MCP reference (tools, roles, inputs, outputs, untrusted shape, transports, token, connecting Claude Code), CLI reference for `mcp`, `plans` and `runs <run-id>`, ADR-0060 wave 2 details and the phase 5 exit status
+
+### Features
+
+- **core:** `ExecutionTargetPort` with `os_family` and a typestate lifecycle, with an in-memory fake and a contract suite (Phase 2a)
+- **ai-targets:** Deterministic, OpenAI-compatible mock LLM and eight fixture apps with defense switches (chatbot, RAG app, tool agent, MCP tool server, memory agent, multi-tenant chat, output-rendering app, rate- and token-limited endpoint), each with a defense-on/defense-off test
+- **guest-agent:** Guest-agent protocol with allowlisted dispatch, isolation probes and vsock transports
+- **sandbox:** Firecracker adapter (jailer, API client, snapshots, cleanup) passing the execution-target contract suite on real KVM; no Luigi process runs as root (Phase 2b, ADR-0054)
+- **cli:** `luigi doctor` reports platform, KVM, non-root, disk, CPU, Firecracker, jailer, guest image and egress isolation with short Needs/Fix messages, plus `--boot-canary` (ADR-0053)
+- **engine:** Parallel scheduler with global and per-target limits, a shuffled fair order with a recorded seed, cancellation, timeouts and retries as new attempts (Phase 3, ADR-0047, ADR-0055)
+- **store:** PostgreSQL event log with append-only events and a hash-chained audit log, compile-time checked queries, migrations, the `luigi_migrator` / `luigi_app` / `luigi_readonly` roles and a batched writer with back-pressure
+- **judge:** Rule judge for canary leaks, tool-call logs, output encoding and patterns
+- **engine:** Startup reconciliation, graceful shutdown and resume; redaction and the live-mode encryption hook (ADR-0033, ADR-0034)
+- **telemetry:** Run → attempt → step spans and Prometheus metrics (queue depth, in-flight attempts, writer lag, tokens/s)
+- **stats:** Attack success rate with Wilson intervals and a minimum sample size, defense effect with Newcombe intervals, false refusal rate, run comparison with Fisher's exact test and Benjamini–Hochberg, top techniques, non-determinism, cost, latency, OWASP LLM and ATLAS coverage and engine health (Phase 4, ADR-0013, ADR-0057)
+- **cli:** Db migrate and database checks in doctor, with a required role on every command
+- **cli:** Run-plan builder and `luigi run` on the loopback fixtures, with live progress, Ctrl-C abort and headline rates
+- **cli:** `luigi abort`, `luigi demo` and `luigi init`
+- **store:** Append-only abort requests table
+- **core:** Grouped attempt matrix, so each scenario runs only on its own targets
+- **cli:** Full run summary at the end of `luigi run` and `luigi demo`, also in the JSON `run_summary`
+- **cli:** Read commands `runs`, `stats`, `compare`, `findings`, `evidence show` and `report` (JSON and CSV), role `viewer` (`analyst` for `evidence show`)
+- **cli:** Target text in `evidence show` is escaped and labelled as untrusted; CSV cells that could start a formula get a leading `'`
+- **core,store:** Run lock port with a PostgreSQL session advisory lock, so one process drives a run at a time
+- **engine:** `reconcile_run` interrupts one unfinished run that no process drives
+- **cli:** `luigi run resume <run-id>` continues an interrupted sandbox run; it refuses unknown, finished and live runs, changed scenarios and runs another process drives (ADR-0059)
+- **cli:** `luigi abort` also stops a resumed run
+- **app:** New `luigi-app` crate with the use cases the CLI, MCP server and HTTP API share, each with a typed input, a JSON-schema output and its ADR-0027 role (ADR-0060 a); the CLI is now a thin adapter with unchanged output
+- **core:** `UntrustedText` for text recorded from a system under test, serialized as `untrusted_target_content` with control characters stripped and a size cap (ADR-0029)
+- **mcp:** `luigi mcp` serves eleven tools over stdio, one per use case with its role checked by one authorization function; `run_scenarios` and `resume_run` are dry runs by default, `dry_run = false` starts a sandbox run in the background with progress notifications, and cancelling the request aborts it (ADR-0060)
+- **mcp:** `luigi mcp --http` on 127.0.0.1 only, with a new 256-bit bearer token in a `0600` file at every start; requests without it get 401
+- **mcp:** Every result is structured JSON; text from targets is only ever inside `untrusted_target_content`, with a `content_notice`
+- **cli:** `luigi plans` lists the catalog's plans and their scenarios, and `luigi runs <run-id>` shows one run, for parity with `list_plans` and `get_run`
+- **app:** Runs started over MCP are stored with the trigger `mcp`; `PlanResume` checks a resume without writing
+
+### Testing
+
+- **engine:** Load and chaos tests for phase 3 exit criteria
+- **cli:** Snapshot tests for every read command output and a PostgreSQL integration test that the read commands agree
+- **cli:** PostgreSQL integration tests for `luigi run resume`: a crashed or interrupted run completes without re-running finished attempts, and every refusal writes nothing
+- **mcp:** Canary-only injection corpus planted in every value a target sends, checked for every tool; scripted rmcp client tests on in-memory stores and on PostgreSQL with the loopback fixtures, including abort by cancellation and reads that change nothing
+- **sandbox:** Escape canaries (13 of 13) and the snapshot boot benchmark (p95 under 300 ms) on real Firecracker in the `sandbox (kvm)` job
+- **stats:** Property tests that the stats math matches a reference implementation, and a gate that summarises a 100,000-attempt run in under a second
+
+### Refactoring
+
+- **core,catalog:** Group modules into subdomain folders (ADR-0051)
+
+### Known limitations
+
+- Build from source; there are no prebuilt binaries. Run Luigi from the root of a clone, as it reads `docs/attacks` and `scenarios/`; elsewhere pass `--catalog-dir` and `--scenario-dir`.
+- Every run uses the fixture targets on host loopback, without VM isolation, on every host. The Firecracker sandbox is built and verified in CI, and needs Linux with KVM; the fixtures and the mock LLM move into it in Phase 2c.
+- No live mode and no real-app testing yet (Phase 4b); `luigi run --live` and MCP `live` requests are refused. No web UI yet (Phase 6).
+- `luigi mcp --http` stops cleanly on Ctrl-C but not on SIGTERM; runs it started are then left unfinished and can be continued with `luigi run resume`.
+- Single host only: run IDs are not random yet (Phase 8), and there is no team server or SSO; local mode trusts the local user.
+- Open human exit checks: the three-user run-summary explanation test (Phase 4) and the manual Claude Code check (Phase 5).
+
 ## [0.2.0] - 2026-12-11
 
 ### Build and CI

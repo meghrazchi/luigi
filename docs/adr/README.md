@@ -59,5 +59,15 @@ Every decision for the Luigi engine is recorded here, including the project owne
 | [ADR-0046](0046-ai-targets-in-the-sandbox.md) | AI targets in the sandbox: mock LLM, local models and fixture apps | Accepted | Engineering |
 | [ADR-0047](0047-parallel-execution.md) | Parallel execution of all tests | Accepted | Owner |
 | [ADR-0048](0048-real-llm-app-targets.md) | Testing real LLM apps in the MVP | Accepted | Owner |
-| [ADR-0049](0049-phase-0-tooling-conventions.md) | Phase 0 tooling conventions | Proposed | Engineering |
-| [ADR-0050](0050-phase-1-dependency-and-data-format-choices.md) | Phase 1 dependency and data-format choices | Proposed | Engineering |
+| [ADR-0049](0049-phase-0-tooling-conventions.md) | Phase 0 tooling conventions | Accepted | Engineering |
+| [ADR-0050](0050-phase-1-dependency-and-data-format-choices.md) | Phase 1 dependency and data-format choices | Accepted | Engineering |
+| [ADR-0051](0051-crate-module-folder-structure.md) | Crate module folder structure | Accepted | Owner |
+| [ADR-0052](0052-phase-2-split-and-ai-target-crate.md) | Phase 2 split and AI target crate | Accepted | Engineering |
+| [ADR-0053](0053-host-support-messages.md) | Host support messages and `luigi doctor` results | Accepted | Owner |
+| [ADR-0054](0054-firecracker-sandbox-guest-image-and-kvm-ci.md) | Firecracker sandbox, guest image and KVM CI | Accepted | Engineering |
+| [ADR-0055](0055-phase-3-engine-store-and-judge-seams.md) | Phase 3 engine, store and judge seams | Accepted | Owner |
+| [ADR-0056](0056-phase-3-cli-database-commands-and-stored-text.md) | Phase 3 CLI database commands, role declarations and stored target text | Accepted | Owner |
+| [ADR-0057](0057-phase-4-stats-run-summary-and-local-fixture-runs.md) | Phase 4 stats, run summary and local fixture runs | Accepted | Owner |
+| [ADR-0058](0058-phase-4-run-plan-builder-and-run-commands.md) | Phase 4 run-plan builder and run commands | Accepted | Owner |
+| [ADR-0059](0059-run-resume-command.md) | The `luigi run resume` command | Accepted | Owner |
+| [ADR-0060](0060-phase-5-mcp-server.md) | Phase 5 MCP server: shared use cases, tools, roles and untrusted output | Accepted | Owner |

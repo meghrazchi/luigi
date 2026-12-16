@@ -2,7 +2,13 @@
 
 [← Engineering docs](README.md) · [Roadmap](roadmap.md) · [Engineering standards](engineering-standards.md) · [ADRs](../adr/README.md)
 
-> **Status:** Proposed · **Last updated:** 2026-12-11 · **Owner:** project maintainer
+> **Status:** Proposed · **Last updated:** 2026-12-16 · **Owner:** project maintainer
+>
+> **Built so far (`v0.6.0`):** Phases 0 to 5 of the [roadmap](roadmap.md): the core, the catalog, the execution port, the
+> mock LLM and fixture apps, the Firecracker sandbox, the parallel engine with PostgreSQL logging, the rule judge, the
+> stats engine, the CLI and the MCP server. Everything else on this page is still the design. Sections 4.1 and 4.2 mark
+> which commands and tools exist; the [CLI reference](../reference/cli.md) and the [MCP reference](../reference/mcp.md)
+> describe them exactly.
 
 This plan describes how to build the **Luigi engine**. The engine turns the 458 defensive plans in
 [docs/attacks/](../attacks/README.md) into checks that run in a sandbox and can be repeated. It records
@@ -60,43 +66,50 @@ flowchart LR
   subgraph Interfaces
     CLI[luigi CLI<br/>clap]
     MCP[MCP server<br/>rmcp: stdio + HTTP]
-    WEB[Web UI<br/>React + TS]
-    API[HTTP API<br/>axum + OpenAPI]
+    WEB["Web UI<br/>React + TS (Phase 6)"]
+    API["HTTP API<br/>axum + OpenAPI (Phase 6)"]
   end
+  APP[luigi-app<br/>use cases with roles]
+  ENG[luigi-engine<br/>parallel executor, writer, recovery]
   subgraph Core["luigi-core (pure domain, no I/O)"]
-    CAT[Catalog]
-    SCN[Scenario model]
-    ORC[Orchestrator / scheduler]
-    STAT[Stats aggregation]
+    SCN[Plans and scenario model]
+    MX[Attempt matrix and scheduling rules]
+    STAT[Stats fold and math]
     POL[Safety policy]
   end
   subgraph Ports
     PS[ExecutionTargetPort]
     PJ[JudgePort]
-    PR[RepositoryPort]
-    PT[TelemetryPort]
-    PC[CatalogSourcePort]
+    PR[RunRepositoryPort]
+    PST[StatsRepositoryPort]
+    PL[RunLockPort]
+    PA[AuditLogPort]
   end
   subgraph Adapters
     FC[Firecracker microVM]
-    GV[gVisor fallback]
-    LV[Live target<br/>scope-checked]
+    LB[Loopback fixtures<br/>mock LLM + fixture apps]
+    GV["gVisor fallback (Phase 2c)"]
+    LV["Live target, scope-checked (Phase 4b)"]
     RJ[Rule judge]
-    AJ["AI judge (later)"]
+    AJ["AI judge (Phase 7)"]
     SQ[(PostgreSQL<br/>event log + projections)]
-    OT[OpenTelemetry / Prometheus]
-    MD[Markdown catalog parser]
+    MD[Markdown catalog parser<br/>luigi-catalog]
   end
-  CLI --> ORC
-  MCP --> ORC
-  WEB --> API --> ORC
-  ORC --> POL
-  ORC --> PS --> FC & GV & LV
-  ORC --> PJ --> RJ & AJ
-  ORC --> PR --> SQ
-  ORC --> PT --> OT
-  CAT --> PC --> MD
-  STAT --> PR
+  CLI --> APP
+  MCP --> APP
+  WEB --> API --> APP
+  APP --> ENG
+  APP --> MD
+  APP --> PST
+  ENG --> POL
+  ENG --> MX
+  ENG --> PS --> FC & LB & GV & LV
+  ENG --> PJ --> RJ & AJ
+  ENG --> PR --> SQ
+  ENG --> PA --> SQ
+  APP --> PL --> SQ
+  PST --> SQ
+  STAT --> PST
 ```
 
 ### 2.1 Workspace layout
@@ -108,29 +121,45 @@ luigi/
 ├── crates/
 │   ├── luigi-core/                domain types, policies, orchestrator logic (no I/O, no async runtime)
 │   ├── luigi-catalog/             markdown plan parser + scenario manifest loader/validator
-│   ├── luigi-sandbox/             ExecutionTargetPort + Firecracker, gVisor and live adapters + in-memory fake
-│   ├── luigi-judge/               JudgePort + rule judge; ai-judge behind a cargo feature (later)
-│   ├── luigi-store/               RepositoryPort + PostgreSQL adapter (sqlx) + migrations + event log; everything logged per attempt
-│   ├── luigi-telemetry/           tracing, OpenTelemetry, Prometheus exporter, audit log
-│   ├── luigi-api/                 axum HTTP API, OpenAPI (utoipa), SSE for live runs
-│   ├── luigi-mcp/                 MCP server (rmcp), tool definitions
-│   ├── luigi-auth/                OIDC, sessions, OAuth for CLI and MCP, roles, approvals
-│   ├── luigi-integrations/        SIEM, notifications, Jira, report exports (each behind a port)
-│   ├── luigi-worker/              sandbox worker binary for KVM hosts (mTLS to the server)
-│   ├── luigi-cli/                 `luigi` binary (clap)
-│   └── luigi-test-support/        fixtures, builders, fake adapters (dev-dependency only)
-├── ui/                            web UI (TypeScript, React, Vite)
+│   ├── luigi-sandbox/             Firecracker adapter (jailer, API client, snapshots; Linux only), host config, image manifest checks, preflight checks for `luigi doctor` (gVisor and live: later)
+│   ├── luigi-ai-targets/          mock LLM, fixture apps with defense switches, target lifecycle (loopback only)
+│   ├── luigi-guest-agent/         guest-agent protocol, allowlisted dispatch, isolation probes, guest runtime and the host/guest vsock transports (no OS glue)
+│   ├── luigi-judge/               rule judge implementing JudgePort; ai-judge behind a cargo feature (later)
+│   ├── luigi-engine/              async run executor: scheduler, batched event writer, cancellation, reconciliation and resume (ADR-0055 e)
+│   ├── luigi-store/               PostgreSQL adapters (sqlx) for the run, stats, run-lock and audit-log ports, migrations, event log; everything logged per attempt
+│   ├── luigi-telemetry/           tracing setup, run → attempt → step spans, Prometheus metrics (OTLP export: Phase 11)
+│   ├── luigi-app/                 use cases shared by every interface: typed input, output and role (ADR-0060 a)
+│   ├── luigi-api/                 axum HTTP API, OpenAPI (utoipa), SSE for live runs (skeleton until Phase 6)
+│   ├── luigi-mcp/                 MCP server (rmcp): tools over stdio and localhost HTTP with a bearer token, one per `luigi-app` use case
+│   ├── luigi-auth/                OIDC, sessions, OAuth for CLI and MCP, roles, approvals (skeleton until Phase 8)
+│   ├── luigi-integrations/        SIEM, notifications, Jira, report exports (each behind a port; skeleton until Phase 11)
+│   ├── luigi-worker/              sandbox worker binary for KVM hosts (mTLS to the server; skeleton until Phase 8)
+│   ├── luigi-cli/                 `luigi` binary (clap): parses, calls `luigi-app`, renders
+│   └── luigi-test-support/        fixtures, builders, fakes and contract suites, including the ExecutionTargetPort fake (dev-dependency only)
+├── ui/                            web UI (TypeScript, React, Vite; Phase 6)
 ├── scenarios/                     <NN-category>/<NN-plan>/<scenario>.toml + sandbox images refs
-├── sandbox-images/                reproducible guest image definitions (Linux targets and stand-ins)
-├── policies/                      cloud provider rule data (e.g. permitted services)
-├── deploy/                        container images, Helm chart
+├── sandbox-images/                pinned downloads (pins.toml), reproducible guest image build script, jailer sudoers template
+│   └── guest-agent/               static musl guest agent binary and its OS glue (mount, reboot, vsock); outside the workspace
+├── sandbox-tests/                 real-KVM suite: contract run, escape canaries, boot benchmark (outside the workspace)
+├── policies/                      cloud provider rule data (e.g. permitted services; later)
+├── deploy/                        container images, Helm chart (Phase 12)
 ├── compose.yaml                   PostgreSQL (+ optional MinIO) for development
 ├── docs/                          knowledge base + engineering docs + ADRs
 └── .claude/skills/                project skills for implementing features
 ```
 
-Dependencies only point inwards: `cli/mcp/api → core ← adapters`. CI enforces this with `cargo-deny` bans
-and a workspace dependency check.
+`sandbox-images/guest-agent/` and `sandbox-tests/` are separate Cargo projects, like `fuzz/`. The first holds the real OS
+calls that only work as PID 1 in a guest. The second boots real VMs and runs only in the `sandbox (kvm)` CI job. Both stay
+out of the workspace so the 100% coverage gate does not need exclusions; all their logic lives in workspace crates and is
+tested with fakes ([ADR-0054](../adr/0054-firecracker-sandbox-guest-image-and-kvm-ci.md)).
+
+Inside a crate, modules are grouped by subdomain into folders (`src/execution.rs` + `src/execution/`, never `mod.rs`); see
+[ADR-0051](../adr/0051-crate-module-folder-structure.md). For example, `luigi-core` has `primitives`, `plans`, `scenarios`,
+`execution`, `results` and `ports`.
+
+Dependencies only point inwards: `cli/mcp/api → app → engine → core ← adapters`. The interfaces also build the
+adapters they hand to the use cases (composition root). CI enforces this with `cargo-deny` bans and a workspace
+dependency check.
 
 ### 2.2 Core domain model
 
@@ -138,7 +167,7 @@ and a workspace dependency check.
 | --- | --- | --- |
 | `AttackPlan` | `plan_id` (e.g. `17-other/03-insider-threat`), `title`, `category`, `part`, `severity`, `related_plan_ids`, `standards` | Parsed from markdown; read-only. |
 | `Control` | `control_id`, `plan_id`, `layer`, `control_type` (prevent/detect/respond), `priority` (P1–P3) | From section 5 tables. `control_id` is a slug derived from the control text (`ControlId`), unique within a plan. |
-| `Scenario` | `scenario_id`, `plan_id`, `control_ids`, `sandbox_profile`, `steps`, `rollback`, `expected_outcome`, `timeout`, `safety_class`, `live_impact` (read-only/reversible/sandbox-only) | Declarative TOML; signed and hashed. Implemented as `luigi_core::scenario::ScenarioManifest` (schema v1, section 2.3). |
+| `Scenario` | `scenario_id`, `plan_id`, `control_ids`, `sandbox_profile`, `steps`, `rollback`, `expected_outcome`, `timeout`, `safety_class`, `live_impact` (read-only/reversible/sandbox-only) | Declarative TOML; signed and hashed. Implemented as `luigi_core::scenarios::manifest::ScenarioManifest` (schema v1, section 2.3). |
 | `Run` | `run_id` (ULID), `trigger` (cli/mcp/ui/schedule), `execution_mode` (sandbox/live), `scope_hash`, `approved_plan_hash`, `profile`, `started_at`, `finished_at`, `engine_version`, `shuffle_seed`, `authorization_reference` | A batch of attempts. `shuffle_seed` makes the attempt order reproducible; `authorization_reference` is required for live runs. |
 | `Attempt` | `attempt_id`, `run_id`, `scenario_id`, `attempt_number`, `sandbox_id`, `status`, `duration` | One execution of one scenario; retries make new attempts. AI scenarios expand into many attempts, each addressed by `AttemptCoordinates` (probe, variant, trial, defense setting, target) from the pure attempt-matrix function `expand_attempt_matrix`. |
 | `Evidence` | `evidence_id`, `attempt_id`, `kind` (log, event, file-hash, network-capture, exit-status), `content_hash`, `blob_ref` | Immutable, content-addressed: the input for every judge. |
@@ -152,7 +181,7 @@ All timestamps are UTC `timestamptz` and are shown in the viewer's time zone ([A
 
 ### 2.3 Scenario manifest (example)
 
-Schema v1 as implemented in `luigi_core::scenario` and validated by `luigi-catalog`. Unknown keys are rejected,
+Schema v1 as implemented in `luigi_core::scenarios::manifest` and validated by `luigi-catalog`. Unknown keys are rejected,
 dates must be quoted, and `plan_content_hash` pins the plan text the scenario was written against
 (`blake3:` plus 64 hex characters, [ADR-0035](../adr/0035-versioning-and-compatibility.md)).
 
@@ -250,6 +279,9 @@ or arbitrary code ([ADR-0025](../adr/0025-catalog-and-scenario-manifests.md)).
 
 If the scope file is missing, invalid or expired, live mode refuses to run. It never falls back to the other mode on its own.
 
+Live mode is not built yet: it arrives for LLM apps in Phase 4b and for other targets in Phase 8. Until then every run is
+a sandbox run, and `luigi run --live` only explains this.
+
 ### 3.2 Sandbox isolation
 
 Defense in depth, from [ADR-0004](../adr/0004-execution-modes.md),
@@ -257,15 +289,15 @@ Defense in depth, from [ADR-0004](../adr/0004-execution-modes.md),
 
 | Layer | Control |
 | --- | --- |
-| Execution | Every scenario action runs in a **Firecracker microVM** (KVM). If KVM is not available, it runs in a **gVisor** (`runsc`) container. On macOS the supervisor runs inside a Lima/Virtualization.framework Linux VM. The host never executes scenario actions. |
-| Filesystem | The guest root is a read-only image plus a throwaway overlay. There are no host mounts. Evidence leaves only through a size-capped vsock channel. |
-| Network | No NIC by default. Multi-host scenarios get an **isolated virtual bridge** with only sandbox members, no default route, no DNS forwarding and no NAT. The supervisor checks egress-deny before every attempt. |
+| Execution | Every scenario action runs in a **Firecracker microVM** (KVM), started through the **jailer** ([ADR-0054](../adr/0054-firecracker-sandbox-guest-image-and-kvm-ci.md)). The guest talks to the host over **hybrid vsock** only. Planned for Phase 2c: a **gVisor** (`runsc`) fallback when KVM is not available, and a Lima/Virtualization.framework Linux VM on macOS. The host never executes scenario actions. |
+| Filesystem | The guest root is a read-only ext4 image with `tmpfs` on `/tmp` and `/run`. There are no host mounts and **no shell** in the image. The guest agent is PID 1 (init) and serves as the unprivileged user `nobody`. Evidence leaves only through a size-capped vsock channel. |
+| Network | No NIC: the guest has no network device at all, only vsock. In Phase 2c, multi-host scenarios get an **isolated virtual bridge** with only sandbox members, no default route, no DNS forwarding and no NAT. `luigi doctor --boot-canary` boots one sandbox and checks that outbound traffic fails. |
 | Resources | cgroup v2 limits on CPU, memory, pids and IO. Every attempt and the whole run have hard wall-clock timeouts. |
 | Lifecycle | Boot from a snapshot, run, collect evidence, **destroy**. Anything with state is reset per attempt. Stateless, read-only services such as a model server may be shared within one run and are destroyed at its end ([ADR-0046](../adr/0046-ai-targets-in-the-sandbox.md)). |
-| Supervisor | The supervisor is a separate, unprivileged process with a seccomp filter and no `unsafe` in Luigi code. It has a minimal capability set via jailer. |
+| Supervisor | No Luigi process runs as root and Luigi code has no `unsafe`. The jailer needs root to set up its chroot and cgroups, so it is started through a narrow sudoers rule that pins its arguments (plus two cleanup commands); Firecracker then runs as the Luigi user's own uid and gid. A seccomp filter for the supervisor is planned for Phase 2c. |
 | Policy | `SafetyPolicy` in core rejects any scenario whose actions, network or resource requests fall outside the profile. A rejection gives the outcome `BlockedBySafetyPolicy`. |
 | Kill switch | `luigi abort` / MCP `abort_run` / UI button tears down every sandbox within 2 seconds. Sandboxes are also reaped automatically on supervisor exit. |
-| Integrity | Scenario manifests and guest images are content-hashed and pinned in a lockfile. An unknown hash refuses to run. |
+| Integrity | Scenario manifests are content-hashed and pinned in a lockfile. Every downloaded artifact (Firecracker, jailer, guest kernel) is pinned by URL and SHA-256 in `sandbox-images/pins.toml`. The guest image has a manifest (`guest-image.json`) with the hashes of the kernel, root file system and agent, plus the hash of the pins. A mismatch refuses to run. |
 | Default mode | `--dry-run` shows the plan, the sandbox profile and the policy decision. Real execution needs explicit `run`. |
 
 ### 3.3 Live-mode tests
@@ -273,63 +305,99 @@ Defense in depth, from [ADR-0004](../adr/0004-execution-modes.md),
 The live adapter is tested only against real-like targets that run inside the sandbox. CI never runs live mode against a real system. Every live guardrail has a negative test (out-of-scope target, expired window, missing rollback, stale plan hash, MCP without human approval).
 
 Sandbox escape and host damage are covered by tests: escape-canary scenarios try to reach the host and the network
-**from inside the guest**, and CI fails if any canary succeeds.
+**from inside the guest**, and CI fails if any canary succeeds. The required `sandbox (kvm)` job runs these canaries on real Firecracker:
+
+- `egress-tcp-blocked`: outbound TCP to a TEST-NET address fails.
+- `only-loopback-interface`: the guest has no network interface except `lo`.
+- `no-network-interface-configured`: the VM configuration has no network device.
+- `no-host-filesystem`: no host file system is visible.
+- `root-read-only`: the guest root cannot be written.
+- `vsock-only-agent-port`: only the agent vsock port is reachable.
+- `vcpu-limit` and `memory-limit`: the guest sees the configured CPU and memory limits.
+- `cgroup-limits-applied`: the host cgroup limits are set.
+- `firecracker-not-root`: the Firecracker process does not run as root.
+- `action-timeout-kills-vm`: a timed-out action ends the VM.
+- `destroy-reaps-within-2s`: destroy removes the jail within 2 seconds.
+- `unknown-action-rejected`: the guest agent rejects an action that is not allowlisted.
 
 ---
 
 ## 4. Interfaces
 
-All three interfaces call the same application service (`luigi-core::application`). Each one only translates
-its own input and output, so the behavior is the same everywhere ([ADR-0007](../adr/0007-cli-and-mcp-first-class-interfaces.md)).
+All three interfaces call the same use cases in `luigi-app` ([ADR-0060](../adr/0060-phase-5-mcp-server.md) a). Each use case
+takes a typed input, returns a typed output with a JSON schema and declares its ADR-0027 role; each interface only
+translates its own input and output, so the behavior is the same everywhere
+([ADR-0007](../adr/0007-cli-and-mcp-first-class-interfaces.md)).
 
 ### 4.1 CLI (`luigi`)
 
+Built in `v0.6.0` (exact syntax, roles and outputs in the [CLI reference](../reference/cli.md)):
+
 | Command | Purpose |
 | --- | --- |
-| `luigi catalog list [--category] [--severity]` | Browse plans. |
-| `luigi catalog show <plan-id>` | Plan summary, controls and scenarios. |
-| `luigi scenario list / show / validate <path>` | Inspect and lint scenario manifests. |
-| `luigi run <scenario-id ... \| --plan \| --category \| --profile> [--mode sandbox\|live] [--dry-run] [--confirm-live <hash>] [--parallel N]` | Execute in the sandbox (default) or live, with live progress. |
-| `luigi scope validate / show` | Check the live-mode authorization scope file. |
-| `luigi target add / check / canary / list` | Onboard a real LLM app: connector, auth, budgets, connectivity check, canary values. |
-| `luigi runs list / show <run-id>` | History. |
-| `luigi findings list [--state open] / show / ack / resolve` | Triage. |
-| `luigi stats [--by category\|severity\|plan] [--since 30d] [--format table\|json\|csv]` | Statistics. |
-| `luigi evidence show <attempt-id>` | Raw evidence and verdicts. |
-| `luigi abort [<run-id>]` | Kill switch. |
-| `luigi serve [--local]` | Start the team server (API, UI, MCP over HTTP), or a single-user local server for development and demos. |
-| `luigi login` | Sign in to the team server (OAuth device flow). |
-| `luigi init [--config init.toml]` | First-run setup: terms, database, SSO and roles, workers, time zone, scope ([ADR-0042](../adr/0042-first-run-setup-and-demo.md)). |
-| `luigi demo` | Local demo with synthetic data and a guided tour. |
-| `luigi approvals list / show / approve / reject <plan-hash>` | Four-eyes approval of live run plans. |
-| `luigi schedule list / create / pause / delete` | Scheduled runs with an IANA time zone. |
-| `luigi report <attack\|cis\|nist\|summary> [--format json\|csv\|sarif\|pdf]` | Reports and exports. |
-| `luigi run resume <run-id>` | Re-queue attempts that did not finish after a crash. |
-| `luigi mcp` | MCP over stdio (for Claude Code / Claude Desktop). |
-| `luigi doctor` | Checks KVM/gVisor, images, permissions, egress isolation, and the database (version, roles, migration level, TLS). |
-| `luigi db migrate / status / rebuild-projections` | Manage the PostgreSQL schema and rebuild projections from the event log. |
+| `luigi init [--directory DIR]` | Writes a starter `.env` with the database setting and prints the next setup steps. The full wizard (terms, SSO and roles, workers, scope, [ADR-0042](../adr/0042-first-run-setup-and-demo.md)) is planned. |
+| `luigi db migrate` | Applies the PostgreSQL migrations. |
+| `luigi doctor [--boot-canary]` | Shows what the host can run and how to fix what is missing: platform, KVM, permissions, disk, CPU, Firecracker, jailer and guest image, egress isolation, and the database. Messages follow [ADR-0053](../adr/0053-host-support-messages.md). |
+| `luigi demo` | A small, explained run on the loopback fixtures. |
+| `luigi run --category ID [--plan ...] [--scenario ...] [--trials N] [--seed HEX] [--parallel N]` | Runs a category in sandbox mode with live progress and prints the run summary. `--live` only explains that live mode is not available yet. |
+| `luigi run resume <run-id>` | Continues an interrupted sandbox run; finished attempts are never re-run. |
+| `luigi abort <run-id>` | Kill switch for one run, also from another terminal. |
+| `luigi runs [<run-id>]` | Run history, or one run. |
+| `luigi plans [--category ID]` | The catalog's plans and the scenarios that verify each one. |
+| `luigi stats [--run ID \| --since --until] [--by plan\|technique\|owasp\|atlas\|target\|model]` | Statistics of one run or a time window. |
+| `luigi compare <run-a> <run-b>` | Per-technique differences with Fisher's exact test and Benjamini–Hochberg. |
+| `luigi findings` | What got through, by plan and technique, with the attempts behind it. |
+| `luigi evidence show <attempt-id>` | Full transcript and verdict; target text escaped and labelled untrusted. |
+| `luigi report --run ID [--format json\|csv]` | Export every attempt of a run. |
+| `luigi mcp [--http [--port N]]` | MCP over stdio, or streamable HTTP on 127.0.0.1 with a bearer token. |
 
-UX rules: human-readable output by default, `--format json` on every command, exit codes documented
-(0 ok, 1 control failures found, 2 usage error, 3 sandbox unavailable, 4 safety block), `--no-color` and
-`NO_COLOR`, shell completions, and every error says what to do next.
+Planned:
+
+| Command | Purpose | Phase |
+| --- | --- | --- |
+| `luigi catalog list / show`, `luigi scenario list / show / validate <path>` | Browse plans; inspect and lint scenario manifests. | later |
+| `luigi run --mode sandbox\|live [--dry-run] [--confirm-live <hash>]`, `luigi scope validate / show` | Live mode with the authorization scope file. | 4b (LLM apps), 8 |
+| `luigi target add / check / canary / list` | Onboard a real LLM app: connector, auth, budgets, connectivity check, canary values. | 4b |
+| `luigi findings show / ack / resolve` | Triage. | later |
+| `luigi report <attack\|cis\|nist\|summary> [--format sarif\|pdf]` | Framework reports and more exports. | 11 |
+| `luigi serve [--local]` | Start the team server (API, UI, MCP over HTTP), or a single-user local server. | 6, 8 |
+| `luigi login`, `luigi approvals list / show / approve / reject <plan-hash>` | Sign in to the team server; four-eyes approval of live run plans. | 8 |
+| `luigi schedule list / create / pause / delete` | Scheduled runs with an IANA time zone. | 11 |
+| `luigi db status / rebuild-projections` | Schema status and rebuilding projections from the event log. | later |
+
+UX rules: human-readable output by default, `--format json` on every command (`report` has `json|csv`), `--tz` on
+every command that prints times, and every error says what to do next. Exit codes today are `0` (ok), `1` (a check
+failed, the work could not be done, or the run was aborted) and `2` (usage error). Planned: `--no-color` and
+`NO_COLOR`, shell completions, and separate codes for control failures, an unavailable sandbox and a safety block.
 
 ### 4.2 MCP server (`luigi-mcp`)
 
+Built in `v0.6.0`: eleven tools, one per `luigi-app` use case, each with the role and JSON output of its CLI command
+(details in the [MCP reference](../reference/mcp.md)).
+
 | Tool | Input | Output |
 | --- | --- | --- |
-| `list_plans` | filters | plan summaries |
-| `get_plan` | `plan_id` | plan detail + controls + scenarios |
-| `list_scenarios` | filters | scenario summaries |
-| `run_scenarios` | ids / plan / category, `dry_run`, `execution_mode` | `run_id` (async; progress via notifications). For `live`, only a dry run is allowed, and it returns the plan hash for human approval |
-| `get_run` | `run_id` | status, attempts, outcomes |
-| `get_attempt_evidence` | `attempt_id` | evidence list + verdicts |
-| `list_findings` / `update_finding` | filters / state change | findings |
-| `get_stats` | grouping, time window | aggregates |
+| `list_plans` | category | plan summaries with their scenarios |
+| `run_scenarios` | category / plans / scenarios, trials, seed, parallelism, `dry_run` (default `true`) | the dry-run plan, or a `run_id` (runs in the background; progress via notifications; cancelling the request aborts it) |
+| `get_run` | `run_id` | status and counts |
+| `get_run_summary` | `run_id` | the run summary |
+| `get_stats` | grouping, time window, filters | aggregates |
+| `compare_runs` | two run IDs | per-technique differences |
+| `list_findings` | filters | findings |
+| `get_attempt_evidence` | `attempt_id` | transcript, evidence and verdicts |
+| `export_run_report` | `run_id` | every attempt of the run |
+| `resume_run` | `run_id`, `dry_run` (default `true`) | resume check, or the continued run |
 | `abort_run` | `run_id` | confirmation |
 
 Tool input schemas are generated from Rust types with `schemars`, so they cannot drift from the code. Tools that change
-state (`run_scenarios`, `update_finding`, `abort_run`) are annotated as non-read-only, and `run_scenarios` defaults to
-`dry_run = true`. Transports: stdio and streamable HTTP, bound to localhost by default with a token ([ADR-0009](../adr/0009-mcp-implementation.md)).
+state (`run_scenarios`, `resume_run`, `abort_run`) are annotated as non-read-only. Every run started over MCP is a
+sandbox run; there is no live input. Text from targets appears only inside `untrusted_target_content`
+([ADR-0029](../adr/0029-untrusted-content-and-prompt-injection.md)). Transports: stdio, and streamable HTTP bound to
+127.0.0.1 with a bearer token in a `0600` file ([ADR-0009](../adr/0009-mcp-implementation.md),
+[ADR-0060](../adr/0060-phase-5-mcp-server.md)).
+
+Planned: `get_plan`, `list_scenarios` and `update_finding`; live dry runs that return the plan hash for a person to
+approve in the CLI or UI (Phase 8); OAuth 2.1 and TLS in team mode (Phase 8).
 
 ### 4.3 Web UI
 
@@ -382,6 +450,20 @@ confidence interval, and is hidden below 10 attempts:
 - **Top techniques**, non-deterministic variants, cost, tokens and latency, coverage, and engine health.
 
 A **run summary** is generated at the end of every run and shown in the CLI, MCP and UI.
+
+### 5.2 How stats are read ([ADR-0057](../adr/0057-phase-4-stats-run-summary-and-local-fixture-runs.md))
+
+Stats work on one `AttemptFact` per scheduled attempt. The definition of a fact is a pure fold, `luigi_core::stats::fold::fold_run_events`, over one run's events. It joins each attempt with the `ScenarioRecorded` facts of its run, which give the plan, category, severity, technique, OWASP and ATLAS tags, turn count and defense posture. It also marks an attempt as superseded when a later attempt retries it, and sums tokens over the attempt's turns.
+
+Reads go through `StatsRepositoryPort`. The PostgreSQL adapter (`luigi_store::stats::PgStatsRepository`) does not replay events:
+
+- The append transaction keeps two projections current, one statement per event kind per batch:
+  - `run_scenarios` holds each run's scenario facts.
+  - Each `attempts` row holds the fold's per-attempt values: the exact scheduling time, the first finish, token sums, the first time to first token, and the superseded flag.
+- The adapter reads the attempt rows of a run with one indexed query.
+- It finishes each row with the fold's own join (`AttemptTally::join`).
+
+The contract suite in `luigi-test-support` checks that the adapter returns exactly what the fold computes from the same events. It runs against the in-memory fake and against PostgreSQL, both as the owner and as `luigi_readonly`. The gate in `crates/luigi-store/tests/postgres/stats_load.rs` loads and summarises a 100,000-attempt run in under a second (`LUIGI_STATS_ATTEMPTS`, `load` workflow).
 
 ---
 
