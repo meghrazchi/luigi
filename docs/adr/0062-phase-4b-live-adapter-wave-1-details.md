@@ -129,8 +129,7 @@ Decided while wiring the CLI, MCP, evidence keys and the `target` commands; same
 
 ## History
 
+- 2026-12-16: Section (m) accepted by the project owner.
 - 2026-12-16: Added (m), the CLI and MCP wiring details decided while building wave 1.
 - 2026-12-16: Accepted by the project owner.
-Newest first. Add a line for every in-place change made before the decision is implemented.
-
 - 2026-12-16: Created.
