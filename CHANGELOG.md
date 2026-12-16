@@ -17,6 +17,7 @@ Engine Phases 2a, 2b, 3, 4 (with `luigi run resume`) and 5 of the roadmap, bundl
 - **stats:** Newcombe intervals are identical on every platform
 - **app:** A run honors only abort requests made since its current session started, so a leftover abort of a crashed run that nothing drove no longer stops its resume at once
 - **engine:** Store NUL characters from targets as U+FFFD so jsonb appends never fail
+- **sandbox:** The guest image build also fixes every file's change time, so two builds a second apart no longer differ
 - **core:** `UntrustedText` also strips soft hyphens, the Arabic letter mark, the Mongolian vowel separator and Unicode tag characters, which the MCP injection corpus showed could reach a client
 
 ### Build and CI
@@ -24,6 +25,7 @@ Engine Phases 2a, 2b, 3, 4 (with `luigi run resume`) and 5 of the roadmap, bundl
 - **ci:** `sandbox (kvm)` job on a hosted KVM runner: the execution-target contract suite on real Firecracker, the escape canaries, the snapshot boot benchmark and `luigi doctor --boot-canary` (first green run 2026-12-15)
 - **sandbox:** Reproducible guest image build in `sandbox-images/` with pinned URLs and hashes, and a jailer sudoers template
 - **ci:** Load workflow for the phase 3 exit criterion and a benchmark compile check
+- **ci:** On pull requests into main, commitlint checks only the commits that are not on develop
 
 ### Documentation
 
