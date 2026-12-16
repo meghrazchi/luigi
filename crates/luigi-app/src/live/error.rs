@@ -192,6 +192,17 @@ pub enum LiveError {
          review the dry run again and confirm the hash it shows; nothing ran"
     )]
     StaleConfirmation,
+    /// The scope file names no such target.
+    #[error(
+        "the scope file {scope_file} names no target {target_id}; ask an admin to add its entry \
+         (with the written authorization), then write its configuration with `luigi target add`"
+    )]
+    NotInScope {
+        /// The target.
+        target_id: TargetId,
+        /// The scope file.
+        scope_file: String,
+    },
     /// The live action could not be written to the audit log, so it was not done.
     #[error(
         "the live action could not be written to the audit log ({reason}), so it was not \
@@ -239,6 +250,7 @@ impl LiveError {
                 | Self::ConfirmationMissing
                 | Self::AuthorizationMissing
                 | Self::StaleConfirmation
+                | Self::NotInScope { .. }
         )
     }
 

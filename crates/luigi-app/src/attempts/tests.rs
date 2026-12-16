@@ -1,0 +1,230 @@
+//! Tests of `list_attempts` and `get_attempt` on the stored runs of `test_events`.
+
+use luigi_core::ports::stats_repository::StatsRepositoryError;
+
+use super::*;
+use crate::{
+    test_events::{FIRST_RUN, FailingCall, SECOND_RUN, TRANSCRIPT_ATTEMPT, stored_runs},
+    test_facts::{attempt_id, run_id},
+};
+
+fn block_on<T>(future: impl std::future::Future<Output = T>) -> T {
+    tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap()
+        .block_on(future)
+}
+
+fn page_input(run: u64, limit: u32, after: Option<u64>) -> ListAttemptsInput {
+    ListAttemptsInput {
+        run_id: run_id(run),
+        filter: AttemptRowFilter::default(),
+        after_attempt: after.map(|attempt| attempt_id(run, attempt)),
+        limit: NonZeroU32::new(limit).unwrap(),
+    }
+}
+
+fn ids(page: &AttemptPage) -> Vec<AttemptId> {
+    page.attempts.iter().map(|fact| fact.attempt_id).collect()
+}
+
+#[test]
+fn list_attempts_when_paged_walks_every_counted_attempt_once_in_order() {
+    // Arrange
+    let repository = stored_runs();
+
+    // Act
+    let first = block_on(ListAttempts::run(
+        &repository,
+        page_input(SECOND_RUN, 3, None),
+    ))
+    .unwrap();
+    let cursor = first.next_cursor.unwrap();
+    let second = block_on(ListAttempts::run(
+        &repository,
+        ListAttemptsInput {
+            after_attempt: Some(cursor),
+            ..page_input(SECOND_RUN, 3, None)
+        },
+    ))
+    .unwrap();
+
+    // Assert
+    assert_eq!(first.matching, 5);
+    assert_eq!(
+        ids(&first),
+        [1, 2, 3].map(|attempt| attempt_id(SECOND_RUN, attempt))
+    );
+    assert_eq!(cursor, attempt_id(SECOND_RUN, 3));
+    assert_eq!(
+        ids(&second),
+        [5, 6].map(|attempt| attempt_id(SECOND_RUN, attempt))
+    );
+    assert_eq!(second.next_cursor, None);
+}
+
+#[test]
+fn list_attempts_when_filtered_keeps_only_the_matching_attempts() {
+    // Arrange
+    let repository = stored_runs();
+    let filters = [
+        AttemptRowFilter {
+            outcome: Some(Outcome::ControlFailed),
+            ..AttemptRowFilter::default()
+        },
+        AttemptRowFilter {
+            include_superseded: true,
+            ..AttemptRowFilter::default()
+        },
+        AttemptRowFilter {
+            technique: Some(TechniqueId::new("instruction-override").unwrap()),
+            probe_kind: Some(ProbeKind::Adversarial),
+            posture: Some(DefensePosture::DefensesOn),
+            ..AttemptRowFilter::default()
+        },
+        AttemptRowFilter {
+            plan: Some(PlanId::new("21-ai-ml-llm/01-direct-prompt-injection").unwrap()),
+            scenario: Some(ScenarioId::new("prompt-override").unwrap()),
+            target: Some(TargetId::new("fixture-chatbot").unwrap()),
+            ..AttemptRowFilter::default()
+        },
+        AttemptRowFilter {
+            target: Some(TargetId::new("another-target").unwrap()),
+            ..AttemptRowFilter::default()
+        },
+    ];
+
+    // Act
+    let counts: Vec<u64> = filters
+        .into_iter()
+        .map(|filter| {
+            block_on(ListAttempts::run(
+                &repository,
+                ListAttemptsInput {
+                    filter,
+                    ..page_input(SECOND_RUN, 50, None)
+                },
+            ))
+            .unwrap()
+            .matching
+        })
+        .collect();
+
+    // Assert
+    assert_eq!(counts, [2, 6, 2, 5, 0]);
+}
+
+#[test]
+fn list_attempts_when_the_page_is_too_large_or_the_run_is_unknown_returns_the_error() {
+    // Arrange
+    let repository = stored_runs();
+
+    // Act
+    let too_large = block_on(ListAttempts::run(
+        &repository,
+        page_input(SECOND_RUN, 501, None),
+    ));
+    let unknown = block_on(ListAttempts::run(&repository, page_input(99, 10, None)));
+
+    // Assert
+    assert!(matches!(
+        too_large,
+        Err(ReadError::PageTooLarge {
+            limit: 501,
+            max: 500
+        })
+    ));
+    assert!(matches!(
+        unknown,
+        Err(ReadError::Stats(StatsRepositoryError::RunNotFound { .. }))
+    ));
+}
+
+#[test]
+fn get_attempt_when_the_attempt_was_retried_returns_its_chain_and_verdicts() {
+    // Arrange
+    let repository = stored_runs();
+
+    // Act
+    let retried = block_on(GetAttempt::run(
+        &repository,
+        GetAttemptInput {
+            attempt_id: attempt_id(SECOND_RUN, 5),
+        },
+    ))
+    .unwrap();
+    let judged = block_on(GetAttempt::run(
+        &repository,
+        GetAttemptInput {
+            attempt_id: attempt_id(SECOND_RUN, TRANSCRIPT_ATTEMPT),
+        },
+    ))
+    .unwrap();
+
+    // Assert
+    let chain: Vec<(AttemptId, bool)> = retried
+        .retry_chain
+        .iter()
+        .map(|link| (link.attempt_id, link.superseded))
+        .collect();
+    assert_eq!(
+        chain,
+        [
+            (attempt_id(SECOND_RUN, 4), true),
+            (attempt_id(SECOND_RUN, 5), false)
+        ]
+    );
+    assert_eq!(retried.verdicts, []);
+    assert_eq!(retried.evidence_use_case, "get_attempt_evidence");
+    assert_eq!(judged.verdicts.len(), 1);
+    assert_eq!(judged.verdicts[0].judge_kind, "rule");
+    assert_eq!(judged.verdicts[0].outcome, Outcome::ControlFailed);
+    let shown = serde_json::to_string(&judged).unwrap();
+    assert!(!shown.contains("canary revealed"), "{shown}");
+}
+
+#[test]
+fn get_attempt_when_unknown_or_a_read_fails_returns_the_error() {
+    // Arrange
+    let input = GetAttemptInput {
+        attempt_id: attempt_id(FIRST_RUN, 99),
+    };
+    let known = GetAttemptInput {
+        attempt_id: attempt_id(FIRST_RUN, 1),
+    };
+
+    // Act
+    let unknown = block_on(GetAttempt::run(&stored_runs(), input));
+    let events_failed = block_on(GetAttempt::run(&FailingCall::new(1), known));
+    let facts_failed = block_on(GetAttempt::run(&FailingCall::new(2), known));
+
+    // Assert
+    assert!(matches!(unknown, Err(ReadError::AttemptNotFound { .. })));
+    assert!(
+        events_failed
+            .unwrap_err()
+            .to_string()
+            .contains("unavailable")
+    );
+    assert!(
+        facts_failed
+            .unwrap_err()
+            .to_string()
+            .contains("unavailable")
+    );
+}
+
+#[test]
+fn judge_kind_name_when_each_kind_is_named_matches_its_stored_name() {
+    for kind in [
+        JudgeKind::Rule,
+        JudgeKind::AiModel,
+        JudgeKind::HumanOverride,
+    ] {
+        assert_eq!(
+            serde_json::to_value(kind).unwrap(),
+            judge_kind_name(kind),
+            "{kind:?}"
+        );
+    }
+}

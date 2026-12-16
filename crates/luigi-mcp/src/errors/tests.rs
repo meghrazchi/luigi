@@ -177,6 +177,26 @@ fn read_error_message_when_any_error_is_worded_names_tools_and_parameters_not_cl
 }
 
 #[test]
+fn read_error_message_when_a_page_or_finding_key_is_refused_keeps_the_use_case_text() {
+    // Arrange
+    let errors = [
+        ReadError::PageTooLarge {
+            limit: 900,
+            max: 500,
+        },
+        ReadError::InvalidFindingKey { key: "x".into() },
+        ReadError::FindingNotFound {
+            key: "a~b~-".into(),
+        },
+    ];
+
+    // Act and assert
+    for error in errors {
+        assert_eq!(read_error_message(&error), error.to_string());
+    }
+}
+
+#[test]
 fn abort_error_message_when_any_error_is_worded_names_tools_and_parameters_not_cli_flags() {
     // Arrange
     let errors = [

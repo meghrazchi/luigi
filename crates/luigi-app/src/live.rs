@@ -22,3 +22,4 @@ pub mod evidence_keys;
 pub mod files;
 pub mod onboarding;
 pub mod run;
+pub mod targets;
