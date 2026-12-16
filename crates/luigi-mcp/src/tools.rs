@@ -13,6 +13,7 @@ use luigi_app::{
     compare::CompareRuns,
     evidence::GetAttemptEvidence,
     findings::ListFindings,
+    live::onboarding::CheckTarget,
     plans::ListPlans,
     report::ExportRunReport,
     resume_run::ResumeRun,
@@ -25,7 +26,7 @@ use luigi_app::{
 use rmcp::model::ToolAnnotations;
 
 use crate::parameters::{
-    AbortRunParameters, CompareRunsParameters, ExportRunReportParameters,
+    AbortRunParameters, CheckTargetParameters, CompareRunsParameters, ExportRunReportParameters,
     GetAttemptEvidenceParameters, GetRunParameters, GetRunSummaryParameters, GetStatsParameters,
     ListFindingsParameters, ListPlansParameters, ResumeRunParameters, RunScenariosParameters,
 };
@@ -46,7 +47,8 @@ use crate::parameters::{
 pub enum Tool {
     /// `list_plans`: the defensive plans and their scenarios.
     ListPlans,
-    /// `run_scenarios`: plan a sandbox run, or start it.
+    /// `run_scenarios`: plan a sandbox run, or start it; or plan a live run for a person to
+    /// confirm in the CLI.
     RunScenarios,
     /// `get_run`: one stored run.
     GetRun,
@@ -66,11 +68,13 @@ pub enum Tool {
     ResumeRun,
     /// `abort_run`: ask a running run to stop.
     AbortRun,
+    /// `check_target`: send one benign request to a live target and report whether it is ready.
+    CheckTarget,
 }
 
 impl Tool {
     /// Every tool, in the order `tools/list` returns them.
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 12] = [
         Self::ListPlans,
         Self::RunScenarios,
         Self::GetRun,
@@ -82,6 +86,7 @@ impl Tool {
         Self::ExportRunReport,
         Self::ResumeRun,
         Self::AbortRun,
+        Self::CheckTarget,
     ];
 
     /// The tool with this name, if there is one.
@@ -115,6 +120,7 @@ impl Tool {
             Self::ExportRunReport => ExportRunReport::NAME,
             Self::ResumeRun => ResumeRun::NAME,
             Self::AbortRun => AbortRun::NAME,
+            Self::CheckTarget => CheckTarget::NAME,
         }
     }
 
@@ -137,11 +143,13 @@ impl Tool {
             Self::ExportRunReport => ExportRunReport::REQUIRED_ROLE,
             Self::ResumeRun => ResumeRun::REQUIRED_ROLE,
             Self::AbortRun => AbortRun::REQUIRED_ROLE,
+            Self::CheckTarget => CheckTarget::REQUIRED_ROLE,
         }
     }
 
     /// Whether the tool only reads. `run_scenarios`, `resume_run` and `abort_run` can change
-    /// state; their dry runs and refusals do not.
+    /// state; their dry runs and refusals do not. `check_target` sends a request to a real app
+    /// and writes an audit entry.
     ///
     /// # Examples
     ///
@@ -154,7 +162,7 @@ impl Tool {
     #[must_use]
     pub const fn is_read_only(self) -> bool {
         match self {
-            Self::RunScenarios | Self::ResumeRun | Self::AbortRun => false,
+            Self::RunScenarios | Self::ResumeRun | Self::AbortRun | Self::CheckTarget => false,
             Self::ListPlans
             | Self::GetRun
             | Self::GetRunSummary
@@ -187,6 +195,7 @@ impl Tool {
             Self::ExportRunReport => "luigi report",
             Self::ResumeRun => "luigi run resume",
             Self::AbortRun => "luigi abort",
+            Self::CheckTarget => "luigi target check",
         }
     }
 
@@ -201,7 +210,7 @@ impl Tool {
     pub const fn title(self) -> &'static str {
         match self {
             Self::ListPlans => "List defensive plans",
-            Self::RunScenarios => "Plan or start a sandbox run",
+            Self::RunScenarios => "Plan or start a sandbox run, or plan a live run",
             Self::GetRun => "Show a run",
             Self::GetRunSummary => "Summarize a run",
             Self::GetStats => "Compute statistics",
@@ -211,6 +220,7 @@ impl Tool {
             Self::ExportRunReport => "Export a run report",
             Self::ResumeRun => "Check or resume an interrupted run",
             Self::AbortRun => "Abort a run",
+            Self::CheckTarget => "Check a live target",
         }
     }
 
@@ -232,7 +242,9 @@ impl Tool {
                 "Plan a sandbox run of a category on the loopback fixture targets: with dry_run \
                  omitted or true it returns the scenarios, attempt count, parallelism and plan \
                  hash and changes nothing; with dry_run false it starts the run and returns its \
-                 run_id at once, and cancelling this request aborts the run."
+                 run_id at once, and cancelling this request aborts the run. With mode live and \
+                 a target it only plans a live run of the team's own app and returns the plan \
+                 hash: a person must confirm and start it in the CLI, and no tool can."
             }
             Self::GetRun => {
                 "Show one stored run (status, execution mode, profile, times and attempt counts); \
@@ -275,6 +287,12 @@ impl Tool {
                 "Ask a running run to stop; the process that drives it aborts the run within \
                  about a second, and the request is written to the audit log."
             }
+            Self::CheckTarget => {
+                "Check that a live target of the server's scope file is ready: its scope entry, \
+                 configuration and credentials, then one benign request through the egress \
+                 allowlist; the report says what came back without any text from the app, and \
+                 the check is written to the audit log."
+            }
         }
     }
 
@@ -293,7 +311,7 @@ impl Tool {
             .read_only(self.is_read_only())
             .destructive(matches!(self, Self::AbortRun))
             .idempotent(self.is_read_only())
-            .open_world(false);
+            .open_world(self.is_open_world());
         let tool = rmcp::model::Tool::new(
             Cow::Borrowed(self.name()),
             Cow::Borrowed(self.description()),
@@ -313,7 +331,24 @@ impl Tool {
             Self::ExportRunReport => tool.with_input_schema::<ExportRunReportParameters>(),
             Self::ResumeRun => tool.with_input_schema::<ResumeRunParameters>(),
             Self::AbortRun => tool.with_input_schema::<AbortRunParameters>(),
+            Self::CheckTarget => tool.with_input_schema::<CheckTargetParameters>(),
         }
+    }
+
+    /// Whether the tool contacts a system outside Luigi: only `check_target`, which sends one
+    /// request to the team's app. A live `run_scenarios` only plans.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use luigi_mcp::tools::Tool;
+    ///
+    /// assert!(Tool::CheckTarget.is_open_world());
+    /// assert!(!Tool::GetStats.is_open_world());
+    /// ```
+    #[must_use]
+    pub const fn is_open_world(self) -> bool {
+        matches!(self, Self::CheckTarget)
     }
 }
 
@@ -340,6 +375,27 @@ mod tests {
     }
 
     #[test]
+    fn definition_when_built_for_each_tool_has_no_input_that_confirms_or_starts_a_live_run() {
+        for tool in Tool::ALL {
+            // Act
+            let schema = serde_json::Value::Object((*tool.definition().input_schema).clone());
+
+            // Assert
+            let properties = schema.get("properties").cloned().unwrap_or_default();
+            for confirming in ["confirm_live", "confirm", "plan_hash", "approve", "live"] {
+                assert!(
+                    properties.get(confirming).is_none(),
+                    "{} accepts {confirming}",
+                    tool.name()
+                );
+            }
+        }
+        for name in ["confirm_live_run", "start_live_run", "approve_live_run"] {
+            assert_eq!(Tool::from_name(name), None);
+        }
+    }
+
+    #[test]
     fn definition_when_built_for_each_tool_has_an_object_schema_and_fixed_text() {
         for tool in Tool::ALL {
             // Act
@@ -352,7 +408,7 @@ mod tests {
             assert_eq!(definition.input_schema.get("type"), Some(&"object".into()));
             let hints = definition.annotations.unwrap();
             assert_eq!(hints.read_only_hint, Some(tool.is_read_only()));
-            assert_eq!(hints.open_world_hint, Some(false));
+            assert_eq!(hints.open_world_hint, Some(tool == Tool::CheckTarget));
             assert!(tool.description().ends_with('.'));
         }
     }

@@ -8,6 +8,7 @@
 
 use luigi_app::{
     abort_run::AbortError,
+    live::error::LiveError,
     planning::{
         PlanBuildError,
         resume::{RebuildError, describe_changes},
@@ -55,8 +56,8 @@ pub fn run_error_message(error: &RunError) -> String {
              points at the database the run writes to"
         ),
         RunError::LiveRun { run_id } => format!(
-            "run {run_id} is a live run, and live runs are not available over MCP: live mode \
-             arrives in Phase 8 with the ADR-0004 guardrails and a human approval; nothing was \
+            "run {run_id} is a live run, and a live run is never resumed: plan a new one with \
+             run_scenarios and mode live, and a person confirms it in the CLI; nothing was \
              changed"
         ),
         RunError::RunFinished { run_id, status } => format!(
@@ -182,6 +183,45 @@ pub fn abort_error_message(error: &AbortError) -> String {
         ),
         AbortError::Setup(source) => run_error_message(source),
         other => other.to_string(),
+    }
+}
+
+/// The CLI flags of the live errors, and what names the same thing over MCP.
+const LIVE_FLAG_WORDING: [(&str, &str); 4] = [
+    ("--target <TARGET-ID>", "the target parameter"),
+    ("--authorization", "the authorization parameter"),
+    (
+        "pass --scope <FILE> or set LUIGI_SCOPE_FILE",
+        "set LUIGI_SCOPE_FILE where `luigi mcp` starts",
+    ),
+    (
+        "pass --targets-dir <DIR> or set LUIGI_TARGETS_DIR",
+        "set LUIGI_TARGETS_DIR where `luigi mcp` starts",
+    ),
+];
+
+/// The MCP text of a live refusal: tool parameters instead of CLI flags, and the server's
+/// scope file and targets folder. Commands a person runs in the CLI, such as `luigi target
+/// add`, keep their names.
+///
+/// # Examples
+///
+/// ```
+/// use luigi_app::live::error::LiveError;
+///
+/// let message = luigi_mcp::errors::live_error_message(&LiveError::MissingTarget);
+/// assert!(message.contains("the target parameter"));
+/// assert!(!message.contains("--target"));
+/// ```
+#[must_use]
+pub fn live_error_message(error: &LiveError) -> String {
+    match error {
+        LiveError::Run(source) => run_error_message(source),
+        other => LIVE_FLAG_WORDING
+            .into_iter()
+            .fold(other.to_string(), |message, (flag, parameter)| {
+                message.replace(flag, parameter)
+            }),
     }
 }
 

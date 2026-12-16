@@ -3,7 +3,9 @@
 //!
 //! Every parameter type refuses unknown fields, so a field such as `live` is an error, never
 //! ignored. The scenario and catalog folders are the server's, given when `luigi mcp` starts; a
-//! client cannot point a tool at other files. There is no live input at all (ADR-0004 rule 4).
+//! client cannot point a tool at other files. The only live inputs are `run_scenarios` with
+//! `mode = "live"`, which only plans, and `check_target`; both need `[mcp] allow_live = true`, and
+//! the scope file and target configurations are the server's (ADR-0004 rule 4, ADR-0062 m).
 //! Error messages name tool parameters, not CLI flags (ADR-0060 h).
 
 use std::num::NonZeroU32;
@@ -13,6 +15,7 @@ use luigi_app::{
     compare::CompareRunsInput,
     evidence::GetAttemptEvidenceInput,
     findings::ListFindingsInput,
+    live::{files::LivePaths, onboarding::CheckTargetInput, run::LiveRunRequest},
     planning::{DEFAULT_PARALLEL_ATTEMPTS, PlanSelection},
     plans::ListPlansInput,
     reading::{AttemptFilter, ReadScope},
@@ -80,7 +83,7 @@ impl ListPlansParameters {
     }
 }
 
-/// Parameters of `run_scenarios`. There is no live mode: every run is a sandbox run.
+/// Parameters of `run_scenarios`. A sandbox run unless `mode` is `live`, which only plans.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RunScenariosParameters {
@@ -104,9 +107,76 @@ pub struct RunScenariosParameters {
     /// `true` (the default) returns the plan and changes nothing; `false` starts the run.
     #[serde(default)]
     pub dry_run: Option<bool>,
+    /// `sandbox` (the default) or `live`. A live call only plans and returns the plan hash for a
+    /// person to confirm in the CLI; it needs `[mcp] allow_live = true` in the server's
+    /// configuration file.
+    #[serde(default)]
+    pub mode: Option<ExecutionMode>,
+    /// The live target, from the server's scope file; only with `mode = "live"`.
+    #[serde(default)]
+    pub target: Option<TargetId>,
+    /// The authorization reference of the scope file entry, such as a ticket; only with
+    /// `mode = "live"`, and optional for its dry run.
+    #[serde(default)]
+    pub authorization: Option<String>,
 }
 
 impl RunScenariosParameters {
+    /// Whether this call asks for a live run.
+    #[must_use]
+    pub fn is_live(&self) -> bool {
+        self.mode == Some(ExecutionMode::Live)
+    }
+
+    /// The `luigi run` command a person runs to confirm and start the live plan of this call:
+    /// the same selection, the plan hash, and a placeholder for the authorization reference.
+    /// The seed is left out because the plan hash does not cover it.
+    #[must_use]
+    pub fn confirm_command(&self, target_id: &TargetId, plan_hash: &str) -> String {
+        let mut words = vec![
+            format!("luigi run --category {}", self.category),
+            format!("--mode live --target {target_id}"),
+        ];
+        words.extend(self.plans.iter().map(|plan| format!("--plan {plan}")));
+        words.extend(
+            self.scenarios
+                .iter()
+                .map(|scenario| format!("--scenario {scenario}")),
+        );
+        words.extend(self.trials.map(|trials| format!("--trials {trials}")));
+        words.push(format!(
+            "--parallel {}",
+            self.parallel.unwrap_or(DEFAULT_PARALLEL_ATTEMPTS)
+        ));
+        words.push(format!("--authorization <REF> --confirm-live {plan_hash}"));
+        words.join(" ")
+    }
+
+    /// The live request of this call, with the server's folders and live paths, for `target_id`.
+    #[must_use]
+    pub fn live_request(
+        self,
+        sources: &SourcePaths,
+        paths: LivePaths,
+        target_id: TargetId,
+    ) -> LiveRunRequest {
+        LiveRunRequest {
+            selection: PlanSelection {
+                plans: self.plans,
+                scenarios: self.scenarios,
+                trials: self.trials,
+                parallel_attempts: self.parallel.unwrap_or(DEFAULT_PARALLEL_ATTEMPTS),
+                ..PlanSelection::category(self.category)
+            },
+            seed: self.seed,
+            sources: sources.clone(),
+            paths,
+            target_id,
+            authorization: self.authorization,
+            trigger: RunTrigger::Mcp,
+        }
+    }
+
     /// Whether this call only plans: `true` unless `dry_run` is `false`.
     #[must_use]
     pub fn is_dry_run(&self) -> bool {
@@ -128,6 +198,29 @@ impl RunScenariosParameters {
             sources: sources.clone(),
             profile: luigi_app::planning::LOOPBACK_PROFILE,
             trigger: RunTrigger::Mcp,
+        }
+    }
+}
+
+/// Parameters of `check_target`.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CheckTargetParameters {
+    /// The target, from the server's scope file.
+    pub target_id: TargetId,
+    /// The authorization reference to check; the scope file entry's own when omitted.
+    #[serde(default)]
+    pub authorization: Option<String>,
+}
+
+impl CheckTargetParameters {
+    /// The use case input, with the server's live paths.
+    #[must_use]
+    pub fn input(self, paths: LivePaths) -> CheckTargetInput {
+        CheckTargetInput {
+            paths,
+            target_id: self.target_id,
+            authorization: self.authorization,
         }
     }
 }

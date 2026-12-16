@@ -130,7 +130,7 @@ fn run_error_message_when_any_error_is_worded_names_tools_and_parameters_not_cli
     assert!(messages[7].contains("is not among the selected scenarios"));
     assert!(messages[8].contains("abort_run"));
     assert!(messages[9].contains("run_id that run_scenarios returned"));
-    assert!(messages[10].contains("not available over MCP"));
+    assert!(messages[10].contains("a live run is never resumed"));
     assert!(messages[11].contains("already ended completed"));
     assert!(messages[12].contains("before it recorded its scenarios"));
     assert!(messages[13].contains("missing from today's manifests: ai-llm-system-prompt-leakage"));
@@ -195,4 +195,36 @@ fn abort_error_message_when_any_error_is_worded_names_tools_and_parameters_not_c
     assert!(messages[0].contains("run_scenarios"));
     assert!(messages[1].contains("abort_run"));
     assert!(messages[2].contains("nothing to abort"));
+}
+
+#[test]
+fn live_error_message_when_a_live_refusal_is_worded_names_parameters_and_server_settings() {
+    // Arrange
+    let errors = [
+        LiveError::MissingTarget,
+        LiveError::Scope { violations: vec![] },
+        LiveError::TargetConfigUnreadable {
+            path: "luigi-targets/support-bot.toml".to_owned(),
+            source: io::Error::from(io::ErrorKind::NotFound),
+        },
+        LiveError::ScopeFileUnreadable {
+            path: "luigi-scope.toml".to_owned(),
+            source: io::Error::from(io::ErrorKind::NotFound),
+        },
+        LiveError::Run(RunError::StillDriven { run_id: run_id() }),
+    ];
+
+    // Act
+    let messages: Vec<String> = errors.iter().map(live_error_message).collect();
+
+    // Assert
+    for message in &messages {
+        assert_mcp_wording(message);
+        assert!(!message.contains("--"), "a flag in: {message}");
+    }
+    assert!(messages[0].contains("the target parameter"));
+    assert!(messages[1].contains("the authorization parameter"));
+    assert!(messages[2].contains("LUIGI_TARGETS_DIR where `luigi mcp` starts"));
+    assert!(messages[3].contains("LUIGI_SCOPE_FILE where `luigi mcp` starts"));
+    assert!(messages[4].contains("abort_run"));
 }
