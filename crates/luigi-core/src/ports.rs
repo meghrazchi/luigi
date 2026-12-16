@@ -1,6 +1,7 @@
 //! Ports (traits) that adapters implement.
 
 pub mod audit_log;
+pub mod evidence_sealer;
 pub mod execution_target;
 pub mod judge;
 pub mod key;

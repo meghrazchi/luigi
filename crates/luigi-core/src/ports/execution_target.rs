@@ -8,7 +8,9 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use crate::{
+    execution::mode::ExecutionMode,
     ports::{
+        evidence_sealer::EvidenceSealerPort,
         os_family::OsFamily,
         target_lifecycle::{
             Booted, Collected, Created, Destroyed, LifecycleStage, Running, TargetHandle,
@@ -22,6 +24,7 @@ use crate::{
     scenarios::{
         actions::{ActionAllowlist, ActionName, ActionSpec},
         manifest::ParameterValue,
+        safety::SafetyViolation,
     },
 };
 
@@ -363,6 +366,23 @@ pub enum ExecutionTargetError {
         /// The actual size in bytes.
         actual_bytes: usize,
     },
+    /// A guardrail refused the attempt before anything was sent, for example because the live
+    /// scope's window has closed (ADR-0004, ADR-0061 d). The engine records the attempt as
+    /// `BlockedBySafetyPolicy` and starts no further attempt of the run.
+    #[error("blocked by the safety policy: {}", describe_violations(violations))]
+    BlockedBySafetyPolicy {
+        /// Every violation found.
+        violations: Vec<SafetyViolation>,
+    },
+}
+
+/// Joins violation messages with "; ".
+fn describe_violations(violations: &[SafetyViolation]) -> String {
+    violations
+        .iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join("; ")
 }
 
 /// Checks that a request names an allowlisted action. Every adapter must call this before it
@@ -524,6 +544,20 @@ pub trait ExecutionTargetPort: Send + Sync {
         &self,
         instance_id: &TargetInstanceId,
     ) -> Result<DestroyOutcome, ExecutionTargetError>;
+
+    /// The execution mode this adapter serves. Sandboxes and fixtures serve
+    /// [`ExecutionMode::Sandbox`]; only the live adapter serves [`ExecutionMode::Live`]. The
+    /// engine refuses a run whose mode differs, so a live request never falls back to a sandbox
+    /// and a sandbox request never reaches a real system (ADR-0061 d).
+    fn execution_mode(&self) -> ExecutionMode {
+        ExecutionMode::Sandbox
+    }
+
+    /// The sealer for this adapter's evidence, if its evidence must be encrypted at rest. The
+    /// live adapter returns one (ADR-0061 j); the engine refuses a live run without it.
+    fn evidence_sealer(&self) -> Option<&dyn EvidenceSealerPort> {
+        None
+    }
 }
 
 #[cfg(test)]
@@ -544,6 +578,7 @@ mod tests {
         scenarios::{
             actions::{ActionAllowlist, ActionName},
             manifest::ParameterValue,
+            safety::SafetyViolation,
         },
     };
 
@@ -712,6 +747,12 @@ mod tests {
                 limit_bytes: 1,
                 actual_bytes: 2,
             },
+            ExecutionTargetError::BlockedBySafetyPolicy {
+                violations: vec![
+                    SafetyViolation::MissingScope,
+                    SafetyViolation::EmptyAuthorizationReference,
+                ],
+            },
         ];
 
         // Act
@@ -728,6 +769,9 @@ mod tests {
                 "execution target failed during booted: boom".to_owned(),
                 "execution target timed out during running".to_owned(),
                 "captured output is 2 bytes, above the limit of 1 bytes".to_owned(),
+                "blocked by the safety policy: live mode requires a scope authorization; the \
+                 scope authorization reference is empty"
+                    .to_owned(),
             ]
         );
     }

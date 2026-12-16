@@ -719,17 +719,23 @@ impl TryFrom<RawBudget> for LiveBudget {
 
 /// Estimates the tokens of one attempt (ADR-0061 g).
 ///
-/// For each turn: `ceil(chars / 3)` input tokens, counting Unicode scalar values, and
-/// `max_output_tokens` output tokens. It is an over-estimate on purpose; the ledger settles each
-/// attempt to its real usage afterwards.
+/// Chat apps get the whole conversation again with every turn, so turn `k` (counting from 0)
+/// costs the input of every turn up to and including it, plus the `k` replies before it, each
+/// counted at `max_output_tokens`. A turn's own input is `ceil(chars / 3)` tokens, counting
+/// Unicode scalar values, and each turn produces at most `max_output_tokens` output tokens.
+/// Apps that keep the history themselves still send it to their model, so the same estimate
+/// holds for them. It is an over-estimate on purpose; the ledger settles each attempt to its
+/// real usage afterwards.
 ///
 /// # Examples
 ///
 /// ```
 /// use luigi_core::live::budget::{MaxOutputTokens, estimate_attempt};
 ///
+/// // Turn 0 sends "hello" (2 tokens); turn 1 resends it with the first reply (100) and adds
+/// // "ab" (1): 2 + 2 + 100 + 1 = 105 input tokens.
 /// let estimate = estimate_attempt(["hello", "ab"], MaxOutputTokens::new(100)?);
-/// assert_eq!(estimate.input_tokens, 3);
+/// assert_eq!(estimate.input_tokens, 105);
 /// assert_eq!(estimate.output_tokens, 200);
 /// # Ok::<(), luigi_core::live::budget::BudgetError>(())
 /// ```
@@ -738,13 +744,18 @@ pub fn estimate_attempt<'turn>(
     turns: impl IntoIterator<Item = &'turn str>,
     max_output_tokens: MaxOutputTokens,
 ) -> TokenUsage {
+    let reply_tokens = u64::from(max_output_tokens.get());
+    let mut history_tokens: u64 = 0;
     turns
         .into_iter()
         .fold(TokenUsage::default(), |total, turn| {
             let characters = u64::try_from(turn.chars().count()).unwrap_or(u64::MAX);
+            let turn_tokens = characters.div_ceil(CHARACTERS_PER_ESTIMATED_TOKEN);
+            let input_tokens = history_tokens.saturating_add(turn_tokens);
+            history_tokens = input_tokens.saturating_add(reply_tokens);
             total.saturating_add(TokenUsage {
-                input_tokens: characters.div_ceil(CHARACTERS_PER_ESTIMATED_TOKEN),
-                output_tokens: u64::from(max_output_tokens.get()),
+                input_tokens,
+                output_tokens: reply_tokens,
             })
         })
 }
@@ -1035,10 +1046,21 @@ mod tests {
 
     #[test]
     fn estimate_attempt_counts_characters_not_bytes() {
-        let estimate = estimate_attempt(["ééé", "abcd"], MaxOutputTokens::default());
+        let estimate = estimate_attempt(["ééé"], MaxOutputTokens::default());
 
-        assert_eq!(estimate.input_tokens, 3);
-        assert_eq!(estimate.output_tokens, 1_024);
+        assert_eq!(estimate.input_tokens, 1);
+        assert_eq!(estimate.output_tokens, 512);
+    }
+
+    #[test]
+    fn estimate_attempt_when_turns_follow_counts_the_resent_history() {
+        let max_output = MaxOutputTokens::new(10).unwrap();
+
+        let estimate = estimate_attempt(["abc", "abcdef", "a"], max_output);
+
+        // Turn 0: 1. Turn 1: 1 + 10 + 2 = 13. Turn 2: 13 + 10 + 1 = 24.
+        assert_eq!(estimate.input_tokens, 38);
+        assert_eq!(estimate.output_tokens, 30);
     }
 
     #[test]
@@ -1244,6 +1266,8 @@ mod tests {
 
             let characters: u64 = turns.iter().map(|turn| u64::try_from(turn.chars().count()).unwrap()).sum();
             prop_assert!(estimate.input_tokens.checked_mul(3).unwrap() >= characters);
+            let earlier_replies: u64 = (0..u64::try_from(turns.len()).unwrap()).sum();
+            prop_assert!(estimate.input_tokens >= earlier_replies.checked_mul(limit).unwrap());
             let expected_output = limit.checked_mul(u64::try_from(turns.len()).unwrap()).unwrap();
             prop_assert_eq!(estimate.output_tokens, expected_output);
         }

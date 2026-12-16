@@ -484,7 +484,9 @@ impl RunTally {
             RunEventPayload::ConversationTurnRecorded { turn } => {
                 attempt.record_turn(turn, event.sequence());
             }
-            RunEventPayload::AttemptFinished { outcome, duration } => {
+            RunEventPayload::AttemptFinished {
+                outcome, duration, ..
+            } => {
                 attempt.finish.get_or_insert((*outcome, *duration));
             }
             _ => {}
