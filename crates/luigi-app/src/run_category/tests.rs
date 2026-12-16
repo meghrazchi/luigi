@@ -75,6 +75,47 @@ fn plan_run_when_the_trials_change_changes_the_hash() {
 }
 
 #[test]
+fn live_plan_hash_when_live_facts_are_given_differs_from_the_sandbox_hash_and_follows_them() {
+    // Arrange
+    let ids = SequentialIdSource::new(1);
+    let planned_input = input();
+    let plan = build_plan(
+        &planned_input,
+        |ids| new_identity(&planned_input, &no_environment, ids),
+        &ids,
+    )
+    .unwrap();
+    let facts = luigi_core::live::plan_facts::LivePlanFacts {
+        scope_file_sha256: luigi_core::live::plan_facts::Sha256Digest::of_bytes(b"scope"),
+        target_config_sha256: luigi_core::live::plan_facts::Sha256Digest::of_bytes(b"config"),
+        target_id: luigi_core::primitives::ids::TargetId::new("support-bot-staging").unwrap(),
+        environment: luigi_core::live::scope::LiveEnvironment::Staging,
+        model_provider: luigi_core::live::scope::ModelProvider::Anthropic,
+        budget: luigi_core::live::budget::LiveBudget::default(),
+        pricing: None,
+        max_output_tokens: luigi_core::live::budget::MaxOutputTokens::default(),
+        trials: NonZeroU32::new(5).unwrap(),
+        estimated_usage: luigi_core::live::budget::TokenUsage::default(),
+    };
+    let changed_facts = luigi_core::live::plan_facts::LivePlanFacts {
+        scope_file_sha256: luigi_core::live::plan_facts::Sha256Digest::of_bytes(b"scope 2"),
+        ..facts.clone()
+    };
+
+    // Act
+    let sandbox = plan_hash(&plan, &planned_input.selection);
+    let live = live_plan_hash(&plan, &planned_input.selection, &facts);
+    let changed = live_plan_hash(&plan, &planned_input.selection, &changed_facts);
+
+    // Assert
+    let planned =
+        PlanRun::run(&planned_input, &no_environment, &SequentialIdSource::new(1)).unwrap();
+    assert_eq!(sandbox, planned.plan_hash);
+    assert_ne!(live, sandbox);
+    assert_ne!(changed, live);
+}
+
+#[test]
 fn plan_run_when_the_filter_matches_nothing_reports_the_plan_error() {
     // Arrange
     let mut unknown = input();

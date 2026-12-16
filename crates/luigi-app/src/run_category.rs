@@ -17,6 +17,7 @@ use std::{collections::BTreeMap, num::NonZeroU32, sync::Arc};
 
 use luigi_core::{
     execution::{events::scenario_facts::ScenarioFacts, mode::ExecutionMode, run::RunTrigger},
+    live::plan_facts::LivePlanFacts,
     primitives::{
         content_hash::ContentHash,
         ids::{CategoryId, IdSourcePort, PlanId, RunId, ScenarioId},
@@ -99,6 +100,10 @@ struct HashedPlan<'plan> {
     parallel_attempts: NonZeroU32,
     trials: Option<NonZeroU32>,
     scenarios: Vec<&'plan ScenarioFacts>,
+    /// The hash of the live facts (ADR-0061 i). Left out for sandbox runs, so their hash stays
+    /// as it was.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    live: Option<ContentHash>,
 }
 
 /// The hash of what a planned run does.
@@ -113,6 +118,30 @@ struct HashedPlan<'plan> {
 /// See [`PlanRun::run`].
 #[must_use]
 pub fn plan_hash(plan: &RunPlan, selection: &PlanSelection) -> ContentHash {
+    hash_plan(plan, selection, None)
+}
+
+/// The hash of what a planned live run does (ADR-0061 i).
+///
+/// It covers everything [`plan_hash`] covers, plus the [`LivePlanFacts`]: the SHA-256 of the
+/// scope file and of the target configuration, the target, environment, model provider, budget,
+/// limits, prices, trials and estimate. Any change to them changes the hash, so an old
+/// confirmation is refused.
+///
+/// # Examples
+///
+/// See [`plan_hash`]; the tests show that the live facts change the hash.
+#[must_use]
+pub fn live_plan_hash(
+    plan: &RunPlan,
+    selection: &PlanSelection,
+    live: &LivePlanFacts,
+) -> ContentHash {
+    hash_plan(plan, selection, Some(live.content_hash()))
+}
+
+/// Hashes the plan, with the live facts' hash when there is one.
+fn hash_plan(plan: &RunPlan, selection: &PlanSelection, live: Option<ContentHash>) -> ContentHash {
     let hashed = HashedPlan {
         execution_mode: plan.start.execution_mode,
         profile: &plan.start.profile,
@@ -126,6 +155,7 @@ pub fn plan_hash(plan: &RunPlan, selection: &PlanSelection) -> ContentHash {
             .iter()
             .map(|scenario| &scenario.facts)
             .collect(),
+        live,
     };
     // Serializing these plain types cannot fail.
     ContentHash::of_text(&serde_json::to_string(&hashed).unwrap_or_default())
