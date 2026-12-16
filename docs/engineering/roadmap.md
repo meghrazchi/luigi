@@ -228,6 +228,7 @@ Built before Phase 2c on top of Phase 3. Scenario facts in the event log, the be
 ## Phase 6: Web UI, AI security dashboard (L) · `v0.7.0`
 
 - [ ] `luigi-api` (axum, OpenAPI, SSE) and generated TypeScript client; local single-user mode for the MVP.
+- [ ] `ui/` on Next.js (static export), React and Apache ECharts with a reusable, tested component library (Storybook) and the performance budgets of [ADR-0014](../adr/0014-web-ui-stack.md). Screens follow the [design brief](../design/web-ui-design-brief.md) and the owner's design.
 - [ ] Screens:
   - **Overview:** headline ASR with CI, open findings, last run summary
   - **Run:** live parallel progress, in-flight count, throughput, abort

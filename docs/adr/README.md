@@ -24,7 +24,7 @@ Every decision for the Luigi engine is recorded here, including the project owne
 | [ADR-0011](0011-async-runtime.md) | Async runtime: tokio, at the edges only | Accepted | Engineering |
 | [ADR-0012](0012-postgresql-storage.md) | Storage: PostgreSQL with an append-only event log | Accepted | Owner |
 | [ADR-0013](0013-statistics-model.md) | Statistics model: runs, attempts, outcomes, findings | Accepted | Owner |
-| [ADR-0014](0014-web-ui-stack.md) | Web UI stack: React + TypeScript, served by the Rust API | Accepted | Engineering |
+| [ADR-0014](0014-web-ui-stack.md) | Web UI stack: Next.js, React and Apache ECharts, served by the Rust API | Accepted | Owner |
 | [ADR-0015](0015-ux-principles.md) | UX principles: clear and simple | Accepted | Owner |
 | [ADR-0016](0016-test-coverage-policy.md) | Test policy: 100% coverage plus quality signals | Accepted | Owner |
 | [ADR-0017](0017-linting-and-pre-commit.md) | Linting and pre-commit hooks with Lefthook | Accepted | Owner |
