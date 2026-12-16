@@ -25,6 +25,7 @@
 
 pub mod live;
 pub mod resume;
+pub mod rollback;
 
 use std::io::Write;
 
@@ -115,9 +116,9 @@ pub struct RunSettings<'settings> {
     /// Whether to add the demo explanation.
     pub is_demo: bool,
 }
-/// Runs `luigi run` or `luigi run resume`, whichever was parsed.
+/// Runs `luigi run`, `luigi run resume` or `luigi run rollback`, whichever was parsed.
 ///
-/// Required role: `runner` (ADR-0027, ADR-0059 a).
+/// Required role: `runner` (ADR-0027, ADR-0059 a); `live-approver` for `run rollback`.
 ///
 /// # Errors
 ///
@@ -130,6 +131,9 @@ pub fn run_run_command(
 ) -> Result<ExitStatusCode, OutputError> {
     match &command.action {
         Some(RunAction::Resume(arguments)) => run_resume(arguments, context, out, err),
+        Some(RunAction::Rollback(arguments)) => {
+            rollback::run_rollback(arguments, context, out, err)
+        }
         None => run_run(&command.arguments, context, out, err),
     }
 }

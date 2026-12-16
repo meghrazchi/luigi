@@ -32,8 +32,11 @@
 //!   `requests_per_second`.
 //! - [`target`]: [`target::LiveLlmAppTarget`], the engine's execution target for a real LLM app.
 //!   It does no network I/O to create, boot or start an instance, checks the scope window again
-//!   on every `create`, and runs only `send_chat_turns`, `check_canary_planted` and
-//!   `inspect_tool_call_log`.
+//!   on every `create`, sends the probe's chat turns, and seeds and rolls back the reversible
+//!   plans' test items.
+//! - [`seeding`]: [`seeding::Seeder`] sends the `[seeding]` requests, and
+//!   [`seeding::RollbackJournal`] is the write-ahead record that every seeded item is written to
+//!   before it is sent and that marks its rollback verified or failed (ADR-0061 h).
 //!
 //! No error of this crate contains a credential, a header value or a body.
 #![forbid(unsafe_code)]
@@ -44,6 +47,7 @@ pub mod egress;
 pub mod evidence_cipher;
 pub mod pacing;
 pub mod secret;
+pub mod seeding;
 pub mod target;
 
 #[cfg(test)]

@@ -50,8 +50,8 @@ use crate::{
     executor::{
         catalog::AttemptJob,
         observation::{
-            TargetObservation, describe_exit, drive_target, output_payload, recorded_tool_call,
-            redact, redact_verdict, token_usage, transcript_role,
+            AttemptActions, TargetObservation, describe_exit, drive_target, output_payload,
+            recorded_tool_call, redact, redact_verdict, token_usage, transcript_role,
         },
     },
     writer::WriterHandle,
@@ -206,9 +206,14 @@ where
         let target = Arc::clone(&context.target);
         let spec = Arc::clone(&job.target);
         let actions = Arc::clone(&job.actions);
+        let rollback = Arc::clone(&job.rollback_actions);
         let flag = stop_flag.clone();
         tokio::task::spawn_blocking(move || {
-            drive_target(target.as_ref(), &spec, &actions, &flag, &span)
+            let attempt_actions = AttemptActions {
+                steps: &actions,
+                rollback: &rollback,
+            };
+            drive_target(target.as_ref(), &spec, &attempt_actions, &flag, &span)
         })
     };
     let timeout = context
@@ -268,6 +273,13 @@ where
     for report in &observation.reports {
         let (level, message) = describe_exit(report, redactor);
         log_line(writer, job, level, message).await;
+    }
+    for (action, failure) in &observation.rollback_failures {
+        let message = format!(
+            "rollback action `{action}` failed: {}",
+            redact(redactor, &failure.to_string())
+        );
+        log_line(writer, job, LogLevel::Error, message).await;
     }
     let recorded = record_outputs(context, job, &observation).await;
     let judging = Judging {

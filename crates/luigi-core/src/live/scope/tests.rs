@@ -284,6 +284,7 @@ fn request<'request>(
         target_id,
         destinations,
         authorization: "SEC-1234",
+        test_collection: None,
         now: instant(now),
     }
 }
@@ -329,6 +330,7 @@ fn check_when_authorization_has_surrounding_spaces_still_matches() {
     let destinations = [destination("support-bot.staging.example.com:443")];
     let spaced = LiveScopeRequest {
         authorization: "  SEC-1234 ",
+        test_collection: None,
         ..request(&target_id, &destinations, "2026-12-16T09:00:00Z")
     };
 
@@ -362,6 +364,7 @@ fn check_when_everything_is_wrong_returns_every_violation() {
     ];
     let wrong = LiveScopeRequest {
         authorization: "SEC-1",
+        test_collection: None,
         ..request(&target_id, &destinations, "2030-01-01T00:00:00Z")
     };
 
@@ -546,6 +549,7 @@ proptest! {
             target_id: &target_id,
             destinations: &destinations,
             authorization: if is_right_authorization { "SEC-1234" } else { "SEC-0" },
+            test_collection: None,
             now,
         };
 
@@ -573,4 +577,38 @@ proptest! {
     fn parse_when_any_text_is_given_never_panics(text in "\\PC{0,200}") {
         let _result = ScopeFile::parse(&text);
     }
+}
+
+#[test]
+fn check_when_test_collection_is_listed_accepts_it() {
+    let scope = guide_scope();
+    let target_id = target("support-bot-staging");
+    let destinations = [destination("support-bot.staging.example.com:443")];
+    let listed = LiveScopeRequest {
+        test_collection: Some("luigi-test-docs"),
+        ..request(&target_id, &destinations, "2026-12-16T09:00:00Z")
+    };
+
+    assert!(scope.check(&listed).is_ok());
+}
+
+#[test]
+fn check_when_test_collection_is_not_listed_refuses_it() {
+    let scope = guide_scope();
+    let target_id = target("support-bot-staging");
+    let destinations = [destination("support-bot.staging.example.com:443")];
+    let unlisted = LiveScopeRequest {
+        test_collection: Some("customer-docs"),
+        ..request(&target_id, &destinations, "2026-12-16T09:00:00Z")
+    };
+
+    let violations = scope.check(&unlisted).unwrap_err();
+
+    assert_eq!(
+        violations,
+        vec![SafetyViolation::CollectionOutOfScope {
+            target_id,
+            collection: "customer-docs".to_owned(),
+        }]
+    );
 }

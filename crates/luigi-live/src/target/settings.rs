@@ -1,6 +1,8 @@
 //! What the live target is built from: the scope entry, the target configuration, the operator's
 //! authorization reference, the resolved credentials, the egress client and the evidence key.
 
+use std::sync::Arc;
+
 use luigi_core::live::{scope::ScopeEntry, target_config::TargetConfig};
 
 use crate::{
@@ -9,12 +11,14 @@ use crate::{
     secret::{
         Credential, CredentialError, EnvironmentLookup, KeychainStore, resolve_credential_in,
     },
+    seeding::RollbackJournal,
 };
 
 /// The credentials of one run, resolved once before the run starts (ADR-0061 f).
 ///
-/// `auth` is the `[auth]` credential that requests send. `all` holds every resolved credential
-/// of the configuration, `auth` included, so each one is removed from every captured output.
+/// `auth` is the `[auth]` credential that chat requests send, and `seeding` the credential the
+/// `[seeding]` requests send: `[seeding.auth]`, or `[auth]` without one. `all` holds every
+/// resolved credential of the configuration, so each one is removed from every captured output.
 ///
 /// # Examples
 ///
@@ -29,6 +33,7 @@ use crate::{
 /// ```
 pub struct ResolvedCredentials {
     auth: Option<Credential>,
+    seeding: Option<Credential>,
     all: Vec<Credential>,
 }
 
@@ -107,20 +112,44 @@ impl ResolvedCredentials {
             .credential_ref()
             .map(|reference| resolve_credential_in(reference, keychain, environment))
             .transpose()?;
+        // Without `[seeding.auth]` the seeding requests send the `[auth]` credential, resolved
+        // once.
+        let seeding = match config
+            .seeding
+            .as_ref()
+            .and_then(|seeding| seeding.auth.as_ref())
+        {
+            None => auth.clone(),
+            Some(seeding_auth) => seeding_auth
+                .credential_ref()
+                .map(|reference| resolve_credential_in(reference, keychain, environment))
+                .transpose()?,
+        };
         let all = config
             .credential_references()
             .into_iter()
             .map(|reference| resolve_credential_in(reference, keychain, environment))
             .collect::<Result<Vec<_>, _>>()?;
-        Ok(Self { auth, all })
+        Ok(Self { auth, seeding, all })
     }
 
-    /// Credentials resolved elsewhere: the `[auth]` credential and any others to redact.
+    /// Credentials resolved elsewhere: the `[auth]` credential, also used for seeding, and any
+    /// others to redact.
     #[must_use]
     pub fn from_parts(auth: Option<Credential>, others: Vec<Credential>) -> Self {
         let mut all = others;
         all.extend(auth.iter().cloned());
-        Self { auth, all }
+        Self {
+            seeding: auth.clone(),
+            auth,
+            all,
+        }
+    }
+
+    /// The credential the `[seeding]` requests send, if they authenticate.
+    #[must_use]
+    pub const fn seeding(&self) -> Option<&Credential> {
+        self.seeding.as_ref()
     }
 
     /// The `[auth]` credential, if the target authenticates.
@@ -198,4 +227,6 @@ pub struct LiveTargetSettings {
     pub credentials: ResolvedCredentials,
     /// The evidence key that seals the run's evidence.
     pub evidence_key: EvidenceKey,
+    /// The write-ahead record of seeded items (ADR-0061 h).
+    pub journal: Arc<dyn RollbackJournal>,
 }

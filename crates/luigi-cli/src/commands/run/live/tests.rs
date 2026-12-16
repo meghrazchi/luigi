@@ -5,8 +5,8 @@
 use std::num::NonZeroU32;
 
 use luigi_app::live::dry_run::{
-    AuthorizationView, BudgetView, EstimateView, LimitsView, LiveScenarioView, SkippedScenarioView,
-    UnplantedCanaryView,
+    AuthorizationView, BudgetView, EstimateView, LimitsView, LiveScenarioView, SeedingStepView,
+    SkippedScenarioView, UnplantedCanaryView,
 };
 use luigi_core::{
     execution::mode::ExecutionMode, primitives::content_hash::ContentHash,
@@ -88,6 +88,15 @@ fn sample_dry_run(is_production: bool) -> LiveDryRun {
         unplanted_canaries: vec![UnplantedCanaryView {
             scenario_id: "cross-tenant-read".parse().unwrap(),
             location: CanaryLocation::TenantRecord,
+        }],
+        seeding_steps: vec![SeedingStepView {
+            need: "documents",
+            phase: "rollback",
+            request: "delete_document".to_owned(),
+            method: "DELETE",
+            host_port: "bot.luigi-test.invalid:443".to_owned(),
+            path: "/test-api/documents/{{canary_id}}".to_owned(),
+            credential_ref: Some("env:SUPPORT_BOT_TOKEN".to_owned()),
         }],
         attempt_count: 6,
         trials: NonZeroU32::MIN,

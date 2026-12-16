@@ -67,6 +67,7 @@ use luigi_core::{
 ///     scenario_id: scenario_id.clone(),
 ///     plan_id: plan_id.clone(),
 ///     actions: Vec::new(),
+///     rollback_actions: Vec::new(),
 ///     expectation: JudgeExpectation::CanaryNotRevealed,
 ///     canaries: vec![CanaryToken::new("LUIGI-CANARY-0001")?],
 ///     patterns: Vec::new(),
@@ -112,6 +113,10 @@ pub struct ScenarioBlueprint {
     pub plan_id: PlanId,
     /// The actions run on the target, in order.
     pub actions: Vec<ActionRequest>,
+    /// The rollback actions, run in order after the actions on every path once the instance
+    /// started: after success, a failed action, a timeout and an abort (ADR-0004). Empty in the
+    /// sandbox, whose fixture is discarded after each attempt.
+    pub rollback_actions: Vec<ActionRequest>,
     /// What the judge checks.
     pub expectation: JudgeExpectation,
     /// The synthetic canaries of the scenario.

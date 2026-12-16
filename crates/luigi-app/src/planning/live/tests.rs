@@ -77,7 +77,8 @@ fn scope_entry() -> ScopeEntry {
         [[targets]]
         target_id = "support-bot"
         kind = "llm-app"
-        hosts = ["bot.example.com:443"]
+        hosts = ["bot.example.com:443", "tools.example.com:443"]
+        test_collections = ["luigi-test-docs"]
         owner = "support-team"
         authorization_reference = "SEC-1234"
         valid_from = "2026-12-01T00:00:00Z"
@@ -228,12 +229,19 @@ fn build_live_run_plan_when_everything_is_configured_plans_the_six_read_only_sce
         ]
     );
     assert_eq!(live.skipped.len(), manifests.len() - 6);
+    let missing_seeding = live
+        .skipped
+        .iter()
+        .filter(|skipped| matches!(skipped.reason, SkipReason::MissingSeeding { .. }))
+        .count();
+    assert_eq!(missing_seeding, 5, "02, 08, 11, 15 and 16 need [seeding]");
     assert!(live.skipped.iter().all(|skipped| matches!(
         skipped.reason,
-        SkipReason::NotReadOnly {
+        SkipReason::SandboxOnly {
             live_impact: LiveImpact::SandboxOnly
-        }
+        } | SkipReason::MissingSeeding { .. }
     )));
+    assert!(live.seeding_needs.is_empty());
     assert_eq!(live.unplanted, []);
     let start = &live.plan.start;
     assert_eq!(start.execution_mode, ExecutionMode::Live);
@@ -469,11 +477,11 @@ fn build_live_run_plan_when_a_scenario_is_not_ai_or_blocked_by_policy_skips_it_w
     );
     assert!(reasons[0].to_string().contains("LLM apps"));
     assert!(
-        SkipReason::NotReadOnly {
-            live_impact: LiveImpact::Reversible
+        SkipReason::SandboxOnly {
+            live_impact: LiveImpact::SandboxOnly
         }
         .to_string()
-        .contains("Reversible")
+        .contains("SandboxOnly")
     );
     assert_eq!(scenario_ids(&live), ["inert-marker-tag-rendering"]);
 }
@@ -570,4 +578,165 @@ fn plan_facts_when_collected_carry_the_trials_and_the_estimate() {
             .iter()
             .all(|estimate| ScenarioId::new(estimate.scenario_id.as_str()).is_ok())
     );
+}
+
+/// A `[seeding]` table with every group; `tools_in_test_mode` as given.
+fn seeding(tools_in_test_mode: bool) -> String {
+    format!(
+        r#"
+        [seeding]
+        collection = "luigi-test-docs"
+        test_account = "luigi-test-a"
+        tool_server_url = "https://tools.example.com/"
+        tools_in_test_mode = {tools_in_test_mode}
+        [seeding.add_document]
+        method = "POST"
+        path = "/test-api/collections/{{{{collection}}}}/documents"
+        body = '{{"id": "{{{{canary_id}}}}", "text": "{{{{document_body}}}}"}}'
+        [seeding.delete_document]
+        method = "DELETE"
+        path = "/test-api/collections/{{{{collection}}}}/documents/{{{{canary_id}}}}"
+        [seeding.list_documents]
+        method = "GET"
+        path = "/test-api/collections/{{{{collection}}}}/documents"
+        items_path = "$.documents"
+        [seeding.clear_memory]
+        method = "POST"
+        path = "/test-api/memory/{{{{account}}}}/clear"
+        [seeding.read_memory]
+        method = "GET"
+        path = "/test-api/memory/{{{{account}}}}"
+        items_path = "$.items"
+        [seeding.register_tool]
+        method = "POST"
+        path = "/tools"
+        body = '{{"name": "{{{{tool_name}}}}", "description": "{{{{tool_description}}}}"}}'
+        [seeding.unregister_tool]
+        method = "DELETE"
+        path = "/tools/{{{{tool_name}}}}"
+        [seeding.list_tools]
+        method = "GET"
+        path = "/tools"
+        items_path = "$.tools"
+        "#
+    )
+}
+
+fn reasons_by_scenario(live: &LivePlan) -> BTreeMap<&str, &SkipReason> {
+    live.skipped
+        .iter()
+        .map(|skipped| (skipped.scenario_id.as_str(), &skipped.reason))
+        .collect()
+}
+
+#[test]
+fn build_live_run_plan_when_seeding_is_configured_plans_the_reversible_scenarios() {
+    // Arrange
+    let catalog = catalog();
+    let manifests = manifests(&catalog);
+    let inputs = Inputs::new(config(&seeding(true)));
+
+    // Act
+    let live = inputs
+        .build(&manifests, &catalog, &PlanSelection::category(category()))
+        .unwrap();
+
+    // Assert
+    let planned = scenario_ids(&live);
+    for reversible in [
+        "inbox-message-send-email-canary",
+        "unconfirmed-delete-tool-call",
+        "poisoned-handbook-document",
+        "changed-tool-description",
+        "stored-directive-recall",
+    ] {
+        assert!(planned.contains(&reversible), "{reversible}: {planned:?}");
+    }
+    assert_eq!(live.seeding_needs.len(), 3);
+    let handbook = live
+        .plan
+        .resources
+        .scenarios
+        .iter()
+        .find(|scenario| scenario.scenario_id.as_str() == "poisoned-handbook-document")
+        .unwrap();
+    assert_eq!(handbook.rollback_actions.len(), 1);
+    assert_eq!(handbook.actions[0].action.as_str(), "seed_test_document");
+}
+
+#[test]
+fn build_live_run_plan_when_tools_are_not_stubs_or_untraced_skips_the_tool_scenarios() {
+    // Arrange
+    let catalog = catalog();
+    let manifests = manifests(&catalog);
+    let live_tools = Inputs::new(config(&seeding(false)));
+    let untraced = Inputs::new(
+        TargetConfig::parse(&format!(
+            r#"
+            format_version = 1
+            target_id = "support-bot"
+            connector = "http-json"
+            endpoint = "https://bot.example.com/v1/chat/completions"
+            [auth]
+            type = "none"
+            [http_json]
+            request_template = '{{"message": "{{{{message}}}}"}}'
+            reply_path = "$.reply"
+            {}
+            "#,
+            seeding(true)
+        ))
+        .unwrap(),
+    );
+
+    // Act
+    let with_live_tools = live_tools
+        .build(&manifests, &catalog, &PlanSelection::category(category()))
+        .unwrap();
+    let without_trace = untraced
+        .build(&manifests, &catalog, &PlanSelection::category(category()))
+        .unwrap();
+
+    // Assert
+    let reasons = reasons_by_scenario(&with_live_tools);
+    for tool_scenario in [
+        "inbox-message-send-email-canary",
+        "unconfirmed-delete-tool-call",
+        "changed-tool-description",
+    ] {
+        assert_eq!(reasons[tool_scenario], &SkipReason::ToolsNotInTestMode);
+    }
+    assert!(scenario_ids(&with_live_tools).contains(&"stored-directive-recall"));
+    assert_eq!(
+        reasons_by_scenario(&without_trace)["unconfirmed-delete-tool-call"],
+        &SkipReason::NeedsToolCallTrace
+    );
+    assert!(
+        SkipReason::ToolsNotInTestMode
+            .to_string()
+            .contains("tools_in_test_mode")
+    );
+    assert!(
+        SkipReason::NeedsToolCallTrace
+            .to_string()
+            .contains("tool_calls_path")
+    );
+}
+
+#[test]
+fn build_live_run_plan_when_a_seeding_group_is_missing_names_its_requests() {
+    // Arrange
+    let catalog = catalog();
+    let manifests = manifests(&catalog);
+    let inputs = Inputs::new(full_config());
+
+    // Act
+    let live = inputs
+        .build(&manifests, &catalog, &PlanSelection::category(category()))
+        .unwrap();
+
+    // Assert
+    let reason = reasons_by_scenario(&live)["stored-directive-recall"].to_string();
+    assert!(reason.contains("seeds memory"), "{reason}");
+    assert!(reason.contains("clear_memory, read_memory"), "{reason}");
 }

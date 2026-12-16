@@ -40,6 +40,17 @@ expression: "rendered(&sample_dry_run(false), OutputFormat::Json)"
       "location": "tenant-record"
     }
   ],
+  "seeding_steps": [
+    {
+      "need": "documents",
+      "phase": "rollback",
+      "request": "delete_document",
+      "method": "DELETE",
+      "host_port": "bot.luigi-test.invalid:443",
+      "path": "/test-api/documents/{{canary_id}}",
+      "credential_ref": "env:SUPPORT_BOT_TOKEN"
+    }
+  ],
   "attempt_count": 6,
   "trials": 1,
   "estimate": {

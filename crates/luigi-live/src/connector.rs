@@ -468,7 +468,7 @@ impl Connector {
 }
 
 /// The auth header of a target, marked sensitive.
-fn auth_header(
+pub(crate) fn auth_header(
     auth: &TargetAuth,
     credential: Option<Credential>,
 ) -> Result<Option<(HeaderName, HeaderValue)>, ConnectorError> {
