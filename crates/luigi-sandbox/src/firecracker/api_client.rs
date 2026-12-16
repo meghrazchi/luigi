@@ -618,7 +618,7 @@ mod tests {
     impl Read for InterruptedReader {
         fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
             if self.interruptions_left > 0 {
-                self.interruptions_left -= 1;
+                self.interruptions_left = self.interruptions_left.saturating_sub(1);
                 return Err(io::Error::from(io::ErrorKind::Interrupted));
             }
             let count = self.bytes.len().min(buffer.len());
