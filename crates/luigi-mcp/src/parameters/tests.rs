@@ -119,9 +119,13 @@ fn run_parameters_when_given_a_run_become_the_use_case_inputs() {
     let compared = CompareRunsParameters {
         baseline: run_id,
         candidate: other,
+        across_modes: true,
     }
     .input();
-    assert_eq!((compared.baseline, compared.candidate), (run_id, other));
+    assert_eq!(
+        (compared.baseline, compared.candidate, compared.across_modes),
+        (run_id, other, true)
+    );
 }
 
 #[test]
@@ -196,6 +200,7 @@ fn list_findings_parameters_when_a_run_is_given_read_only_that_run() {
     // Act
     let input = ListFindingsParameters {
         run_id: Some(run_id),
+        execution_mode: Some(ExecutionMode::Live),
         ..ListFindingsParameters::default()
     }
     .input(now())
@@ -203,6 +208,7 @@ fn list_findings_parameters_when_a_run_is_given_read_only_that_run() {
 
     // Assert
     assert_eq!(input.scope, ReadScope::Run(run_id));
+    assert_eq!(input.execution_mode, Some(ExecutionMode::Live));
 }
 
 #[test]
@@ -213,6 +219,7 @@ fn read_parameters_when_the_scope_is_wrong_name_the_parameters_not_flags() {
         run_id: Some(run_id),
         since: Some("1d".into()),
         until: None,
+        execution_mode: None,
     };
     let both_until = GetStatsParameters {
         run_id: Some(run_id),

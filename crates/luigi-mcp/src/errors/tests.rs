@@ -4,7 +4,7 @@ use luigi_catalog::{
     manifests::directory::ScenarioDirectoryError, plans::loader::CatalogLoadError,
 };
 use luigi_core::{
-    execution::run::RunStatus,
+    execution::{mode::ExecutionMode, run::RunStatus},
     ports::run_lock::RunLockError,
     primitives::{
         ids::{AttemptId, CategoryId, PlanId, RunId, ScenarioId},
@@ -151,6 +151,12 @@ fn read_error_message_when_any_error_is_worded_names_tools_and_parameters_not_cl
         ReadError::Stats(StatsRepositoryError::Unavailable {
             reason: "timed out".into(),
         }),
+        ReadError::MixedModes {
+            baseline: run_id(),
+            baseline_mode: ExecutionMode::Sandbox,
+            candidate: run_id(),
+            candidate_mode: ExecutionMode::Live,
+        },
     ];
 
     // Act
@@ -166,6 +172,8 @@ fn read_error_message_when_any_error_is_worded_names_tools_and_parameters_not_cl
     assert!(messages[3].contains("run_id that run_scenarios returned"));
     assert!(messages[4].ends_with("use a shorter age for since or until"));
     assert!(messages[5].contains("stats repository unavailable"));
+    assert!(messages[6].contains("is a live run; live and sandbox"));
+    assert!(messages[6].contains("set across_modes"));
 }
 
 #[test]

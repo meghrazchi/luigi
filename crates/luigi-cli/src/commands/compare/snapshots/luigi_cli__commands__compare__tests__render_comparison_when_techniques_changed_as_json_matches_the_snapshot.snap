@@ -3,14 +3,17 @@ source: crates/luigi-cli/src/commands/compare/tests.rs
 expression: "rendered(&view(), OutputFormat::Json)"
 ---
 {
+  "across_modes": false,
   "baseline": {
     "attempts": 58,
+    "execution_mode": "sandbox",
     "first_attempt_at": "2026-12-15T10:00:01Z",
     "first_attempt_at_local": "2026-12-15 11:00:01 +01:00 (Europe/Berlin)",
     "run_id": "00000000010000000000000000"
   },
   "candidate": {
     "attempts": 58,
+    "execution_mode": "sandbox",
     "first_attempt_at": "2026-12-15T10:00:01Z",
     "first_attempt_at_local": "2026-12-15 11:00:01 +01:00 (Europe/Berlin)",
     "run_id": "00000000020000000000000000"

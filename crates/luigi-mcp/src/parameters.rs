@@ -229,7 +229,7 @@ pub struct GetStatsParameters {
     /// What the attack success rate is broken down by; `technique` when omitted.
     #[serde(default)]
     pub group_by: Option<StatsGrouping>,
-    /// Only attempts in this execution mode.
+    /// Only attempts in this execution mode; a window without it reads sandbox attempts.
     #[serde(default)]
     pub execution_mode: Option<ExecutionMode>,
     /// Only attempts of this category.
@@ -271,6 +271,9 @@ pub struct CompareRunsParameters {
     pub baseline: RunId,
     /// Run B, compared with the baseline.
     pub candidate: RunId,
+    /// Compare a live run with a sandbox run anyway; the result is labelled. Refused otherwise.
+    #[serde(default)]
+    pub across_modes: bool,
 }
 
 impl CompareRunsParameters {
@@ -280,6 +283,7 @@ impl CompareRunsParameters {
         CompareRunsInput {
             baseline: self.baseline,
             candidate: self.candidate,
+            across_modes: self.across_modes,
         }
     }
 }
@@ -298,6 +302,9 @@ pub struct ListFindingsParameters {
     /// The end of the window, in the same form as since; now when omitted.
     #[serde(default)]
     pub until: Option<String>,
+    /// Only attempts in this execution mode; a window without it reads sandbox attempts.
+    #[serde(default)]
+    pub execution_mode: Option<ExecutionMode>,
 }
 
 impl ListFindingsParameters {
@@ -309,6 +316,7 @@ impl ListFindingsParameters {
     pub fn input(self, now: UtcTimestamp) -> Result<ListFindingsInput, ParameterError> {
         Ok(ListFindingsInput {
             scope: read_scope(self.run_id, self.since, self.until, now)?,
+            execution_mode: self.execution_mode,
         })
     }
 }

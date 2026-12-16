@@ -159,10 +159,11 @@ impl GetStats {
         input: GetStatsInput,
     ) -> Result<StatsReport, ReadError> {
         let scope = input.scope;
-        let facts = load_scoped_facts(repository, scope, input.filter.stats_filter()).await?;
+        let filter = input.filter.with_default_mode(scope);
+        let facts = load_scoped_facts(repository, scope, filter.stats_filter()).await?;
         Ok(StatsReport::from_facts(
             scope,
-            input.filter,
+            filter,
             input.grouping,
             &facts,
         ))

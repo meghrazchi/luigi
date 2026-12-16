@@ -147,6 +147,16 @@ pub fn read_error_message(error: &ReadError) -> String {
             format!("{source}; use a shorter age for since or until")
         }
         ReadError::Stats(other) => other.to_string(),
+        ReadError::MixedModes {
+            baseline,
+            baseline_mode,
+            candidate,
+            candidate_mode,
+        } => format!(
+            "run {baseline} is a {baseline_mode} run and run {candidate} is a {candidate_mode} \
+             run; live and sandbox results are not comparable as they are, so set across_modes \
+             to compare them anyway with the result labelled"
+        ),
     }
 }
 

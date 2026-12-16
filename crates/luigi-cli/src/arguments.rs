@@ -430,7 +430,8 @@ pub struct WindowArguments {
 /// The filters of `luigi stats`.
 #[derive(Debug, Clone, clap::Args)]
 pub struct StatsFilterArguments {
-    /// Only attempts in this mode.
+    /// Only attempts in this mode. A time window without it reads sandbox attempts; one run is
+    /// read in its own mode.
     #[arg(long, value_enum, value_name = "MODE")]
     pub mode: Option<ModeFilter>,
     /// Only attempts of this category, such as `21-ai-ml-llm`.
@@ -475,6 +476,10 @@ pub struct CompareArguments {
     /// Run B, the run compared with the baseline.
     #[arg(value_name = "RUN-B")]
     pub candidate: RunId,
+    /// Compare a live run with a sandbox run anyway; the output is labelled. Without it, runs
+    /// in different modes are refused.
+    #[arg(long)]
+    pub across_modes: bool,
     /// How the result is shown.
     #[command(flatten)]
     pub display: DisplayArguments,
@@ -486,6 +491,10 @@ pub struct FindingsArguments {
     /// One run or a time window.
     #[command(flatten)]
     pub window: WindowArguments,
+    /// Only attempts in this mode. A time window without it reads sandbox attempts; one run is
+    /// read in its own mode.
+    #[arg(long, value_enum, value_name = "MODE")]
+    pub mode: Option<ModeFilter>,
     /// How the result is shown.
     #[command(flatten)]
     pub display: DisplayArguments,
