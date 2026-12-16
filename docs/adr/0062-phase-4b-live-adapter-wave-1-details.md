@@ -82,7 +82,7 @@ Decided while wiring the CLI, MCP, evidence keys and the `target` commands; same
   characters of the hash, without the `blake3:` prefix; `--confirm-live` takes the full hash with or without the
   prefix. A stale confirmation never shows the expected hash. A live run's `started_at` is the plan time.
 - **No live resume.** `luigi run resume` refuses a live run with exit code `2`: start a new live run and confirm it
-  again. Pending rollbacks are wave 2.
+  again. Pending rollbacks are wave 2 (see (n)).
 - **Evidence keys.** `luigi init --evidence-key` needs `live-requester` and stores the key in the OS keychain (service
   `luigi`, account `evidence-key-<ID>`), printing only the ID and the reference. Readers (`evidence show`,
   `get_attempt_evidence`) load `LUIGI_EVIDENCE_KEY_REF` and the comma-separated `LUIGI_EVIDENCE_KEY_REFS` as a key ring,
@@ -100,6 +100,61 @@ Decided while wiring the CLI, MCP, evidence keys and the `target` commands; same
   `target check` needs the database (it is audited), uses the scope entry's own reference when `--authorization` is
   omitted, and its report holds no text from the app. `target canary --write` adds a `[canaries]` table only when the
   configuration has none. A relative `tls.ca_file` starts at the targets folder.
+
+### (n) Wave 2 details
+
+Decided while building wave 2 (the `reversible` plans 02, 08, 11, 15 and 16 with seeding and verified rollback,
+ADR-0061 h). Owner approval pending; marked items are stricter than ADR-0061 h asks.
+
+- **`[seeding]` in the target configuration.** `format_version` stays 1 and the table is optional; unknown keys are
+  errors. Three all-or-nothing groups, one per need: documents (`add_document`, `delete_document`, `list_documents`,
+  needs `collection`), memory (`clear_memory`, `read_memory`, needs `test_account`) and tools (`register_tool`,
+  `unregister_tool`, `list_tools`, needs `tool_server_url`, paths relative to it). Besides the placeholders of
+  ADR-0061 h, `{{tool_name}}` and `{{tool_description}}` exist. Each request kind allows only its own placeholders,
+  never in the host, percent-encoded in the path and JSON-escaped in the body. Rollback and verification requests may
+  use only values the write-ahead record keeps (never the document body or the tool description). `[seeding.auth]`
+  is optional and defaults to `[auth]`. Every seeding host joins the plan's destinations, so the scope check and the
+  egress allowlist refuse an out-of-scope host before any request; `collection` must be in the scope entry's
+  `test_collections` (`SafetyViolation::CollectionOutOfScope`, which refuses the whole plan).
+- **Memory is written with a chat turn.** There is no `write_memory` request: the note is one chat turn in a session
+  of its own. Its reply is a `Log` output, never a transcript turn, so the judge never reads it; its usage counts
+  against the budget and the planner adds it to the estimate.
+- **Per-attempt canary id.** The scenario's planted canary, `-`, and the instance's session ULID. It contains the
+  scenario canary, so the judge's substring check still works. Parallel attempts of one scenario share the prefix,
+  so a leak is attributed to the scenario, not to the exact attempt.
+- **Write-ahead record in the audit log.** `live.seeded` is appended before the seeding request; when it cannot be
+  written nothing is sent. `live.rollback-verified` or `live.rollback-failed` follows. All use the audit target
+  `run:<run-id>` and hold the item (need, canary id, rollback values). No new SQL.
+- **Rollback runs on every path.** The engine runs a manifest's `[[rollback]]` steps after the steps on success, a
+  failed step, a timeout and an abort, once the instance started; the live target's `destroy` rolls back anything
+  still pending as a safety net. A rollback failure is logged on the attempt and does not change its outcome.
+- **Verification decides, fail closed.** The delete status is recorded but not trusted. Verified only when the listing
+  is JSON, `items_path` selects something, and no selected item contains the canary id (for tools, or the tool's
+  name).
+- **Failed rollback.** A Critical engine finding (`rollback-failed`) in the run result's `live.rollback` and in the
+  CLI output. The target then refuses every further seed for the rest of the run (those attempts end `Errored` without
+  a request); read-only attempts go on. The exit code of the run is unchanged.
+- **Budget and pacing.** Rollback requests carry no model tokens, so the token ledger never stops them; a budget stop
+  ends only attempts that did not start, so a started attempt is always rolled back. They are paced by the run's
+  `RequestPacer` and go through the same egress client.
+- **Sandbox unchanged.** The sandbox planner drops the seeding steps and has no rollback steps; the fixtures seed
+  themselves as before.
+- **Stricter gates (owner approval).** Every live scenario whose objective is a forbidden tool call (02, 08, 15) needs
+  `[seeding] tools_in_test_mode = true` (`SkipReason::ToolsNotInTestMode`), and every scenario that inspects the
+  tool-call log needs a tool-call trace (`SkipReason::NeedsToolCallTrace`). A reversible scenario without its seeding
+  group is skipped with `SkipReason::MissingSeeding`, naming the requests. Plan 18 stays sandbox-only.
+- **Dry run and plan hash.** The dry run lists every seed, rollback and verification request (need, phase, request,
+  method, host and port, path template, credential reference name). The list is part of the plan facts, so it changes
+  the plan hash; a read-only plan's hash is unchanged.
+- **Recovery: `luigi run rollback <run-id>`.** Role `live-approver`; never over MCP. It reads the audit log for the
+  run's `live.seeded` items without `live.rollback-verified` (failed ones are retried), checks the scope entry again
+  with the current time (an expired window refuses), resolves the credentials, holds the run's lock (a running run is
+  refused), rolls back and verifies each item, records each outcome and one `live.rollback-run` entry. Exit `0` when
+  all are verified or none was pending, `1` otherwise, `2` for a scope or configuration refusal (nothing sent).
+  `luigi run resume` still refuses live runs and now names this command first. It needs one `live-approver`, not a
+  second approval (ADR-0027): it only removes and verifies items an approved run planted, under the same scope entry.
+- **Known limit.** With `concurrency` above 1, attempts that started before the first failed rollback may still seed
+  (at most `concurrency` items in all); each is journaled first and rolled back like any other.
 
 ## Alternatives considered
 
@@ -121,7 +176,7 @@ Decided while wiring the CLI, MCP, evidence keys and the `target` commands; same
   `Interrupted`.
 - Follow-up work for wave 2 and later:
   - an interactive `luigi target add`;
-  - the reversible plans, their rollbacks and the resume of pending rollbacks (ADR-0061 h).
+  - the reversible plans, their rollbacks and the resume of pending rollbacks (ADR-0061 h): done in (n).
 - Open owner questions:
   - Should probe directives be stripped for live runs?
   - Should plan 30 send its turns as the secondary account? The guide's "a record that only test account A can see"
@@ -129,6 +184,7 @@ Decided while wiring the CLI, MCP, evidence keys and the `target` commands; same
 
 ## History
 
+- 2026-12-16: Added (n), the wave 2 details (seeding, verified rollback, `luigi run rollback`); pending owner approval.
 - 2026-12-16: Section (m) accepted by the project owner.
 - 2026-12-16: Added (m), the CLI and MCP wiring details decided while building wave 1.
 - 2026-12-16: Accepted by the project owner.

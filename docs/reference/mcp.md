@@ -130,14 +130,17 @@ variable.
 - **`run_scenarios` with `mode = "live"`** needs `target` and the role `live-requester`. It runs the same dry run as
   `luigi run --mode live --dry-run`, writes it to the audit log (`live.dry-run`, or `live.refused` with the reason), and
   returns the dry run's fields (banner, target, environment, provider, scenarios, skipped scenarios, unplanted
-  canaries, attempts, estimate against the budget, limits and `plan_hash`) with `confirm_command`, the `luigi run`
+  canaries, `seeding_steps` (every seed, rollback and verification request of the reversible scenarios: need, phase,
+  request, method, `host_port`, path and credential reference name), attempts, estimate against the budget, limits and
+  `plan_hash`) with `confirm_command`, the `luigi run`
   command that confirms this plan, and `confirmation`, which says that only a person can confirm it, in the CLI.
   `dry_run = false` is refused: nothing starts.
 - **`check_target`** runs `luigi target check`: the scope entry, the configuration and the credentials, then one benign
   request through the egress allowlist. The report says whether a reply came back and whether it looks ready, with no
   text from the app, and the check is audited (`live.target-check`).
 - **No confirmation over MCP.** No tool takes a plan hash, `confirm_live` or an approval, and none starts a live run.
-  Team mode (Phase 8) keeps this: a person approves in the CLI or the web UI.
+  Team mode (Phase 8) keeps this: a person approves in the CLI or the web UI. `luigi run rollback`, which changes the
+  team's app, has no tool either.
 - **Sealed evidence.** `get_attempt_evidence` opens the encrypted evidence of live runs with the keys of
   `LUIGI_EVIDENCE_KEY_REF` and `LUIGI_EVIDENCE_KEY_REFS` (comma-separated older keys) of the server, read at start.
   Without a key that opens it, the text is a placeholder that says which variable to set. Opened text is still
