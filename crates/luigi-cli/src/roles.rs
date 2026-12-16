@@ -11,9 +11,17 @@
 
 pub use luigi_app::roles::RequiredRole;
 use luigi_app::{
-    abort_run::AbortRun, compare::CompareRuns, evidence::GetAttemptEvidence,
-    findings::ListFindings, report::ExportRunReport, resume_run::ResumeRun, roles::UseCase,
-    run_category::RunCategory, runs::ListRuns, stats::GetStats,
+    abort_run::AbortRun,
+    compare::CompareRuns,
+    evidence::GetAttemptEvidence,
+    findings::ListFindings,
+    plans::ListPlans,
+    report::ExportRunReport,
+    resume_run::ResumeRun,
+    roles::UseCase,
+    run_category::RunCategory,
+    runs::{GetRun, ListRuns},
+    stats::GetStats,
 };
 
 use crate::arguments::{Command, DbCommand, EvidenceCommand, RunAction};
@@ -52,7 +60,14 @@ impl Command {
                 EvidenceCommand::Show(_) => GetAttemptEvidence::REQUIRED_ROLE,
             },
             // ADR-0057 (h): the other read commands need only `viewer`.
-            Self::Runs(_) => ListRuns::REQUIRED_ROLE,
+            Self::Runs(arguments) => match arguments.run_id {
+                None => ListRuns::REQUIRED_ROLE,
+                Some(_) => GetRun::REQUIRED_ROLE,
+            },
+            Self::Plans(_) => ListPlans::REQUIRED_ROLE,
+            // Starting the server needs only `viewer`; each tool checks its own role
+            // (ADR-0060 b).
+            Self::Mcp(_) => luigi_mcp::SERVER_REQUIRED_ROLE,
             Self::Stats(_) => GetStats::REQUIRED_ROLE,
             Self::Compare(_) => CompareRuns::REQUIRED_ROLE,
             Self::Findings(_) => ListFindings::REQUIRED_ROLE,
@@ -70,7 +85,7 @@ mod tests {
     use crate::arguments::CliArguments;
 
     /// The documented authorization matrix: command path and role.
-    const MATRIX: [(&str, &str); 13] = [
+    const MATRIX: [(&str, &str); 15] = [
         ("abort", "runner"),
         ("compare", "viewer"),
         ("db migrate", "admin"),
@@ -79,6 +94,8 @@ mod tests {
         ("evidence show", "analyst"),
         ("findings", "viewer"),
         ("init", "runner"),
+        ("mcp", "viewer"),
+        ("plans", "viewer"),
         ("report", "viewer"),
         ("run", "runner"),
         ("run resume", "runner"),
@@ -139,12 +156,13 @@ mod tests {
     }
 
     /// The command paths that call a `luigi-app` use case, with that use case's role.
-    const USE_CASE_ROLES: [(&str, RequiredRole); 10] = [
+    const USE_CASE_ROLES: [(&str, RequiredRole); 11] = [
         ("abort", AbortRun::REQUIRED_ROLE),
         ("compare", CompareRuns::REQUIRED_ROLE),
         ("demo", RunCategory::REQUIRED_ROLE),
         ("evidence show", GetAttemptEvidence::REQUIRED_ROLE),
         ("findings", ListFindings::REQUIRED_ROLE),
+        ("plans", ListPlans::REQUIRED_ROLE),
         ("report", ExportRunReport::REQUIRED_ROLE),
         ("run", RunCategory::REQUIRED_ROLE),
         ("run resume", ResumeRun::REQUIRED_ROLE),
@@ -173,5 +191,15 @@ mod tests {
             assert_eq!(parsed.command.required_role(), role, "{path}");
             assert_eq!(documented, Some(role.slug()), "{path}");
         }
+    }
+
+    #[test]
+    fn required_role_when_runs_names_one_run_is_the_get_run_role() {
+        // Act
+        let parsed =
+            CliArguments::try_parse_from(["luigi", "runs", "01J0000000000000000000000R"]).unwrap();
+
+        // Assert
+        assert_eq!(parsed.command.required_role(), GetRun::REQUIRED_ROLE);
     }
 }

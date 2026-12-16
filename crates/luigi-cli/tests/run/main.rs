@@ -659,3 +659,39 @@ fn demo_when_run_explains_its_numbers_and_records_the_demo_profile() {
 }
 
 mod resume;
+
+#[test]
+fn plans_and_mcp_when_called_without_a_database_list_the_catalog_and_end_without_a_session() {
+    // Arrange
+    let runtime = runtime();
+    let url = format!("postgres://luigi@127.0.0.1:{}/luigi", closed_port());
+    let scenario_dir = repository_root().join("scenarios").display().to_string();
+    let catalog_dir = repository_root().join("docs/attacks").display().to_string();
+
+    // Act
+    let (plans_code, plans_out, plans_err, _) = luigi(
+        &runtime,
+        &url,
+        &[
+            "plans",
+            "--category",
+            "21-ai-ml-llm",
+            "--scenario-dir",
+            &scenario_dir,
+            "--catalog-dir",
+            &catalog_dir,
+        ],
+    );
+    // nextest gives every test an empty standard input, so the server sees no client.
+    let (mcp_code, mcp_out, mcp_err, _) = luigi(&runtime, &url, &["mcp"]);
+
+    // Assert
+    assert_eq!(plans_code, 0, "{plans_err}");
+    assert!(plans_out.contains("21-ai-ml-llm/"), "{plans_out}");
+    assert_eq!(mcp_code, 1);
+    assert_eq!(mcp_out, "");
+    assert!(
+        mcp_err.starts_with("error: no MCP session started"),
+        "{mcp_err}"
+    );
+}

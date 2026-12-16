@@ -1,4 +1,5 @@
-//! `luigi runs`: the stored runs, newest first (ADR-0057 h).
+//! `luigi runs`: the stored runs, newest first (ADR-0057 h), or one run with
+//! `luigi runs <RUN-ID>`, as the MCP tool `get_run` shows it (ADR-0060 g).
 //!
 //! Required role: `viewer`. Exit codes as for every read command (see
 //! [`crate::commands::reading`]).
@@ -7,7 +8,7 @@ use std::io::Write;
 
 use luigi_app::{
     running::run_status_name as status_name,
-    runs::{ListRuns, ListRunsInput},
+    runs::{GetRun, GetRunInput, ListRuns, ListRunsInput},
 };
 use luigi_core::ports::stats_repository::{RunListing, StatsRepositoryPort};
 use serde_json::{Value, json};
@@ -16,7 +17,7 @@ use crate::{
     arguments::{OutputFormat, RunsArguments},
     commands::{
         CliContext, ExitStatusCode,
-        reading::{ReadCommandError, finish, read_from_database},
+        reading::{ReadCommandError, finish, read_events_from_database, read_from_database},
     },
     output::{OutputError, stat_text::aligned, untrusted::escape_inline},
     time_zone::DisplayZone,
@@ -60,17 +61,47 @@ pub fn run_runs(
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<ExitStatusCode, OutputError> {
+    let zone = &arguments.display.time_zone;
+    let format = arguments.display.format;
+    if let Some(run_id) = arguments.run_id {
+        let outcome = read_events_from_database(context, |repository| async move {
+            GetRun::run(&repository, GetRunInput { run_id }).await
+        });
+        return finish(outcome, err, |listing| {
+            render_run(listing, zone, format, out)
+        });
+    }
     let outcome = read_from_database(context, |repository| async move {
         read_runs(&repository, arguments).await
     });
     finish(outcome, err, |listings| {
-        render_runs(
-            listings,
-            &arguments.display.time_zone,
-            arguments.display.format,
-            out,
-        )
+        render_runs(listings, zone, format, out)
     })
+}
+
+/// Writes one run as a table or as JSON.
+///
+/// # Errors
+///
+/// Returns [`OutputError`] when writing fails.
+pub fn render_run(
+    listing: &RunListing,
+    zone: &DisplayZone,
+    format: OutputFormat,
+    out: &mut dyn Write,
+) -> Result<(), OutputError> {
+    match format {
+        OutputFormat::Json => {
+            let document = json!({
+                "time_zone": zone.label(),
+                "run": listing_json(listing, zone),
+            });
+            serde_json::to_writer_pretty(&mut *out, &document)?;
+            writeln!(out)?;
+            Ok(())
+        }
+        OutputFormat::Table => render_runs(std::slice::from_ref(listing), zone, format, out),
+    }
 }
 
 /// One run as JSON.

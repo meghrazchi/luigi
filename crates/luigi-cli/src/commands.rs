@@ -8,6 +8,8 @@ pub mod doctor;
 pub mod evidence;
 pub mod findings;
 pub mod init;
+pub mod mcp;
+pub mod plans;
 pub mod reading;
 pub mod report;
 pub mod run;

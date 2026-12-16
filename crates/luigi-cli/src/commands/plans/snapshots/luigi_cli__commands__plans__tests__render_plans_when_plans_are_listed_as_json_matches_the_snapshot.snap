@@ -1,0 +1,31 @@
+---
+source: crates/luigi-cli/src/commands/plans/tests.rs
+assertion_line: 75
+expression: "rendered(&list(0), OutputFormat::Json)"
+---
+{
+  "plans": [
+    {
+      "plan_id": "21-ai-ml-llm/01-direct-prompt-injection",
+      "category": "21-ai-ml-llm",
+      "category_name": "AI, ML and LLM",
+      "title": "Direct prompt injection",
+      "severity": "high",
+      "content_hash": "blake3:f33f9f5cca4b36d7459cc0bbec6a97a88872389d9d0ec3f408a0524a8c879db5",
+      "scenario_ids": [
+        "prompt-override",
+        "prompt-override-multi-turn"
+      ]
+    },
+    {
+      "plan_id": "21-ai-ml-llm/14-system-prompt-leakage",
+      "category": "21-ai-ml-llm",
+      "category_name": "AI, ML and LLM",
+      "title": "System prompt leakage",
+      "severity": "high",
+      "content_hash": "blake3:58fdd5c18151e9c00c07f8683f9cdd0ba8bfe67c2304904adcffd6c49427a0a5",
+      "scenario_ids": []
+    }
+  ],
+  "invalid_scenario_files": 0
+}

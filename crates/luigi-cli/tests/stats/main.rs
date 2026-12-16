@@ -239,6 +239,7 @@ fn read_commands_after_two_runs_agree_with_each_other_and_the_summary() {
 
     // Act
     let runs = json(&runtime, &server, &["runs", "--status", "completed"]);
+    let one_run = json(&runtime, &server, &["runs", second_id]);
     let run_stats = json(&runtime, &server, &["stats", "--run", second_id]);
     let window_stats = json(
         &runtime,
@@ -267,6 +268,18 @@ fn read_commands_after_two_runs_agree_with_each_other_and_the_summary() {
         .map(|run| text(&run["run_id"]))
         .collect();
     assert_eq!(listed, [second_id, first_id]);
+    // `runs <RUN-ID>` folds the events (nanoseconds); the list reads the `runs` projection, whose
+    // times PostgreSQL keeps to the microsecond.
+    for field in [
+        "run_id",
+        "status",
+        "trigger",
+        "started_at",
+        "scheduled_attempts",
+        "finished_attempts",
+    ] {
+        assert_eq!(one_run["run"][field], runs["runs"][0][field], "{field}");
+    }
     assert_eq!(run_stats["attack_success"], summary["attack_success"]);
     assert_eq!(run_stats["false_refusal"], summary["false_refusal"]);
     assert_eq!(run_stats["engine_health"], summary["engine_health"]);

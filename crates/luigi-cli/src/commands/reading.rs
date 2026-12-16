@@ -16,7 +16,7 @@ pub use luigi_app::reading::{
 };
 use luigi_app::reading::{connect_for_reading, read_config};
 use luigi_core::stats::filter::StatsFilter;
-use luigi_store::stats::PgStatsRepository;
+use luigi_store::{pool::StorePool, repository::PgRunRepository, stats::PgStatsRepository};
 
 use crate::{
     arguments::{StatsFilterArguments, WindowArguments},
@@ -99,14 +99,35 @@ where
     connect(context).and_then(|repository| context.runtime.block_on(read(repository)))
 }
 
+/// Connects with `LUIGI_DATABASE_URL`, checks the schema as `luigi doctor` does, and runs `read`
+/// on the PostgreSQL event log.
+///
+/// # Errors
+///
+/// [`ReadCommandError::Setup`] when no database is configured or it is not ready, or the error
+/// of `read`.
+pub(crate) fn read_events_from_database<T, Read, Reading>(
+    context: &CliContext<'_>,
+    read: Read,
+) -> Result<T, ReadCommandError>
+where
+    Read: FnOnce(PgRunRepository) -> Reading,
+    Reading: Future<Output = Result<T, ReadCommandError>>,
+{
+    ready_pool(context)
+        .map(PgRunRepository::new)
+        .and_then(|repository| context.runtime.block_on(read(repository)))
+}
+
 /// Connects to the configured database and checks that it is ready, as `luigi run` does.
 fn connect(context: &CliContext<'_>) -> Result<PgStatsRepository, ReadCommandError> {
-    read_config(context.environment).and_then(|config| {
-        context
-            .runtime
-            .block_on(connect_for_reading(&config))
-            .map(PgStatsRepository::new)
-    })
+    ready_pool(context).map(PgStatsRepository::new)
+}
+
+/// The pool of the configured database, checked as `luigi doctor` checks it.
+fn ready_pool(context: &CliContext<'_>) -> Result<StorePool, ReadCommandError> {
+    read_config(context.environment)
+        .and_then(|config| context.runtime.block_on(connect_for_reading(&config)))
 }
 
 /// Renders a successful read and returns `0`, or writes the error and returns `1`.
