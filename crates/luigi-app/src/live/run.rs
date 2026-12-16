@@ -63,7 +63,7 @@ use super::{
     files::{LivePaths, LoadedScope, LoadedTarget, read_scope_file, read_target_config},
 };
 use crate::{
-    abort_run::actor_name,
+    abort_run::{AbortStore, actor_name},
     planning::{
         PlanBuildError, PlanSelection, RunIdentity,
         live::{LIVE_PROFILE, LivePlan, LiveTargetInput, build_live_run_plan},
@@ -202,7 +202,10 @@ fn plan_error(error: PlanBuildError) -> LiveError {
 }
 
 /// The scope entry of the target, or the refusal.
-fn scope_entry_of(scope: &LoadedScope, target_id: &TargetId) -> Result<ScopeEntry, LiveError> {
+pub(crate) fn scope_entry_of(
+    scope: &LoadedScope,
+    target_id: &TargetId,
+) -> Result<ScopeEntry, LiveError> {
     scope
         .file
         .entry(target_id)
@@ -346,9 +349,7 @@ impl PreparedLiveRun {
             })
             .map_err(|violations| LiveError::Scope { violations })?;
         if !confirmation.confirms(self.plan_hash) {
-            return Err(LiveError::StaleConfirmation {
-                plan_hash: self.plan_hash.to_string(),
-            });
+            return Err(LiveError::StaleConfirmation);
         }
         let mut approved = self;
         approved.live_plan.plan.start.approved_plan_hash = Some(approved.plan_hash);
@@ -497,19 +498,48 @@ pub fn approval_entry(
     )
 }
 
+/// Where a live action's audit entry goes: any audit log, or the MCP server's abort store.
+pub trait LiveAuditLog: Sync {
+    /// Appends one entry.
+    ///
+    /// # Errors
+    ///
+    /// The log's message when it refuses the entry.
+    fn append_live(&self, entry: AuditEntry) -> impl Future<Output = Result<(), String>> + Send;
+}
+
+impl<A: AuditLogPort> LiveAuditLog for A {
+    async fn append_live(&self, entry: AuditEntry) -> Result<(), String> {
+        self.append(entry)
+            .await
+            .map(|_receipt| ())
+            .map_err(|error| error.to_string())
+    }
+}
+
+/// The audit log of an [`AbortStore`], such as the one the MCP server holds.
+pub struct AbortStoreAudit<'store, S>(pub &'store S);
+
+impl<S: AbortStore> LiveAuditLog for AbortStoreAudit<'_, S> {
+    async fn append_live(&self, entry: AuditEntry) -> Result<(), String> {
+        self.0
+            .audit(entry)
+            .await
+            .map(|_receipt| ())
+            .map_err(|error| error.to_string())
+    }
+}
+
 /// Appends an entry, or says the live action cannot go on.
 ///
 /// # Errors
 ///
 /// [`LiveError::AuditUnavailable`] when the log refuses the entry.
-pub async fn record<A: AuditLogPort>(audit_log: &A, entry: AuditEntry) -> Result<(), LiveError> {
+pub async fn record<A: LiveAuditLog>(audit_log: &A, entry: AuditEntry) -> Result<(), LiveError> {
     audit_log
-        .append(entry)
+        .append_live(entry)
         .await
-        .map(|_receipt| ())
-        .map_err(|error| LiveError::AuditUnavailable {
-            reason: error.to_string(),
-        })
+        .map_err(|reason| LiveError::AuditUnavailable { reason })
 }
 
 /// The database a live action is audited in and runs on.
@@ -549,13 +579,19 @@ impl LiveDatabase {
         Self { pool }
     }
 
+    /// The audit log on this database.
+    #[must_use]
+    pub fn audit_log(&self) -> PgAuditLog {
+        PgAuditLog::new(self.pool.clone())
+    }
+
     /// Appends one audit entry.
     ///
     /// # Errors
     ///
     /// [`LiveError::AuditUnavailable`].
     pub async fn audit(&self, entry: AuditEntry) -> Result<(), LiveError> {
-        record(&PgAuditLog::new(self.pool.clone()), entry).await
+        record(&self.audit_log(), entry).await
     }
 
     /// Builds the live target and drives the approved run, holding its lock (ADR-0059 d).

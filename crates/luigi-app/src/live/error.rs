@@ -148,6 +148,30 @@ pub enum LiveError {
     /// The live target could not be built.
     #[error("the live target cannot be built: {0}")]
     Target(#[source] LiveTargetError),
+    /// `luigi target add` would replace a configuration.
+    #[error("the target configuration {path} exists; pass --force to replace it, or edit it")]
+    TargetExists {
+        /// The file.
+        path: String,
+    },
+    /// A target configuration could not be written.
+    #[error("cannot write {path}: {source}; check the targets folder and its permissions")]
+    TargetWrite {
+        /// The file.
+        path: String,
+        /// Why.
+        #[source]
+        source: std::io::Error,
+    },
+    /// `luigi target canary --write` found a `[canaries]` table.
+    #[error(
+        "the target configuration {path} already has a [canaries] table; run `luigi target \
+         canary` without --write and add the printed lines to that table by hand"
+    )]
+    CanariesTableExists {
+        /// The file.
+        path: String,
+    },
     /// The operator must confirm, and could not.
     #[error(
         "a live run must be confirmed: run it in a terminal and type the first 12 characters of \
@@ -163,14 +187,11 @@ pub enum LiveError {
     AuthorizationMissing,
     /// The confirmation does not match the plan.
     #[error(
-        "the confirmation does not match this plan (its hash is {plan_hash}): the scope file, \
-         the target configuration, the scenarios or the options changed since the dry run, or \
-         the hash was mistyped; review the dry run again and confirm its hash; nothing ran"
+        "the confirmation does not match this plan: the scope file, the target configuration, \
+         the scenarios or the options changed since the dry run, or the hash was mistyped; \
+         review the dry run again and confirm the hash it shows; nothing ran"
     )]
-    StaleConfirmation {
-        /// The hash of the plan as it is now.
-        plan_hash: String,
-    },
+    StaleConfirmation,
     /// The live action could not be written to the audit log, so it was not done.
     #[error(
         "the live action could not be written to the audit log ({reason}), so it was not \
@@ -213,9 +234,11 @@ impl LiveError {
                 | Self::EvidenceKeyMissing
                 | Self::EvidenceKey(_)
                 | Self::Credentials(_)
+                | Self::TargetExists { .. }
+                | Self::CanariesTableExists { .. }
                 | Self::ConfirmationMissing
                 | Self::AuthorizationMissing
-                | Self::StaleConfirmation { .. }
+                | Self::StaleConfirmation
         )
     }
 

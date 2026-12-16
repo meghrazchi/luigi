@@ -242,7 +242,7 @@ fn approve_when_authorization_hash_or_window_is_wrong_refuses() {
 
     // Assert
     assert!(matches!(missing, LiveError::AuthorizationMissing));
-    assert!(matches!(mismatch, LiveError::StaleConfirmation { .. }));
+    assert!(matches!(mismatch, LiveError::StaleConfirmation));
     assert!(matches!(expired, LiveError::Scope { .. }));
 }
 

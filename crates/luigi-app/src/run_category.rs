@@ -11,7 +11,8 @@
 //!   the rule judge, holding the run's lock (ADR-0059 d). The adapter's interrupt and abort
 //!   requests stop it.
 //!
-//! The execution mode is always `sandbox`; there is no live input (ADR-0004, ADR-0060 c).
+//! The execution mode is always `sandbox`; live runs go through [`crate::live::run`] (ADR-0004,
+//! ADR-0060 c, ADR-0062 m).
 
 use std::{collections::BTreeMap, num::NonZeroU32, sync::Arc};
 
