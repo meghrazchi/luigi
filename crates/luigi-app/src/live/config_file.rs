@@ -4,12 +4,15 @@
 //! else `$HOME/.config/luigi/config.toml`. A file that does not exist at a default place means
 //! "all defaults"; a file named by `LUIGI_CONFIG_FILE` must exist. Unknown keys are errors.
 //!
-//! It knows two settings today:
+//! It knows three settings today:
 //!
 //! - `execution_mode`: only `sandbox` is accepted. `live` is refused (ADR-0061 b), so no setting
 //!   can make live the default for a machine.
 //! - `[mcp] allow_live`: lets the MCP server plan (dry-run) live runs and check live targets
 //!   (ADR-0061 l). Default `false`. It never lets MCP confirm or start a live run.
+//! - `[api] allow_live`: lets the local HTTP API plan (dry-run) live runs, check live targets and
+//!   write target configurations (ADR-0065). Default `false`. It never lets the API confirm or
+//!   start a live run.
 
 use std::{
     io::ErrorKind,
@@ -36,6 +39,16 @@ pub struct McpSettings {
     pub allow_live: bool,
 }
 
+/// The `[api]` table.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ApiSettings {
+    /// Whether the HTTP API may dry-run live runs, check live targets and write target
+    /// configurations (ADR-0065).
+    #[serde(default)]
+    pub allow_live: bool,
+}
+
 /// The settings of the config file.
 ///
 /// # Examples
@@ -57,6 +70,9 @@ pub struct LuigiConfig {
     /// The MCP server's settings.
     #[serde(default)]
     pub mcp: McpSettings,
+    /// The HTTP API's settings.
+    #[serde(default)]
+    pub api: ApiSettings,
 }
 
 /// Why the config file could not be used. Each message says what to fix.
@@ -76,8 +92,8 @@ pub enum ConfigFileError {
     },
     /// The file is not valid.
     #[error(
-        "the config file {path} is invalid: {reason}; the known keys are execution_mode and \
-         [mcp] allow_live"
+        "the config file {path} is invalid: {reason}; the known keys are execution_mode, \
+         [mcp] allow_live and [api] allow_live"
     )]
     Invalid {
         /// The file.
@@ -240,7 +256,7 @@ mod tests {
         let path = folder.path().join("luigi.toml");
         std::fs::write(
             &path,
-            "execution_mode = \"sandbox\"\n[mcp]\nallow_live = true\n",
+            "execution_mode = \"sandbox\"\n[mcp]\nallow_live = true\n[api]\nallow_live = true\n",
         )
         .unwrap();
         let environment = lookup([(CONFIG_FILE_VARIABLE, path.display().to_string())]);
@@ -251,6 +267,7 @@ mod tests {
         // Assert
         assert_eq!(config.execution_mode, Some(ExecutionMode::Sandbox));
         assert!(config.mcp.allow_live);
+        assert!(config.api.allow_live);
     }
 
     #[test]

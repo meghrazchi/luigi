@@ -203,6 +203,15 @@ pub enum LiveError {
         /// The scope file.
         scope_file: String,
     },
+    /// A live run cannot be confirmed or started where no second person can approve it: the
+    /// local HTTP API has one user, and four-eyes approval needs two (ADR-0027, ADR-0065).
+    #[error(
+        "the local HTTP API cannot confirm or start a live run: a live run needs four-eyes \
+         approval (ADR-0027), and the local single-user server has no second person to approve \
+         it; confirm the plan in the CLI with `luigi run --mode live --confirm-live <PLAN-HASH>`; \
+         nothing ran"
+    )]
+    FourEyesUnavailable,
     /// The live action could not be written to the audit log, so it was not done.
     #[error(
         "the live action could not be written to the audit log ({reason}), so it was not \
@@ -251,6 +260,7 @@ impl LiveError {
                 | Self::AuthorizationMissing
                 | Self::StaleConfirmation
                 | Self::NotInScope { .. }
+                | Self::FourEyesUnavailable
         )
     }
 
