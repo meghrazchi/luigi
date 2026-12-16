@@ -52,6 +52,9 @@ pub struct RunListFilter {
     pub execution_mode: Option<ExecutionMode>,
     /// Only runs with this status.
     pub status: Option<RunStatus>,
+    /// A keyset cursor: only runs that come after this run in the listing order (newest
+    /// first, by start time and then run ID). An unknown run gives an empty listing.
+    pub after_run: Option<RunId>,
 }
 
 impl Default for RunListFilter {
@@ -60,6 +63,7 @@ impl Default for RunListFilter {
             limit: DEFAULT_RUN_LIST_LIMIT,
             execution_mode: None,
             status: None,
+            after_run: None,
         }
     }
 }
