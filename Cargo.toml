@@ -78,6 +78,15 @@ uuid = { version = "1", default-features = false, features = ["std"] }
 secrecy = "0.10"
 # Cancellation tokens for abort and graceful shutdown (ADR-0011, ADR-0055 g).
 tokio-util = { version = "0.7", default-features = false }
+# The MCP server (ADR-0009, ADR-0060): stdio and streamable HTTP on localhost.
+rmcp = { version = "3.15", default-features = false, features = [
+  "server",
+  "transport-io",
+  "transport-streamable-http-server",
+] }
+# The local MCP HTTP token: OS randomness and a constant-time comparison (ADR-0060 f).
+getrandom = { version = "0.4", default-features = false }
+subtle = { version = "2", default-features = false }
 # Dev-only.
 # Tests turn on the `log` fallback that sqlx enables in tracing macros, so those branches are covered.
 log = { version = "0.4", default-features = false }
@@ -99,6 +108,7 @@ luigi-engine = { path = "crates/luigi-engine" }
 luigi-catalog = { path = "crates/luigi-catalog" }
 luigi-ai-targets = { path = "crates/luigi-ai-targets" }
 luigi-app = { path = "crates/luigi-app" }
+luigi-mcp = { path = "crates/luigi-mcp" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

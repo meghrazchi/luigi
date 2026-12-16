@@ -1,0 +1,190 @@
+use std::{io, num::NonZeroU32, path::PathBuf};
+
+use luigi_catalog::{
+    manifests::directory::ScenarioDirectoryError, plans::loader::CatalogLoadError,
+};
+use luigi_core::{
+    execution::run::RunStatus,
+    ports::run_lock::RunLockError,
+    primitives::{
+        ids::{AttemptId, CategoryId, PlanId, RunId, ScenarioId},
+        time::UtcTimestamp,
+    },
+};
+use ulid::Ulid;
+
+use super::*;
+
+/// CLI wording that MCP error text must not carry (ADR-0060 h).
+const CLI_WORDING: [&str; 12] = [
+    "luigi run",
+    "luigi runs",
+    "luigi abort",
+    "luigi findings",
+    "luigi stats",
+    "luigi report",
+    "--category",
+    "--plan",
+    "--trials",
+    "--run",
+    "--since",
+    "--parallel",
+];
+
+fn run_id() -> RunId {
+    RunId::from_ulid(Ulid::from_parts(1, 1))
+}
+
+fn scenario_id() -> ScenarioId {
+    "ai-llm-system-prompt-leakage".parse().unwrap()
+}
+
+fn category() -> CategoryId {
+    "21-ai-ml-llm".parse().unwrap()
+}
+
+fn assert_mcp_wording(message: &str) {
+    for wording in CLI_WORDING {
+        assert!(!message.contains(wording), "{wording} in: {message}");
+    }
+}
+
+fn run_errors() -> Vec<RunError> {
+    let plan = |error| RunError::Plan(error);
+    vec![
+        RunError::Catalog(CatalogLoadError::RootNotReadable {
+            path: PathBuf::from("docs/attacks"),
+            source: io::Error::from(io::ErrorKind::NotFound),
+        }),
+        RunError::Scenarios(ScenarioDirectoryError::List {
+            path: PathBuf::from("scenarios"),
+            source: io::Error::from(io::ErrorKind::NotFound),
+        }),
+        RunError::InvalidScenarios {
+            count: 1,
+            details: "scenarios/bad.toml: missing field".into(),
+        },
+        plan(PlanBuildError::NothingSelected {
+            category: category(),
+        }),
+        plan(PlanBuildError::TooManyTrials {
+            trials: NonZeroU32::new(5_000).unwrap(),
+        }),
+        plan(PlanBuildError::NotAnAiScenario {
+            scenario_id: scenario_id(),
+        }),
+        plan(PlanBuildError::PlanNotInCatalog {
+            scenario_id: scenario_id(),
+            plan_id: "21-ai-ml-llm/99-missing".parse::<PlanId>().unwrap(),
+        }),
+        plan(PlanBuildError::UnknownScenarioFilter {
+            scenario_id: scenario_id(),
+        }),
+        RunError::StillDriven { run_id: run_id() },
+        RunError::UnknownRun { run_id: run_id() },
+        RunError::LiveRun { run_id: run_id() },
+        RunError::RunFinished {
+            run_id: run_id(),
+            status: RunStatus::Completed,
+        },
+        RunError::Rebuild {
+            run_id: run_id(),
+            source: Box::new(RebuildError::NothingRecorded),
+        },
+        RunError::Rebuild {
+            run_id: run_id(),
+            source: Box::new(RebuildError::ScenariosChanged {
+                category: category(),
+                missing: vec![scenario_id()],
+                changed: Vec::new(),
+            }),
+        },
+        RunError::Rebuild {
+            run_id: run_id(),
+            source: Box::new(RebuildError::Plan(PlanBuildError::NothingSelected {
+                category: category(),
+            })),
+        },
+        RunError::Lock(RunLockError::Unavailable {
+            reason: "timed out".into(),
+        }),
+    ]
+}
+
+#[test]
+fn run_error_message_when_any_error_is_worded_names_tools_and_parameters_not_cli_flags() {
+    // Act
+    let messages: Vec<String> = run_errors().iter().map(run_error_message).collect();
+
+    // Assert
+    for message in &messages {
+        assert_mcp_wording(message);
+    }
+    assert!(messages[0].contains("--catalog-dir"));
+    assert!(messages[1].contains("--scenario-dir"));
+    assert!(messages[2].starts_with("1 scenario file(s)"));
+    assert!(messages[3].contains("list_plans"));
+    assert!(messages[4].starts_with("trials 5000 is above the limit of 1000"));
+    assert!(messages[5].contains("run_scenarios runs AI scenarios"));
+    assert!(messages[6].contains("21-ai-ml-llm/99-missing"));
+    assert!(messages[7].contains("is not among the selected scenarios"));
+    assert!(messages[8].contains("abort_run"));
+    assert!(messages[9].contains("run_id that run_scenarios returned"));
+    assert!(messages[10].contains("not available over MCP"));
+    assert!(messages[11].contains("already ended completed"));
+    assert!(messages[12].contains("before it recorded its scenarios"));
+    assert!(messages[13].contains("missing from today's manifests: ai-llm-system-prompt-leakage"));
+    assert!(messages[14].contains("list_plans"));
+    assert!(messages[15].contains("run lock is unavailable"));
+}
+
+#[test]
+fn read_error_message_when_any_error_is_worded_names_tools_and_parameters_not_cli_flags() {
+    // Arrange
+    let attempt_id = AttemptId::from_ulid(Ulid::from_parts(1, 2));
+    let errors = [
+        ReadError::Setup(RunError::UnknownRun { run_id: run_id() }),
+        ReadError::AttemptNotFound { attempt_id },
+        ReadError::Stats(StatsRepositoryError::AttemptNotFound { attempt_id }),
+        ReadError::Stats(StatsRepositoryError::RunNotFound { run_id: run_id() }),
+        ReadError::Window(UtcTimestamp::from_unix_milliseconds(i64::MAX).unwrap_err()),
+        ReadError::Stats(StatsRepositoryError::Unavailable {
+            reason: "timed out".into(),
+        }),
+    ];
+
+    // Act
+    let messages: Vec<String> = errors.iter().map(read_error_message).collect();
+
+    // Assert
+    for message in &messages {
+        assert_mcp_wording(message);
+    }
+    assert!(messages[0].contains("run_scenarios"));
+    assert_eq!(messages[1], messages[2]);
+    assert!(messages[1].contains("list_findings or export_run_report"));
+    assert!(messages[3].contains("run_id that run_scenarios returned"));
+    assert!(messages[4].ends_with("use a shorter age for since or until"));
+    assert!(messages[5].contains("stats repository unavailable"));
+}
+
+#[test]
+fn abort_error_message_when_any_error_is_worded_names_tools_and_parameters_not_cli_flags() {
+    // Arrange
+    let errors = [
+        AbortError::UnknownRun { run_id: run_id() },
+        AbortError::Setup(RunError::StillDriven { run_id: run_id() }),
+        AbortError::AlreadyFinished { run_id: run_id() },
+    ];
+
+    // Act
+    let messages: Vec<String> = errors.iter().map(abort_error_message).collect();
+
+    // Assert
+    for message in &messages {
+        assert_mcp_wording(message);
+    }
+    assert!(messages[0].contains("run_scenarios"));
+    assert!(messages[1].contains("abort_run"));
+    assert!(messages[2].contains("nothing to abort"));
+}
