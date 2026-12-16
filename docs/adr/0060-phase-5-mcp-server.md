@@ -88,6 +88,30 @@ CLI command `luigi plans` (`viewer`), in the same phase.
 - **More tools for parity:** `export_run_report` (`viewer`, CLI `report`) and `resume_run` (`runner`, CLI
   `run resume`) join the table in (b). `get_run` gets its CLI form as `luigi runs <run-id>`.
 
+**(i) Details settled while building wave 2.** Recorded here so they can be reviewed:
+
+- **`resume_run` is a dry run by default too**, like `run_scenarios` in (c): with `dry_run` omitted or `true` it runs
+  every resume check through a new `PlanResume` use case (`runner`) and returns the kept and requeued attempt counts;
+  nothing is written.
+- **Cancelling after the answer.** rmcp ends a request's cancellation token when the answer is sent, so the server keeps
+  each started run's own token under the request ID: `notifications/cancelled` for that request aborts the run before
+  or after the answer. Stopping the server aborts every run it started and waits until each has recorded its end.
+- **Progress** goes out on the request's progress token about once a second, only when more attempts finished, so the
+  number always grows. It is best effort; over HTTP, notifications after the answer may not reach the client, and
+  `get_run` always shows the current state.
+- **Runs started over MCP** are stored with the trigger `mcp`. The audit actor of an MCP run or abort is the local user,
+  as for the CLI, until team mode names the client.
+- **Folders are the server's.** `luigi mcp` takes `--scenario-dir` and `--catalog-dir`; no tool takes a path.
+- **No output schemas yet.** Results are `structuredContent` plus the same JSON as text, without an `outputSchema`, so a
+  client that validates strictly cannot fail on a field added later.
+- **HTTP details.** Every path needs the token, so unknown paths answer 401 before 404. Browser requests from origins
+  other than `http://127.0.0.1:PORT` and `http://localhost:PORT` are refused (403). The token file is written to a
+  temporary name and renamed, in a folder created with mode `0700`.
+- **The sanitizer of (h)** also strips the soft hyphen, the Arabic letter mark, the Mongolian vowel separator and the
+  Unicode tag characters (U+E0000 to U+E007F); the injection corpus showed they reached a client.
+- **The CLI's standard output is no longer locked for the whole process**, because `luigi mcp` writes to it from the
+  async runtime.
+
 ## Alternatives considered
 
 - **`luigi-mcp` depends on `luigi-cli`:** the quickest, but the API in Phase 6 would need the same, and adapters would
@@ -109,6 +133,8 @@ CLI command `luigi plans` (`viewer`), in the same phase.
 
 Newest first. Add a line for every in-place change made before the decision is implemented.
 
+- 2026-12-16: Added (i), the details settled while building wave 2: `resume_run` dry run, cancellation after the
+  answer, progress, the `mcp` trigger, server-side folders, no output schemas, HTTP details and more stripped characters.
 - 2026-12-16: Added (h), the details settled while building wave 1; the type in (d) is named `UntrustedText`.
 - 2026-12-16: Accepted by the project owner.
 - 2026-12-15: Created.
