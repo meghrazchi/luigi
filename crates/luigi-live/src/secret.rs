@@ -128,6 +128,48 @@ pub fn resolve_credential(
     }
 }
 
+/// Looks up an environment variable by name; `None` when it is not set (or not UTF-8).
+pub type EnvironmentLookup<'lookup> = &'lookup dyn Fn(&str) -> Option<String>;
+
+/// Resolves a credential reference, reading `env:` references through `environment`.
+///
+/// Like [`resolve_credential`], but the adapter decides where the environment comes from, and
+/// tests never change the process environment.
+///
+/// # Errors
+///
+/// Returns a [`CredentialError`] naming the reference when it cannot be resolved.
+///
+/// # Examples
+///
+/// ```
+/// use luigi_core::live::credential::CredentialReference;
+/// use luigi_live::secret::{CredentialError, OsKeychain, resolve_credential_in};
+///
+/// let reference: CredentialReference = "env:BOT_TOKEN".parse()?;
+/// let environment = |name: &str| (name == "BOT_TOKEN").then(|| "t0ken".to_owned());
+/// let credential = resolve_credential_in(&reference, &OsKeychain::new(), &environment)?;
+/// assert_eq!(credential.expose(), "t0ken");
+/// let missing = resolve_credential_in(&reference, &OsKeychain::new(), &|_| None);
+/// assert!(matches!(missing, Err(CredentialError::EnvironmentVariableMissing { .. })));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+pub fn resolve_credential_in(
+    reference: &CredentialReference,
+    keychain: &dyn KeychainStore,
+    environment: EnvironmentLookup<'_>,
+) -> Result<Credential, CredentialError> {
+    match reference {
+        CredentialReference::Environment { variable_name } => credential_from_lookup(
+            variable_name,
+            environment(variable_name).ok_or(std::env::VarError::NotPresent),
+        ),
+        CredentialReference::Keychain { service, account } => {
+            resolve_keychain_credential(keychain, service, account)
+        }
+    }
+}
+
 /// Reads a credential from an environment variable.
 ///
 /// # Errors
@@ -278,6 +320,38 @@ mod tests {
         ) -> Result<(), KeychainError> {
             Ok(())
         }
+    }
+
+    #[test]
+    fn resolve_credential_in_when_the_lookup_has_the_variable_reads_it_and_names_missing_ones() {
+        // Arrange
+        let reference: CredentialReference = "env:BOT_TOKEN".parse().unwrap();
+        let keychain_reference: CredentialReference = "keychain:luigi/bot".parse().unwrap();
+        let environment = |name: &str| (name == "BOT_TOKEN").then(|| "t0ken".to_owned());
+        let empty = |_: &str| Some(String::new());
+        let keychain = FakeKeychain(Ok("from-keychain"));
+
+        // Act
+        let found = resolve_credential_in(&reference, &keychain, &environment).unwrap();
+        let missing = resolve_credential_in(&reference, &keychain, &|_| None).err();
+        let blank = resolve_credential_in(&reference, &keychain, &empty).err();
+        let stored = resolve_credential_in(&keychain_reference, &keychain, &|_| None).unwrap();
+
+        // Assert
+        assert_eq!(found.expose(), "t0ken");
+        assert_eq!(
+            missing,
+            Some(CredentialError::EnvironmentVariableMissing {
+                name: "BOT_TOKEN".to_owned()
+            })
+        );
+        assert_eq!(
+            blank,
+            Some(CredentialError::EnvironmentVariableEmpty {
+                name: "BOT_TOKEN".to_owned()
+            })
+        );
+        assert_eq!(stored.expose(), "from-keychain");
     }
 
     #[test]

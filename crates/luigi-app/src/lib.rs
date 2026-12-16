@@ -14,6 +14,7 @@ pub mod abort_run;
 pub mod compare;
 pub mod evidence;
 pub mod findings;
+pub mod live;
 pub mod planning;
 pub mod plans;
 pub mod progress;

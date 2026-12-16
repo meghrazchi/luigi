@@ -94,6 +94,7 @@ pub const DEMO_EXPLANATION: [&str; 8] = [
 ///     outcomes: OutcomeTally::default(),
 ///     stopped_by: None,
 ///     summary: luigi_cli::output::run_report::SummaryState::Unavailable("not read".to_owned()),
+///     live: None,
 /// };
 /// let mut out = Vec::new();
 /// render_run_result(&result, &"UTC".parse::<DisplayZone>()?, OutputFormat::Json, false, &mut out)?;
@@ -286,6 +287,7 @@ mod tests {
             } else {
                 SummaryState::Ready(Box::new(crate::output::summary::tests::regressed_view()))
             },
+            live: None,
         }
     }
 

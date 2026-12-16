@@ -1,8 +1,9 @@
 //! What starting and resuming a run share: the sources, the fixtures, the run lock, the
 //! driver on the database and the result (ADR-0057 f, g, ADR-0059 d).
 //!
-//! The execution mode is always `sandbox`: the fixture targets run on host loopback, and live
-//! mode does not exist before Phase 8. The process that drives a run holds its lock
+//! Sandbox runs use the fixture targets on host loopback; live runs (ADR-0061) use the team's
+//! app through the same driver, so abort, progress and the summary work the same way. The
+//! process that drives a run holds its lock
 //! (ADR-0059 d) from before the run's start is stored until the run ends, so a resume can tell
 //! a run that is still driven from one a crash left `Running`.
 
@@ -20,13 +21,16 @@ use luigi_catalog::{
 };
 use luigi_core::{
     execution::{mode::ExecutionMode, run::RunStatus},
+    live::scope::LiveEnvironment,
     ports::{
+        execution_target::ExecutionTargetPort,
         run_lock::{HeldRunLock, RunLockError, RunLockPort},
         run_repository::RunRepositoryError,
         stats_repository::StatsRepositoryError,
     },
     primitives::{
-        ids::{CategoryId, IdSourcePort, RunId},
+        content_hash::ContentHash,
+        ids::{CategoryId, IdSourcePort, RunId, TargetId},
         shuffle::ShuffleSeed,
         time::UtcTimestamp,
     },
@@ -56,7 +60,7 @@ use self::session::{
 };
 use crate::{
     planning::{PlanBuildError, resume::RebuildError},
-    progress::{ObservedRepository, OutcomeTally, RunTally},
+    progress::{ObservedRepository, OutcomeTally, RunTally, UsageTotals},
     run_summary::{SummaryView, load_summary},
 };
 
@@ -152,10 +156,10 @@ pub enum RunError {
         /// The run.
         run_id: RunId,
     },
-    /// The run is a live run, which cannot be resumed until live mode exists.
+    /// The run is a live run, which is never resumed in live wave 1 (ADR-0062 (m)).
     #[error(
-        "run {run_id} is a live run, and live mode is not available: it arrives in Phase 8 with \
-         the ADR-0004 guardrails; only sandbox runs can be resumed, and nothing was changed"
+        "run {run_id} is a live run, and live runs are not resumed: start a new live run with \
+         `luigi run --mode live` and confirm its plan hash again; nothing was changed"
     )]
     LiveRun {
         /// The run.
@@ -262,6 +266,7 @@ pub enum SummaryState {
 ///     outcomes: OutcomeTally::default(),
 ///     stopped_by: None,
 ///     summary: SummaryState::Unavailable("not read".to_owned()),
+///     live: None,
 /// };
 /// assert_eq!(serde_json::to_value(&result)?["execution_mode"], "sandbox");
 /// # Ok::<(), Box<dyn std::error::Error>>(())
@@ -272,7 +277,7 @@ pub struct RunResult {
     pub run_id: RunId,
     /// Its final status.
     pub status: RunStatus,
-    /// Its execution mode: always `sandbox` until Phase 8.
+    /// Its execution mode.
     pub execution_mode: ExecutionMode,
     /// The run profile, which labels how targets ran.
     pub profile: String,
@@ -292,6 +297,56 @@ pub struct RunResult {
     pub stopped_by: Option<StopReason>,
     /// The full run summary from the stats repository (ADR-0057 e).
     pub summary: SummaryState,
+    /// What a live run adds: the target, the approved plan, the tokens and cost used and why
+    /// attempts were halted. `None` for a sandbox run.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub live: Option<LiveRunSummary>,
+}
+
+/// What the result of a live run adds (ADR-0061 g, i).
+///
+/// # Examples
+///
+/// ```
+/// use luigi_app::{progress::UsageTotals, running::LiveRunSummary};
+/// use luigi_core::{live::scope::LiveEnvironment, primitives::content_hash::ContentHash};
+///
+/// let summary = LiveRunSummary {
+///     target_id: "bot".parse()?,
+///     environment: LiveEnvironment::Staging,
+///     approved_plan_hash: ContentHash::of_text("plan"),
+///     authorization_reference: "SEC-1".to_owned(),
+///     usage: UsageTotals::default(),
+/// };
+/// assert_eq!(serde_json::to_value(&summary)?["environment"], "staging");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, JsonSchema)]
+pub struct LiveRunSummary {
+    /// The live target.
+    pub target_id: TargetId,
+    /// Where it runs; `production` is flagged in every view.
+    #[schemars(with = "String")]
+    pub environment: LiveEnvironment,
+    /// The plan hash the operator confirmed.
+    pub approved_plan_hash: ContentHash,
+    /// The written authorization recorded with the approval.
+    pub authorization_reference: String,
+    /// Tokens, cost and halted attempts.
+    pub usage: UsageTotals,
+}
+
+/// What a live session knows before it runs, for its result.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct LiveHeader {
+    /// The live target.
+    pub(crate) target_id: TargetId,
+    /// Where it runs.
+    pub(crate) environment: LiveEnvironment,
+    /// The confirmed plan hash.
+    pub(crate) approved_plan_hash: ContentHash,
+    /// The authorization reference.
+    pub(crate) authorization_reference: String,
 }
 
 /// What the adapter gives a run session: its interrupt and its view of progress.
@@ -413,6 +468,10 @@ pub(crate) struct RunHeader {
     pub(crate) started_at: UtcTimestamp,
     /// Its recorded seed.
     pub(crate) seed: ShuffleSeed,
+    /// Sandbox or live.
+    pub(crate) execution_mode: ExecutionMode,
+    /// The live facts, for a live run.
+    pub(crate) live: Option<LiveHeader>,
 }
 
 /// One session of a run, ready to drive.
@@ -428,10 +487,10 @@ pub(crate) struct DriveSession {
 }
 
 /// Drives one session on the database with the rule judge and reads the run summary.
-pub(crate) async fn drive_on_database(
+pub(crate) async fn drive_on_database<T: ExecutionTargetPort + 'static>(
     pool: &StorePool,
     session: DriveSession,
-    target: Arc<LoopbackFixtureTarget>,
+    target: Arc<T>,
     ids: Arc<dyn IdSourcePort>,
     hooks: RunHooks,
 ) -> Result<RunResult, RunError> {
@@ -477,7 +536,7 @@ pub(crate) async fn drive_on_database(
     outcome.map(|end| RunResult {
         run_id: header.run_id,
         status: end.report.status,
-        execution_mode: ExecutionMode::Sandbox,
+        execution_mode: header.execution_mode,
         profile: header.profile,
         started_at: header.started_at,
         duration_milliseconds: end.duration_milliseconds,
@@ -487,6 +546,13 @@ pub(crate) async fn drive_on_database(
         outcomes: tally.outcomes(),
         stopped_by: end.stopped_by,
         summary,
+        live: header.live.map(|live| LiveRunSummary {
+            target_id: live.target_id,
+            environment: live.environment,
+            approved_plan_hash: live.approved_plan_hash,
+            authorization_reference: live.authorization_reference,
+            usage: tally.usage(),
+        }),
     })
 }
 

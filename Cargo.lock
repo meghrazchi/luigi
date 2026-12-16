@@ -2218,6 +2218,7 @@ dependencies = [
  "prometheus-client",
  "proptest",
  "rcgen",
+ "rustix",
  "rustls",
  "schemars 1.2.3",
  "serde",
@@ -2227,6 +2228,7 @@ dependencies = [
  "time",
  "tokio",
  "tokio-rustls",
+ "toml",
  "ulid",
 ]
 
@@ -2469,6 +2471,7 @@ dependencies = [
  "jiff 1.1.1",
  "luigi-core",
  "luigi-guest-agent",
+ "luigi-live",
  "serde",
  "serde_json",
  "tokio",

@@ -192,7 +192,7 @@ fn planned_run(plan: &RunPlan, selection: &PlanSelection) -> PlannedRun {
 }
 
 /// A fresh shuffle seed, mixed from a new ULID.
-fn fresh_seed(ids: &dyn IdSourcePort) -> ShuffleSeed {
+pub(crate) fn fresh_seed(ids: &dyn IdSourcePort) -> ShuffleSeed {
     let bits = ids.next_ulid().0;
     let high = u64::try_from(bits >> 64_u32).unwrap_or_default();
     let low = u64::try_from(bits & u128::from(u64::MAX)).unwrap_or_default();
@@ -370,6 +370,8 @@ async fn run_on_database(
             profile: start.profile,
             started_at: start.started_at,
             seed: start.shuffle_seed,
+            execution_mode: ExecutionMode::Sandbox,
+            live: None,
         },
         announcement: RunAnnouncement::Started {
             run_id: start.run_id,

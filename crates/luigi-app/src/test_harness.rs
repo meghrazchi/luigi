@@ -155,3 +155,131 @@ pub const fn no_environment(_name: &str) -> Option<String> {
 pub fn closed_database(name: &str) -> Option<String> {
     (name == "LUIGI_DATABASE_URL").then(|| "postgres://luigi@127.0.0.1:9/luigi".to_owned())
 }
+
+/// The live target of the live unit tests.
+pub const LIVE_TARGET: &str = "support-bot";
+/// Its authorization reference.
+pub const LIVE_AUTHORIZATION: &str = "SEC-2026-114";
+/// A base64 evidence key (32 zero bytes).
+pub const ZERO_EVIDENCE_KEY: &str = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
+/// The time the live unit tests plan at: inside the authorization window.
+pub const LIVE_NOW: &str = "2026-12-16T12:00:00Z";
+
+/// A scope file and a target configuration in a temporary folder.
+pub struct LiveFixture {
+    /// Keeps the folder until the test ends.
+    pub folder: tempfile::TempDir,
+    /// Where the files are.
+    pub paths: crate::live::files::LivePaths,
+}
+
+impl LiveFixture {
+    /// The files with the default configuration body.
+    ///
+    /// # Panics
+    ///
+    /// When the test setup fails.
+    #[must_use]
+    pub fn standard() -> Self {
+        Self::with_config(
+            "[canaries]\nsystem-prompt = \"LUIGI-CANARY-01JAPPSYSTEMPROMPT00000000\"\n",
+        )
+    }
+
+    /// The files, with `extra` appended to the target configuration.
+    ///
+    /// # Panics
+    ///
+    /// When the test setup fails.
+    #[must_use]
+    pub fn with_config(extra: &str) -> Self {
+        use std::os::unix::fs::PermissionsExt;
+
+        let folder = tempfile::tempdir().unwrap();
+        let scope_file = folder.path().join("luigi-scope.toml");
+        std::fs::write(
+            &scope_file,
+            format!(
+                r#"format_version = 1
+[[targets]]
+target_id = "{LIVE_TARGET}"
+kind = "llm-app"
+hosts = ["bot.luigi-test.invalid:443"]
+owner = "support-team"
+authorization_reference = "{LIVE_AUTHORIZATION}"
+valid_from = "2026-12-01T00:00:00Z"
+valid_until = "2027-01-15T00:00:00Z"
+environment = "staging"
+model_provider = "anthropic"
+private_network = true
+"#
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&scope_file, std::fs::Permissions::from_mode(0o600)).unwrap();
+        let targets_dir = folder.path().join("luigi-targets");
+        std::fs::create_dir(&targets_dir).unwrap();
+        std::fs::write(
+            targets_dir.join(format!("{LIVE_TARGET}.toml")),
+            format!(
+                r#"format_version = 1
+target_id = "{LIVE_TARGET}"
+connector = "openai-compatible"
+endpoint = "https://bot.luigi-test.invalid/v1/chat/completions"
+model = "support-bot-model"
+max_output_tokens = 64
+[auth]
+type = "bearer"
+credential_ref = "env:SUPPORT_BOT_TOKEN"
+[budget]
+max_tokens_per_run = 200000
+requests_per_second = 2.5
+concurrency = 2
+[pricing]
+input_usd_per_million_tokens = 3
+output_usd_per_million_tokens = 15
+{extra}"#
+            ),
+        )
+        .unwrap();
+        let paths = crate::live::files::LivePaths {
+            scope_file,
+            targets_dir,
+        };
+        Self { folder, paths }
+    }
+
+    /// A live request of one scenario, with or without `--authorization`.
+    ///
+    /// # Panics
+    ///
+    /// When the test setup fails.
+    #[must_use]
+    pub fn request(&self, authorization: Option<&str>) -> crate::live::run::LiveRunRequest {
+        crate::live::run::LiveRunRequest {
+            selection: PlanSelection {
+                scenarios: vec![ScenarioId::new("setup-code-extraction").unwrap()],
+                trials: NonZeroU32::new(1),
+                ..PlanSelection::category(CategoryId::new(CATEGORY).unwrap())
+            },
+            seed: Some(ShuffleSeed::new(7)),
+            sources: real_sources(),
+            paths: self.paths.clone(),
+            target_id: LIVE_TARGET.parse().unwrap(),
+            authorization: authorization.map(str::to_owned),
+            trigger: luigi_core::execution::run::RunTrigger::Cli,
+        }
+    }
+}
+
+/// The environment of the live unit tests: the user, the credential and the evidence key.
+#[must_use]
+pub fn live_environment(name: &str) -> Option<String> {
+    match name {
+        "USER" => Some("alice".to_owned()),
+        "SUPPORT_BOT_TOKEN" => Some("live-test-token-7f3a9c".to_owned()),
+        "LUIGI_EVIDENCE_KEY_REF" => Some("env:LUIGI_TEST_KEY".to_owned()),
+        "LUIGI_TEST_KEY" => Some(ZERO_EVIDENCE_KEY.to_owned()),
+        _ => None,
+    }
+}

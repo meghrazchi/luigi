@@ -134,7 +134,7 @@ pub enum SkipReason {
 }
 
 /// The violations as one line.
-pub(super) fn describe_violations(violations: &[SafetyViolation]) -> String {
+pub(crate) fn describe_violations(violations: &[SafetyViolation]) -> String {
     violations
         .iter()
         .map(ToString::to_string)
