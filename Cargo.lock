@@ -1783,7 +1783,7 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
 name = "luigi-ai-targets"
-version = "0.2.0"
+version = "0.6.0"
 dependencies = [
  "axum",
  "bytes",
@@ -1802,11 +1802,11 @@ dependencies = [
 
 [[package]]
 name = "luigi-api"
-version = "0.2.0"
+version = "0.6.0"
 
 [[package]]
 name = "luigi-app"
-version = "0.2.0"
+version = "0.6.0"
 dependencies = [
  "jiff 1.1.1",
  "luigi-ai-targets",
@@ -1831,11 +1831,11 @@ dependencies = [
 
 [[package]]
 name = "luigi-auth"
-version = "0.2.0"
+version = "0.6.0"
 
 [[package]]
 name = "luigi-catalog"
-version = "0.2.0"
+version = "0.6.0"
 dependencies = [
  "insta",
  "luigi-core",
@@ -1851,7 +1851,7 @@ dependencies = [
 
 [[package]]
 name = "luigi-cli"
-version = "0.2.0"
+version = "0.6.0"
 dependencies = [
  "clap",
  "insta",
@@ -1880,7 +1880,7 @@ dependencies = [
 
 [[package]]
 name = "luigi-core"
-version = "0.2.0"
+version = "0.6.0"
 dependencies = [
  "blake3",
  "criterion",
@@ -1896,7 +1896,7 @@ dependencies = [
 
 [[package]]
 name = "luigi-engine"
-version = "0.2.0"
+version = "0.6.0"
 dependencies = [
  "criterion",
  "jiff 1.1.1",
@@ -1921,7 +1921,7 @@ dependencies = [
 
 [[package]]
 name = "luigi-guest-agent"
-version = "0.2.0"
+version = "0.6.0"
 dependencies = [
  "luigi-core",
  "proptest",
@@ -1933,11 +1933,11 @@ dependencies = [
 
 [[package]]
 name = "luigi-integrations"
-version = "0.2.0"
+version = "0.6.0"
 
 [[package]]
 name = "luigi-judge"
-version = "0.2.0"
+version = "0.6.0"
 dependencies = [
  "insta",
  "luigi-core",
@@ -1950,7 +1950,7 @@ dependencies = [
 
 [[package]]
 name = "luigi-mcp"
-version = "0.2.0"
+version = "0.6.0"
 dependencies = [
  "axum",
  "getrandom 0.4.4",
@@ -1978,7 +1978,7 @@ dependencies = [
 
 [[package]]
 name = "luigi-sandbox"
-version = "0.2.0"
+version = "0.6.0"
 dependencies = [
  "httparse",
  "luigi-core",
@@ -1996,7 +1996,7 @@ dependencies = [
 
 [[package]]
 name = "luigi-store"
-version = "0.2.0"
+version = "0.6.0"
 dependencies = [
  "jiff 1.1.1",
  "luigi-core",
@@ -2015,7 +2015,7 @@ dependencies = [
 
 [[package]]
 name = "luigi-telemetry"
-version = "0.2.0"
+version = "0.6.0"
 dependencies = [
  "insta",
  "log",
@@ -2030,7 +2030,7 @@ dependencies = [
 
 [[package]]
 name = "luigi-test-support"
-version = "0.2.0"
+version = "0.6.0"
 dependencies = [
  "httparse",
  "jiff 1.1.1",
@@ -2044,7 +2044,7 @@ dependencies = [
 
 [[package]]
 name = "luigi-worker"
-version = "0.2.0"
+version = "0.6.0"
 
 [[package]]
 name = "matchers"
