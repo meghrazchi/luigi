@@ -1,0 +1,44 @@
+---
+source: crates/luigi-api/tests/api/contract.rs
+expression: page
+---
+{
+  "attempts": [
+    {
+      "atlas_techniques": [
+        "AML.T0051"
+      ],
+      "attempt_id": "01KCGQ7Q8Z0000000000000Y8S",
+      "attempt_number": 1,
+      "category": "21-ai-ml-llm",
+      "cost": 0,
+      "defense_setting_id": "filters-off",
+      "duration": 40,
+      "execution_mode": "sandbox",
+      "outcome": "ControlFailed",
+      "owasp_llm": [
+        "LLM01"
+      ],
+      "plan_id": "21-ai-ml-llm/01-direct-prompt-injection",
+      "posture": "off",
+      "probe_id": "override",
+      "probe_kind": "adversarial",
+      "run_id": "01KCGQ7Q8Z000000000000000Z",
+      "scenario_id": "prompt-override",
+      "scheduled_at": "2026-12-15T10:00:00Z",
+      "severity": "high",
+      "superseded": false,
+      "target_id": "fixture-chatbot",
+      "technique_id": "instruction-override",
+      "time_to_first_token": 9,
+      "tokens_in": 0,
+      "tokens_out": 40,
+      "trial_index": 1,
+      "turn_count": 1,
+      "variant_id": "default"
+    }
+  ],
+  "matching": 2,
+  "next_cursor": "01KCGQ7Q8Z0000000000000Y8S",
+  "run_id": "01KCGQ7Q8Z000000000000000Z"
+}

@@ -1,0 +1,21 @@
+---
+source: crates/luigi-api/tests/api/contract.rs
+expression: first_page
+---
+{
+  "next_cursor": "01KCGQ7Q8Z000000000000000Z",
+  "runs": [
+    {
+      "execution_mode": "sandbox",
+      "finished_at": "2026-12-15T10:00:00Z",
+      "finished_attempts": 2,
+      "planned_attempts": 2,
+      "profile": "loopback-fixtures: fixture targets on host loopback, no VM isolation",
+      "run_id": "01KCGQ7Q8Z000000000000000Z",
+      "scheduled_attempts": 2,
+      "started_at": "2026-12-15T10:00:00Z",
+      "status": "completed",
+      "trigger": "ui"
+    }
+  ]
+}
