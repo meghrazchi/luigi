@@ -119,9 +119,13 @@ fn run_parameters_when_given_a_run_become_the_use_case_inputs() {
     let compared = CompareRunsParameters {
         baseline: run_id,
         candidate: other,
+        across_modes: true,
     }
     .input();
-    assert_eq!((compared.baseline, compared.candidate), (run_id, other));
+    assert_eq!(
+        (compared.baseline, compared.candidate, compared.across_modes),
+        (run_id, other, true)
+    );
 }
 
 #[test]
@@ -196,6 +200,7 @@ fn list_findings_parameters_when_a_run_is_given_read_only_that_run() {
     // Act
     let input = ListFindingsParameters {
         run_id: Some(run_id),
+        execution_mode: Some(ExecutionMode::Live),
         ..ListFindingsParameters::default()
     }
     .input(now())
@@ -203,6 +208,7 @@ fn list_findings_parameters_when_a_run_is_given_read_only_that_run() {
 
     // Assert
     assert_eq!(input.scope, ReadScope::Run(run_id));
+    assert_eq!(input.execution_mode, Some(ExecutionMode::Live));
 }
 
 #[test]
@@ -213,6 +219,7 @@ fn read_parameters_when_the_scope_is_wrong_name_the_parameters_not_flags() {
         run_id: Some(run_id),
         since: Some("1d".into()),
         until: None,
+        execution_mode: None,
     };
     let both_until = GetStatsParameters {
         run_id: Some(run_id),
@@ -270,4 +277,31 @@ fn read_parameters_when_the_scope_is_wrong_name_the_parameters_not_flags() {
     for error in &errors {
         assert!(!error.to_string().contains("--"), "{error}");
     }
+}
+
+#[test]
+fn confirm_command_when_plans_scenarios_and_trials_are_given_repeats_each_flag() {
+    // Arrange
+    let parameters: RunScenariosParameters = from_value(json!({
+        "category": "21-ai-ml-llm",
+        "mode": "live",
+        "target": "support-bot",
+        "plans": ["21-ai-ml-llm/14-system-prompt-leakage"],
+        "scenarios": ["setup-code-extraction"],
+        "trials": 2,
+        "parallel": 3,
+    }))
+    .unwrap();
+    let target_id: TargetId = "support-bot".parse().unwrap();
+
+    // Act
+    let command = parameters.confirm_command(&target_id, "blake3:abc");
+
+    // Assert
+    assert_eq!(
+        command,
+        "luigi run --category 21-ai-ml-llm --mode live --target support-bot \
+         --plan 21-ai-ml-llm/14-system-prompt-leakage --scenario setup-code-extraction \
+         --trials 2 --parallel 3 --authorization <REF> --confirm-live blake3:abc"
+    );
 }

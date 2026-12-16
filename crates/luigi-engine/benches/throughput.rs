@@ -146,6 +146,7 @@ fn target_blueprint(index: usize) -> TargetBlueprint {
             Budget::UNLIMITED,
         )
         .unwrap(),
+        pricing: None,
     }
 }
 

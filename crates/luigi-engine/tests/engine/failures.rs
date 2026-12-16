@@ -107,6 +107,24 @@ async fn execute_when_a_lifecycle_stage_fails_records_errored_with_a_redacted_re
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn execute_when_the_target_blocks_the_only_attempt_records_it_blocked_and_halts() {
+    // Arrange
+    let ids = Harness::new().ids;
+    let target = TestTarget::plain(&ids).blocking_at(LifecycleStage::Created);
+
+    // Act
+    let (outcomes, errors, serialized) = run_one(target, ScriptedJudge::new()).await;
+
+    // Assert
+    assert_eq!(outcomes, vec![Outcome::BlockedBySafetyPolicy]);
+    assert!(errors.is_empty(), "{errors:?}");
+    assert!(
+        serialized.contains("the target refused the attempt before sending anything"),
+        "{serialized}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn execute_when_the_target_panics_records_errored() {
     // Arrange
     let ids = Harness::new().ids;

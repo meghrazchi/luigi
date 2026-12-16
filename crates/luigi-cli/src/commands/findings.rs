@@ -10,7 +10,7 @@ use luigi_core::primitives::ids::TechniqueId;
 use serde_json::{Value, json};
 
 use crate::{
-    arguments::{FindingsArguments, OutputFormat},
+    arguments::{FindingsArguments, ModeFilter, OutputFormat},
     commands::{
         CliContext, ExitStatusCode,
         reading::{ReadScope, finish, now, read_from_database, read_window},
@@ -40,9 +40,14 @@ pub fn run_findings(
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<ExitStatusCode, OutputError> {
+    let execution_mode = arguments.mode.map(ModeFilter::execution_mode);
     let outcome = ReadScope::resolve(&read_window(&arguments.window), now()).and_then(|scope| {
         read_from_database(context, |repository| async move {
-            ListFindings::run(&repository, ListFindingsInput { scope }).await
+            let input = ListFindingsInput {
+                scope,
+                execution_mode,
+            };
+            ListFindings::run(&repository, input).await
         })
     });
     finish(outcome, err, |view| {

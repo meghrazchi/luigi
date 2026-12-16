@@ -192,7 +192,8 @@ mod tests {
                 Tool::RunScenarios,
                 Tool::GetAttemptEvidence,
                 Tool::ResumeRun,
-                Tool::AbortRun
+                Tool::AbortRun,
+                Tool::CheckTarget
             ]
         );
         assert!(

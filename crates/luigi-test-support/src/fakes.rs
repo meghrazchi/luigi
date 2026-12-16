@@ -9,6 +9,7 @@ pub mod firecracker_api;
 #[cfg(unix)]
 pub mod hybrid_vsock_agent;
 pub mod judge;
+pub mod keychain;
 pub mod run_lock;
 pub mod run_repository;
 pub mod stats_repository;

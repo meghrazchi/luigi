@@ -3,6 +3,7 @@
 use luigi_core::{
     execution::{
         events::envelope::RunEventError,
+        mode::ExecutionMode,
         run::{RunError, RunStatus},
         scheduling::admission::SchedulingError,
     },
@@ -172,17 +173,33 @@ pub enum WriterError {
 /// use luigi_core::primitives::ids::RunId;
 /// use luigi_engine::error::EngineError;
 ///
-/// let error = EngineError::LiveModeNotAvailable { run_id: RunId::from_ulid(ulid::Ulid::from_parts(1, 1)) };
-/// assert!(error.to_string().contains("sandbox"));
+/// let error = EngineError::LiveEvidenceSealerMissing { run_id: RunId::from_ulid(ulid::Ulid::from_parts(1, 1)) };
+/// assert!(error.to_string().contains("evidence key"));
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum EngineError {
-    /// Live runs are not executed by this engine version.
+    /// The run's execution mode is not the mode the execution target serves: a live run never
+    /// falls back to a sandbox, and a sandbox run never reaches a real system (ADR-0061 d).
     #[error(
-        "run {run_id} is a live run, which this engine does not execute yet; run it in sandbox \
-         mode (live mode arrives with the ADR-0004 guardrails)"
+        "run {run_id} is a {run_mode} run, but the execution target serves {target_mode} runs; \
+         start live runs with the live target from `luigi run --mode live`, and sandbox runs \
+         with a sandbox or fixture target"
     )]
-    LiveModeNotAvailable {
+    ExecutionModeMismatch {
+        /// The refused run.
+        run_id: RunId,
+        /// The run's mode.
+        run_mode: ExecutionMode,
+        /// The mode the target serves.
+        target_mode: ExecutionMode,
+    },
+    /// A live run's target cannot seal evidence, so its transcripts would be stored in plain
+    /// text (ADR-0061 j).
+    #[error(
+        "run {run_id} is a live run, but its execution target has no evidence sealer; set \
+         LUIGI_EVIDENCE_KEY_REF to the evidence key (create one with `luigi init --evidence-key`)"
+    )]
+    LiveEvidenceSealerMissing {
         /// The refused run.
         run_id: RunId,
     },
@@ -389,6 +406,19 @@ mod tests {
             (
                 EngineError::RunNotFound { run_id: run_id() }.to_string(),
                 "check the run ID",
+            ),
+            (
+                EngineError::ExecutionModeMismatch {
+                    run_id: run_id(),
+                    run_mode: ExecutionMode::Live,
+                    target_mode: ExecutionMode::Sandbox,
+                }
+                .to_string(),
+                "is a live run, but the execution target serves sandbox runs",
+            ),
+            (
+                EngineError::LiveEvidenceSealerMissing { run_id: run_id() }.to_string(),
+                "luigi init --evidence-key",
             ),
             (
                 EngineError::RunNotResumable {

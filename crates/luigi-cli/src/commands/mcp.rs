@@ -6,12 +6,22 @@
 //! every role (ADR-0027). Exit codes: `0` when the client ended the session or Ctrl-C stopped
 //! the HTTP server, `1` when the server could not start, `2` for invalid usage.
 //!
-//! Every run it starts is a sandbox run on the loopback fixtures; there is no live input. When
-//! the server stops, every run it started is aborted and has recorded its end first.
+//! Every run it starts is a sandbox run on the loopback fixtures. With `[mcp] allow_live = true`
+//! in the configuration file, `run_scenarios` with `mode = "live"` plans and audits a live run
+//! for a person to confirm in the CLI, and `check_target` checks a target; no tool confirms or
+//! starts a live run (ADR-0004 rule 4, ADR-0062 m). A configuration file that cannot be read
+//! stops the server with exit code `1`. When the server stops, every run it started is aborted
+//! and has recorded its end first.
 
 use std::{io::Write, sync::Arc};
 
+use luigi_app::live::{
+    config_file::{ConfigFileError, LuigiConfig},
+    evidence_keys::EvidenceKeyRing,
+    files::LivePaths,
+};
 use luigi_mcp::{
+    live::McpLive,
     server::ServerState,
     stores::{DatabaseStores, SharedEnvironment},
     token::{McpToken, TokenError, token_path},
@@ -67,16 +77,47 @@ fn shared_environment(context: &CliContext<'_>) -> SharedEnvironment {
     })
 }
 
+/// The live settings of the server: the configuration file, the evidence keys, the scope file
+/// and targets folder of the environment, and the process environment only with `allow_live`.
+fn server_live(context: &CliContext<'_>) -> Result<McpLive, ConfigFileError> {
+    let config = LuigiConfig::load(context.environment)?;
+    let live = context.live;
+    let environment: SharedEnvironment = if config.mcp.allow_live {
+        Arc::clone(&live.environment)
+    } else {
+        Arc::new(|_: &str| None)
+    };
+    Ok(McpLive {
+        evidence_keys: Arc::new(EvidenceKeyRing::load(
+            context.environment,
+            live.keychain.as_ref(),
+        )),
+        keychain: Arc::clone(&live.keychain),
+        resolver: Arc::clone(&live.resolver),
+        paths: LivePaths::resolve(None, None, context.environment),
+        environment,
+        config,
+    })
+}
+
 /// The server state of the arguments.
+///
+/// # Errors
+///
+/// The [`ConfigFileError`] of a configuration file that cannot be used.
 fn server_state(
     arguments: &McpArguments,
     context: &CliContext<'_>,
-) -> Arc<ServerState<DatabaseStores>> {
+) -> Result<Arc<ServerState<DatabaseStores>>, ConfigFileError> {
+    let live = server_live(context)?;
     let environment = shared_environment(context);
-    Arc::new(ServerState::new(
-        DatabaseStores::new(Arc::clone(&environment)),
-        arguments.sources.paths(),
-        environment,
+    Ok(Arc::new(
+        ServerState::new(
+            DatabaseStores::new(Arc::clone(&environment)),
+            arguments.sources.paths(),
+            environment,
+        )
+        .with_live(live),
     ))
 }
 
@@ -111,7 +152,13 @@ pub fn run_mcp_on(
     read: impl AsyncRead + Send + Unpin + 'static,
     write: impl AsyncWrite + Send + Unpin + 'static,
 ) -> Result<ExitStatusCode, OutputError> {
-    let state = server_state(arguments, context);
+    let state = match server_state(arguments, context) {
+        Ok(state) => state,
+        Err(error) => {
+            writeln!(err, "error: {error}")?;
+            return Ok(CHECK_FAILED);
+        }
+    };
     let served = if arguments.http {
         serve_http(arguments, context, state, err)
     } else {

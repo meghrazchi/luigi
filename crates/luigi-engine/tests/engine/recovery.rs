@@ -479,7 +479,7 @@ async fn resume_when_run_completed_is_refused() {
 }
 
 #[tokio::test]
-async fn resume_when_stored_run_is_live_is_refused() {
+async fn resume_when_stored_run_is_live_and_the_target_is_a_sandbox_is_refused() {
     // Arrange
     let mut harness = Harness::new();
     let run_id = harness.run_id();
@@ -502,7 +502,14 @@ async fn resume_when_stored_run_is_live_is_refused() {
         .await;
 
     // Assert
-    assert_eq!(result, Err(EngineError::LiveModeNotAvailable { run_id }));
+    assert_eq!(
+        result,
+        Err(EngineError::ExecutionModeMismatch {
+            run_id,
+            run_mode: ExecutionMode::Live,
+            target_mode: ExecutionMode::Sandbox,
+        })
+    );
 }
 
 #[tokio::test]
@@ -819,6 +826,7 @@ async fn reconcile_when_the_audit_log_fails_reports_it() {
             Some(RunEventPayload::AttemptFinished {
                 outcome: Outcome::ControlHeld,
                 duration: luigi_core::execution::events::payload::Milliseconds::new(3),
+                usage: None,
             }),
         ),
     ];

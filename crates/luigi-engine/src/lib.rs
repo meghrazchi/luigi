@@ -9,10 +9,12 @@
 //! The crate depends inward on `luigi-core` and `luigi-telemetry` only. Adapters (the run
 //! repository, the execution target, the judge and the audit log) are passed in as generics.
 //!
-//! Only sandbox runs are executed. Live runs are refused until the ADR-0004 guardrails arrive
-//! (Phase 8). Content from targets is untrusted data (ADR-0029): it is redacted before it becomes
-//! an event, it is never used as a metric label, and it is never placed in a prompt or an
-//! instruction.
+//! A run executes only on a target that serves its execution mode: the live adapter for live
+//! runs, a sandbox or fixture target for sandbox runs (ADR-0061 d). Live evidence is sealed before
+//! it is stored (ADR-0061 j), live budgets stop admission (ADR-0061 g), and a target's safety
+//! block ends the run's remaining attempts. Content from targets is untrusted data (ADR-0029): it
+//! is redacted before it becomes an event, it is never used as a metric label, and it is never
+//! placed in a prompt or an instruction.
 #![forbid(unsafe_code)]
 
 mod audit;

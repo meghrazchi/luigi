@@ -192,6 +192,14 @@ fn luigi_with(
         runtime,
         interrupt: &luigi_cli::commands::ctrl_c,
         progress_sink: &progress_sink,
+        live: &luigi_cli::live::LiveContext {
+            keychain: std::sync::Arc::new(
+                luigi_test_support::fakes::keychain::MemoryKeychain::default(),
+            ),
+            resolver: std::sync::Arc::new(luigi_live::egress::resolver::StaticResolver::new()),
+            terminal: std::sync::Arc::new(luigi_cli::live::ScriptedTerminal::new(false, [])),
+            environment: std::sync::Arc::new(|_: &str| None),
+        },
     };
     let scenario_dir = repository_root().join("scenarios").display().to_string();
     let catalog_dir = repository_root().join("docs/attacks").display().to_string();

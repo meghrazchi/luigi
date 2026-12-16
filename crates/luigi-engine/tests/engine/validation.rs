@@ -74,7 +74,7 @@ async fn execute_changed(change: impl FnOnce(&mut RunPlan)) -> Result<(), Engine
 }
 
 #[tokio::test]
-async fn execute_when_live_with_guardrails_is_refused() {
+async fn execute_when_live_with_guardrails_on_a_sandbox_target_is_refused() {
     // Arrange and Act
     let result = execute_changed(|run_plan| {
         run_plan.start.execution_mode = ExecutionMode::Live;
@@ -87,7 +87,11 @@ async fn execute_when_live_with_guardrails_is_refused() {
     // Assert
     assert!(matches!(
         result,
-        Err(EngineError::LiveModeNotAvailable { .. })
+        Err(EngineError::ExecutionModeMismatch {
+            run_mode: ExecutionMode::Live,
+            target_mode: ExecutionMode::Sandbox,
+            ..
+        })
     ));
 }
 

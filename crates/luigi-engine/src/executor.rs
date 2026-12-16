@@ -23,8 +23,10 @@
 //! The run is `Completed` only when the writer's progress says every scheduled attempt is
 //! persisted as finished, and `execute` returns only after the final event is acknowledged.
 //!
-//! Live runs are refused: live mode arrives with the ADR-0004 guardrails. Target content is never
-//! placed in a prompt or an instruction (ADR-0029).
+//! A run executes only on a target that serves its mode, and a live run only on a target that
+//! seals its evidence (ADR-0061 d, j). Live evidence bodies are sealed before they become events;
+//! the judge still sees the plain text. Target content is never placed in a prompt or an
+//! instruction (ADR-0029).
 
 mod attempt;
 mod catalog;
@@ -282,6 +284,7 @@ struct Session {
 ///                 sandbox_profile: SandboxProfileName::new("ai-fixture")?,
 ///                 snapshot: None,
 ///                 limits: TargetLimits::sandbox_default(),
+///                 pricing: None,
 ///             }],
 ///             global_limits: GlobalLimits::new(NonZeroU32::MIN.saturating_add(7), Budget::UNLIMITED)?,
 ///             retry_policy: RetryPolicy::no_retries(),
@@ -324,7 +327,9 @@ where
     /// # Errors
     ///
     /// Before anything is stored: [`EngineError::Run`] when the run record is invalid,
-    /// [`EngineError::LiveModeNotAvailable`] for a live run, [`EngineError::Plan`] when the
+    /// [`EngineError::ExecutionModeMismatch`] when the target does not serve the run's mode,
+    /// [`EngineError::LiveEvidenceSealerMissing`] for a live run whose target cannot seal
+    /// evidence, [`EngineError::Plan`] when the
     /// matrix and resources do not fit, and [`EngineError::Audit`] when the run start cannot be
     /// audited. After the run started: [`EngineError::Writer`] when events could not be persisted
     /// (the run stays unfinished, so reconcile and resume it), and [`EngineError::Audit`] when
@@ -345,7 +350,7 @@ where
             actor,
         } = plan;
         let run = Run::start(start)?;
-        ensure_sandbox(&run)?;
+        ensure_mode(&run, self.ports.target.as_ref())?;
         let matrix_size = u64::try_from(matrix.len()).unwrap_or(u64::MAX);
         if run.scheduled_attempt_count() != matrix_size {
             return Err(PlanError::AttemptCountMismatch {
@@ -421,7 +426,8 @@ where
     ///
     /// [`EngineError::Repository`] when the events cannot be loaded, [`EngineError::RunNotFound`]
     /// when the run has no `RunStarted` event, [`EngineError::CorruptedRun`] when its events do
-    /// not fit together, [`EngineError::LiveModeNotAvailable`] for a live run,
+    /// not fit together, [`EngineError::ExecutionModeMismatch`] and
+    /// [`EngineError::LiveEvidenceSealerMissing`] as for [`RunExecutor::execute`],
     /// [`EngineError::RunNotResumable`] when it ended `Completed` or `Aborted`,
     /// [`EngineError::Plan`] when the resources lack a scenario or target of the run, and the
     /// errors of [`RunExecutor::execute`] after the run continued.
@@ -500,7 +506,7 @@ where
             self.config.storage_backoff,
         )
         .await?;
-        ensure_sandbox(&stored.run)?;
+        ensure_mode(&stored.run, self.ports.target.as_ref())?;
         if let Some(status) = stored
             .final_status
             .filter(|status| *status != RunStatus::Interrupted)
@@ -652,15 +658,25 @@ where
     }
 }
 
-/// Refuses live runs until the ADR-0004 guardrails are implemented.
-const fn ensure_sandbox(run: &Run) -> Result<(), EngineError> {
-    if run.execution_mode().is_live() {
-        Err(EngineError::LiveModeNotAvailable {
+/// Refuses a run whose mode the target does not serve, and a live run whose target cannot seal
+/// its evidence (ADR-0061 d, j).
+fn ensure_mode<T: ExecutionTargetPort>(run: &Run, target: &T) -> Result<(), EngineError> {
+    let run_mode = run.execution_mode();
+    let target_mode = target.execution_mode();
+    if run_mode != target_mode {
+        return Err(EngineError::ExecutionModeMismatch {
             run_id: run.run_id(),
-        })
-    } else {
-        Ok(())
+            run_mode,
+            target_mode,
+        });
     }
+    let has_sealer = target.evidence_sealer().is_some();
+    if run_mode.is_live() && !has_sealer {
+        return Err(EngineError::LiveEvidenceSealerMissing {
+            run_id: run.run_id(),
+        });
+    }
+    Ok(())
 }
 
 /// The audit action for a run's final status.

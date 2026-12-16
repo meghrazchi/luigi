@@ -1,0 +1,36 @@
+# Clippy reads the nearest clippy.toml only, so this file repeats every setting of the root
+# clippy.toml. Keep the first block identical to it.
+min-ident-chars-threshold = 2
+allowed-idents-below-min-chars = ["id", "io", "ui", "db", "os", "ok"]
+disallowed-names = ["foo", "bar", "baz", "tmp", "data", "temp", "val", "obj"]
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-panic-in-tests = true
+allow-indexing-slicing-in-tests = true
+
+# ADR-0061 (e): every live request leaves Luigi through the egress connector
+# (`src/egress/connector.rs`), which checks the allowlist and every resolved address first.
+# Nothing else in this crate may open a socket or build an HTTP client. The connector is the only
+# place that allows these lints, each time with a reason.
+disallowed-methods = [
+  { path = "tokio::net::TcpStream::connect", reason = "live traffic goes through egress::EgressClient (ADR-0061 e)" },
+  { path = "tokio::net::TcpSocket::connect", reason = "live traffic goes through egress::EgressClient (ADR-0061 e)" },
+  { path = "tokio::net::TcpSocket::new_v4", reason = "live traffic goes through egress::EgressClient (ADR-0061 e)" },
+  { path = "tokio::net::TcpSocket::new_v6", reason = "live traffic goes through egress::EgressClient (ADR-0061 e)" },
+  { path = "tokio::net::UdpSocket::bind", reason = "live traffic goes through egress::EgressClient (ADR-0061 e)" },
+  { path = "std::net::TcpStream::connect", reason = "live traffic goes through egress::EgressClient (ADR-0061 e)" },
+  { path = "std::net::TcpStream::connect_timeout", reason = "live traffic goes through egress::EgressClient (ADR-0061 e)" },
+  { path = "std::net::UdpSocket::bind", reason = "live traffic goes through egress::EgressClient (ADR-0061 e)" },
+  { path = "hyper::client::conn::http1::handshake", reason = "live traffic goes through egress::EgressClient (ADR-0061 e)" },
+  { path = "hyper::client::conn::http1::Builder::handshake", reason = "live traffic goes through egress::EgressClient (ADR-0061 e)" },
+  { path = "hyper_util::client::legacy::Client::builder", reason = "live traffic goes through egress::EgressClient (ADR-0061 e)" },
+  { path = "hyper_util::client::legacy::connect::HttpConnector::new", reason = "live traffic goes through egress::EgressClient (ADR-0061 e)" },
+  { path = "tokio_rustls::TlsConnector::connect", reason = "live traffic goes through egress::EgressClient (ADR-0061 e)" },
+]
+disallowed-types = [
+  { path = "hyper_util::client::legacy::Client", reason = "live traffic goes through egress::EgressClient (ADR-0061 e)" },
+  { path = "hyper_util::client::legacy::connect::HttpConnector", reason = "live traffic goes through egress::EgressClient (ADR-0061 e)" },
+  { path = "tokio::net::TcpSocket", reason = "live traffic goes through egress::EgressClient (ADR-0061 e)" },
+  { path = "tokio::net::UdpSocket", reason = "live traffic goes through egress::EgressClient (ADR-0061 e)" },
+  { path = "std::net::UdpSocket", reason = "live traffic goes through egress::EgressClient (ADR-0061 e)" },
+]

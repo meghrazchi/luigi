@@ -34,6 +34,8 @@ fn ended_result_when_a_run_ended_before_its_answer_reports_how() {
         outcomes: OutcomeTally::default(),
         stopped_by: Some(StopReason::Interrupt),
         summary: SummaryState::Unavailable("aborted before any attempt".to_owned()),
+
+        live: None,
     };
 
     // Act

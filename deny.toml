@@ -24,6 +24,10 @@ allow = [
   "NCSA",
 ]
 unused-allowed-license = "allow"
+# CDLA-Permissive-2.0 is a permissive data licence (the Mozilla root certificate list). Only
+# rustls-platform-verifier needs it, and only on wasm32, which Luigi never builds; on Linux and
+# macOS the live egress client uses the OS trust store (ADR-0061 e).
+exceptions = [{ allow = ["CDLA-Permissive-2.0"], crate = "webpki-root-certs" }]
 confidence-threshold = 0.93
 private = { ignore = true }
 

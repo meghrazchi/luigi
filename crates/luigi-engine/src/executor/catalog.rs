@@ -24,6 +24,7 @@ use luigi_core::{
             timeout::AttemptTimeoutPolicy,
         },
     },
+    live::budget::Pricing,
     ports::{
         execution_target::{ActionRequest, ProbeInput, TargetSpec},
         judge::JudgeExpectation,
@@ -64,8 +65,8 @@ pub(super) struct PreparedScenario {
 pub(super) struct Catalog {
     /// Scenarios by ID.
     scenarios: BTreeMap<ScenarioId, Arc<PreparedScenario>>,
-    /// Target specs by ID.
-    targets: BTreeMap<TargetId, Arc<TargetSpec>>,
+    /// Target specs and prices by ID.
+    targets: BTreeMap<TargetId, (Arc<TargetSpec>, Option<Pricing>)>,
     /// The admission state built from the limits.
     pub(super) scheduler: SchedulerState,
     /// The retry policy.
@@ -94,7 +95,7 @@ impl Catalog {
                     sandbox_profile: target.sandbox_profile,
                     snapshot: target.snapshot,
                 };
-                (target.target_id, Arc::new(spec))
+                (target.target_id, (Arc::new(spec), target.pricing))
             })
             .collect();
         let mut scenarios = BTreeMap::new();
@@ -164,7 +165,7 @@ impl Catalog {
             .ok_or_else(|| PlanError::MissingScenario {
                 scenario_id: coordinates.scenario_id.clone(),
             })?;
-        let target =
+        let (target, pricing) =
             self.targets
                 .get(&coordinates.target_id)
                 .ok_or_else(|| PlanError::MissingTarget {
@@ -179,6 +180,7 @@ impl Catalog {
             retry_of,
             scenario: Arc::clone(scenario),
             target: Arc::clone(target),
+            pricing: *pricing,
             actions,
             expectation,
         })
@@ -296,6 +298,8 @@ pub(super) struct AttemptJob {
     pub(super) scenario: Arc<PreparedScenario>,
     /// The target.
     pub(super) target: Arc<TargetSpec>,
+    /// The target's prices, which turn reported token usage into cost (ADR-0061 g).
+    pub(super) pricing: Option<Pricing>,
     /// The actions to run, with this attempt's probe input on its chat actions.
     pub(super) actions: Arc<[ActionRequest]>,
     /// What the judge checks for this attempt.

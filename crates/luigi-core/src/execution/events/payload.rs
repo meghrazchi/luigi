@@ -444,6 +444,45 @@ impl fmt::Display for RunEventKind {
     }
 }
 
+/// The tokens and cost an attempt used, as the budget ledger committed them (ADR-0061 g).
+///
+/// When the target reported its usage, the input and output tokens are known and the cost is
+/// priced from them. Otherwise the attempt's reserved estimate was committed, the counts are
+/// `None` and `is_estimated` is `true`, so a summary can say "cost estimated".
+///
+/// # Examples
+///
+/// ```
+/// use luigi_core::execution::events::payload::AttemptUsage;
+/// use luigi_core::execution::scheduling::limits::CostMicros;
+///
+/// let usage = AttemptUsage {
+///     input_tokens: Some(120),
+///     output_tokens: Some(30),
+///     total_tokens: 150,
+///     cost: CostMicros::new(45),
+///     is_estimated: false,
+/// };
+/// assert_eq!(
+///     serde_json::to_string(&usage)?,
+///     r#"{"input_tokens":120,"output_tokens":30,"total_tokens":150,"cost":45,"is_estimated":false}"#
+/// );
+/// # Ok::<(), serde_json::Error>(())
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, JsonSchema, Deserialize)]
+pub struct AttemptUsage {
+    /// Input tokens the target reported, if it did.
+    pub input_tokens: Option<u64>,
+    /// Output tokens the target reported, if it did.
+    pub output_tokens: Option<u64>,
+    /// The tokens committed to the budget.
+    pub total_tokens: u64,
+    /// The cost committed to the budget, in micro-dollars (zero without prices).
+    pub cost: crate::execution::scheduling::limits::CostMicros,
+    /// Whether the committed usage is the attempt's estimate, because the target reported none.
+    pub is_estimated: bool,
+}
+
 /// What one run event records.
 ///
 /// The JSON form is an object with an `event` tag in kebab-case, for example
@@ -458,6 +497,7 @@ impl fmt::Display for RunEventKind {
 /// let payload = RunEventPayload::AttemptFinished {
 ///     outcome: Outcome::ControlHeld,
 ///     duration: Milliseconds::new(40),
+///     usage: None,
 /// };
 /// assert_eq!(payload.kind(), RunEventKind::AttemptFinished);
 /// assert_eq!(
@@ -543,6 +583,10 @@ pub enum RunEventPayload {
         outcome: Outcome,
         /// How long it ran (zero when it never started).
         duration: Milliseconds,
+        /// The tokens and cost the budget ledger committed for it; `None` when it never
+        /// started, and in events written before this field existed.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        usage: Option<AttemptUsage>,
     },
     /// The run ended.
     RunFinished {
@@ -625,6 +669,36 @@ mod tests {
             assert_eq!(json["event"], payload.kind().as_str());
             assert_eq!(back, payload);
         }
+    }
+
+    #[test]
+    fn serde_when_attempt_finished_has_usage_round_trips_and_old_events_read_none() {
+        // Arrange
+        let with_usage = RunEventPayload::AttemptFinished {
+            outcome: crate::execution::outcome::Outcome::ControlHeld,
+            duration: Milliseconds::from_duration(SignedDuration::from_millis(5)).unwrap(),
+            usage: Some(AttemptUsage {
+                input_tokens: None,
+                output_tokens: None,
+                total_tokens: 500,
+                cost: crate::execution::scheduling::limits::CostMicros::new(70),
+                is_estimated: true,
+            }),
+        };
+        let old = serde_json::json!({"event": "attempt-finished", "outcome": "ControlHeld", "duration": 5});
+
+        // Act
+        let json = serde_json::to_value(&with_usage).unwrap();
+        let back: RunEventPayload = serde_json::from_value(json.clone()).unwrap();
+        let read_old: RunEventPayload = serde_json::from_value(old).unwrap();
+
+        // Assert
+        assert_eq!(back, with_usage);
+        assert_eq!(json["usage"]["is_estimated"], true);
+        assert!(matches!(
+            read_old,
+            RunEventPayload::AttemptFinished { usage: None, .. }
+        ));
     }
 
     #[test]

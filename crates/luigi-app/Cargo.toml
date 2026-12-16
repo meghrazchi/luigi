@@ -16,19 +16,27 @@ luigi-catalog = { workspace = true }
 luigi-core = { workspace = true }
 luigi-engine = { workspace = true }
 luigi-judge = { workspace = true }
+luigi-live = { workspace = true }
 luigi-sandbox = { workspace = true }
 luigi-store = { workspace = true }
 luigi-telemetry = { workspace = true }
 jiff = { workspace = true }
 prometheus-client = { workspace = true }
+rustix = { workspace = true }
 schemars = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
+toml = { workspace = true }
 tokio = { workspace = true }
 ulid = { workspace = true }
 
 [dev-dependencies]
 luigi-test-support = { workspace = true }
 proptest = { workspace = true }
+rcgen = { workspace = true }
+rustls = { workspace = true }
 tempfile = { workspace = true }
+time = { workspace = true }
+tokio = { workspace = true, features = ["io-util", "rt-multi-thread"] }
+tokio-rustls = { workspace = true }

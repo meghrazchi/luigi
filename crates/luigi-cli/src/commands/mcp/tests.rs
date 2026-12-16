@@ -49,6 +49,7 @@ fn mcp(
         runtime: &runtime,
         interrupt,
         progress_sink: &progress_sink,
+        live: &crate::test_harness::test_live(),
     };
     run_mcp_on(arguments, &context, err, &[][..], tokio::io::sink())
 }
@@ -98,6 +99,7 @@ fn run_mcp_on_when_a_client_connects_serves_the_tools_until_it_leaves() {
         runtime: &runtime,
         interrupt: &interrupted,
         progress_sink: &progress_sink,
+        live: &crate::test_harness::test_live(),
     };
     let mut err = Vec::new();
 
@@ -242,6 +244,7 @@ fn shared_environment_when_copied_keeps_only_the_server_variables() {
         runtime: &runtime,
         interrupt: &interrupted,
         progress_sink: &progress_sink,
+        live: &crate::test_harness::test_live(),
     };
 
     // Act
@@ -264,4 +267,98 @@ fn execute_when_port_is_given_without_http_is_a_usage_error() {
     // Assert
     assert_eq!(code, USAGE_ERROR);
     assert!(err.contains("--http"), "{err}");
+}
+
+#[test]
+fn run_mcp_on_when_the_config_file_is_invalid_and_the_error_output_breaks_fails() {
+    // Arrange
+    let folder = tempfile::tempdir().unwrap();
+    let config = folder.path().join("config.toml");
+    fs::write(&config, "[mcp]\nallow_live = \"yes\"\n").unwrap();
+    let shown = config.display().to_string();
+    let environment = move |name: &str| (name == "LUIGI_CONFIG_FILE").then(|| shown.clone());
+
+    // Act
+    let result = mcp(
+        &arguments(false, None),
+        &environment,
+        &interrupted,
+        &mut crate::test_harness::FailAfter { remaining: 0 },
+    );
+
+    // Assert
+    assert!(result.is_err());
+}
+
+#[test]
+fn run_mcp_on_when_the_config_file_is_invalid_stops_with_exit_code_1() {
+    // Arrange
+    let folder = tempfile::tempdir().unwrap();
+    let config = folder.path().join("config.toml");
+    fs::write(&config, "[mcp]\nallow_live = \"yes\"\n").unwrap();
+    let shown = config.display().to_string();
+    let environment = move |name: &str| (name == "LUIGI_CONFIG_FILE").then(|| shown.clone());
+    let mut err = Vec::new();
+
+    // Act
+    let code = mcp(
+        &arguments(false, None),
+        &environment,
+        &interrupted,
+        &mut err,
+    )
+    .unwrap();
+
+    // Assert
+    assert_eq!(code, CHECK_FAILED);
+    let err = String::from_utf8(err).unwrap();
+    assert!(err.starts_with("error: "), "{err}");
+    assert!(err.contains("config.toml"), "{err}");
+}
+
+#[test]
+fn server_live_when_allow_live_is_on_keeps_the_process_environment_and_otherwise_none() {
+    // Arrange
+    let folder = tempfile::tempdir().unwrap();
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap();
+    let progress_sink = ProgressSink::stderr;
+    let live = crate::live::LiveContext {
+        environment: Arc::new(|name: &str| Some(format!("{name}-process"))),
+        ..crate::test_harness::test_live()
+    };
+    let settings = |text: &str| {
+        let config = folder.path().join(format!("{}.toml", text.len()));
+        fs::write(&config, text).unwrap();
+        let shown = config.display().to_string();
+        let environment = move |name: &str| match name {
+            "LUIGI_CONFIG_FILE" => Some(shown.clone()),
+            "LUIGI_SCOPE_FILE" => Some("/etc/luigi/scope.toml".to_owned()),
+            _ => None,
+        };
+        let context = CliContext {
+            make_probe: &host_probe,
+            environment: &environment,
+            runtime: &runtime,
+            interrupt: &interrupted,
+            progress_sink: &progress_sink,
+            live: &live,
+        };
+        server_live(&context).unwrap()
+    };
+
+    // Act
+    let allowed = settings("[mcp]\nallow_live = true\n");
+    let refused = settings("");
+
+    // Assert
+    assert!(allowed.config.mcp.allow_live);
+    assert_eq!(
+        (allowed.environment)("API_TOKEN").as_deref(),
+        Some("API_TOKEN-process")
+    );
+    assert_eq!(allowed.paths.scope_file, Path::new("/etc/luigi/scope.toml"));
+    assert!(!refused.config.mcp.allow_live);
+    assert_eq!((refused.environment)("API_TOKEN"), None);
 }

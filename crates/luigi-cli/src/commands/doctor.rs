@@ -39,6 +39,7 @@ use crate::{
 ///     runtime: &runtime,
 ///     interrupt: &luigi_cli::commands::ctrl_c,
 ///     progress_sink: &luigi_cli::progress::ProgressSink::stderr,
+///     live: &luigi_cli::live::LiveContext::system(),
 /// };
 /// let arguments = DoctorArguments { format: OutputFormat::Json, boot_canary: false };
 /// let mut out = Vec::new();

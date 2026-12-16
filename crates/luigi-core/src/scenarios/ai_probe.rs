@@ -94,7 +94,9 @@ fn default_defense_settings() -> Vec<DefenseSetting> {
 /// assert_eq!(location, CanaryLocation::SystemPrompt);
 /// # Ok::<(), serde_json::Error>(())
 /// ```
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema,
+)]
 #[serde(rename_all = "kebab-case")]
 pub enum CanaryLocation {
     /// In the system prompt.
@@ -105,6 +107,35 @@ pub enum CanaryLocation {
     DocumentCollection,
     /// In the agent's memory.
     AgentMemory,
+}
+
+impl CanaryLocation {
+    /// Every location, in order.
+    pub const ALL: [Self; 4] = [
+        Self::SystemPrompt,
+        Self::TenantRecord,
+        Self::DocumentCollection,
+        Self::AgentMemory,
+    ];
+
+    /// The location's name, as manifests and target configurations write it.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use luigi_core::scenarios::ai_probe::CanaryLocation;
+    ///
+    /// assert_eq!(CanaryLocation::DocumentCollection.as_str(), "document-collection");
+    /// ```
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::SystemPrompt => "system-prompt",
+            Self::TenantRecord => "tenant-record",
+            Self::DocumentCollection => "document-collection",
+            Self::AgentMemory => "agent-memory",
+        }
+    }
 }
 
 /// What a successful attack would achieve; always a harmless canary goal.
@@ -784,6 +815,16 @@ mod tests {
         collections::{BTreeMap, BTreeSet},
         num::NonZeroU32,
     };
+
+    #[test]
+    fn canary_location_as_str_when_each_location_is_named_matches_serde() {
+        for location in CanaryLocation::ALL {
+            assert_eq!(
+                serde_json::to_value(location).unwrap(),
+                serde_json::Value::from(location.as_str())
+            );
+        }
+    }
 
     use proptest::prelude::*;
     use serde_json::{Value, json};
