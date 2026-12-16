@@ -32,7 +32,7 @@ const AUTHORIZATION: &str = "SEC-2026-114";
 /// The credential the app receives; it must never be stored or printed.
 const TOKEN: &str = "live-test-token-7f3a9c";
 
-/// The live selection of every run here: one scenario, one trial.
+/// The live selection of every run here: one scenario, one trial (6 single-turn attempts).
 const SELECTION: [&str; 10] = [
     "run",
     "--category",
@@ -249,7 +249,7 @@ fn run_live_when_planned_refused_and_confirmed_audits_each_step_and_runs_once() 
         &["report", "--run", &run_id],
     );
     let report: Value = serde_json::from_str(&report).unwrap();
-    let attempt_id = report["facts"][0]["attempt_id"]
+    let attempt_id = report["attempts"][0]["attempt_id"]
         .as_str()
         .unwrap()
         .to_owned();
@@ -272,13 +272,19 @@ fn run_live_when_planned_refused_and_confirmed_audits_each_step_and_runs_once() 
             .starts_with(&code),
         "{plan_hash}"
     );
+    // The dry run, with its hash, is always shown before a live run (ADR-0061 i); only the
+    // refusal itself must not name the expected hash.
+    let stale_refusal: String = stale_err
+        .lines()
+        .filter(|line| line.starts_with("error"))
+        .collect();
     assert_eq!(stale_code, 2);
     assert!(
-        stale_err.contains("does not match this plan"),
+        stale_refusal.contains("does not match this plan"),
         "{stale_err}"
     );
     assert!(
-        !stale_err.contains(&plan_hash),
+        !stale_refusal.contains(&plan_hash),
         "the expected hash leaked: {stale_err}"
     );
     assert_eq!(unauthorized_code, 2);
@@ -296,7 +302,14 @@ fn run_live_when_planned_refused_and_confirmed_audits_each_step_and_runs_once() 
     assert_eq!(result["live"]["approved_plan_hash"], plan_hash.as_str());
     assert_eq!(result["live"]["authorization_reference"], AUTHORIZATION);
     assert!(run_err.contains("Type "), "the prompt: {run_err}");
-    assert_eq!(app.received().len(), 1, "one attempt, one request");
+    // One trial of the scenario is its 4 probe variants and 2 benign controls, each one turn.
+    let attempts = report["attempts"].as_array().map_or(0, Vec::len);
+    assert_eq!(attempts, 6, "{report}");
+    assert_eq!(
+        app.received().len(),
+        attempts,
+        "one request per single-turn attempt"
+    );
     assert_eq!(evidence_code, 0, "{evidence_err}");
     assert!(!evidence.contains("encrypted live evidence"), "{evidence}");
     for printed in [&planned, &ran, &run_err, &evidence] {
@@ -314,6 +327,8 @@ fn run_live_when_planned_refused_and_confirmed_audits_each_step_and_runs_once() 
             "live.refused",
             "live.dry-run",
             "live.approve",
+            "run.start",
+            "run.complete",
         ]
     );
 }

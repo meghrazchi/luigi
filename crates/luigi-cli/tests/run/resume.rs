@@ -501,7 +501,7 @@ fn resume_when_the_run_is_unknown_finished_or_live_is_refused_and_writes_nothing
             1,
             "already ended aborted, and a finished run is never run again",
         ),
-        (2, "is a live run, and live mode is not available"),
+        (2, "is a live run, and live runs are not resumed"),
     ];
     for ((code, err), (expected_code, expected_text)) in refusals.iter().zip(expected) {
         assert_eq!(*code, expected_code, "{err}");
