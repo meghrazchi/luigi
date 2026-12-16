@@ -1,0 +1,37 @@
+# Luigi web UI designs
+
+The owner's screen designs for the web UI ([ADR-0063](../adr/0063-web-ui-follows-the-owner-screen-designs.md)).
+Each `luigi_<screen>/code.html` is a static export of one screen. Open it in a browser to see it (it loads fonts,
+Tailwind and ECharts from public CDNs, so it needs a network connection; the built UI does not).
+
+- **What the designs decide:** layout, components, colours, type, spacing and copy.
+- **What the [design brief](web-ui-design-brief.md) decides:** behaviour, states, roles, URLs and statistics.
+- **When a design and an accepted ADR disagree,** the ADR wins and the difference is listed below.
+
+## Design system
+
+All exports share one Tailwind theme, copied into `ui/` as the design tokens:
+
+- **Colours:** `luigi-emerald` `#10B981` (primary, held), `rust-terracotta` `#F97316` (secondary, got through),
+  `crimson-alert` `#EF4444` (error, live), `amber-caution` `#F59E0B`, `telemetry-blue` `#3B82F6` (links, defense
+  held in charts), on a dark surface scale (`deep-slate` `#0F1117`, `elevated-charcoal` `#181B23`, `muted-steel`
+  `#2A2F3D`). Attack-flow colours: injection blue, RAG purple, agency orange, jailbreak red, held green.
+- **Type:** Space Grotesk for display and headlines, Geist for titles, body and labels, Space Mono for IDs and code;
+  sizes `display-lg` 32 px down to `mono-sm` 11 px.
+- **Spacing:** `xs` 4, `sm` 8, `md` 12, `lg` 16, `xl` 24, `2xl` 32, `3xl` 48 px. **Radii:** 4, 8, 12, 16 px.
+- **Icons:** Material Symbols Outlined. **Motion:** 120 ms state changes, 200 ms surfaces entering.
+- **Navigation:** Overview, Runs, Results, Findings, Catalog, Targets, Reports, with the mode chip
+  (`Sandbox · Local`), search, help and the user menu.
+
+## Screens and phases
+
+Which screens are built in which phase is in the table of ADR-0063. `_mobile` designs are the small-screen layout of
+the same page, not separate pages.
+
+## Gaps and differences
+
+- **Desktop Overview** has no design. It is built from `luigi_overview_mobile`, brief section 4.3 and the desktop
+  page patterns.
+- **Storage:** each export embedded a 650 KB copy of the eagle logo. It is replaced with a link to
+  [`../assets/brand/luigi-logo-256.png`](../assets/brand/README.md); nothing else in the exports is changed.
+- Differences found while building screens are added here, newest first, with the ADR that decides them.

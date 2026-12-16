@@ -42,6 +42,7 @@ nd = "nd"     # ordinal suffix or acronym
 iif = "iif"   # Linux network interface name field
 oif = "oif"   # Linux output interface name field
 fo = "fo"     # short identifier in an example
+fnd = "fnd"   # finding ID prefix in the UI designs (FND-0042)
 # Product, tool and technical names.
 mke = "mke"                     # mke2fs and MKE2FS_CONFIG (ext4 image tooling)
 exportfs = "exportfs"           # NFS command

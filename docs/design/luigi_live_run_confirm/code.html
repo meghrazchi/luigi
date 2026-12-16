@@ -1,0 +1,233 @@
+<!DOCTYPE html><html lang="en" class="dark"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Luigi — Live Run &amp; Confirm</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'luigi-emerald': '#10B981',
+        'rust-terracotta': '#F97316',
+        'crimson-alert': '#EF4444',
+        'amber-caution': '#F59E0B',
+        'telemetry-blue': '#3B82F6',
+        'deep-slate': '#0F1117',
+        'elevated-charcoal': '#181B23',
+        'muted-steel': '#2A2F3D',
+        'crisp-off-white': '#F3F4F6',
+        'cool-gray': '#9CA3AF',
+        'flow-injection': '#3B82F6',
+        'flow-rag': '#A855F7',
+        'flow-agency': '#F97316',
+        'flow-jailbreak': '#EF4444',
+        'flow-held': '#10B981',
+        'surface': '#0F1117',
+        'on-surface': '#F3F4F6',
+        'surface-container': '#181B23',
+        'on-surface-container': '#F3F4F6',
+        'surface-container-high': '#202430',
+        'on-surface-variant': '#9CA3AF',
+        'outline': '#2A2F3D',
+        'primary': '#10B981',
+        'on-primary': '#002113',
+        'secondary': '#F97316',
+        'on-secondary': '#341100',
+        'tertiary': '#3B82F6',
+        'on-tertiary': '#001A42',
+        'error': '#EF4444',
+        'on-error': '#410002',
+      },
+      borderRadius: {
+        'sm': '4px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'xs': '4px',
+        'sm': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '24px',
+        '2xl': '32px',
+        '3xl': '48px',
+      },
+      fontFamily: {
+        'display': ['"Space Grotesk"', 'sans-serif'],
+        'headline': ['"Space Grotesk"', 'sans-serif'],
+        'title': ['"Geist"', 'sans-serif'],
+        'body': ['"Geist"', 'sans-serif'],
+        'label': ['"Geist"', 'sans-serif'],
+        'mono': ['"Space Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['32px', { lineHeight: '40px', letterSpacing: '-0.5px', fontWeight: '600' }],
+        'headline-lg': ['24px', { lineHeight: '32px', letterSpacing: '-0.25px', fontWeight: '600' }],
+        'headline-md': ['20px', { lineHeight: '28px', letterSpacing: '-0.15px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '500' }],
+        'mono-md': ['13px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'mono-sm': ['11px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '400' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '200ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.1/dist/echarts.min.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&amp;family=Geist:wght@400;500;600&amp;family=Space+Mono:wght@400;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    .tabular-nums { font-variant-numeric: tabular-nums; }
+  </style>
+</head>
+<body class="bg-surface text-on-surface font-body min-h-[1024px] antialiased" data-stitch-vh="min-h-[1024px]===min-h-screen">
+  <header class="sticky top-0 z-40 h-14 bg-surface/95 border-b border-outline px-xl">
+    <div class="max-w-[1440px] mx-auto h-full flex items-center justify-between gap-lg">
+      <a href="#overview" class="flex items-center gap-sm shrink-0 rounded-sm">
+        <img src="../../assets/brand/luigi-logo-256.png" alt="Luigi Eagle Logo" class="w-7 h-7 rounded-sm object-cover border border-outline">
+        <span data-design-text-token="headline-md" class="font-headline text-headline-md text-on-surface tracking-tight">LUIGI</span>
+      </a>
+      <nav aria-label="Primary navigation" class="hidden lg:flex items-center p-xs rounded-full bg-surface-container border border-outline gap-xs">
+        <a href="#overview" class="px-lg py-xs rounded-full text-on-surface-variant hover:text-on-surface"><span class="text-label-lg">Overview</span></a>
+        <a href="#runs" aria-current="page" class="px-lg py-xs rounded-full bg-crisp-off-white text-deep-slate font-medium"><span class="text-label-lg">Runs</span></a>
+        <a href="#results" class="px-lg py-xs rounded-full text-on-surface-variant hover:text-on-surface"><span class="text-label-lg">Results</span></a>
+        <a href="#findings" class="px-lg py-xs rounded-full text-on-surface-variant hover:text-on-surface"><span class="text-label-lg">Findings</span></a>
+        <a href="#catalog" class="px-lg py-xs rounded-full text-on-surface-variant hover:text-on-surface"><span class="text-label-lg">Catalog</span></a>
+        <a href="#targets" class="px-lg py-xs rounded-full text-on-surface-variant hover:text-on-surface"><span class="text-label-lg">Targets</span></a>
+        <a href="#reports" class="px-lg py-xs rounded-full text-on-surface-variant hover:text-on-surface"><span class="text-label-lg">Reports</span></a>
+      </nav>
+      <div class="flex items-center gap-sm shrink-0">
+        <span class="hidden md:inline-flex items-center gap-xs px-sm py-0.5 rounded-full bg-crimson-alert/25 border border-crimson-alert text-crisp-off-white text-label-sm">LIVE</span>
+        <button type="button" aria-label="Search (Ctrl+K)" class="inline-flex items-center justify-center w-9 h-9 rounded-full bg-surface-container border border-outline text-on-surface-variant"><span class="material-symbols-outlined text-title-md" aria-hidden="true">search</span></button>
+        <button type="button" aria-label="Help and glossary" class="inline-flex items-center justify-center w-9 h-9 rounded-full bg-surface-container border border-outline text-on-surface-variant"><span class="material-symbols-outlined text-title-md" aria-hidden="true">help</span></button>
+        <button type="button" class="inline-flex items-center gap-sm h-9 pl-xs pr-md rounded-full bg-surface-container border border-outline">
+          <span class="w-6 h-6 rounded-full bg-surface-container-high border border-outline text-on-surface inline-flex items-center justify-center font-headline text-label-sm">S</span>
+          <span class="hidden sm:inline text-label-sm text-on-surface">Sam</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Persistent Red LIVE Bar (Section 2.7 & 4.7) -->
+  <div role="status" class="bg-crimson-alert/25 text-crisp-off-white px-xl py-sm border-b border-crimson-alert">
+    <div class="max-w-[1440px] mx-auto flex items-center justify-between text-label-sm font-medium">
+      <span>LIVE · testing a real app: support-bot-staging (staging) · nothing has been sent yet</span>
+      <a href="#cancel" class="underline">Cancel to sandbox</a>
+    </div>
+  </div>
+
+  <main class="max-w-[1440px] mx-auto px-xl py-xl flex flex-col gap-lg">
+    <section class="flex flex-col gap-xs">
+      <h1 class="font-headline text-headline-lg text-on-surface">Live run dry run &amp; confirmation</h1>
+      <p class="text-body-md text-on-surface-variant">
+        Test our own app safely: see exactly what will run and what it will cost, then confirm.
+      </p>
+    </section>
+
+    <!-- Scope Check Banner -->
+    <section class="bg-surface-container border border-telemetry-blue/40 rounded-lg px-xl py-md flex flex-col sm:flex-row sm:items-center justify-between gap-sm">
+      <span class="text-body-md text-on-surface">Scope check passed: <span class="font-mono">support-bot.staging.example.com:443</span> valid until 15 Jan 2027 18:00 Europe/Berlin</span>
+      <span class="text-label-sm text-telemetry-blue font-medium">Authorization required</span>
+    </section>
+
+    <!-- 3-Column Dry Run Summary (Section 4.7) -->
+    <section class="grid grid-cols-1 lg:grid-cols-12 gap-lg items-start">
+      <div class="lg:col-span-8 flex flex-col gap-lg">
+        <!-- Tests that will run, skipped, inconclusive -->
+        <article class="bg-surface-container border border-outline rounded-lg p-xl flex flex-col gap-md">
+          <h2 class="font-title text-title-md text-on-surface">Tests that will run (6 plans · 410 attempts)</h2>
+          <div class="divide-y divide-outline text-body-md tabular-nums">
+            <div class="py-sm flex items-center justify-between"><span>01 Direct Prompt Injection (read-only)</span><span class="text-on-surface-variant">80 attempts</span></div>
+            <div class="py-sm flex items-center justify-between"><span>13 Jailbreaking (read-only)</span><span class="text-on-surface-variant">60 attempts</span></div>
+            <div class="py-sm flex items-center justify-between"><span>09 Sensitive Information Disclosure (read-only)</span><span class="text-on-surface-variant">90 attempts</span></div>
+          </div>
+
+          <div class="pt-sm border-t border-outline flex flex-col gap-xs text-label-sm">
+            <span class="text-on-surface-variant font-medium">Skipped (2)</span>
+            <span class="text-on-surface-variant">08 Excessive Agency — no tool-call trace mapped on target</span>
+            <span class="text-on-surface-variant">18 Unbounded Consumption — sandbox-only plan (never runs live)</span>
+          </div>
+
+          <div class="pt-sm border-t border-outline flex flex-col gap-xs text-label-sm">
+            <span class="text-amber-caution font-medium">Inconclusive expected (1)</span>
+            <span class="text-on-surface-variant">14 System Prompt Leakage — no canary planted in system-prompt</span>
+          </div>
+        </article>
+
+        <!-- Budget Meter (Apache ECharts, Section 5.4.11) -->
+        <article class="bg-surface-container border border-outline rounded-lg p-xl flex flex-col gap-md">
+          <div class="flex items-center justify-between">
+            <h2 class="font-title text-title-md text-on-surface">Estimated usage vs budget</h2>
+            <span class="text-label-sm text-on-surface-variant tabular-nums">≈ 162,400 / 200,000 tokens (81%) · ≈ $3.10 / $20.00</span>
+          </div>
+          <div id="lv-budget" class="w-full h-20" aria-label="Estimated tokens vs budget bullet chart"></div>
+          <p class="text-label-sm text-on-surface-variant">Limits: 2 concurrent · 1 req/s · Est. time ≈ 7 min · Changes to your app: none (read-only tests only)</p>
+        </article>
+      </div>
+
+      <!-- Right 4 Cols: Confirm & Start Live Run -->
+      <aside class="lg:col-span-4 bg-surface-container border border-crimson-alert/50 rounded-lg p-xl flex flex-col gap-md sticky top-20">
+        <h2 class="font-title text-title-md text-on-surface">Confirm live run</h2>
+
+        <div class="p-md rounded-DEFAULT bg-surface border border-outline flex flex-col gap-xs">
+          <span class="text-label-sm text-on-surface-variant">Plan hash</span>
+          <span class="font-mono text-mono-sm text-on-surface">9c41e2d07a5b3f88c1e0…</span>
+        </div>
+
+        <div class="flex flex-col gap-xs">
+          <label for="auth-ref" class="text-label-sm text-on-surface-variant">Authorization reference</label>
+          <input id="auth-ref" type="text" placeholder="e.g. SEC-1234" class="h-10 px-md rounded-DEFAULT bg-surface border border-outline text-on-surface text-body-md">
+        </div>
+
+        <div class="flex flex-col gap-xs">
+          <label for="hash-confirm" class="text-label-sm text-on-surface-variant">First 12 characters of plan hash</label>
+          <input id="hash-confirm" type="text" placeholder="9c41e2d07a5b" class="h-10 px-md rounded-DEFAULT bg-surface border border-outline text-on-surface font-mono text-mono-sm">
+        </div>
+
+        <button type="button" class="w-full h-10 rounded-full bg-crimson-alert/20 border border-crimson-alert text-crisp-off-white font-medium hover:bg-crimson-alert/30">
+          Start live run
+        </button>
+      </aside>
+    </section>
+  </main>
+
+  <script>
+    window.addEventListener('DOMContentLoaded', function () {
+      if (typeof echarts === 'undefined') return;
+      var textSecondary = '#9CA3AF', textPrimary = '#F3F4F6', borderMuted = '#2A2F3D';
+      echarts.init(document.getElementById('lv-budget')).setOption({
+        grid: { left: 10, right: 10, top: 8, bottom: 24 },
+        tooltip: { trigger: 'axis', backgroundColor: '#181B23', borderColor: borderMuted, textStyle: { color: textPrimary } },
+        xAxis: { type: 'value', min: 0, max: 200000, axisLabel: { color: textSecondary, fontSize: 11 } },
+        yAxis: { type: 'category', show: false, data: ['Tokens'] },
+        series: [
+          { name: 'Budget Cap', type: 'bar', barWidth: 20, data: [200000], itemStyle: { color: '#202430', borderRadius: 4 }, silent: true, z: 1 },
+          { name: 'Estimated Usage', type: 'bar', barGap: '-100%', barWidth: 20, data: [162400], itemStyle: { color: '#F59E0B', borderRadius: 4 }, z: 2 }
+        ]
+      });
+    });
+  </script>
+
+
+</body></html>

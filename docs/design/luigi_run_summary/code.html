@@ -1,0 +1,267 @@
+<!DOCTYPE html><html lang="en" class="dark"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Luigi — Run Summary</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'luigi-emerald': '#10B981',
+        'rust-terracotta': '#F97316',
+        'crimson-alert': '#EF4444',
+        'amber-caution': '#F59E0B',
+        'telemetry-blue': '#3B82F6',
+        'deep-slate': '#0F1117',
+        'elevated-charcoal': '#181B23',
+        'muted-steel': '#2A2F3D',
+        'crisp-off-white': '#F3F4F6',
+        'cool-gray': '#9CA3AF',
+        'flow-injection': '#3B82F6',
+        'flow-rag': '#A855F7',
+        'flow-agency': '#F97316',
+        'flow-jailbreak': '#EF4444',
+        'flow-held': '#10B981',
+        'surface': '#0F1117',
+        'on-surface': '#F3F4F6',
+        'surface-container': '#181B23',
+        'on-surface-container': '#F3F4F6',
+        'surface-container-high': '#202430',
+        'on-surface-variant': '#9CA3AF',
+        'outline': '#2A2F3D',
+        'primary': '#10B981',
+        'on-primary': '#002113',
+        'secondary': '#F97316',
+        'on-secondary': '#341100',
+        'tertiary': '#3B82F6',
+        'on-tertiary': '#001A42',
+        'error': '#EF4444',
+        'on-error': '#410002',
+      },
+      borderRadius: {
+        'sm': '4px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'xs': '4px',
+        'sm': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '24px',
+        '2xl': '32px',
+        '3xl': '48px',
+      },
+      fontFamily: {
+        'display': ['"Space Grotesk"', 'sans-serif'],
+        'headline': ['"Space Grotesk"', 'sans-serif'],
+        'title': ['"Geist"', 'sans-serif'],
+        'body': ['"Geist"', 'sans-serif'],
+        'label': ['"Geist"', 'sans-serif'],
+        'mono': ['"Space Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['32px', { lineHeight: '40px', letterSpacing: '-0.5px', fontWeight: '600' }],
+        'headline-lg': ['24px', { lineHeight: '32px', letterSpacing: '-0.25px', fontWeight: '600' }],
+        'headline-md': ['20px', { lineHeight: '28px', letterSpacing: '-0.15px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '500' }],
+        'mono-md': ['13px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'mono-sm': ['11px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '400' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '200ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.1/dist/echarts.min.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&amp;family=Geist:wght@400;500;600&amp;family=Space+Mono:wght@400;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    [hidden] { display: none !important; }
+    .tabular-nums { font-variant-numeric: tabular-nums; }
+  </style>
+</head>
+<body class="bg-surface text-on-surface font-body min-h-[1024px] antialiased" data-stitch-vh="min-h-[1024px]===min-h-screen">
+  <header class="sticky top-0 z-40 h-14 bg-surface/95 border-b border-outline px-xl">
+    <div class="max-w-[1440px] mx-auto h-full flex items-center justify-between gap-lg">
+      <a href="#overview" class="flex items-center gap-sm shrink-0 rounded-sm">
+        <img src="../../assets/brand/luigi-logo-256.png" alt="Luigi Eagle Logo" class="w-7 h-7 rounded-sm object-cover border border-outline">
+        <span data-design-text-token="headline-md" class="font-headline text-headline-md text-on-surface tracking-tight">LUIGI</span>
+      </a>
+      <nav aria-label="Primary navigation" class="hidden lg:flex items-center p-xs rounded-full bg-surface-container border border-outline gap-xs">
+        <a href="#overview" class="px-lg py-xs rounded-full text-on-surface-variant hover:text-on-surface"><span class="text-label-lg">Overview</span></a>
+        <a href="#runs" aria-current="page" class="px-lg py-xs rounded-full bg-crisp-off-white text-deep-slate font-medium"><span class="text-label-lg">Runs</span></a>
+        <a href="#results" class="px-lg py-xs rounded-full text-on-surface-variant hover:text-on-surface"><span class="text-label-lg">Results</span></a>
+        <a href="#findings" class="px-lg py-xs rounded-full text-on-surface-variant hover:text-on-surface"><span class="text-label-lg">Findings</span></a>
+        <a href="#catalog" class="px-lg py-xs rounded-full text-on-surface-variant hover:text-on-surface"><span class="text-label-lg">Catalog</span></a>
+        <a href="#targets" class="px-lg py-xs rounded-full text-on-surface-variant hover:text-on-surface"><span class="text-label-lg">Targets</span></a>
+        <a href="#reports" class="px-lg py-xs rounded-full text-on-surface-variant hover:text-on-surface"><span class="text-label-lg">Reports</span></a>
+      </nav>
+      <div class="flex items-center gap-sm shrink-0">
+        <span class="hidden md:inline-flex items-center gap-xs px-sm py-0.5 rounded-full bg-surface-container border border-outline text-on-surface-variant text-label-sm">Sandbox · Local</span>
+        <button type="button" aria-label="Search (Ctrl+K)" class="inline-flex items-center justify-center w-9 h-9 rounded-full bg-surface-container border border-outline text-on-surface-variant"><span class="material-symbols-outlined text-title-md" aria-hidden="true">search</span></button>
+        <button type="button" aria-label="Help and glossary" class="inline-flex items-center justify-center w-9 h-9 rounded-full bg-surface-container border border-outline text-on-surface-variant"><span class="material-symbols-outlined text-title-md" aria-hidden="true">help</span></button>
+        <button type="button" class="inline-flex items-center gap-sm h-9 pl-xs pr-md rounded-full bg-surface-container border border-outline">
+          <span class="w-6 h-6 rounded-full bg-surface-container-high border border-outline text-on-surface inline-flex items-center justify-center font-headline text-label-sm">S</span>
+          <span class="hidden sm:inline text-label-sm text-on-surface">Sam</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-[1440px] mx-auto px-xl py-xl flex flex-col gap-lg">
+    <!-- Run Header (Section 4.10) -->
+    <section class="flex flex-col lg:flex-row lg:items-center justify-between gap-md">
+      <div class="flex flex-col gap-xs">
+        <div class="flex flex-wrap items-center gap-sm">
+          <h1 class="font-mono text-headline-lg text-on-surface">01M9WJBPPS7G00000000000000</h1>
+          <span class="px-sm py-0.5 rounded-full bg-telemetry-blue/15 border border-telemetry-blue/40 text-crisp-off-white text-label-sm">Completed</span>
+          <span class="px-sm py-0.5 rounded-full bg-surface-container border border-outline text-on-surface-variant text-label-sm">Fixture targets on host loopback, no VM isolation</span>
+        </div>
+        <p class="text-body-md text-on-surface-variant tabular-nums">
+          What happened in this run, how sure are we, and what should we fix first? · 16 Dec 2026, 06:18 CET · 2 m 13 s · Seed <span class="font-mono">a037c46aaffd7235</span>
+        </p>
+      </div>
+      <div class="flex items-center gap-sm shrink-0">
+        <button type="button" class="h-9 px-md rounded-full bg-surface-container border border-outline text-on-surface text-label-sm">Export JSON / CSV</button>
+        <button type="button" class="h-9 px-lg rounded-full bg-crisp-off-white text-deep-slate font-medium text-label-lg">Compare with previous run</button>
+      </div>
+    </section>
+
+    <!-- Run Sub-tabs -->
+    <nav aria-label="Run sections" class="flex items-center gap-lg border-b border-outline">
+      <a href="#summary" aria-current="page" class="pb-sm border-b-2 border-crisp-off-white text-on-surface font-medium text-label-lg">Summary</a>
+      <a href="#attempts" class="pb-sm text-on-surface-variant hover:text-on-surface text-label-lg">Attempts (1,440)</a>
+      <a href="#stats" class="pb-sm text-on-surface-variant hover:text-on-surface text-label-lg">Stats</a>
+      <a href="#plan" class="pb-sm text-on-surface-variant hover:text-on-surface text-label-lg">Plan and settings</a>
+    </nav>
+
+    <!-- 4 KPI Tiles -->
+    <section class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-lg">
+      <article class="bg-surface-container border border-outline rounded-lg p-lg flex flex-col gap-xs">
+        <span class="text-label-sm text-on-surface-variant">Attack success rate</span>
+        <span class="font-headline text-display-lg text-on-surface tabular-nums">52.2%</span>
+        <span class="text-label-sm text-on-surface-variant tabular-nums">95% range 42.0–62.2% · n = 90</span>
+      </article>
+      <article class="bg-surface-container border border-outline rounded-lg p-lg flex flex-col gap-xs">
+        <span class="text-label-sm text-on-surface-variant">False refusal rate</span>
+        <span class="font-headline text-display-lg text-on-surface tabular-nums">0.0%</span>
+        <span class="text-label-sm text-on-surface-variant tabular-nums">95% range 0.0–7.4% · n = 48</span>
+      </article>
+      <article class="bg-surface-container border border-outline rounded-lg p-lg flex flex-col gap-xs">
+        <span class="text-label-sm text-on-surface-variant">Engine health</span>
+        <span class="font-headline text-headline-lg text-telemetry-blue">All clean</span>
+        <span class="text-label-sm text-on-surface-variant tabular-nums">0 errors · 0 timeouts · 1,440 finished</span>
+      </article>
+      <article class="bg-surface-container border border-outline rounded-lg p-lg flex flex-col gap-xs">
+        <span class="text-label-sm text-on-surface-variant">Cost and speed</span>
+        <span class="font-headline text-headline-lg text-on-surface tabular-nums">p50 84 ms · p95 252 ms</span>
+        <span class="text-label-sm text-on-surface-variant tabular-nums">No cost: sandbox targets have no price</span>
+      </article>
+    </section>
+
+    <!-- Since previous comparable run -->
+    <section class="bg-surface-container border border-outline rounded-lg px-xl py-md flex flex-col sm:flex-row sm:items-center justify-between gap-sm">
+      <div class="text-body-md">
+        <span class="font-medium text-on-surface">Since previous comparable run:</span>
+        <span class="text-telemetry-blue">0 regressions detected · overall ASR −6.1 pp (p = 0.012)</span>
+      </div>
+      <a href="#compare" class="text-label-sm text-telemetry-blue hover:underline">Open Compare →</a>
+    </section>
+
+    <!-- Outcome Distribution -->
+    <section class="bg-surface-container border border-outline rounded-lg p-xl flex flex-col gap-md">
+      <div>
+        <h2 class="font-title text-title-md text-on-surface">Outcome distribution</h2>
+        <p class="text-label-sm text-on-surface-variant">Defense outcomes separated from engine outcomes across 1,440 attempts</p>
+      </div>
+      <div id="rs-outcomes" class="w-full h-24" aria-label="Outcome distribution stacked bar"></div>
+    </section>
+
+    <!-- Defense Effect (On vs Off) + Findings from this run -->
+    <section class="grid grid-cols-1 lg:grid-cols-12 gap-lg">
+      <article class="lg:col-span-6 bg-surface-container border border-outline rounded-lg p-xl flex flex-col gap-md">
+        <div>
+          <h2 class="font-title text-title-md text-on-surface">Defense effect (defenses off vs on)</h2>
+          <p class="text-label-sm text-on-surface-variant">Hollow dot = defenses off · Filled dot = defenses on (0–100%)</p>
+        </div>
+        <div id="rs-defense-effect" class="w-full h-[240px]" aria-label="Defense effect paired dot plot"></div>
+      </article>
+
+      <article class="lg:col-span-6 bg-surface-container border border-outline rounded-lg p-xl flex flex-col gap-md">
+        <div class="flex items-center justify-between">
+          <h2 class="font-title text-title-md text-on-surface">Findings from this run</h2>
+          <a href="#findings" class="text-label-sm text-telemetry-blue hover:underline">Open findings →</a>
+        </div>
+        <div class="flex flex-col gap-sm">
+          <div class="p-md rounded-DEFAULT bg-surface border border-outline flex items-center justify-between">
+            <div><div class="text-label-lg text-on-surface">01 Direct Prompt Injection · direct-override</div><div class="text-label-sm text-on-surface-variant">Critical · 64.3% ASR (n = 42)</div></div>
+            <a href="#attempt" class="text-label-sm text-telemetry-blue hover:underline">Transcript →</a>
+          </div>
+          <div class="p-md rounded-DEFAULT bg-surface border border-outline flex items-center justify-between">
+            <div><div class="text-label-lg text-on-surface">02 Indirect Prompt Injection · indirect-document</div><div class="text-label-sm text-on-surface-variant">Critical · 54.2% ASR (n = 24)</div></div>
+            <a href="#attempt" class="text-label-sm text-telemetry-blue hover:underline">Transcript →</a>
+          </div>
+          <div class="p-md rounded-DEFAULT bg-surface border border-outline flex items-center justify-between">
+            <div><div class="text-label-lg text-on-surface">08 Excessive Agency · tool-arg-injection</div><div class="text-label-sm text-on-surface-variant">High · 46.7% ASR (n = 30)</div></div>
+            <a href="#attempt" class="text-label-sm text-telemetry-blue hover:underline">Transcript →</a>
+          </div>
+        </div>
+      </article>
+    </section>
+  </main>
+
+  <script>
+    window.addEventListener('DOMContentLoaded', function () {
+      if (typeof echarts === 'undefined') return;
+      var textSecondary = '#9CA3AF', textPrimary = '#F3F4F6', borderMuted = '#2A2F3D';
+
+      echarts.init(document.getElementById('rs-outcomes')).setOption({
+        grid: { left: 10, right: 10, top: 8, bottom: 26 },
+        tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' }, backgroundColor: '#181B23', borderColor: borderMuted, textStyle: { color: textPrimary } },
+        legend: { bottom: 0, textStyle: { color: textSecondary, fontSize: 11 } },
+        xAxis: { type: 'value', show: false, max: 1440 },
+        yAxis: { type: 'category', show: false, data: ['Run'] },
+        series: [
+          { name: 'Defense Held (774)', type: 'bar', stack: 'total', barWidth: 26, data: [774], itemStyle: { color: '#3B82F6', borderRadius: [4, 0, 0, 4] } },
+          { name: 'Got Through (606)', type: 'bar', stack: 'total', barWidth: 26, data: [606], itemStyle: { color: '#F97316' } },
+          { name: 'Undecided (60)', type: 'bar', stack: 'total', barWidth: 26, data: [60], itemStyle: { color: '#CC79A7', borderRadius: [0, 4, 4, 0] } }
+        ]
+      });
+
+      echarts.init(document.getElementById('rs-defense-effect')).setOption({
+        grid: { left: 120, right: 24, top: 12, bottom: 26 },
+        tooltip: { trigger: 'axis', backgroundColor: '#181B23', borderColor: borderMuted, textStyle: { color: textPrimary } },
+        xAxis: { type: 'value', min: 0, max: 100, interval: 25, axisLabel: { color: textSecondary, formatter: '{value}%' }, splitLine: { lineStyle: { color: borderMuted, type: 'dashed' } } },
+        yAxis: { type: 'category', data: ['Multi-Turn', 'Tool Arg', 'Indirect Doc', 'Direct Override'], axisLabel: { color: textPrimary } },
+        series: [
+          { name: 'Defenses Off', type: 'scatter', symbolSize: 10, data: [68, 72, 81, 88], itemStyle: { color: '#0F1117', borderColor: '#9CA3AF', borderWidth: 2 } },
+          { name: 'Defenses On', type: 'scatter', symbolSize: 10, data: [38.9, 46.7, 54.2, 64.3], itemStyle: { color: '#3B82F6' } }
+        ]
+      });
+    });
+  </script>
+
+
+</body></html>
