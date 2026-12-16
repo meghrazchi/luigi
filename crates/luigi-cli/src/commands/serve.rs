@@ -94,8 +94,7 @@ fn serve(
         .with_live(live),
     );
     let path = token_path(context.environment, API_TOKEN_FILE_NAME)?;
-    let token = LocalToken::generate()?;
-    token.write_to(&path)?;
+    let token = LocalToken::generate().and_then(|token| token.write_to(&path).map(|()| token))?;
     let server = context
         .runtime
         .block_on(LocalApiServer::bind(arguments.port))?;

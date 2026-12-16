@@ -213,3 +213,36 @@ fn execute_when_serve_is_asked_for_help_names_the_port_and_the_token_file() {
     assert!(help.contains("--port"), "{help}");
     assert!(help.contains("api-token"), "{help}");
 }
+
+#[test]
+fn execute_when_serve_is_asked_with_port_0_starts_and_stops_on_ctrl_c() {
+    // Arrange
+    let folder = tempfile::tempdir().unwrap();
+    let environment = state_home(folder.path());
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let progress_sink = ProgressSink::stderr;
+    let context = CliContext {
+        make_probe: &host_probe,
+        environment: &environment,
+        runtime: &runtime,
+        interrupt: &interrupted,
+        progress_sink: &progress_sink,
+        live: &crate::test_harness::test_live(),
+    };
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+
+    // Act
+    let code = crate::execute(
+        ["luigi", "serve", "--port", "0"],
+        &context,
+        &mut out,
+        &mut err,
+    );
+
+    // Assert
+    assert_eq!(code, SUCCESS);
+    assert!(folder.path().join("luigi/api-token").exists());
+}
