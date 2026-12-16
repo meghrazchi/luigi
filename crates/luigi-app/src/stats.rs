@@ -19,7 +19,7 @@ use luigi_core::{
     },
 };
 use schemars::JsonSchema;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::{
     reading::{AttemptFilter, ReadError, ReadScope, load_scoped_facts},
@@ -34,9 +34,10 @@ use crate::{
 /// use luigi_app::stats::StatsGrouping;
 ///
 /// assert_eq!(serde_json::to_string(&StatsGrouping::Owasp)?, "\"owasp\"");
+/// assert_eq!(serde_json::from_str::<StatsGrouping>("\"atlas\"")?, StatsGrouping::Atlas);
 /// # Ok::<(), serde_json::Error>(())
 /// ```
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, JsonSchema)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum StatsGrouping {
     /// The attack plan.

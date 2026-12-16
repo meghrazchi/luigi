@@ -25,6 +25,7 @@ fn input() -> RunCategoryInput {
         seed: Some(ShuffleSeed::new(1)),
         sources: real_sources(),
         profile: LOOPBACK_PROFILE,
+        trigger: luigi_core::execution::run::RunTrigger::Cli,
     }
 }
 

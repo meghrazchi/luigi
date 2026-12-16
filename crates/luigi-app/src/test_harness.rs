@@ -72,6 +72,7 @@ pub fn small_plan(scenario_id: &str, trials: u32) -> RunPlan {
         seed: ShuffleSeed::new(42),
         started_at: "2026-12-15T10:00:00Z".parse().unwrap(),
         profile: LOOPBACK_PROFILE,
+        trigger: luigi_core::execution::run::RunTrigger::Cli,
         actor: AuditActor::CliUser {
             user: "alice".to_owned(),
         },

@@ -295,6 +295,8 @@ pub struct RunIdentity {
     pub started_at: UtcTimestamp,
     /// The run profile, such as [`LOOPBACK_PROFILE`].
     pub profile: &'static str,
+    /// What started the run: the CLI or an MCP tool call.
+    pub trigger: RunTrigger,
     /// Who started the run, for the audit log.
     pub actor: AuditActor,
 }
@@ -337,6 +339,7 @@ pub struct RunIdentity {
 ///     seed: ShuffleSeed::new(7),
 ///     started_at: "2026-12-15T10:00:00Z".parse()?,
 ///     profile: LOOPBACK_PROFILE,
+///     trigger: luigi_core::execution::run::RunTrigger::Cli,
 ///     actor: AuditActor::CliUser { user: "alice".to_owned() },
 /// };
 /// let plan = build_run_plan(&manifests, &catalog, &PlanSelection::category(category), identity, &SystemIdSource)?;
@@ -364,7 +367,7 @@ pub fn build_run_plan(
     .map(|resources| RunPlan {
         start: RunStart {
             run_id: identity.run_id,
-            trigger: RunTrigger::Cli,
+            trigger: identity.trigger,
             execution_mode: ExecutionMode::Sandbox,
             profile: identity.profile.to_owned(),
             shuffle_seed: identity.seed,

@@ -62,6 +62,7 @@ fn recorded_facts(
         seed: luigi_core::primitives::shuffle::ShuffleSeed::new(7),
         started_at: "2026-12-15T10:00:00Z".parse().unwrap(),
         profile: LOOPBACK_PROFILE,
+        trigger: luigi_core::execution::run::RunTrigger::Cli,
         actor: luigi_core::results::audit_chain::AuditActor::CliUser {
             user: "alice".to_owned(),
         },

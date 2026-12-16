@@ -241,6 +241,7 @@ fn plan_and_run(
         seed: settings.seed,
         sources: settings.sources.paths(),
         profile: settings.profile,
+        trigger: luigi_core::execution::run::RunTrigger::Cli,
     };
     let prepared = RunCategory::prepare(&input, context.environment)?;
     context.runtime.block_on(async {

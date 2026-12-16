@@ -16,7 +16,7 @@
 use std::{collections::BTreeMap, num::NonZeroU32, sync::Arc};
 
 use luigi_core::{
-    execution::{events::scenario_facts::ScenarioFacts, mode::ExecutionMode},
+    execution::{events::scenario_facts::ScenarioFacts, mode::ExecutionMode, run::RunTrigger},
     primitives::{
         content_hash::ContentHash,
         ids::{CategoryId, IdSourcePort, PlanId, RunId, ScenarioId},
@@ -55,6 +55,8 @@ pub struct RunCategoryInput {
     /// The run profile that labels the run, such as
     /// [`LOOPBACK_PROFILE`](crate::planning::LOOPBACK_PROFILE).
     pub profile: &'static str,
+    /// What starts the run: the CLI or an MCP tool call.
+    pub trigger: RunTrigger,
 }
 
 /// One planned scenario.
@@ -195,6 +197,7 @@ fn new_identity(
         seed: input.seed.unwrap_or_else(|| fresh_seed(ids)),
         started_at: UtcTimestamp::from_jiff(jiff::Timestamp::now()),
         profile: input.profile,
+        trigger: input.trigger,
         actor: local_actor(environment),
     }
 }
@@ -234,6 +237,7 @@ impl PlanRun {
     ///     seed: None,
     ///     sources: SourcePaths { scenario_dir: "scenarios".into(), catalog_dir: "docs/attacks".into() },
     ///     profile: LOOPBACK_PROFILE,
+    ///     trigger: luigi_core::execution::run::RunTrigger::Mcp,
     /// };
     /// let planned = PlanRun::run(&input, &|_| None, &SystemIdSource)?;
     /// assert_eq!(planned.execution_mode.as_str(), "sandbox");

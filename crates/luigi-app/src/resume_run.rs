@@ -19,6 +19,10 @@
 //!
 //! Every refusal of steps 2 to 4 happens before anything is written to the event log or the
 //! audit log (f). The execution mode stays `sandbox`; live runs are refused.
+//!
+//! [`PlanResume`] is the dry run of the MCP tool (ADR-0060 c, h): it makes the checks of steps 2
+//! to 4 without taking the lock, starting the fixtures or writing anything, and says how many
+//! attempts the resume keeps and how many it runs again.
 
 use std::{future::Future, num::NonZeroU32, sync::Arc};
 
@@ -28,11 +32,12 @@ use luigi_core::{
         events::{
             envelope::RunEventEnvelope, payload::RunEventPayload, scenario_facts::ScenarioFacts,
         },
+        mode::ExecutionMode,
         run::{Run, RunStatus},
     },
-    ports::{audit_log::AuditLogPort, run_repository::RunRepositoryPort},
+    ports::{audit_log::AuditLogPort, run_lock::RunLockPort, run_repository::RunRepositoryPort},
     primitives::{
-        ids::{CategoryId, IdSourcePort, RunId},
+        ids::{CategoryId, IdSourcePort, RunId, ScenarioId},
         time::UtcTimestamp,
     },
     results::audit_chain::AuditActor,
@@ -45,6 +50,8 @@ use luigi_sandbox::host::instance_ids::SystemIdSource;
 use luigi_store::{
     audit::PgAuditLog, config::StoreConfig, repository::PgRunRepository, run_lock::PgRunLocks,
 };
+use schemars::JsonSchema;
+use serde::Serialize;
 
 use crate::{
     planning::resume::{RebuildError, rebuild_run_resources},
@@ -319,18 +326,7 @@ where
     let events = load_events(stores.repository, run_id).await?;
     let recorded = RecordedRun::from_events(&events).ok_or(RunError::UnknownRun { run_id })?;
     let resources = recorded.check_resumable(&|category, scenarios| {
-        let (catalog, manifests) = load_sources(&input.sources, category)?;
-        rebuild_run_resources(
-            scenarios,
-            &manifests,
-            &catalog,
-            input.parallel,
-            ids.as_ref(),
-        )
-        .map_err(|source| RunError::Rebuild {
-            run_id,
-            source: Box::new(source),
-        })
+        rebuild_from_sources(input, category, scenarios, ids.as_ref())
     })?;
     // Every check passed: from here on the run's log and the audit log are written.
     partitions.await?;
@@ -356,6 +352,103 @@ where
         },
         tally,
     })
+}
+
+/// Rebuilds the run's resources from today's sources of its category.
+fn rebuild_from_sources(
+    input: &ResumeRunInput,
+    category: &CategoryId,
+    scenarios: &[ScenarioFacts],
+    ids: &dyn IdSourcePort,
+) -> Result<RunResources, RunError> {
+    let (catalog, manifests) = load_sources(&input.sources, category)?;
+    rebuild_run_resources(scenarios, &manifests, &catalog, input.parallel, ids).map_err(|source| {
+        RunError::Rebuild {
+            run_id: input.run_id,
+            source: Box::new(source),
+        }
+    })
+}
+
+/// What a resume would do, without doing it (ADR-0060 c, h).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, JsonSchema)]
+pub struct PlannedResume {
+    /// The run.
+    pub run_id: RunId,
+    /// Always `sandbox`: live runs are refused.
+    pub execution_mode: ExecutionMode,
+    /// Its stored status: `running` after a crash, or `interrupted`.
+    pub status: RunStatus,
+    /// The run profile.
+    pub profile: String,
+    /// The run's scenarios, unchanged since it started, in recorded order.
+    pub scenarios: Vec<ScenarioId>,
+    /// Finished attempts that are kept and never run again.
+    pub kept_attempts: u64,
+    /// Unfinished or interrupted attempts that run again as new attempts.
+    pub requeued_attempts: u64,
+    /// How many attempts would run at once.
+    pub parallel_attempts: NonZeroU32,
+}
+
+/// The `resume_run` dry run: the checks of a resume, with nothing written (ADR-0060 c, h).
+#[derive(Clone, Copy, Debug)]
+pub struct PlanResume;
+
+impl UseCase for PlanResume {
+    const NAME: &'static str = "resume_run";
+    const REQUIRED_ROLE: RequiredRole = RequiredRole::Runner;
+    type Input = ResumeRunInput;
+    type Output = PlannedResume;
+}
+
+impl PlanResume {
+    /// Checks that the run can be resumed, as a resume does before it writes, and says what the
+    /// resume would keep and run again. It takes no lock and writes nothing; `ids` only draws the
+    /// canaries of the rebuilt resources, which are dropped.
+    ///
+    /// # Errors
+    ///
+    /// [`RunError::StillDriven`] when a process holds the run's lock, [`RunError::UnknownRun`],
+    /// [`RunError::LiveRun`], [`RunError::RunFinished`] and [`RunError::Rebuild`] as for a
+    /// resume, and the errors of reading the lock, the events or the sources.
+    pub async fn run<Repository, Locks>(
+        repository: &Repository,
+        locks: &Locks,
+        input: &ResumeRunInput,
+        ids: &dyn IdSourcePort,
+    ) -> Result<PlannedResume, RunError>
+    where
+        Repository: RunRepositoryPort,
+        Locks: RunLockPort,
+    {
+        let run_id = input.run_id;
+        if locks.is_run_locked(run_id).await.map_err(RunError::Lock)? {
+            return Err(RunError::StillDriven { run_id });
+        }
+        let events = load_events(repository, run_id).await?;
+        let recorded = RecordedRun::from_events(&events).ok_or(RunError::UnknownRun { run_id })?;
+        let resources = recorded.check_resumable(&|category, scenarios| {
+            rebuild_from_sources(input, category, scenarios, ids)
+        })?;
+        let tally = RunTally::default();
+        tally.record(&events);
+        let counts = tally.resume_counts();
+        Ok(PlannedResume {
+            run_id,
+            execution_mode: recorded.run.execution_mode(),
+            status: recorded.status,
+            profile: recorded.run.profile().to_owned(),
+            scenarios: resources
+                .scenarios
+                .iter()
+                .map(|scenario| scenario.scenario_id.clone())
+                .collect(),
+            kept_attempts: counts.kept,
+            requeued_attempts: counts.requeued,
+            parallel_attempts: input.parallel,
+        })
+    }
 }
 
 /// Reconciles the run when a crash left it `Running`, then loads its events.

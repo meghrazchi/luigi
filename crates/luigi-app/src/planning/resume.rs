@@ -51,8 +51,20 @@ pub enum RebuildError {
     Plan(#[source] PlanBuildError),
 }
 
-/// Lists the missing and the changed scenarios.
-fn describe_changes(missing: &[ScenarioId], changed: &[ScenarioId]) -> String {
+/// Lists the missing and the changed scenarios, as [`RebuildError::ScenariosChanged`] names them.
+///
+/// # Examples
+///
+/// ```
+/// use luigi_app::planning::resume::describe_changes;
+/// use luigi_core::primitives::ids::ScenarioId;
+///
+/// let gone = [ScenarioId::new("old-probe")?];
+/// assert_eq!(describe_changes(&gone, &[]), "missing from today's manifests: old-probe");
+/// # Ok::<(), luigi_core::primitives::ids::IdParseError>(())
+/// ```
+#[must_use]
+pub fn describe_changes(missing: &[ScenarioId], changed: &[ScenarioId]) -> String {
     let listing = |scenarios: &[ScenarioId]| {
         scenarios
             .iter()

@@ -21,7 +21,10 @@ use luigi_core::{
 };
 use luigi_engine::plan::RunPlan;
 use luigi_test_support::{
-    fakes::{audit_log::InMemoryAuditLog, run_repository::InMemoryRunRepository},
+    fakes::{
+        audit_log::InMemoryAuditLog, run_lock::InMemoryRunLocks,
+        run_repository::InMemoryRunRepository,
+    },
     sequential_id_source::SequentialIdSource,
 };
 
@@ -516,4 +519,78 @@ fn use_case_when_declared_is_the_runner_resume_run() {
     // Assert
     assert_eq!(ResumeRun::NAME, "resume_run");
     assert_eq!(ResumeRun::REQUIRED_ROLE, RequiredRole::Runner);
+}
+
+/// Plans a resume of the fakes' run on `locks`.
+fn plan_resume(
+    fakes: &Fakes,
+    locks: &InMemoryRunLocks,
+    input: &ResumeRunInput,
+) -> Result<PlannedResume, RunError> {
+    run_async(PlanResume::run(
+        &fakes.repository,
+        locks,
+        input,
+        &SequentialIdSource::new(700),
+    ))
+}
+
+#[test]
+fn plan_resume_when_a_crash_left_the_run_running_counts_without_writing() {
+    // Arrange
+    let fakes = Fakes::with_run(None);
+    let before = fakes.repository.stored_event_count();
+
+    // Act
+    let planned = plan_resume(&fakes, &InMemoryRunLocks::new(), &resume_input()).unwrap();
+
+    // Assert
+    assert_eq!(planned.run_id, run_id());
+    assert_eq!(planned.execution_mode, ExecutionMode::Sandbox);
+    assert_eq!(planned.status, RunStatus::Running);
+    assert_eq!(planned.profile, plan().start.profile);
+    assert_eq!(planned.scenarios, [facts().scenario_id]);
+    assert_eq!(planned.kept_attempts, 1);
+    assert!(planned.requeued_attempts > 0);
+    assert_eq!(planned.parallel_attempts, DEFAULT_PARALLEL_ATTEMPTS);
+    assert_eq!(fakes.repository.stored_event_count(), before);
+    assert_eq!(fakes.audited_actions(), Vec::<String>::new());
+}
+
+#[test]
+fn plan_resume_when_a_check_fails_refuses_as_a_resume_does() {
+    // Arrange
+    let fakes = Fakes::with_run(None);
+    let driven = InMemoryRunLocks::new();
+    let held = run_async(driven.try_lock_run(run_id())).unwrap();
+    let broken = InMemoryRunLocks::new();
+    broken.fail_next_calls(1);
+    let unreachable = Fakes::with_run(None);
+    unreachable.repository.fail_next_calls(1);
+    let finished = Fakes::with_run(Some(RunStatus::Completed));
+    let other_run = ResumeRunInput {
+        run_id: RunId::from_ulid(ulid::Ulid::from_parts(8, 8)),
+        ..resume_input()
+    };
+
+    // Act
+    let still_driven = plan_resume(&fakes, &driven, &resume_input());
+    let no_lock = plan_resume(&fakes, &broken, &resume_input());
+    let no_events = plan_resume(&unreachable, &InMemoryRunLocks::new(), &resume_input());
+    let unknown = plan_resume(&fakes, &InMemoryRunLocks::new(), &other_run);
+    let ended = plan_resume(&finished, &InMemoryRunLocks::new(), &resume_input());
+
+    // Assert
+    assert!(held.is_some());
+    assert!(matches!(still_driven, Err(RunError::StillDriven { .. })));
+    assert!(matches!(no_lock, Err(RunError::Lock(_))));
+    assert!(matches!(no_events, Err(RunError::Repository(_))));
+    assert!(matches!(unknown, Err(RunError::UnknownRun { .. })));
+    assert!(matches!(ended, Err(RunError::RunFinished { .. })));
+}
+
+#[test]
+fn plan_resume_when_declared_is_the_runner_resume_run_dry_run() {
+    assert_eq!(PlanResume::NAME, ResumeRun::NAME);
+    assert_eq!(PlanResume::REQUIRED_ROLE, ResumeRun::REQUIRED_ROLE);
 }

@@ -25,6 +25,7 @@ use luigi_store::{
     audit::PgAuditLog,
     config::StoreConfig,
     error::StoreError,
+    pool::StorePool,
     run_lock::PgRunLocks,
 };
 use schemars::JsonSchema;
@@ -111,11 +112,18 @@ impl PgAbortStore {
     /// [`AbortError::Setup`] when the database cannot be reached or is not ready.
     pub async fn connect(config: &StoreConfig) -> Result<Self, AbortError> {
         let pool = ready_pool(config).await.map_err(AbortError::Setup)?;
-        Ok(Self {
+        Ok(Self::from_pool(pool))
+    }
+
+    /// The store on a pool that is already connected and checked, such as the one the MCP
+    /// server keeps.
+    #[must_use]
+    pub fn from_pool(pool: StorePool) -> Self {
+        Self {
             requests: PgAbortRequests::new(pool.clone()),
             locks: PgRunLocks::new(pool.clone()),
             audit_log: PgAuditLog::new(pool),
-        })
+        }
     }
 }
 
