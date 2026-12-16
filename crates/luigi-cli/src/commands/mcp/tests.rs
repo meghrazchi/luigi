@@ -270,6 +270,27 @@ fn execute_when_port_is_given_without_http_is_a_usage_error() {
 }
 
 #[test]
+fn run_mcp_on_when_the_config_file_is_invalid_and_the_error_output_breaks_fails() {
+    // Arrange
+    let folder = tempfile::tempdir().unwrap();
+    let config = folder.path().join("config.toml");
+    fs::write(&config, "[mcp]\nallow_live = \"yes\"\n").unwrap();
+    let shown = config.display().to_string();
+    let environment = move |name: &str| (name == "LUIGI_CONFIG_FILE").then(|| shown.clone());
+
+    // Act
+    let result = mcp(
+        &arguments(false, None),
+        &environment,
+        &interrupted,
+        &mut crate::test_harness::FailAfter { remaining: 0 },
+    );
+
+    // Assert
+    assert!(result.is_err());
+}
+
+#[test]
 fn run_mcp_on_when_the_config_file_is_invalid_stops_with_exit_code_1() {
     // Arrange
     let folder = tempfile::tempdir().unwrap();

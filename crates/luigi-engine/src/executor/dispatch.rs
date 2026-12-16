@@ -373,9 +373,12 @@ fn refusal(reason: &RefusalReason) -> (Outcome, String) {
 
 #[cfg(test)]
 mod tests {
-    use luigi_core::execution::{outcome::Outcome, scheduling::admission::RefusalReason};
+    use luigi_core::execution::{
+        outcome::Outcome,
+        scheduling::{admission::RefusalReason, budget::BudgetError},
+    };
 
-    use super::refusal;
+    use super::{BUDGET_REACHED, refusal};
 
     #[test]
     fn refusal_when_the_run_was_cancelled_skips_the_attempt() {
@@ -388,5 +391,23 @@ mod tests {
         // Assert
         assert_eq!(outcome, Outcome::Skipped);
         assert_eq!(message, "the scheduler refused the attempt: Cancelled");
+    }
+
+    #[test]
+    fn refusal_when_the_budget_refuses_interrupts_the_attempt_and_says_why() {
+        // Arrange
+        let reason = RefusalReason::Budget(BudgetError::CounterOverflow);
+
+        // Act
+        let (outcome, message) = refusal(&reason);
+
+        // Assert
+        assert_eq!(outcome, Outcome::Interrupted);
+        assert!(message.starts_with(BUDGET_REACHED), "{message}");
+        assert!(
+            message.contains("a usage counter would overflow"),
+            "{message}"
+        );
+        assert!(message.contains("raise the budget"), "{message}");
     }
 }

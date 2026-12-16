@@ -286,6 +286,17 @@ model = "bot-model"
 type = "none"
 "#;
 
+    #[test]
+    fn check_scope_access_when_another_user_owns_the_file_refuses_it() {
+        // Act
+        let owned_by_root = check_scope_access(0o600, 0, 501);
+        let owned_by_the_user = check_scope_access(0o600, 501, 501);
+
+        // Assert
+        assert_eq!(owned_by_root, Err(ScopeAccessProblem::OwnedByAnotherUser));
+        assert_eq!(owned_by_the_user, Ok(()));
+    }
+
     fn write(path: &Path, text: &str, mode: u32) {
         std::fs::write(path, text).unwrap();
         std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
@@ -294,10 +305,15 @@ type = "none"
     #[test]
     fn resolve_when_flags_and_variables_are_given_prefers_the_flags() {
         // Arrange
-        let environment = |name: &str| match name {
-            SCOPE_FILE_VARIABLE => Some("from-env.toml".to_owned()),
-            TARGETS_DIR_VARIABLE => Some("env-targets".to_owned()),
-            _ => None,
+        let variables = [
+            (SCOPE_FILE_VARIABLE, "from-env.toml"),
+            (TARGETS_DIR_VARIABLE, "env-targets"),
+        ];
+        let environment = |name: &str| {
+            variables
+                .iter()
+                .find(|(variable, _)| *variable == name)
+                .map(|(_, value)| (*value).to_owned())
         };
 
         // Act

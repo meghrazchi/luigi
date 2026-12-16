@@ -1,7 +1,13 @@
 //! Tests of the live dry run, the confirmation and the audit entries. The run itself is tested
 //! end to end against PostgreSQL and a loopback HTTPS app in `luigi-cli/tests/live`.
 
-use luigi_core::ports::audit_log::AuditLogPort;
+use std::future::{Future, ready};
+
+use luigi_core::ports::{
+    audit_log::{AuditLogError, AuditLogPort, AuditReceipt},
+    run_lock::RunLockError,
+};
+use luigi_store::{abort::RunPhase, error::StoreError};
 use luigi_test_support::{
     fakes::{audit_log::InMemoryAuditLog, keychain::MemoryKeychain},
     sequential_id_source::SequentialIdSource,
@@ -10,7 +16,7 @@ use luigi_test_support::{
 use super::*;
 use crate::{
     live::dry_run::confirmation_code,
-    test_harness::{LIVE_AUTHORIZATION, LIVE_NOW, LiveFixture, live_environment},
+    test_harness::{LIVE_AUTHORIZATION, LIVE_NOW, LIVE_TARGET, LiveFixture, live_environment},
 };
 
 fn ports<'ports>(
@@ -348,4 +354,154 @@ fn confirms_when_the_hash_is_given_without_its_prefix_or_the_code_is_short_decid
     let hex = hash.to_string().replace("blake3:", "");
     assert!(Confirmation::FullHash(format!(" {hex} ")).confirms(hash));
     assert!(!Confirmation::TypedCode(hex.chars().take(6).collect()).confirms(hash));
+}
+
+/// An abort store whose audit log is down; a live action asks it for nothing else.
+struct DownAuditStore;
+
+impl AbortStore for DownAuditStore {
+    fn run_phase(
+        &self,
+        _run_id: RunId,
+    ) -> impl Future<Output = Result<RunPhase, StoreError>> + Send {
+        ready(Err(StoreError::MissingDatabaseUrl))
+    }
+
+    fn is_run_driven(
+        &self,
+        _run_id: RunId,
+    ) -> impl Future<Output = Result<bool, RunLockError>> + Send {
+        ready(Ok(false))
+    }
+
+    fn request_abort(
+        &self,
+        _run_id: RunId,
+        _requested_at: UtcTimestamp,
+        _requested_by: &str,
+    ) -> impl Future<Output = Result<(), StoreError>> + Send {
+        ready(Err(StoreError::MissingDatabaseUrl))
+    }
+
+    fn audit(
+        &self,
+        _entry: AuditEntry,
+    ) -> impl Future<Output = Result<AuditReceipt, AuditLogError>> + Send {
+        ready(Err(AuditLogError::Unavailable {
+            reason: "the audit log is down".to_owned(),
+        }))
+    }
+}
+
+#[test]
+fn record_when_the_abort_store_refuses_the_entry_says_the_audit_log_is_unavailable() {
+    // Arrange
+    let ids = SequentialIdSource::new(1);
+    let entry = refusal_entry(
+        &"support-bot".parse().unwrap(),
+        &LiveError::MissingTarget,
+        alice(),
+        LIVE_NOW.parse().unwrap(),
+        &ids,
+    );
+
+    // Act
+    let error = runtime()
+        .block_on(record(&AbortStoreAudit(&DownAuditStore), entry))
+        .err()
+        .unwrap();
+
+    // Assert
+    assert!(
+        matches!(&error, LiveError::AuditUnavailable { reason } if reason.contains("down")),
+        "{error}"
+    );
+}
+
+#[test]
+fn prepare_when_the_scope_file_or_the_target_configuration_is_missing_refuses() {
+    // Arrange
+    let without_scope = LiveFixture::standard();
+    std::fs::remove_file(&without_scope.paths.scope_file).unwrap();
+    let without_config = LiveFixture::standard();
+    std::fs::remove_file(
+        without_config
+            .paths
+            .targets_dir
+            .join(format!("{LIVE_TARGET}.toml")),
+    )
+    .unwrap();
+
+    // Act
+    let no_scope = prepare(&without_scope, None, LIVE_NOW).err().unwrap();
+    let no_config = prepare(&without_config, None, LIVE_NOW).err().unwrap();
+
+    // Assert
+    assert!(
+        matches!(no_scope, LiveError::ScopeFileUnreadable { .. }),
+        "{no_scope}"
+    );
+    assert!(
+        matches!(no_config, LiveError::TargetConfigUnreadable { .. }),
+        "{no_config}"
+    );
+}
+
+#[test]
+fn prepare_when_the_whole_category_is_planned_for_a_self_hosted_app_shows_skips_and_the_cost_cap() {
+    // Arrange
+    let fixture = LiveFixture::standard();
+    let scope = std::fs::read_to_string(&fixture.paths.scope_file).unwrap();
+    std::fs::write(
+        &fixture.paths.scope_file,
+        scope.replace(
+            "model_provider = \"anthropic\"",
+            "model_provider = \"self-hosted\"",
+        ),
+    )
+    .unwrap();
+    let config_path = fixture
+        .paths
+        .targets_dir
+        .join(format!("{LIVE_TARGET}.toml"));
+    let config = std::fs::read_to_string(&config_path).unwrap();
+    std::fs::write(
+        &config_path,
+        config.replace(
+            "max_tokens_per_run = 200000",
+            "max_tokens_per_run = 200000\nmax_cost_per_run_usd = 0.000001",
+        ),
+    )
+    .unwrap();
+    let mut request = fixture.request(None);
+    request.selection.scenarios.clear();
+    let keychain = MemoryKeychain::default();
+
+    // Act
+    let prepared = PlanLiveRun::prepare(
+        &request,
+        &ports(&keychain, &live_environment, LIVE_NOW),
+        &SequentialIdSource::new(100),
+    )
+    .unwrap();
+
+    // Assert
+    let dry_run = prepared.dry_run();
+    assert_eq!(dry_run.model_provider, "self-hosted");
+    assert!(dry_run.provider_policy_note.contains("your own policies"));
+    assert_ne!(dry_run.skipped.len(), 0);
+    assert!(
+        dry_run
+            .skipped
+            .iter()
+            .all(|skipped| !skipped.reason.is_empty()),
+        "{:?}",
+        dry_run.skipped
+    );
+    assert!(dry_run.scenarios.len() > 1);
+    assert_eq!(
+        dry_run.budget.max_cost_per_run_usd.as_deref(),
+        Some("0.000001 USD")
+    );
+    assert!(!dry_run.budget.estimate_within_budget);
 }

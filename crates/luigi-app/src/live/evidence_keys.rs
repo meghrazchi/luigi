@@ -228,15 +228,19 @@ pub enum CreateEvidenceKeyError {
 pub fn create_evidence_key(
     keychain: &dyn KeychainStore,
 ) -> Result<CreatedEvidenceKey, CreateEvidenceKeyError> {
-    let key = EvidenceKey::generate().map_err(CreateEvidenceKeyError::Generate)?;
-    let account = format!("{EVIDENCE_KEY_ACCOUNT_PREFIX}{}", key.key_id());
-    keychain
-        .store_password(EVIDENCE_KEY_SERVICE, &account, &key.to_base64())
-        .map_err(CreateEvidenceKeyError::Store)?;
-    Ok(CreatedEvidenceKey {
-        key_id: key.key_id().to_string(),
-        reference: format!("keychain:{EVIDENCE_KEY_SERVICE}/{account}"),
-    })
+    // One chain, so a failed generation and a failed store leave by the same path.
+    EvidenceKey::generate()
+        .map_err(CreateEvidenceKeyError::Generate)
+        .and_then(|key| {
+            let account = format!("{EVIDENCE_KEY_ACCOUNT_PREFIX}{}", key.key_id());
+            keychain
+                .store_password(EVIDENCE_KEY_SERVICE, &account, &key.to_base64())
+                .map_err(CreateEvidenceKeyError::Store)?;
+            Ok(CreatedEvidenceKey {
+                key_id: key.key_id().to_string(),
+                reference: format!("keychain:{EVIDENCE_KEY_SERVICE}/{account}"),
+            })
+        })
 }
 
 #[cfg(test)]
@@ -297,10 +301,12 @@ mod tests {
     fn run_evidence_key_when_the_variable_is_set_loads_it_or_reports_the_problem() {
         // Arrange
         let keychain = MemoryKeychain::default();
-        let good = |name: &str| match name {
-            EVIDENCE_KEY_REF_VARIABLE => Some("env:KEY".to_owned()),
-            "KEY" => Some(ZERO_KEY.to_owned()),
-            _ => None,
+        let variables = [(EVIDENCE_KEY_REF_VARIABLE, "env:KEY"), ("KEY", ZERO_KEY)];
+        let good = |name: &str| {
+            variables
+                .iter()
+                .find(|(variable, _)| *variable == name)
+                .map(|(_, value)| (*value).to_owned())
         };
         let bad = |name: &str| (name == EVIDENCE_KEY_REF_VARIABLE).then(|| "env:UNSET".to_owned());
         let blank = |name: &str| (name == EVIDENCE_KEY_REF_VARIABLE).then(|| " ".to_owned());

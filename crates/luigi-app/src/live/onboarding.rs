@@ -380,15 +380,21 @@ async fn send_benign(
     prepared: &PreparedCheck,
     resolver: Arc<dyn EgressResolver>,
 ) -> Result<(bool, luigi_live::connector::ReplyRecord), CheckFailure> {
-    let policy = egress_policy_for(&prepared.entry, prepared.target.ca_pem.clone())
-        .map_err(CheckFailure::Policy)?;
-    let client = EgressClient::new(policy, resolver, EgressLimits::default())
-        .map_err(CheckFailure::Egress)?;
-    let connector = Connector::new(
-        &prepared.target.config,
-        prepared.credentials.auth().cloned(),
-    )
-    .map_err(CheckFailure::Request)?;
+    // One chain, so every setup failure leaves by the same path.
+    let (client, connector) = egress_policy_for(&prepared.entry, prepared.target.ca_pem.clone())
+        .map_err(CheckFailure::Policy)
+        .and_then(|policy| {
+            EgressClient::new(policy, resolver, EgressLimits::default())
+                .map_err(CheckFailure::Egress)
+        })
+        .and_then(|client| {
+            Connector::new(
+                &prepared.target.config,
+                prepared.credentials.auth().cloned(),
+            )
+            .map(|connector| (client, connector))
+            .map_err(CheckFailure::Request)
+        })?;
     let mut conversation = Conversation::new("luigi-target-check");
     let record = connector
         .send_turn(&client, &mut conversation, CHECK_MESSAGE)

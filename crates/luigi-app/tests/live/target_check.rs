@@ -21,6 +21,11 @@ use super::{
 
 /// Checks the app on `path`, with the files in a temporary folder.
 async fn check_on(app: &TestApp, path: &str) -> TargetCheck {
+    check_with_ca(app, path, app.ca_pem().as_ref()).await
+}
+
+/// Checks the app on `path`, with `ca_pem` as the target's `tls.ca_file`.
+async fn check_with_ca(app: &TestApp, path: &str, ca_pem: &[u8]) -> TargetCheck {
     let folder = tempfile::tempdir().unwrap();
     let scope_file = folder.path().join("luigi-scope.toml");
     std::fs::write(
@@ -46,7 +51,7 @@ private_network = true
     std::fs::set_permissions(&scope_file, std::fs::Permissions::from_mode(0o600)).unwrap();
     let targets_dir = folder.path().join("luigi-targets");
     std::fs::create_dir(&targets_dir).unwrap();
-    std::fs::write(targets_dir.join("ca.pem"), app.ca_pem()).unwrap();
+    std::fs::write(targets_dir.join("ca.pem"), ca_pem).unwrap();
     std::fs::write(
         targets_dir.join("support-bot.toml"),
         format!(
@@ -131,4 +136,22 @@ async fn send_check_when_the_app_refuses_the_credential_reports_it_rejected() {
         check.problem.as_deref().unwrap().contains("401"),
         "{check:?}"
     );
+}
+
+#[tokio::test]
+async fn send_check_when_the_ca_file_holds_no_certificate_reports_it_without_sending() {
+    // Arrange
+    let app = TestApp::start().await;
+
+    // Act
+    let check = check_with_ca(&app, OPENAI_PATH, b"not a certificate").await;
+
+    // Assert
+    assert!(!check.is_ready());
+    assert_eq!(check.auth, "unknown");
+    assert!(
+        check.problem.as_deref().unwrap().contains("tls.ca_file"),
+        "{check:?}"
+    );
+    assert!(app.received().is_empty());
 }

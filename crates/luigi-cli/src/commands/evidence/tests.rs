@@ -9,7 +9,10 @@ use crate::{
     output::untrusted::WRAP_WIDTH,
     test_events::{SECOND_RUN, TRANSCRIPT_ATTEMPT, hostile_text, run_events, stored_runs},
     test_facts::{attempt_id, berlin, run_id},
-    test_harness::{assert_fails_at_every_offset, block_on, luigi_without_database},
+    test_harness::{
+        FailAfter, SharedBuffer, assert_fails_at_every_offset, block_on, luigi_without_database,
+        with_context,
+    },
 };
 
 fn transcript() -> AttemptEvidence {
@@ -190,6 +193,38 @@ fn render_transcript_when_the_output_breaks_anywhere_returns_an_error() {
     for format in [OutputFormat::Table, OutputFormat::Json] {
         assert_fails_at_every_offset(|out| render_transcript(&transcript, &berlin(), format, out));
     }
+}
+
+#[test]
+fn run_evidence_show_when_a_key_does_not_load_warns_or_reports_a_broken_error_output() {
+    // Arrange
+    let environment =
+        |name: &str| (name == "LUIGI_EVIDENCE_KEY_REF").then(|| "env:UNSET".to_owned());
+    let args = ["luigi", "evidence", "show", "01J0000000000000000000000R"];
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+
+    // Act
+    let (code, broken) = with_context(&environment, &SharedBuffer::default(), |context| {
+        (
+            crate::execute(args, context, &mut out, &mut err),
+            crate::execute(
+                args,
+                context,
+                &mut Vec::new(),
+                &mut FailAfter { remaining: 0 },
+            ),
+        )
+    });
+
+    // Assert
+    let err = String::from_utf8(err).unwrap();
+    assert_eq!(code, 1, "{err}");
+    assert!(
+        err.starts_with("warning: an evidence key did not load: "),
+        "{err}"
+    );
+    assert!(err.contains("error: no database is configured"), "{err}");
+    assert_eq!(broken, crate::commands::USAGE_ERROR);
 }
 
 #[test]

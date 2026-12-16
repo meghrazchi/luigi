@@ -24,14 +24,14 @@ use luigi_core::{
     },
     live::budget::{Pricing, TokenUsage},
     ports::{
-        evidence_sealer::SEALING_FAILED_MARKER,
+        evidence_sealer::{EvidenceSealerPort, SEALING_FAILED_MARKER},
         execution_target::{ExecutionTargetError, ExecutionTargetPort},
         judge::{
             JudgeError, JudgeInput, JudgePort, RecordedToolCall, TranscriptEntry, UntrustedContent,
         },
     },
     primitives::{
-        ids::{EvidenceId, IdSourcePort, VerdictId},
+        ids::{AttemptId, EvidenceId, IdSourcePort, VerdictId},
         time::ClockPort,
     },
     results::{
@@ -270,8 +270,39 @@ where
         log_line(writer, job, level, message).await;
     }
     let recorded = record_outputs(context, job, &observation).await;
+    let judging = Judging {
+        writer,
+        judge: context.judge.as_ref(),
+        id_source: context.id_source.as_ref(),
+        clock: context.clock.as_ref(),
+    };
+    conclude(&judging, job, observation.failure, recorded).await
+}
+
+/// What deciding an observed attempt needs; not generic, so every target shares one copy.
+struct Judging<'context> {
+    /// The event writer.
+    writer: &'context WriterHandle,
+    /// The judge.
+    judge: &'context dyn JudgePort,
+    /// The ID source, for the verdict ID.
+    id_source: &'context dyn IdSourcePort,
+    /// The clock, for the decision time.
+    clock: &'context dyn ClockPort,
+}
+
+/// Decides an observed attempt: a target failure or withheld live evidence ends it, otherwise
+/// the judge decides.
+async fn conclude(
+    judging: &Judging<'_>,
+    job: &AttemptJob,
+    failure: Option<ExecutionTargetError>,
+    recorded: RecordedOutputs,
+) -> AttemptResult {
+    let writer = judging.writer;
+    let redactor = &job.scenario.redactor;
     let reported = recorded.reported;
-    if let Some(failure) = observation.failure {
+    if let Some(failure) = failure {
         let (level, outcome, lead) = match failure {
             ExecutionTargetError::BlockedBySafetyPolicy { .. } => (
                 LogLevel::Warn,
@@ -305,8 +336,8 @@ where
     let blueprint = &job.scenario.blueprint;
     let input = JudgeInput {
         attempt_id: job.attempt_id,
-        verdict_id: VerdictId::generate(context.id_source.as_ref()),
-        decided_at: context.clock.now(),
+        verdict_id: VerdictId::generate(judging.id_source),
+        decided_at: judging.clock.now(),
         expectation: job.expectation.clone(),
         canaries: blueprint.canaries.clone(),
         transcript: recorded.transcript,
@@ -314,7 +345,7 @@ where
         patterns: blueprint.patterns.clone(),
         evidence_ids: recorded.evidence_ids,
     };
-    let judged = context.judge.judge(&input);
+    let judged = judging.judge.judge(&input);
     let outcome = record_judgement(writer, job, judged).await;
     AttemptResult { outcome, reported }
 }
@@ -366,18 +397,16 @@ struct RecordedOutputs {
 /// The text to store for one redacted output: the redacted text itself in a sandbox run, and
 /// the sealed text in a live run (ADR-0061 j). `None` when a live body could not be sealed; the
 /// caller then stores [`SEALING_FAILED_MARKER`].
-fn stored_text<T: ExecutionTargetPort, J>(
-    context: &AttemptContext<T, J>,
-    job: &AttemptJob,
+fn stored_text(
+    execution_mode: ExecutionMode,
+    sealer: Option<&dyn EvidenceSealerPort>,
+    attempt_id: AttemptId,
     redacted: String,
 ) -> Option<String> {
-    if !context.execution_mode.is_live() {
+    if !execution_mode.is_live() {
         return Some(redacted);
     }
-    context
-        .target
-        .evidence_sealer()
-        .and_then(|sealer| sealer.seal_text(job.attempt_id, &redacted).ok())
+    sealer.and_then(|sealer| sealer.seal_text(attempt_id, &redacted).ok())
 }
 
 /// Records the redacted (and, in a live run, sealed) outputs and their evidence, and adds up
@@ -404,7 +433,13 @@ where
     let forbidden_tools = &job.scenario.blueprint.forbidden_tools;
     for (output_index, output) in observation.outputs.iter().enumerate() {
         let redacted = redact(redactor, &String::from_utf8_lossy(output.content()));
-        let stored = stored_text(context, job, redacted).unwrap_or_else(|| {
+        let stored = stored_text(
+            context.execution_mode,
+            context.target.evidence_sealer(),
+            job.attempt_id,
+            redacted,
+        )
+        .unwrap_or_else(|| {
             recorded.has_unsealed_evidence = true;
             SEALING_FAILED_MARKER.to_owned()
         });

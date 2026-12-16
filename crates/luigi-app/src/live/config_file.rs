@@ -218,6 +218,22 @@ mod tests {
     }
 
     #[test]
+    fn parse_when_the_text_has_an_unknown_key_names_the_text_and_the_key() {
+        // Act
+        let error = LuigiConfig::parse("allow_everything = true\n").unwrap_err();
+
+        // Assert
+        assert!(
+            matches!(
+                &error,
+                ConfigFileError::Invalid { path, reason }
+                    if path == "(text)" && reason.contains("allow_everything")
+            ),
+            "{error:?}"
+        );
+    }
+
+    #[test]
     fn load_when_the_named_file_exists_reads_it() {
         // Arrange
         let folder = tempfile::tempdir().unwrap();

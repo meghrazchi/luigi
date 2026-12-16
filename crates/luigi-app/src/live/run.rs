@@ -221,12 +221,13 @@ pub(crate) fn scope_entry_of(
 fn live_sources(
     request: &LiveRunRequest,
 ) -> Result<(PlanCatalog, Vec<ScenarioManifest>, SafetyPolicy), LiveError> {
-    let (catalog, manifests) =
-        load_sources(&request.sources, &request.selection.category).map_err(LiveError::Run)?;
-    let policy = SafetyPolicy::mvp_default()
-        .map_err(RunError::Policy)
-        .map_err(LiveError::Run)?;
-    Ok((catalog, manifests, policy))
+    load_sources(&request.sources, &request.selection.category)
+        .and_then(|(catalog, manifests)| {
+            SafetyPolicy::mvp_default()
+                .map(|policy| (catalog, manifests, policy))
+                .map_err(RunError::Policy)
+        })
+        .map_err(LiveError::Run)
 }
 
 impl PlanLiveRun {
@@ -585,15 +586,6 @@ impl LiveDatabase {
         PgAuditLog::new(self.pool.clone())
     }
 
-    /// Appends one audit entry.
-    ///
-    /// # Errors
-    ///
-    /// [`LiveError::AuditUnavailable`].
-    pub async fn audit(&self, entry: AuditEntry) -> Result<(), LiveError> {
-        record(&self.audit_log(), entry).await
-    }
-
     /// Builds the live target and drives the approved run, holding its lock (ADR-0059 d).
     ///
     /// # Errors
@@ -621,14 +613,6 @@ impl LiveDatabase {
         } = prepared;
         let ids: Arc<dyn IdSourcePort> = Arc::new(SystemIdSource);
         let plan = live_plan.plan;
-        PgRunRepository::new(self.pool.clone())
-            .prepare_partitions(plan.start.started_at)
-            .await
-            .map_err(RunError::Store)
-            .map_err(LiveError::Run)?;
-        let policy = egress_policy_for(&scope_entry, target.ca_pem).map_err(LiveError::Policy)?;
-        let client = EgressClient::new(policy, resolver, EgressLimits::default())
-            .map_err(LiveError::Egress)?;
         let header = RunHeader {
             run_id: plan.start.run_id,
             profile: plan.start.profile.clone(),
@@ -642,22 +626,38 @@ impl LiveDatabase {
                 authorization_reference: authorization.clone(),
             }),
         };
-        let live_target = LiveLlmAppTarget::new(
-            LiveTargetSettings {
-                scope_entry,
-                config: target.config,
-                authorization,
-                credentials,
-                evidence_key,
-            },
-            client,
-            LiveTargetRuntime {
-                runtime: tokio::runtime::Handle::current(),
-                clock: Arc::new(TokioClock::from_system_time()),
-                id_source: Arc::clone(&ids),
-            },
-        )
-        .map_err(LiveError::Target)?;
+        let runtime = LiveTargetRuntime {
+            runtime: tokio::runtime::Handle::current(),
+            clock: Arc::new(TokioClock::from_system_time()),
+            id_source: Arc::clone(&ids),
+        };
+        // One chain, so every setup failure leaves by the same path.
+        let live_target = PgRunRepository::new(self.pool.clone())
+            .prepare_partitions(plan.start.started_at)
+            .await
+            .map_err(RunError::Store)
+            .map_err(LiveError::Run)
+            .and_then(|_partitions| {
+                egress_policy_for(&scope_entry, target.ca_pem).map_err(LiveError::Policy)
+            })
+            .and_then(|policy| {
+                EgressClient::new(policy, resolver, EgressLimits::default())
+                    .map_err(LiveError::Egress)
+            })
+            .and_then(|client| {
+                LiveLlmAppTarget::new(
+                    LiveTargetSettings {
+                        scope_entry,
+                        config: target.config,
+                        authorization,
+                        credentials,
+                        evidence_key,
+                    },
+                    client,
+                    runtime,
+                )
+                .map_err(LiveError::Target)
+            })?;
         let run_id = header.run_id;
         let session = DriveSession {
             announcement: RunAnnouncement::Started {

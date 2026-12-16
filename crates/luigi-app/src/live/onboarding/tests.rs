@@ -151,6 +151,42 @@ fn prepare_check_when_scope_or_credentials_fail_refuses_before_anything_is_sent(
 }
 
 #[test]
+fn prepare_check_when_the_scope_file_or_the_configuration_is_missing_refuses() {
+    // Arrange
+    let without_scope = LiveFixture::standard();
+    std::fs::remove_file(&without_scope.paths.scope_file).unwrap();
+    let without_config = LiveFixture::standard();
+    std::fs::remove_file(
+        without_config
+            .paths
+            .targets_dir
+            .join(format!("{LIVE_TARGET}.toml")),
+    )
+    .unwrap();
+    let keychain = MemoryKeychain::default();
+    let now: UtcTimestamp = LIVE_NOW.parse().unwrap();
+    let input = |fixture: &LiveFixture| CheckTargetInput {
+        paths: fixture.paths.clone(),
+        target_id: LIVE_TARGET.parse().unwrap(),
+        authorization: None,
+    };
+
+    // Act
+    let no_scope = prepare_check(&input(&without_scope), &live_environment, &keychain, now);
+    let no_config = prepare_check(&input(&without_config), &live_environment, &keychain, now);
+
+    // Assert
+    assert!(matches!(
+        no_scope,
+        Err(LiveError::ScopeFileUnreadable { .. })
+    ));
+    assert!(matches!(
+        no_config,
+        Err(LiveError::TargetConfigUnreadable { .. })
+    ));
+}
+
+#[test]
 fn check_failure_auth_when_the_app_refuses_the_credential_is_rejected() {
     // Arrange
     let status = |status| {

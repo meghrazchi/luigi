@@ -60,7 +60,10 @@ pub fn render_added(
     out: &mut dyn Write,
 ) -> Result<(), OutputError> {
     if format == OutputFormat::Json {
-        return write_json(&serde_json::to_value(added)?, out);
+        // These views always serialize; the error is still passed on, not unwrapped.
+        return serde_json::to_value(added)
+            .map_err(OutputError::from)
+            .and_then(|value| write_json(&value, out));
     }
     writeln!(
         out,
@@ -123,7 +126,10 @@ pub fn render_check(
     out: &mut dyn Write,
 ) -> Result<(), OutputError> {
     if format == OutputFormat::Json {
-        return write_json(&serde_json::to_value(check)?, out);
+        // These views always serialize; the error is still passed on, not unwrapped.
+        return serde_json::to_value(check)
+            .map_err(OutputError::from)
+            .and_then(|value| write_json(&value, out));
     }
     let canaries: Vec<String> = check
         .canaries
@@ -252,7 +258,10 @@ pub fn render_canaries(
     out: &mut dyn Write,
 ) -> Result<(), OutputError> {
     if format == OutputFormat::Json {
-        return write_json(&serde_json::to_value(created)?, out);
+        // These views always serialize; the error is still passed on, not unwrapped.
+        return serde_json::to_value(created)
+            .map_err(OutputError::from)
+            .and_then(|value| write_json(&value, out));
     }
     let planted: Vec<&str> = created
         .already_planted

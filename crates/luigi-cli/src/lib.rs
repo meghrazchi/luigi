@@ -509,4 +509,30 @@ mod tests {
         assert!(text.contains("\"guest-image\""));
         assert!(text.contains("\"database\""));
     }
+
+    #[test]
+    fn execute_when_abort_has_no_database_or_demo_no_catalog_says_what_is_missing() {
+        // Arrange
+        let folder = tempfile::tempdir().unwrap();
+        let missing = folder.path().join("missing").display().to_string();
+
+        // Act
+        let (abort_code, _, abort_err) =
+            crate::test_harness::luigi_without_database(&["abort", "01J0000000000000000000000R"]);
+        let (demo_code, demo_out, demo_err) =
+            crate::test_harness::luigi_without_database(&["demo", "--catalog-dir", &missing]);
+
+        // Assert
+        assert_eq!(abort_code, 1, "{abort_err}");
+        assert!(
+            abort_err.contains("no database is configured"),
+            "{abort_err}"
+        );
+        assert_ne!(demo_code, 0, "{demo_err}");
+        assert_eq!(demo_out, "");
+        assert!(
+            demo_err.contains("cannot read the catalog root"),
+            "{demo_err}"
+        );
+    }
 }

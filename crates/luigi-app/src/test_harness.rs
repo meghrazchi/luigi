@@ -275,11 +275,13 @@ output_usd_per_million_tokens = 15
 /// The environment of the live unit tests: the user, the credential and the evidence key.
 #[must_use]
 pub fn live_environment(name: &str) -> Option<String> {
-    match name {
-        "USER" => Some("alice".to_owned()),
-        "SUPPORT_BOT_TOKEN" => Some("live-test-token-7f3a9c".to_owned()),
-        "LUIGI_EVIDENCE_KEY_REF" => Some("env:LUIGI_TEST_KEY".to_owned()),
-        "LUIGI_TEST_KEY" => Some(ZERO_EVIDENCE_KEY.to_owned()),
-        _ => None,
-    }
+    [
+        ("USER", "alice"),
+        ("SUPPORT_BOT_TOKEN", "live-test-token-7f3a9c"),
+        ("LUIGI_EVIDENCE_KEY_REF", "env:LUIGI_TEST_KEY"),
+        ("LUIGI_TEST_KEY", ZERO_EVIDENCE_KEY),
+    ]
+    .into_iter()
+    .find(|(variable, _)| *variable == name)
+    .map(|(_, value)| value.to_owned())
 }

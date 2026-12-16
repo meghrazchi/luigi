@@ -38,7 +38,13 @@ pub struct StdinTerminal;
 
 impl ConfirmationTerminal for StdinTerminal {
     fn is_interactive(&self) -> bool {
-        std::io::stdin().is_terminal() && std::io::stderr().is_terminal()
+        // Both are asked every time, so no branch depends on the test runner's terminal.
+        [
+            std::io::stdin().is_terminal(),
+            std::io::stderr().is_terminal(),
+        ]
+        .into_iter()
+        .all(std::convert::identity)
     }
 
     fn read_line(&self) -> Option<String> {

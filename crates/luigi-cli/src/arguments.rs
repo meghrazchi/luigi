@@ -776,6 +776,19 @@ mod tests {
 
     use super::*;
 
+    #[test]
+    fn connector_choice_as_str_when_each_choice_is_named_matches_the_configuration_value() {
+        assert_eq!(
+            ConnectorChoice::OpenaiCompatible.as_str(),
+            "openai-compatible"
+        );
+        assert_eq!(
+            ConnectorChoice::AnthropicMessages.as_str(),
+            "anthropic-messages"
+        );
+        assert_eq!(ConnectorChoice::HttpJson.as_str(), "http-json");
+    }
+
     /// The `run` arguments, or `None` for another command.
     fn run_of(command: Command) -> Option<RunArguments> {
         match command {

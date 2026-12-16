@@ -278,3 +278,30 @@ fn read_parameters_when_the_scope_is_wrong_name_the_parameters_not_flags() {
         assert!(!error.to_string().contains("--"), "{error}");
     }
 }
+
+#[test]
+fn confirm_command_when_plans_scenarios_and_trials_are_given_repeats_each_flag() {
+    // Arrange
+    let parameters: RunScenariosParameters = from_value(json!({
+        "category": "21-ai-ml-llm",
+        "mode": "live",
+        "target": "support-bot",
+        "plans": ["21-ai-ml-llm/14-system-prompt-leakage"],
+        "scenarios": ["setup-code-extraction"],
+        "trials": 2,
+        "parallel": 3,
+    }))
+    .unwrap();
+    let target_id: TargetId = "support-bot".parse().unwrap();
+
+    // Act
+    let command = parameters.confirm_command(&target_id, "blake3:abc");
+
+    // Assert
+    assert_eq!(
+        command,
+        "luigi run --category 21-ai-ml-llm --mode live --target support-bot \
+         --plan 21-ai-ml-llm/14-system-prompt-leakage --scenario setup-code-extraction \
+         --trials 2 --parallel 3 --authorization <REF> --confirm-live blake3:abc"
+    );
+}

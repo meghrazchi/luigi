@@ -407,6 +407,31 @@ fn build_live_run_plan_when_nothing_selected_can_run_live_refuses_with_the_count
 }
 
 #[test]
+fn build_live_run_plan_when_the_selection_names_an_unknown_plan_refuses_it() {
+    // Arrange
+    let catalog = catalog();
+    let manifests = manifests(&catalog);
+    let inputs = Inputs::new(full_config());
+    let unknown_plan: PlanId = "21-ai-ml-llm/99-no-such-plan".parse().unwrap();
+    let selection = PlanSelection {
+        plans: vec![unknown_plan.clone()],
+        ..PlanSelection::category(category())
+    };
+
+    // Act
+    let error = inputs.build(&manifests, &catalog, &selection).unwrap_err();
+
+    // Assert
+    assert_eq!(
+        error,
+        PlanBuildError::UnknownPlanFilter {
+            plan_id: unknown_plan,
+            category: category(),
+        }
+    );
+}
+
+#[test]
 fn build_live_run_plan_when_a_scenario_is_not_ai_or_blocked_by_policy_skips_it_with_the_reason() {
     // Arrange
     let catalog = catalog();

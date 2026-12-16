@@ -84,16 +84,18 @@ fn run_init_with_evidence_key_stores_the_key_and_prints_only_its_reference() {
     );
     assert!(unwritable.is_err());
     assert!(!folder.path().join(ENV_FILE_NAME).exists());
-    assert_fails_at_every_offset(|out| {
-        render_evidence_key(
-            &CreatedEvidenceKey {
-                key_id: "66687aadf862bd77".to_owned(),
-                reference: "keychain:luigi/evidence-key-66687aadf862bd77".to_owned(),
-            },
-            OutputFormat::Table,
-            out,
-        )
-    });
+    for format in [OutputFormat::Table, OutputFormat::Json] {
+        assert_fails_at_every_offset(|out| {
+            render_evidence_key(
+                &CreatedEvidenceKey {
+                    key_id: "66687aadf862bd77".to_owned(),
+                    reference: "keychain:luigi/evidence-key-66687aadf862bd77".to_owned(),
+                },
+                format,
+                out,
+            )
+        });
+    }
 }
 
 fn arguments(directory: &Path, format: OutputFormat) -> InitArguments {

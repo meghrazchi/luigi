@@ -289,6 +289,60 @@ fn confirmation_when_given_by_flag_terminal_or_neither_says_how() {
     );
 }
 
+/// An output that takes every byte but cannot flush.
+struct UnflushableOutput;
+
+impl Write for UnflushableOutput {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Err(std::io::Error::other("closed"))
+    }
+}
+
+#[test]
+fn confirmation_when_the_prompt_cannot_be_flushed_returns_the_output_error() {
+    // Arrange
+    let mut unflushable = UnflushableOutput;
+    assert!(unflushable.write(b"prompt").is_ok());
+
+    // Act
+    let unflushed = confirmation(
+        &LiveRunArguments::default(),
+        &ScriptedTerminal::new(true, ["29fde71e3ef2"]),
+        &sample_dry_run(false),
+        &mut unflushable,
+    );
+
+    // Assert
+    assert!(unflushed.is_err());
+}
+
+#[test]
+fn run_run_when_live_flags_come_without_live_mode_and_the_error_output_breaks_fails() {
+    // Arrange
+    let args = [
+        "luigi",
+        "run",
+        "--category",
+        "21-ai-ml-llm",
+        "--target",
+        "support-bot",
+    ];
+    let mut out = Vec::new();
+
+    // Act
+    let code = with_context(&|_| None, &SharedBuffer::default(), |context| {
+        crate::execute(args, context, &mut out, &mut FailAfter { remaining: 0 })
+    });
+
+    // Assert
+    assert_eq!(code, USAGE_ERROR);
+    assert_eq!(out.len(), 0);
+}
+
 #[test]
 fn refuse_when_the_message_cannot_be_written_returns_the_output_error() {
     assert!(refuse(&LiveError::MissingTarget, &mut FailAfter { remaining: 0 }).is_err());
