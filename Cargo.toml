@@ -98,6 +98,7 @@ luigi-store = { path = "crates/luigi-store" }
 luigi-engine = { path = "crates/luigi-engine" }
 luigi-catalog = { path = "crates/luigi-catalog" }
 luigi-ai-targets = { path = "crates/luigi-ai-targets" }
+luigi-app = { path = "crates/luigi-app" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

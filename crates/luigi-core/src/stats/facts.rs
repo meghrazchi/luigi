@@ -79,7 +79,7 @@ use crate::{
 /// assert_eq!(fact.counted_outcome(), Some(Outcome::ControlHeld));
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, schemars::JsonSchema)]
 pub struct AttemptFact {
     /// The run the attempt belongs to.
     pub run_id: RunId,

@@ -8,7 +8,7 @@ use std::{io::Write, time::Duration};
 
 use luigi_sandbox::preflight::report::{CheckId, CheckStatus, PreflightCheck};
 use luigi_store::{
-    config::{PoolSettings, StoreConfig},
+    config::StoreConfig,
     doctor::{DoctorReport, doctor_check},
     error::StoreError,
     pool::connect,
@@ -32,19 +32,10 @@ pub const NOT_CONFIGURED_FIX: &str = "Set LUIGI_DATABASE_URL (for development: \
                                       -d postgres`), then run `luigi db migrate`.";
 
 /// How long the CLI waits for a database session before it reports the database as unreachable.
-pub const CLI_ACQUIRE_TIMEOUT: Duration = Duration::from_secs(5);
+pub const CLI_ACQUIRE_TIMEOUT: Duration = luigi_app::setup::DATABASE_ACQUIRE_TIMEOUT;
 
-/// Builds the connection settings from the environment, with a small pool for one command.
-pub(crate) fn store_config(environment: Environment<'_>) -> Result<StoreConfig, StoreError> {
-    StoreConfig::from_sources(environment, None).map(|config| {
-        config.with_pool_settings(PoolSettings {
-            max_connections: 2,
-            min_connections: 1,
-            acquire_timeout: CLI_ACQUIRE_TIMEOUT,
-            ..PoolSettings::default()
-        })
-    })
-}
+pub use luigi_app::setup::as_fix;
+pub(crate) use luigi_app::setup::store_config;
 
 /// Where the database is, as `host:port/database`, without user name or password.
 ///
@@ -67,23 +58,6 @@ pub fn location(config: &StoreConfig) -> String {
         config.port(),
         config.database().unwrap_or_else(|| config.username())
     )
-}
-
-/// Turns an error message into a "Fix" line: a capital first letter and a final full stop.
-///
-/// # Examples
-///
-/// ```
-/// use luigi_cli::commands::database::as_fix;
-///
-/// assert_eq!(as_fix("run `luigi db migrate`"), "Run `luigi db migrate`.");
-/// assert_eq!(as_fix("upgrade the server."), "Upgrade the server.");
-/// ```
-#[must_use]
-pub fn as_fix(message: &str) -> String {
-    let first_length = message.chars().next().map_or(0, char::len_utf8);
-    let (first, rest) = message.split_at(first_length);
-    format!("{}{}.", first.to_uppercase(), rest.trim_end_matches('.'))
 }
 
 /// The `database` check when the database could be read.

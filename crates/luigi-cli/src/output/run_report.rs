@@ -2,111 +2,40 @@
 
 use std::io::Write;
 
-use luigi_core::{
-    execution::{outcome::Outcome, run::RunStatus},
-    primitives::{ids::RunId, shuffle::ShuffleSeed, time::UtcTimestamp},
-    stats::rate::Rate,
-};
+pub use luigi_app::running::{ISOLATION_LABEL, RunResult, StopReason, SummaryState};
+use luigi_app::{progress::OutcomeTally, running::run_status_name as status_name};
+use luigi_core::{execution::outcome::Outcome, primitives::ids::RunId, stats::rate::Rate};
 use serde_json::{Value, json};
 
 use crate::{
     arguments::OutputFormat,
-    commands::runs::status_name,
-    output::{OutputError, summary::SummaryView},
-    progress::OutcomeTally,
+    output::{OutputError, summary::SummaryText},
     time_zone::DisplayZone,
 };
 
-/// How targets run in local fixture runs (ADR-0057 f). Every result shows it.
-pub const ISOLATION_LABEL: &str = "fixture targets on host loopback, no VM isolation";
-
-/// Why a run stopped before all its attempts finished.
+/// The name of a stop reason in the CLI's JSON.
 ///
 /// # Examples
 ///
 /// ```
-/// use luigi_cli::output::run_report::StopReason;
+/// use luigi_cli::output::run_report::{StopReason, stop_reason_name};
 ///
-/// assert_eq!(StopReason::Interrupt.as_str(), "ctrl-c");
+/// assert_eq!(stop_reason_name(StopReason::Interrupt), "ctrl-c");
 /// ```
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum StopReason {
-    /// Ctrl-C in the terminal that runs it.
-    Interrupt,
-    /// `luigi abort` from another process.
-    AbortRequest,
-}
-
-impl StopReason {
-    /// The name used in JSON.
-    ///
-    /// # Examples
-    ///
-    /// See [`StopReason`].
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Interrupt => "ctrl-c",
-            Self::AbortRequest => "abort-request",
-        }
-    }
-
-    /// The words used in the table.
-    const fn description(self) -> &'static str {
-        match self {
-            Self::Interrupt => "aborted with Ctrl-C",
-            Self::AbortRequest => "aborted with `luigi abort`",
-        }
+#[must_use]
+pub const fn stop_reason_name(reason: StopReason) -> &'static str {
+    match reason {
+        StopReason::Interrupt => "ctrl-c",
+        StopReason::AbortRequest => "abort-request",
     }
 }
 
-/// The run summary, or why it could not be read.
-///
-/// # Examples
-///
-/// ```
-/// use luigi_cli::output::run_report::SummaryState;
-///
-/// let state = SummaryState::Unavailable("the database went away".to_owned());
-/// assert!(matches!(state, SummaryState::Unavailable(_)));
-/// ```
-#[derive(Clone, Debug, PartialEq)]
-pub enum SummaryState {
-    /// The summary, read back from the stored run.
-    Ready(Box<SummaryView>),
-    /// The run is stored, but its summary could not be read; the message says why.
-    Unavailable(String),
-}
-
-/// Everything the result shows.
-///
-/// # Examples
-///
-/// See [`render_run_result`].
-#[derive(Clone, Debug, PartialEq)]
-pub struct RunResult {
-    /// The run.
-    pub run_id: RunId,
-    /// Its final status.
-    pub status: RunStatus,
-    /// The run profile, which labels how targets ran.
-    pub profile: String,
-    /// When it started.
-    pub started_at: UtcTimestamp,
-    /// How long it ran.
-    pub duration_milliseconds: u64,
-    /// The recorded shuffle seed.
-    pub seed: ShuffleSeed,
-    /// Attempts stored as scheduled.
-    pub scheduled: u64,
-    /// Attempts stored as finished.
-    pub finished: u64,
-    /// The final outcomes.
-    pub outcomes: OutcomeTally,
-    /// Why it stopped early, if it did.
-    pub stopped_by: Option<StopReason>,
-    /// The full run summary from the stats repository (ADR-0057 e).
-    pub summary: SummaryState,
+/// The words used in the table.
+const fn stop_reason_description(reason: StopReason) -> &'static str {
+    match reason {
+        StopReason::Interrupt => "aborted with Ctrl-C",
+        StopReason::AbortRequest => "aborted with `luigi abort`",
+    }
 }
 
 /// Milliseconds as seconds with one decimal, from integers only.
@@ -147,14 +76,15 @@ pub const DEMO_EXPLANATION: [&str; 8] = [
 /// ```
 /// use luigi_cli::arguments::OutputFormat;
 /// use luigi_cli::output::run_report::{RunResult, render_run_result};
-/// use luigi_cli::progress::OutcomeTally;
+/// use luigi_app::progress::OutcomeTally;
 /// use luigi_cli::time_zone::DisplayZone;
-/// use luigi_core::execution::run::RunStatus;
+/// use luigi_core::execution::{mode::ExecutionMode, run::RunStatus};
 /// use luigi_core::primitives::{ids::RunId, shuffle::ShuffleSeed};
 ///
 /// let result = RunResult {
 ///     run_id: RunId::from_ulid(ulid::Ulid::from_parts(1, 1)),
 ///     status: RunStatus::Completed,
+///     execution_mode: ExecutionMode::Sandbox,
 ///     profile: "loopback-fixtures".to_owned(),
 ///     started_at: "2026-12-15T10:00:00Z".parse()?,
 ///     duration_milliseconds: 1_500,
@@ -193,7 +123,7 @@ fn result_json(result: &RunResult, zone: &DisplayZone, demo: bool) -> Value {
     let mut value = json!({
         "run_id": result.run_id.to_string(),
         "status": status_name(result.status),
-        "execution_mode": "sandbox",
+        "execution_mode": result.execution_mode.as_str(),
         "profile": result.profile,
         "isolation": ISOLATION_LABEL,
         "started_at": result.started_at.to_string(),
@@ -201,7 +131,7 @@ fn result_json(result: &RunResult, zone: &DisplayZone, demo: bool) -> Value {
         "time_zone": zone.label(),
         "duration_ms": result.duration_milliseconds,
         "shuffle_seed": result.seed.to_string(),
-        "stopped_by": result.stopped_by.map(StopReason::as_str),
+        "stopped_by": result.stopped_by.map(stop_reason_name),
         "attempts": {
             "scheduled": result.scheduled,
             "finished": result.finished,
@@ -261,7 +191,7 @@ fn render_table(
     let outcomes = &result.outcomes;
     writeln!(out, "Run {}: {}", result.run_id, status_name(result.status))?;
     if let Some(reason) = result.stopped_by {
-        writeln!(out, "Stopped:   {}", reason.description())?;
+        writeln!(out, "Stopped:   {}", stop_reason_description(reason))?;
     }
     writeln!(out, "Targets:   {ISOLATION_LABEL}")?;
     writeln!(out, "Profile:   {}", result.profile)?;
@@ -306,7 +236,11 @@ fn render_table(
 #[cfg(test)]
 mod tests {
     use jiff::tz::TimeZone;
-    use luigi_core::stats::aggregate::DefenseCounts;
+    use luigi_core::{
+        execution::{mode::ExecutionMode, run::RunStatus},
+        primitives::shuffle::ShuffleSeed,
+        stats::aggregate::DefenseCounts,
+    };
 
     use super::*;
 
@@ -331,6 +265,7 @@ mod tests {
             } else {
                 RunStatus::Completed
             },
+            execution_mode: ExecutionMode::Sandbox,
             profile: crate::planning::LOOPBACK_PROFILE.to_owned(),
             started_at: "2026-12-15T10:00:00Z".parse().unwrap(),
             duration_milliseconds: 12_345,

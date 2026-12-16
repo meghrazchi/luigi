@@ -5,9 +5,9 @@ use luigi_core::stats::summary::RunSummary;
 
 use super::*;
 use crate::{
-    test_events::{FIRST_RUN, FailingCall, SECOND_RUN, stored_runs},
+    output::summary::SummaryView,
     test_facts::{berlin, run_id, sample_facts},
-    test_harness::{assert_fails_at_every_offset, block_on, luigi_without_database},
+    test_harness::{assert_fails_at_every_offset, luigi_without_database},
 };
 
 fn export() -> RunExport {
@@ -100,30 +100,6 @@ fn render_export_when_the_output_breaks_anywhere_returns_an_error() {
     for format in [ReportFormat::Csv, ReportFormat::Json] {
         assert_fails_at_every_offset(|out| render_export(&export, &berlin(), format, out));
     }
-}
-
-#[test]
-fn read_export_when_the_run_is_stored_returns_its_attempts_and_summary() {
-    // Act
-    let export = block_on(read_export(&stored_runs(), run_id(SECOND_RUN))).unwrap();
-
-    // Assert
-    assert_eq!(export.facts.len(), 6);
-    assert_eq!(export.summary.summary.attempts, 6);
-    assert_eq!(export.summary.previous_run_id, Some(run_id(FIRST_RUN)));
-}
-
-#[test]
-fn read_export_when_a_read_fails_returns_the_error() {
-    // Act
-    let summary_fails = block_on(read_export(&FailingCall::new(1), run_id(SECOND_RUN)));
-    let facts_fail = block_on(read_export(&FailingCall::new(4), run_id(SECOND_RUN)));
-    let no_failure = block_on(read_export(&FailingCall::new(99), run_id(SECOND_RUN)));
-
-    // Assert
-    assert!(summary_fails.is_err());
-    assert!(facts_fail.is_err());
-    assert_eq!(no_failure.unwrap().facts.len(), 6);
 }
 
 #[test]

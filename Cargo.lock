@@ -1804,6 +1804,31 @@ name = "luigi-api"
 version = "0.2.0"
 
 [[package]]
+name = "luigi-app"
+version = "0.2.0"
+dependencies = [
+ "jiff 1.1.1",
+ "luigi-ai-targets",
+ "luigi-catalog",
+ "luigi-core",
+ "luigi-engine",
+ "luigi-judge",
+ "luigi-sandbox",
+ "luigi-store",
+ "luigi-telemetry",
+ "luigi-test-support",
+ "prometheus-client",
+ "proptest",
+ "schemars 1.2.3",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+ "tokio",
+ "ulid",
+]
+
+[[package]]
 name = "luigi-auth"
 version = "0.2.0"
 
@@ -1830,16 +1855,13 @@ dependencies = [
  "clap",
  "insta",
  "jiff 1.1.1",
- "luigi-ai-targets",
+ "luigi-app",
  "luigi-catalog",
  "luigi-core",
  "luigi-engine",
- "luigi-judge",
  "luigi-sandbox",
  "luigi-store",
- "luigi-telemetry",
  "luigi-test-support",
- "prometheus-client",
  "proptest",
  "rustix",
  "secrecy",

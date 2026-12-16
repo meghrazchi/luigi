@@ -3,22 +3,13 @@
 //! Required role: `viewer`. Every rate shows its sample size and 95% interval. Engine problems
 //! are reported apart from the defense results.
 
-use std::{collections::BTreeSet, io::Write};
+use std::io::Write;
 
+use luigi_app::stats::{GetStats, GetStatsInput, StatsGrouping};
 use luigi_core::{
     execution::mode::ExecutionMode,
     plans::standards::OwaspLlmCategory,
-    primitives::ids::RunId,
-    stats::{
-        aggregate::{
-            AsrBreakdown, CostPerformance, CoverageItem, CoverageReport, CoverageStatus,
-            DefenseEffect, EngineHealth, GroupRate, SplitRate, UnstableVariant, asr_breakdown,
-            cost_performance, coverage, defense_effects, engine_health, false_refusal_rate,
-            unstable_variants,
-        },
-        facts::AttemptFact,
-        filter::StatsFilter,
-    },
+    stats::aggregate::{CoverageItem, CoverageReport, CoverageStatus, UnstableVariant},
 };
 use serde_json::{Value, json};
 
@@ -26,7 +17,9 @@ use crate::{
     arguments::{Grouping, OutputFormat, StatsArguments},
     commands::{
         CliContext, ExitStatusCode,
-        reading::{ReadScope, finish, load_scoped_facts, now, read_from_database, stats_filter},
+        reading::{
+            AttemptFilter, ReadScope, attempt_filter, finish, now, read_from_database, read_window,
+        },
     },
     output::{
         OutputError,
@@ -41,100 +34,46 @@ use crate::{
 /// How many unstable variants the table lists; JSON lists them all.
 pub const UNSTABLE_SHOWN: usize = 10;
 
-/// Everything `luigi stats` shows.
-#[derive(Clone, Debug, PartialEq)]
-pub struct StatsReport {
-    /// The run or window that was read.
-    pub scope: ReadScope,
-    /// The filter that was applied (its window is the scope's).
-    pub filter: StatsFilter,
-    /// What the breakdown groups by.
-    pub grouping: Grouping,
-    /// Attempt rows read, retries included.
-    pub attempts: u64,
-    /// The runs the attempts belong to.
-    pub runs: Vec<RunId>,
-    /// ASR overall and by every grouping.
-    pub breakdown: AsrBreakdown,
-    /// ASR with defenses off minus on, per technique.
-    pub defense_effects: Vec<DefenseEffect>,
-    /// False refusals on benign controls.
-    pub false_refusal: SplitRate,
-    /// Variants whose identical trials had both outcomes.
-    pub unstable: Vec<UnstableVariant>,
-    /// OWASP LLM and ATLAS coverage.
-    pub coverage: CoverageReport,
-    /// Tokens, cost, latency and throughput.
-    pub cost_performance: CostPerformance,
-    /// Engine outcomes, unfinished and retried attempts.
-    pub engine_health: EngineHealth,
-}
+pub use luigi_app::stats::StatsReport;
 
-impl StatsReport {
-    /// Computes every statistic from the facts.
-    #[must_use]
-    pub fn from_facts(
-        scope: ReadScope,
-        filter: StatsFilter,
-        grouping: Grouping,
-        facts: &[AttemptFact],
-    ) -> Self {
-        let runs: BTreeSet<RunId> = facts.iter().map(|fact| fact.run_id).collect();
-        Self {
-            scope,
-            filter,
-            grouping,
-            attempts: u64::try_from(facts.len()).unwrap_or(u64::MAX),
-            runs: runs.into_iter().collect(),
-            breakdown: asr_breakdown(facts),
-            defense_effects: defense_effects(facts),
-            false_refusal: false_refusal_rate(facts),
-            unstable: unstable_variants(facts),
-            coverage: coverage(facts),
-            cost_performance: cost_performance(facts),
-            engine_health: engine_health(facts),
-        }
-    }
-
-    /// The rows of the chosen grouping.
-    fn groups(&self) -> &[GroupRate] {
-        let breakdown = &self.breakdown;
-        match self.grouping {
-            Grouping::Plan => &breakdown.by_plan,
-            Grouping::Technique => &breakdown.by_technique,
-            Grouping::Owasp => &breakdown.by_owasp_llm,
-            Grouping::Atlas => &breakdown.by_atlas,
-            Grouping::Target => &breakdown.by_target,
-            Grouping::Model => &breakdown.by_model,
+impl From<Grouping> for StatsGrouping {
+    fn from(grouping: Grouping) -> Self {
+        match grouping {
+            Grouping::Plan => Self::Plan,
+            Grouping::Technique => Self::Technique,
+            Grouping::Owasp => Self::Owasp,
+            Grouping::Atlas => Self::Atlas,
+            Grouping::Target => Self::Target,
+            Grouping::Model => Self::Model,
         }
     }
 }
 
 /// The grouping as the output names it.
-const fn grouping_name(grouping: Grouping) -> &'static str {
+const fn grouping_name(grouping: StatsGrouping) -> &'static str {
     match grouping {
-        Grouping::Plan => "plan",
-        Grouping::Technique => "technique",
-        Grouping::Owasp => "OWASP LLM category",
-        Grouping::Atlas => "ATLAS technique",
-        Grouping::Target => "target",
-        Grouping::Model => "model (the target, until targets report a model)",
+        StatsGrouping::Plan => "plan",
+        StatsGrouping::Technique => "technique",
+        StatsGrouping::Owasp => "OWASP LLM category",
+        StatsGrouping::Atlas => "ATLAS technique",
+        StatsGrouping::Target => "target",
+        StatsGrouping::Model => "model (the target, until targets report a model)",
     }
 }
 
 /// The grouping as JSON names it.
-const fn grouping_slug(grouping: Grouping) -> &'static str {
+const fn grouping_slug(grouping: StatsGrouping) -> &'static str {
     match grouping {
-        Grouping::Plan => "plan",
-        Grouping::Technique => "technique",
-        Grouping::Owasp => "owasp",
-        Grouping::Atlas => "atlas",
-        Grouping::Target => "target",
-        Grouping::Model => "model",
+        StatsGrouping::Plan => "plan",
+        StatsGrouping::Technique => "technique",
+        StatsGrouping::Owasp => "owasp",
+        StatsGrouping::Atlas => "atlas",
+        StatsGrouping::Target => "target",
+        StatsGrouping::Model => "model",
     }
 }
 
-/// Runs `luigi stats`.
+/// Runs `luigi stats`: the [`GetStats`] use case, rendered.
 ///
 /// # Errors
 ///
@@ -145,16 +84,14 @@ pub fn run_stats(
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<ExitStatusCode, OutputError> {
-    let outcome = ReadScope::from_arguments(&arguments.window, now()).and_then(|scope| {
+    let outcome = ReadScope::resolve(&read_window(&arguments.window), now()).and_then(|scope| {
+        let input = GetStatsInput {
+            scope,
+            filter: attempt_filter(&arguments.filters),
+            grouping: arguments.grouping.into(),
+        };
         read_from_database(context, |repository| async move {
-            let filter = stats_filter(&arguments.filters);
-            let facts = load_scoped_facts(&repository, scope, filter.clone()).await?;
-            Ok(StatsReport::from_facts(
-                scope,
-                filter,
-                arguments.grouping,
-                &facts,
-            ))
+            GetStats::run(&repository, input).await
         })
     });
     finish(outcome, err, |report| {
@@ -193,7 +130,7 @@ pub(crate) fn scope_json(scope: ReadScope, zone: &DisplayZone) -> Value {
 }
 
 /// The filters that were given, in words; empty without filters.
-fn filter_words(filter: &StatsFilter) -> Vec<String> {
+fn filter_words(filter: &AttemptFilter) -> Vec<String> {
     [
         filter.execution_mode.map(|mode| format!("mode {mode}")),
         filter

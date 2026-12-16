@@ -10,11 +10,14 @@
 //! pass the contract suite in `luigi_test_support::contracts::stats_repository`, which checks
 //! that equality.
 
-use std::{future::Future, num::NonZeroU32};
+use std::{collections::BTreeSet, future::Future, num::NonZeroU32};
+
+use schemars::JsonSchema;
+use serde::Serialize;
 
 use crate::{
     execution::{
-        events::envelope::RunEventEnvelope,
+        events::{envelope::RunEventEnvelope, payload::RunEventPayload},
         mode::ExecutionMode,
         run::{RunStatus, RunTrigger},
     },
@@ -87,7 +90,7 @@ impl Default for RunListFilter {
 /// assert_eq!(listing.unfinished_attempts(), 1);
 /// # Ok::<(), luigi_core::primitives::time::TimeError>(())
 /// ```
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct RunListing {
     /// The run.
     pub run_id: RunId,
@@ -121,6 +124,65 @@ impl RunListing {
     pub const fn unfinished_attempts(&self) -> u64 {
         self.scheduled_attempts
             .saturating_sub(self.finished_attempts)
+    }
+
+    /// The listing of one run from its events in sequence order, as the `runs` projection
+    /// keeps it; `None` when the run never started.
+    ///
+    /// The status starts as `Running`, and each finish in sequence order applies while the
+    /// status is `Running` or `Interrupted`. Finished attempts count only when they were
+    /// scheduled.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use luigi_core::ports::stats_repository::RunListing;
+    ///
+    /// assert_eq!(RunListing::from_events(&[]), None);
+    /// ```
+    #[must_use]
+    pub fn from_events(events: &[RunEventEnvelope]) -> Option<Self> {
+        let record = events.iter().find_map(|event| match event.payload() {
+            RunEventPayload::RunStarted { run } => Some(run),
+            _ => None,
+        })?;
+        let mut status = RunStatus::Running;
+        let mut finished_at = None;
+        let mut scheduled = BTreeSet::new();
+        let mut finished = BTreeSet::new();
+        for event in events {
+            match (event.payload(), event.attempt_id()) {
+                (RunEventPayload::AttemptScheduled { .. }, Some(attempt_id)) => {
+                    scheduled.insert(attempt_id);
+                }
+                (RunEventPayload::AttemptFinished { .. }, Some(attempt_id)) => {
+                    finished.insert(attempt_id);
+                }
+                (
+                    RunEventPayload::RunFinished {
+                        status: final_status,
+                    },
+                    _,
+                ) if matches!(status, RunStatus::Running | RunStatus::Interrupted) => {
+                    status = *final_status;
+                    finished_at = Some(event.occurred_at().max(record.started_at()));
+                }
+                _ => {}
+            }
+        }
+        let count = |attempts: usize| u64::try_from(attempts).unwrap_or(u64::MAX);
+        Some(Self {
+            run_id: record.run_id(),
+            status,
+            execution_mode: record.execution_mode(),
+            profile: record.profile().to_owned(),
+            trigger: record.trigger(),
+            started_at: record.started_at(),
+            finished_at,
+            planned_attempts: record.scheduled_attempt_count(),
+            scheduled_attempts: count(scheduled.len()),
+            finished_attempts: count(finished.intersection(&scheduled).count()),
+        })
     }
 }
 

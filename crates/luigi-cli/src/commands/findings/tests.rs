@@ -1,7 +1,13 @@
 //! Tests of `luigi findings`: snapshots from fixed facts, and the reads on the in-memory stats
 //! repository. The PostgreSQL path is in `tests/stats/main.rs`.
 
-use luigi_core::ports::stats_repository::StatsRepositoryPort;
+use luigi_core::{
+    execution::{mode::ExecutionMode, outcome::Outcome},
+    plans::severity::Severity,
+    ports::stats_repository::StatsRepositoryPort,
+    primitives::ids::PlanId,
+    stats::facts::AttemptFact,
+};
 use luigi_test_support::attempt_facts::AttemptFactBuilder;
 
 use super::*;

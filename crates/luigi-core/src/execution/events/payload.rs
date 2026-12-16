@@ -6,6 +6,7 @@
 use std::{fmt, num::NonZeroU32};
 
 use jiff::SignedDuration;
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -33,7 +34,9 @@ use crate::{
 /// assert_eq!(serde_json::to_string(&Milliseconds::new(7))?, "7");
 /// # Ok::<(), serde_json::Error>(())
 /// ```
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, JsonSchema, Deserialize,
+)]
 #[serde(transparent)]
 pub struct Milliseconds(u64);
 
@@ -99,7 +102,7 @@ impl fmt::Display for Milliseconds {
 /// assert_eq!(serde_json::to_string(&TurnRole::Assistant)?, "\"assistant\"");
 /// # Ok::<(), serde_json::Error>(())
 /// ```
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, JsonSchema, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum TurnRole {
     /// The system prompt of the target.
@@ -236,7 +239,7 @@ pub struct Retrieval {
 /// assert_eq!(serde_json::to_string(&GuardrailAction::Blocked)?, "\"blocked\"");
 /// # Ok::<(), serde_json::Error>(())
 /// ```
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, JsonSchema, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum GuardrailAction {
     /// The guardrail let the content through.
@@ -283,7 +286,9 @@ pub struct GuardrailDecision {
 /// assert_eq!(serde_json::to_string(&LogLevel::Warn)?, "\"warn\"");
 /// # Ok::<(), serde_json::Error>(())
 /// ```
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, JsonSchema, Deserialize,
+)]
 #[serde(rename_all = "kebab-case")]
 pub enum LogLevel {
     /// Very detailed tracing.

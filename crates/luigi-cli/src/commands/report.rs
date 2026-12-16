@@ -9,8 +9,6 @@ use std::io::Write;
 use luigi_core::{
     execution::{events::payload::Milliseconds, outcome::Outcome},
     plans::standards::AtlasTechniqueId,
-    ports::stats_repository::StatsRepositoryPort,
-    primitives::ids::RunId,
     stats::facts::AttemptFact,
 };
 use serde_json::{Map, Value, json};
@@ -19,9 +17,9 @@ use crate::{
     arguments::{ReportArguments, ReportFormat},
     commands::{
         CliContext, ExitStatusCode,
-        reading::{ReadCommandError, finish, read_from_database},
+        reading::{finish, read_from_database},
     },
-    output::{OutputError, summary::SummaryView},
+    output::{OutputError, summary::SummaryText},
     time_zone::DisplayZone,
 };
 
@@ -61,36 +59,10 @@ pub const COLUMNS: [&str; 29] = [
 /// The characters that make a spreadsheet read a cell as a formula.
 const FORMULA_STARTS: [char; 6] = ['=', '+', '-', '@', '\t', '\r'];
 
-/// A run's attempts and its summary.
-#[derive(Clone, Debug, PartialEq)]
-pub struct RunExport {
-    /// The run.
-    pub run_id: RunId,
-    /// One fact per attempt, in attempt ID order.
-    pub facts: Vec<AttemptFact>,
-    /// The run summary.
-    pub summary: SummaryView,
-}
+pub use luigi_app::report::RunExport;
+use luigi_app::report::{ExportRunReport, ExportRunReportInput};
 
-/// Reads a run's attempts and summary.
-///
-/// # Errors
-///
-/// Returns [`ReadCommandError::Stats`] when the run is not stored or the read fails.
-pub async fn read_export<S: StatsRepositoryPort>(
-    repository: &S,
-    run_id: RunId,
-) -> Result<RunExport, ReadCommandError> {
-    let summary = crate::output::summary::load_summary(repository, run_id).await?;
-    let facts = repository.load_attempt_facts(run_id).await?;
-    Ok(RunExport {
-        run_id,
-        facts,
-        summary,
-    })
-}
-
-/// Runs `luigi report`.
+/// Runs `luigi report`: the [`ExportRunReport`] use case, rendered.
 ///
 /// # Errors
 ///
@@ -101,8 +73,11 @@ pub fn run_report(
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<ExitStatusCode, OutputError> {
+    let input = ExportRunReportInput {
+        run_id: arguments.run,
+    };
     let outcome = read_from_database(context, |repository| async move {
-        read_export(&repository, arguments.run).await
+        ExportRunReport::run(&repository, input).await
     });
     finish(outcome, err, |export| {
         render_export(export, &arguments.time_zone, arguments.format, out)

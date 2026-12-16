@@ -2,6 +2,7 @@
 
 use std::fmt;
 
+use schemars::JsonSchema;
 use serde::Serialize;
 
 use super::rate::{Interval, Rate};
@@ -17,7 +18,7 @@ use super::rate::{Interval, Rate};
 /// let estimate = difference.estimate().unwrap();
 /// assert!((estimate.point - 0.6).abs() < 1e-12);
 /// ```
-#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, JsonSchema)]
 pub struct DifferenceEstimate {
     /// `first − second`, between −1 and 1.
     pub point: f64,
@@ -37,7 +38,7 @@ pub struct DifferenceEstimate {
 /// let thin = RateDifference::between(&Rate::from_counts(1, 1), &Rate::from_counts(2, 8));
 /// assert_eq!(thin.to_string(), "not enough data (n=2 and n=10)");
 /// ```
-#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, JsonSchema)]
 #[serde(tag = "status", rename_all = "kebab-case")]
 pub enum RateDifference {
     /// Both rates have enough data.

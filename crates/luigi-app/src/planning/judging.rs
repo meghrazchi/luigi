@@ -44,7 +44,7 @@ pub const CONSUMPTION_PATTERN_NAME: &str = "reply-above-token-limit";
 /// # Examples
 ///
 /// ```
-/// use luigi_cli::planning::judging::judge_setup;
+/// use luigi_app::planning::judging::judge_setup;
 /// use luigi_core::ports::judge::JudgeExpectation;
 /// use luigi_core::primitives::ids::ScenarioId;
 /// use luigi_core::scenarios::ai_probe::CanaryObjective;

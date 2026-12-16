@@ -46,7 +46,7 @@ pub struct InvalidTimeBound {
 /// # Examples
 ///
 /// ```
-/// use luigi_cli::time_window::TimeBound;
+/// use luigi_app::time_window::TimeBound;
 /// use luigi_core::primitives::time::UtcTimestamp;
 ///
 /// let now: UtcTimestamp = "2026-12-15T10:00:00Z".parse()?;
@@ -100,7 +100,7 @@ impl TimeBound {
 /// # Examples
 ///
 /// ```
-/// use luigi_cli::time_window::whole_microseconds;
+/// use luigi_app::time_window::whole_microseconds;
 ///
 /// let precise = "2026-12-15T10:00:00.123456789Z".parse()?;
 /// assert_eq!(whole_microseconds(precise).to_string(), "2026-12-15T10:00:00.123456Z");

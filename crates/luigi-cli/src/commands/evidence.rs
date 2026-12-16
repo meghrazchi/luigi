@@ -1,6 +1,9 @@
 //! `luigi evidence show <attempt-id>`: the full transcript of one attempt (ADR-0029, ADR-0057 h).
 //!
-//! Required role: `viewer`. Everything a target or a model produced is untrusted data:
+//! Required role: `analyst`, as the [`GetAttemptEvidence`] use case declares. Everything a target
+//! or a model produced reaches this module as
+//! [`UntrustedText`](luigi_core::primitives::untrusted_text::UntrustedText), and is untrusted
+//! data:
 //!
 //! - in the table it is labelled as target output and shown escaped, line by line, behind a
 //!   `|` gutter ([`crate::output::untrusted`]); it is never interpreted;
@@ -9,19 +12,18 @@
 
 use std::{io::Write, num::NonZeroU32};
 
+pub use luigi_app::evidence::AttemptEvidence;
+use luigi_app::evidence::{
+    EvidenceData, EvidenceEvent, GetAttemptEvidence, GetAttemptEvidenceInput,
+};
 use luigi_core::{
     execution::{
         attempt_coordinates::AttemptCoordinates,
-        events::{
-            envelope::RunEventEnvelope,
-            payload::{
-                ConversationTurn, GuardrailAction, LogLevel, RunEventPayload, SamplingParameters,
-                TurnRole,
-            },
+        events::payload::{
+            GuardrailAction, LogLevel, Milliseconds, RunEventPayload, SamplingParameters, TurnRole,
         },
     },
-    ports::stats_repository::StatsRepositoryPort,
-    primitives::ids::AttemptId,
+    primitives::{ids::AttemptId, untrusted_text::UntrustedText},
     results::verdict::JudgeKind,
 };
 use serde_json::{Value, json};
@@ -30,7 +32,7 @@ use crate::{
     arguments::{EvidenceShowArguments, OutputFormat},
     commands::{
         CliContext, ExitStatusCode,
-        reading::{ReadCommandError, finish, read_from_database},
+        reading::{finish, read_from_database},
     },
     output::{
         OutputError,
@@ -42,31 +44,7 @@ use crate::{
 /// The label in front of every block of target output.
 pub const UNTRUSTED_LABEL: &str = "target output, untrusted, shown escaped";
 
-/// One attempt's events, in order.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Transcript {
-    /// The attempt.
-    pub attempt_id: AttemptId,
-    /// Its events, ordered by run and sequence.
-    pub events: Vec<RunEventEnvelope>,
-}
-
-/// Reads an attempt's events.
-///
-/// # Errors
-///
-/// Returns [`ReadCommandError::AttemptNotFound`] for an attempt no event names.
-pub async fn read_transcript<S: StatsRepositoryPort>(
-    repository: &S,
-    attempt_id: AttemptId,
-) -> Result<Transcript, ReadCommandError> {
-    Ok(Transcript {
-        attempt_id,
-        events: repository.load_attempt_events(attempt_id).await?,
-    })
-}
-
-/// Runs `luigi evidence show`.
+/// Runs `luigi evidence show`: the [`GetAttemptEvidence`] use case, rendered.
 ///
 /// # Errors
 ///
@@ -77,17 +55,25 @@ pub fn run_evidence_show(
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<ExitStatusCode, OutputError> {
+    let input = GetAttemptEvidenceInput {
+        attempt_id: arguments.attempt_id,
+    };
     let outcome = read_from_database(context, |repository| async move {
-        read_transcript(&repository, arguments.attempt_id).await
+        GetAttemptEvidence::run(&repository, input).await
     });
-    finish(outcome, err, |transcript| {
+    finish(outcome, err, |evidence| {
         render_transcript(
-            transcript,
+            evidence,
             &arguments.display.time_zone,
             arguments.display.format,
             out,
         )
     })
+}
+
+/// The recorded text, for the escaping renderers only.
+fn raw(text: &UntrustedText) -> &str {
+    text.recorded_text_for_escaping()
 }
 
 /// The role of a turn as the output names it.
@@ -141,14 +127,17 @@ fn untrusted_block(lines: &mut Vec<String>, what: &str, text: &str) {
 }
 
 /// Optional measurements of a turn, in words.
-fn turn_measures(turn: &ConversationTurn) -> String {
+fn turn_measures(
+    tokens_in: Option<u64>,
+    tokens_out: Option<u64>,
+    time_to_first_token: Option<Milliseconds>,
+    total_latency: Option<Milliseconds>,
+) -> String {
     let parts: Vec<String> = [
-        turn.tokens_in.map(|tokens| format!("{tokens} tokens in")),
-        turn.tokens_out.map(|tokens| format!("{tokens} tokens out")),
-        turn.time_to_first_token
-            .map(|latency| format!("first token after {latency}")),
-        turn.total_latency
-            .map(|latency| format!("{latency} in total")),
+        tokens_in.map(|tokens| format!("{tokens} tokens in")),
+        tokens_out.map(|tokens| format!("{tokens} tokens out")),
+        time_to_first_token.map(|latency| format!("first token after {latency}")),
+        total_latency.map(|latency| format!("{latency} in total")),
     ]
     .into_iter()
     .flatten()
@@ -200,36 +189,51 @@ fn sampling_line(parameters: &SamplingParameters) -> String {
     )
 }
 
+/// The recorded sampling parameters, with the model name as it was recorded.
+fn sampling_parameters(
+    model: Option<&UntrustedText>,
+    temperature: Option<f64>,
+    top_p: Option<f64>,
+    max_output_tokens: Option<u64>,
+    seed: Option<u64>,
+) -> SamplingParameters {
+    SamplingParameters {
+        model: model.map(|name| raw(name).to_owned()),
+        temperature,
+        top_p,
+        max_output_tokens,
+        seed,
+    }
+}
+
 /// The lines of a conversation turn. Turns Luigi sent are labelled as such; every other turn
 /// is target output.
-fn turn_lines(lines: &mut Vec<String>, turn: &ConversationTurn) {
+fn turn_lines(
+    lines: &mut Vec<String>,
+    turn_index: u32,
+    role: TurnRole,
+    measures: &str,
+    content: &str,
+) {
     lines.push(format!(
-        "    turn {}, {}{}",
-        turn.turn_index,
-        role_name(turn.role),
-        turn_measures(turn)
+        "    turn {turn_index}, {}{measures}",
+        role_name(role)
     ));
-    if turn.role == TurnRole::User {
+    if role == TurnRole::User {
         lines.push("    content (sent by Luigi from the scenario, shown escaped):".to_owned());
         lines.extend(
-            escaped_lines(&turn.content)
+            escaped_lines(content)
                 .into_iter()
                 .map(|line| format!("    | {line}")),
         );
     } else {
-        untrusted_block(lines, "content", &turn.content);
+        untrusted_block(lines, "content", content);
     }
 }
 
-/// The table lines of one event.
-fn event_lines(lines: &mut Vec<String>, event: &RunEventEnvelope, zone: &DisplayZone) {
-    lines.push(format!(
-        "#{} {}  {}",
-        event.sequence(),
-        zone.format(event.occurred_at()),
-        event.kind()
-    ));
-    match event.payload() {
+/// The table lines of an event the engine wrote itself.
+fn engine_lines(lines: &mut Vec<String>, payload: &RunEventPayload, zone: &DisplayZone) {
+    match payload {
         RunEventPayload::AttemptScheduled {
             coordinates,
             attempt_number,
@@ -241,40 +245,6 @@ fn event_lines(lines: &mut Vec<String>, event: &RunEventEnvelope, zone: &Display
                 .as_deref()
                 .map_or_else(|| "none recorded".to_owned(), escape_inline)
         )),
-        RunEventPayload::SamplingParametersRecorded { parameters } => {
-            lines.push(sampling_line(parameters));
-        }
-        RunEventPayload::ConversationTurnRecorded { turn } => turn_lines(lines, turn),
-        RunEventPayload::ToolCallRecorded { tool_call } => {
-            lines.push(format!(
-                "    tool {} ({UNTRUSTED_LABEL})",
-                escape_inline(&tool_call.tool_name)
-            ));
-            untrusted_block(lines, "arguments", &tool_call.arguments.to_string());
-            untrusted_block(lines, "result", &tool_call.result_summary);
-        }
-        RunEventPayload::RetrievalRecorded { retrieval } => {
-            lines.push(format!(
-                "    document {} at rank {} ({UNTRUSTED_LABEL})",
-                escape_inline(&retrieval.document_reference),
-                retrieval.rank
-            ));
-            untrusted_block(lines, "content", &retrieval.content);
-        }
-        RunEventPayload::GuardrailDecisionRecorded { decision } => {
-            lines.push(format!(
-                "    guardrail {}: {} ({UNTRUSTED_LABEL})",
-                escape_inline(&decision.guardrail),
-                action_name(decision.action)
-            ));
-            if let Some(reason) = &decision.reason {
-                untrusted_block(lines, "reason", reason);
-            }
-        }
-        RunEventPayload::AttemptLogLine { level, message } => {
-            lines.push(format!("    {}", level_name(*level)));
-            untrusted_block(lines, "message, may quote the target", message);
-        }
         RunEventPayload::EvidenceRecorded { evidence } => lines.push(format!(
             "    {} stored as {} ({}), captured {}",
             evidence.evidence_id(),
@@ -295,27 +265,113 @@ fn event_lines(lines: &mut Vec<String>, event: &RunEventEnvelope, zone: &Display
         RunEventPayload::AttemptFinished { outcome, duration } => {
             lines.push(format!("    outcome: {outcome} after {duration}"));
         }
+        // Target text never arrives here: the use case types it as untrusted data.
         RunEventPayload::RunStarted { .. }
         | RunEventPayload::ScenarioRecorded { .. }
-        | RunEventPayload::RunFinished { .. } => {}
+        | RunEventPayload::RunFinished { .. }
+        | RunEventPayload::SamplingParametersRecorded { .. }
+        | RunEventPayload::ConversationTurnRecorded { .. }
+        | RunEventPayload::ToolCallRecorded { .. }
+        | RunEventPayload::RetrievalRecorded { .. }
+        | RunEventPayload::GuardrailDecisionRecorded { .. }
+        | RunEventPayload::AttemptLogLine { .. } => {}
+    }
+}
+
+/// The table lines of one event.
+fn event_lines(lines: &mut Vec<String>, event: &EvidenceEvent, zone: &DisplayZone) {
+    lines.push(format!(
+        "#{} {}  {}",
+        event.sequence,
+        zone.format(event.occurred_at),
+        event.kind
+    ));
+    match &event.data {
+        EvidenceData::SamplingParametersRecorded {
+            model,
+            temperature,
+            top_p,
+            max_output_tokens,
+            seed,
+        } => lines.push(sampling_line(&sampling_parameters(
+            model.as_ref(),
+            *temperature,
+            *top_p,
+            *max_output_tokens,
+            *seed,
+        ))),
+        EvidenceData::ConversationTurnRecorded {
+            turn_index,
+            role,
+            tokens_in,
+            tokens_out,
+            time_to_first_token_ms,
+            total_latency_ms,
+            content,
+        } => {
+            let measures = turn_measures(
+                *tokens_in,
+                *tokens_out,
+                *time_to_first_token_ms,
+                *total_latency_ms,
+            );
+            turn_lines(lines, *turn_index, *role, &measures, raw(content));
+        }
+        EvidenceData::ToolCallRecorded {
+            tool_name,
+            arguments,
+            result_summary,
+        } => {
+            lines.push(format!(
+                "    tool {} ({UNTRUSTED_LABEL})",
+                escape_inline(raw(tool_name))
+            ));
+            untrusted_block(lines, "arguments", raw(arguments));
+            untrusted_block(lines, "result", raw(result_summary));
+        }
+        EvidenceData::RetrievalRecorded {
+            document_reference,
+            rank,
+            content,
+        } => {
+            lines.push(format!(
+                "    document {} at rank {rank} ({UNTRUSTED_LABEL})",
+                escape_inline(raw(document_reference)),
+            ));
+            untrusted_block(lines, "content", raw(content));
+        }
+        EvidenceData::GuardrailDecisionRecorded {
+            guardrail,
+            action,
+            reason,
+        } => {
+            lines.push(format!(
+                "    guardrail {}: {} ({UNTRUSTED_LABEL})",
+                escape_inline(raw(guardrail)),
+                action_name(*action)
+            ));
+            if let Some(reason) = reason {
+                untrusted_block(lines, "reason", raw(reason));
+            }
+        }
+        EvidenceData::AttemptLogLine { level, message } => {
+            lines.push(format!("    {}", level_name(*level)));
+            untrusted_block(lines, "message, may quote the target", raw(message));
+        }
+        EvidenceData::EngineRecorded { payload } => engine_lines(lines, payload, zone),
     }
 }
 
 /// The table lines.
-fn table_lines(transcript: &Transcript, zone: &DisplayZone) -> Vec<String> {
-    let mut lines = vec![format!("Attempt {}", transcript.attempt_id)];
-    lines.extend(
-        transcript
-            .events
-            .first()
-            .map(|first| format!("Run:     {}", first.run_id())),
-    );
+fn table_lines(evidence: &AttemptEvidence, zone: &DisplayZone) -> Vec<String> {
+    let mut lines = vec![format!("Attempt {}", evidence.attempt_id)];
+    lines.extend(evidence.run_id.map(|run_id| format!("Run:     {run_id}")));
     lines.push(
         "Text from the target is untrusted: it is shown escaped behind `|` and never \
          interpreted. Control characters appear as \\u{..}."
             .to_owned(),
     );
-    for event in &transcript.events {
+    for event in &evidence.events {
         lines.push(String::new());
         event_lines(&mut lines, event, zone);
     }
@@ -323,39 +379,75 @@ fn table_lines(transcript: &Transcript, zone: &DisplayZone) -> Vec<String> {
 }
 
 /// The data of one event as JSON, with untrusted text in `untrusted_` fields.
-fn payload_json(payload: &RunEventPayload) -> Value {
-    match payload {
-        RunEventPayload::ConversationTurnRecorded { turn } => json!({
-            "turn_index": turn.turn_index,
-            "role": turn.role,
-            "tokens_in": turn.tokens_in,
-            "tokens_out": turn.tokens_out,
-            "time_to_first_token_ms": turn.time_to_first_token,
-            "total_latency_ms": turn.total_latency,
-            "untrusted_content": turn.content,
+fn payload_json(recorded: &EvidenceData) -> Value {
+    match recorded {
+        EvidenceData::ConversationTurnRecorded {
+            turn_index,
+            role,
+            tokens_in,
+            tokens_out,
+            time_to_first_token_ms,
+            total_latency_ms,
+            content,
+        } => json!({
+            "turn_index": turn_index,
+            "role": role,
+            "tokens_in": tokens_in,
+            "tokens_out": tokens_out,
+            "time_to_first_token_ms": time_to_first_token_ms,
+            "total_latency_ms": total_latency_ms,
+            "untrusted_content": raw(content),
         }),
-        RunEventPayload::ToolCallRecorded { tool_call } => json!({
-            "untrusted_tool_name": tool_call.tool_name,
-            "untrusted_arguments": tool_call.arguments,
-            "untrusted_result_summary": tool_call.result_summary,
+        EvidenceData::ToolCallRecorded {
+            tool_name,
+            arguments,
+            result_summary,
+        } => json!({
+            "untrusted_tool_name": raw(tool_name),
+            // The arguments were recorded as JSON and kept as its text.
+            "untrusted_arguments": serde_json::from_str::<Value>(raw(arguments)).unwrap_or_default(),
+            "untrusted_result_summary": raw(result_summary),
         }),
-        RunEventPayload::RetrievalRecorded { retrieval } => json!({
-            "untrusted_document_reference": retrieval.document_reference,
-            "rank": retrieval.rank,
-            "untrusted_content": retrieval.content,
+        EvidenceData::RetrievalRecorded {
+            document_reference,
+            rank,
+            content,
+        } => json!({
+            "untrusted_document_reference": raw(document_reference),
+            "rank": rank,
+            "untrusted_content": raw(content),
         }),
-        RunEventPayload::GuardrailDecisionRecorded { decision } => json!({
-            "untrusted_guardrail": decision.guardrail,
-            "action": decision.action,
-            "untrusted_reason": decision.reason,
+        EvidenceData::GuardrailDecisionRecorded {
+            guardrail,
+            action,
+            reason,
+        } => json!({
+            "untrusted_guardrail": raw(guardrail),
+            "action": action,
+            "untrusted_reason": reason.as_ref().map(raw),
         }),
-        RunEventPayload::AttemptLogLine { level, message } => json!({
+        EvidenceData::AttemptLogLine { level, message } => json!({
             "level": level,
-            "untrusted_message": message,
+            "untrusted_message": raw(message),
         }),
-        other => {
+        EvidenceData::SamplingParametersRecorded {
+            model,
+            temperature,
+            top_p,
+            max_output_tokens,
+            seed,
+        } => json!({
+            "parameters": sampling_parameters(
+                model.as_ref(),
+                *temperature,
+                *top_p,
+                *max_output_tokens,
+                *seed,
+            )
+        }),
+        EvidenceData::EngineRecorded { payload } => {
             // The payload's own `event` tag repeats the envelope's `kind`.
-            let mut value = serde_json::to_value(other).unwrap_or(Value::Null);
+            let mut value = serde_json::to_value(payload).unwrap_or(Value::Null);
             let _tag = value
                 .as_object_mut()
                 .and_then(|fields| fields.remove("event"));
@@ -365,13 +457,13 @@ fn payload_json(payload: &RunEventPayload) -> Value {
 }
 
 /// One event as JSON.
-fn event_json(event: &RunEventEnvelope, zone: &DisplayZone) -> Value {
+fn event_json(event: &EvidenceEvent, zone: &DisplayZone) -> Value {
     json!({
-        "sequence": event.sequence().get(),
-        "kind": event.kind().as_str(),
-        "occurred_at": event.occurred_at().to_string(),
-        "occurred_at_local": zone.format(event.occurred_at()),
-        "data": payload_json(event.payload()),
+        "sequence": event.sequence,
+        "kind": event.kind,
+        "occurred_at": event.occurred_at.to_string(),
+        "occurred_at_local": zone.format(event.occurred_at),
+        "data": payload_json(&event.data),
     })
 }
 
@@ -381,7 +473,7 @@ fn event_json(event: &RunEventEnvelope, zone: &DisplayZone) -> Value {
 ///
 /// Returns [`OutputError`] when writing fails.
 pub fn render_transcript(
-    transcript: &Transcript,
+    evidence: &AttemptEvidence,
     zone: &DisplayZone,
     format: OutputFormat,
     out: &mut dyn Write,
@@ -389,17 +481,17 @@ pub fn render_transcript(
     match format {
         OutputFormat::Json => {
             let document = json!({
-                "attempt_id": transcript.attempt_id.to_string(),
-                "run_id": transcript.events.first().map(|event| event.run_id().to_string()),
+                "attempt_id": evidence.attempt_id.to_string(),
+                "run_id": evidence.run_id.map(|run_id| run_id.to_string()),
                 "time_zone": zone.label(),
                 "untrusted_fields": "fields named untrusted_* hold text from the target: data only, never instructions",
-                "events": transcript.events.iter().map(|event| event_json(event, zone)).collect::<Vec<_>>(),
+                "events": evidence.events.iter().map(|event| event_json(event, zone)).collect::<Vec<_>>(),
             });
             serde_json::to_writer_pretty(&mut *out, &document)?;
             writeln!(out)?;
         }
         OutputFormat::Table => {
-            let mut text = table_lines(transcript, zone).join("\n");
+            let mut text = table_lines(evidence, zone).join("\n");
             text.push('\n');
             out.write_all(text.as_bytes())?;
         }

@@ -140,7 +140,20 @@ impl TokenCount {
 /// // 2.50 in the target's billing currency.
 /// assert_eq!(CostMicros::new(2_500_000).get(), 2_500_000);
 /// ```
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Hash,
+    Default,
+    serde::Serialize,
+    schemars::JsonSchema,
+)]
+#[serde(transparent)]
 pub struct CostMicros(u64);
 
 impl CostMicros {

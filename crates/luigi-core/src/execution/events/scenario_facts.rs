@@ -11,6 +11,7 @@
 
 use std::fmt;
 
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -203,7 +204,9 @@ pub fn scenario_recorded_event_id(run_id: RunId, scenario_id: &ScenarioId) -> Ev
 /// assert_eq!(DefensePosture::from_switches([true, false]), DefensePosture::Mixed);
 /// assert_eq!(DefensePosture::DefensesOff.as_str(), "off");
 /// ```
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, JsonSchema, Deserialize,
+)]
 #[serde(rename_all = "kebab-case")]
 pub enum DefensePosture {
     /// The target as it is deployed; no switch is changed.

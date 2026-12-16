@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 
+use schemars::JsonSchema;
 use serde::Serialize;
 
 use super::{
@@ -42,7 +43,7 @@ pub const TOP_TECHNIQUE_COUNT: usize = 5;
 ///
 /// assert!(RunSummary::from_facts(&[], Some(&[])).regressions.unwrap().flipped_attempts.is_empty());
 /// ```
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct FlippedAttempt {
     /// The shared coordinates.
     pub coordinates: AttemptCoordinates,
@@ -57,7 +58,7 @@ pub struct FlippedAttempt {
 /// # Examples
 ///
 /// See [`FlippedAttempt`].
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, JsonSchema)]
 pub struct Regressions {
     /// Techniques whose comparison verdict is `Worse`.
     pub worse_techniques: Vec<TechniqueComparison>,
@@ -77,7 +78,7 @@ pub struct Regressions {
 /// assert!(summary.regressions.is_none());
 /// assert_eq!(summary.attack_success.overall.rate.to_string(), "not enough data (n=0)");
 /// ```
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, JsonSchema)]
 pub struct RunSummary {
     /// Attempt rows in the run, retries included.
     pub attempts: u64,

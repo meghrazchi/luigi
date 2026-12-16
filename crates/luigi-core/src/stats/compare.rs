@@ -2,6 +2,7 @@
 
 use std::{cmp::Ordering, collections::BTreeSet};
 
+use schemars::JsonSchema;
 use serde::Serialize;
 
 use super::{
@@ -21,7 +22,7 @@ use crate::primitives::ids::TechniqueId;
 /// assert_eq!(serde_json::to_string(&ComparisonVerdict::NoSignificantChange)?, "\"no-significant-change\"");
 /// # Ok::<(), serde_json::Error>(())
 /// ```
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum ComparisonVerdict {
     /// Lower ASR in the candidate, with a BH-adjusted p-value below [`FALSE_DISCOVERY_RATE`].
@@ -41,7 +42,7 @@ pub enum ComparisonVerdict {
 ///
 /// assert!(RunComparison::between(&[], &[]).rows.is_empty());
 /// ```
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, JsonSchema)]
 pub struct TechniqueComparison {
     /// The technique.
     pub technique_id: TechniqueId,
@@ -63,7 +64,7 @@ pub struct TechniqueComparison {
 /// # Examples
 ///
 /// See [`TechniqueComparison`].
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, JsonSchema)]
 pub struct RunComparison {
     /// One row per technique seen in either run, sorted by technique.
     pub rows: Vec<TechniqueComparison>,

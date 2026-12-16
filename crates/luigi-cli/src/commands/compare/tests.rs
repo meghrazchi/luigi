@@ -2,16 +2,14 @@
 //! repository. The PostgreSQL path is in `tests/stats/main.rs`.
 
 use luigi_core::{
-    execution::events::scenario_facts::DefensePosture,
-    ports::stats_repository::StatsRepositoryError,
+    execution::events::scenario_facts::DefensePosture, stats::compare::RunComparison,
 };
 use luigi_test_support::attempt_facts::AttemptFactBuilder;
 
 use super::*;
 use crate::{
-    test_events::{FIRST_RUN, FailingCall, SECOND_RUN, stored_runs},
     test_facts::{at_second, berlin, run_id, sample_facts},
-    test_harness::{assert_fails_at_every_offset, block_on, luigi_without_database},
+    test_harness::{assert_fails_at_every_offset, luigi_without_database},
 };
 
 /// Run 1 against run 2, where the filters-on cell got worse, plus a technique that got better.
@@ -74,65 +72,6 @@ fn render_comparison_when_the_output_breaks_anywhere_returns_an_error() {
     for format in [OutputFormat::Table, OutputFormat::Json] {
         assert_fails_at_every_offset(|out| render_comparison(&view, &berlin(), format, out));
     }
-}
-
-#[test]
-fn read_comparison_when_both_runs_are_stored_compares_them() {
-    // Act
-    let view = block_on(read_comparison(
-        &stored_runs(),
-        run_id(FIRST_RUN),
-        run_id(SECOND_RUN),
-    ))
-    .unwrap();
-
-    // Assert
-    assert_eq!(view.baseline.attempts, 3);
-    assert_eq!(view.candidate.attempts, 6);
-    assert_eq!(view.comparison.rows.len(), 1);
-    assert_eq!(
-        view.comparison.rows[0].verdict,
-        ComparisonVerdict::NoSignificantChange
-    );
-}
-
-#[test]
-fn read_comparison_when_a_run_is_missing_or_a_read_fails_returns_the_error() {
-    // Act
-    let missing = block_on(read_comparison(
-        &stored_runs(),
-        run_id(FIRST_RUN),
-        run_id(5),
-    ));
-    let second_fails = block_on(read_comparison(
-        &FailingCall::new(2),
-        run_id(FIRST_RUN),
-        run_id(SECOND_RUN),
-    ));
-
-    // Assert
-    assert!(matches!(
-        missing,
-        Err(ReadCommandError::Stats(
-            StatsRepositoryError::RunNotFound { .. }
-        ))
-    ));
-    assert!(second_fails.is_err());
-    assert!(
-        missing_message().contains("list the stored runs with `luigi runs`"),
-        "{}",
-        missing_message()
-    );
-}
-
-fn missing_message() -> String {
-    block_on(read_comparison(
-        &stored_runs(),
-        run_id(5),
-        run_id(FIRST_RUN),
-    ))
-    .unwrap_err()
-    .to_string()
 }
 
 #[test]

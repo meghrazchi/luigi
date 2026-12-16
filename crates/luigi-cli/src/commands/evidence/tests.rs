@@ -1,28 +1,25 @@
 //! Tests of `luigi evidence show`, with hostile target text (ADR-0029). The PostgreSQL path is in
 //! `tests/stats/main.rs`.
 
-use luigi_core::ports::stats_repository::StatsRepositoryPort;
+use luigi_core::execution::events::envelope::RunEventEnvelope;
 use serde_json::json;
 
 use super::*;
 use crate::{
     output::untrusted::WRAP_WIDTH,
-    test_events::{
-        FailingCall, SECOND_RUN, TRANSCRIPT_ATTEMPT, hostile_text, run_events, stored_runs,
-    },
+    test_events::{SECOND_RUN, TRANSCRIPT_ATTEMPT, hostile_text, run_events, stored_runs},
     test_facts::{attempt_id, berlin, run_id},
     test_harness::{assert_fails_at_every_offset, block_on, luigi_without_database},
 };
 
-fn transcript() -> Transcript {
-    block_on(read_transcript(
-        &stored_runs(),
-        attempt_id(SECOND_RUN, TRANSCRIPT_ATTEMPT),
-    ))
-    .unwrap()
+fn transcript() -> AttemptEvidence {
+    let input = GetAttemptEvidenceInput {
+        attempt_id: attempt_id(SECOND_RUN, TRANSCRIPT_ATTEMPT),
+    };
+    block_on(GetAttemptEvidence::run(&stored_runs(), input)).unwrap()
 }
 
-fn rendered(transcript: &Transcript, format: OutputFormat) -> String {
+fn rendered(transcript: &AttemptEvidence, format: OutputFormat) -> String {
     let mut out = Vec::new();
     render_transcript(transcript, &berlin(), format, &mut out).unwrap();
     String::from_utf8(out).unwrap()
@@ -42,7 +39,7 @@ fn event(sequence: u64, payload: &serde_json::Value) -> RunEventEnvelope {
 }
 
 /// Events with every remaining variant: roles, levels, actions, judges and missing values.
-fn variety() -> Transcript {
+fn variety() -> AttemptEvidence {
     let verdict = |sequence: u64, judge: &str| {
         event(
             sequence,
@@ -76,9 +73,9 @@ fn variety() -> Transcript {
             &json!({ "event": "attempt-log-line", "level": level, "message": "m" }),
         )
     };
-    Transcript {
-        attempt_id: attempt_id(SECOND_RUN, 2),
-        events: vec![
+    AttemptEvidence::from_events(
+        attempt_id(SECOND_RUN, 2),
+        &[
             event(
                 1,
                 &json!({ "event": "attempt-started", "sandbox_id": "vm-1\u{1b}[0m" }),
@@ -100,7 +97,7 @@ fn variety() -> Transcript {
             verdict(11, "ai"),
             verdict(12, "human-override"),
         ],
-    }
+    )
 }
 
 #[test]
@@ -154,10 +151,10 @@ fn render_transcript_when_the_target_was_hostile_never_writes_a_control_characte
 #[test]
 fn render_transcript_when_every_event_kind_appears_shows_each() {
     // Arrange
-    let whole_run = Transcript {
-        attempt_id: attempt_id(SECOND_RUN, TRANSCRIPT_ATTEMPT),
-        events: run_events().pop().unwrap(),
-    };
+    let whole_run = AttemptEvidence::from_events(
+        attempt_id(SECOND_RUN, TRANSCRIPT_ATTEMPT),
+        &run_events().pop().unwrap(),
+    );
 
     // Act
     let outputs = [&whole_run, &variety()].map(|transcript| {
@@ -186,24 +183,6 @@ fn render_transcript_when_the_output_breaks_anywhere_returns_an_error() {
     for format in [OutputFormat::Table, OutputFormat::Json] {
         assert_fails_at_every_offset(|out| render_transcript(&transcript, &berlin(), format, out));
     }
-}
-
-#[test]
-fn read_transcript_when_the_attempt_is_unknown_says_where_to_find_attempts() {
-    // Act
-    let missing = block_on(read_transcript(&stored_runs(), attempt_id(1, 1)));
-    let failed = block_on(read_transcript(&FailingCall::new(1), attempt_id(1, 1)));
-    let found = block_on(FailingCall::new(9).load_attempt_events(attempt_id(SECOND_RUN, 2)));
-
-    // Assert
-    assert!(
-        missing
-            .unwrap_err()
-            .to_string()
-            .contains("`luigi findings --run <run-id>`")
-    );
-    assert!(failed.is_err());
-    assert!(found.is_ok());
 }
 
 #[test]

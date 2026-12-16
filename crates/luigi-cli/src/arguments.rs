@@ -81,6 +81,26 @@ pub struct SourceArguments {
     pub catalog_dir: PathBuf,
 }
 
+impl SourceArguments {
+    /// The folders, as the use cases take them.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use luigi_cli::arguments::SourceArguments;
+    ///
+    /// let sources = SourceArguments { scenario_dir: "scenarios".into(), catalog_dir: "docs/attacks".into() };
+    /// assert_eq!(sources.paths().scenario_dir, sources.scenario_dir);
+    /// ```
+    #[must_use]
+    pub fn paths(&self) -> luigi_app::running::SourcePaths {
+        luigi_app::running::SourcePaths {
+            scenario_dir: self.scenario_dir.clone(),
+            catalog_dir: self.catalog_dir.clone(),
+        }
+    }
+}
+
 /// How a run's result is shown.
 #[derive(Debug, Clone, clap::Args)]
 pub struct DisplayArguments {

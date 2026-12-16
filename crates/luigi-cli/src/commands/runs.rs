@@ -5,10 +5,11 @@
 
 use std::io::Write;
 
-use luigi_core::{
-    execution::run::RunStatus,
-    ports::stats_repository::{RunListFilter, RunListing, StatsRepositoryPort},
+use luigi_app::{
+    running::run_status_name as status_name,
+    runs::{ListRuns, ListRunsInput},
 };
+use luigi_core::ports::stats_repository::{RunListing, StatsRepositoryPort};
 use serde_json::{Value, json};
 
 use crate::{
@@ -21,9 +22,9 @@ use crate::{
     time_zone::DisplayZone,
 };
 
-/// The listing filter of the arguments.
-fn list_filter(arguments: &RunsArguments) -> RunListFilter {
-    RunListFilter {
+/// The use case input of the arguments.
+fn list_input(arguments: &RunsArguments) -> ListRunsInput {
+    ListRunsInput {
         limit: arguments.limit,
         execution_mode: arguments
             .mode
@@ -34,7 +35,7 @@ fn list_filter(arguments: &RunsArguments) -> RunListFilter {
     }
 }
 
-/// Reads the runs the arguments ask for.
+/// Reads the runs the arguments ask for, through the [`ListRuns`] use case.
 ///
 /// # Errors
 ///
@@ -43,7 +44,9 @@ pub async fn read_runs<S: StatsRepositoryPort>(
     repository: &S,
     arguments: &RunsArguments,
 ) -> Result<Vec<RunListing>, ReadCommandError> {
-    Ok(repository.list_runs(&list_filter(arguments)).await?)
+    ListRuns::run(repository, list_input(arguments))
+        .await
+        .map(|list| list.runs)
 }
 
 /// Runs `luigi runs`.
@@ -68,16 +71,6 @@ pub fn run_runs(
             out,
         )
     })
-}
-
-/// The lowercase status name, as the run record stores it.
-pub(crate) const fn status_name(status: RunStatus) -> &'static str {
-    match status {
-        RunStatus::Running => "running",
-        RunStatus::Completed => "completed",
-        RunStatus::Aborted => "aborted",
-        RunStatus::Interrupted => "interrupted",
-    }
 }
 
 /// One run as JSON.

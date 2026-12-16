@@ -5,122 +5,68 @@
 //! `StatsRepositoryPort`, with `PgStatsRepository` in production. Each needs the role `viewer`.
 //! Exit codes: `0` when the read worked, `1` when it could not (no database, an unknown run or
 //! attempt, a bad window), `2` for invalid usage or output that cannot be written.
+//!
+//! The reads themselves are use cases of `luigi_app`; this module turns the window and filter
+//! flags into their inputs and connects them to the configured database.
 
 use std::{future::Future, io::Write};
 
-use luigi_core::{
-    ports::stats_repository::{StatsRepositoryError, StatsRepositoryPort},
-    primitives::{
-        ids::{AttemptId, RunId},
-        time::{TimeError, UtcTimestamp},
-    },
-    stats::{facts::AttemptFact, filter::StatsFilter},
+pub use luigi_app::reading::{
+    AttemptFilter, ReadError as ReadCommandError, ReadScope, ReadWindow, load_scoped_facts, now,
 };
+use luigi_app::reading::{connect_for_reading, read_config};
+use luigi_core::stats::filter::StatsFilter;
 use luigi_store::stats::PgStatsRepository;
 
 use crate::{
     arguments::{StatsFilterArguments, WindowArguments},
-    commands::{
-        CHECK_FAILED, CliContext, ExitStatusCode, SUCCESS,
-        database::store_config,
-        run::{RunCommandError, ready_pool},
-    },
+    commands::{CHECK_FAILED, CliContext, ExitStatusCode, SUCCESS},
     output::OutputError,
-    time_window::{DEFAULT_WINDOW, whole_microseconds},
 };
 
-/// Why a read command could not read. Every message says what to do next.
-#[derive(Debug, thiserror::Error)]
-pub enum ReadCommandError {
-    /// The database settings, connection or schema failed.
-    #[error(transparent)]
-    Setup(RunCommandError),
-    /// No event names the attempt.
-    #[error(
-        "no attempt {attempt_id} is stored; find the attempt IDs of a run with `luigi findings \
-         --run <run-id>` or `luigi report --run <run-id>`"
-    )]
-    AttemptNotFound {
-        /// The requested attempt.
-        attempt_id: AttemptId,
-    },
-    /// The stats repository failed or refused the read.
-    #[error(transparent)]
-    Stats(StatsRepositoryError),
-    /// A `--since` or `--until` age reaches before the earliest time Luigi can represent.
-    #[error("{0}; use a shorter age for --since or --until")]
-    Window(#[source] TimeError),
-}
-
-impl From<StatsRepositoryError> for ReadCommandError {
-    fn from(error: StatsRepositoryError) -> Self {
-        match error {
-            StatsRepositoryError::AttemptNotFound { attempt_id } => {
-                Self::AttemptNotFound { attempt_id }
-            }
-            other => Self::Stats(other),
-        }
-    }
-}
-
-/// Which attempts a read covers.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ReadScope {
-    /// Every attempt of one run.
-    Run(RunId),
-    /// Every attempt scheduled at or after `since` and, when set, before `until`.
-    Window {
-        /// The start, inclusive.
-        since: UtcTimestamp,
-        /// The end, exclusive; `None` for now.
-        until: Option<UtcTimestamp>,
-    },
-}
-
-impl ReadScope {
-    /// The scope of `--run`, `--since` and `--until`, with ages counted back from `now`.
-    /// Without `--run` and `--since`, the window starts [`DEFAULT_WINDOW`] ago.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ReadCommandError::Window`] when an age reaches too far back.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// use luigi_cli::{arguments::WindowArguments, commands::reading::ReadScope};
-    ///
-    /// let window = WindowArguments { run: None, since: None, until: Some("1h".parse()?) };
-    /// let now = "2026-12-15T10:00:00Z".parse()?;
-    /// let ReadScope::Window { since, until } = ReadScope::from_arguments(&window, now)? else {
-    ///     return Ok(());
-    /// };
-    /// assert_eq!(since.to_string(), "2026-11-15T10:00:00Z");
-    /// assert_eq!(until.map(|time| time.to_string()).as_deref(), Some("2026-12-15T09:00:00Z"));
-    /// # Ok::<(), Box<dyn std::error::Error>>(())
-    /// ```
-    pub fn from_arguments(
-        window: &WindowArguments,
-        now: UtcTimestamp,
-    ) -> Result<Self, ReadCommandError> {
-        if let Some(run_id) = window.run {
-            return Ok(Self::Run(run_id));
-        }
-        let since = window
-            .since
-            .unwrap_or(DEFAULT_WINDOW)
-            .resolve(now)
-            .map_err(ReadCommandError::Window)?;
-        let until = window
-            .until
-            .map(|bound| bound.resolve(now))
-            .transpose()
-            .map_err(ReadCommandError::Window)?;
-        Ok(Self::Window { since, until })
+/// The window of `--run`, `--since` and `--until`.
+///
+/// # Examples
+///
+/// ```
+/// use luigi_cli::{arguments::WindowArguments, commands::reading::read_window};
+///
+/// let window = WindowArguments { run: None, since: None, until: Some("1h".parse()?) };
+/// assert_eq!(read_window(&window).until, window.until);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+#[must_use]
+pub const fn read_window(window: &WindowArguments) -> ReadWindow {
+    ReadWindow {
+        run: window.run,
+        since: window.since,
+        until: window.until,
     }
 }
 
 /// The filter of `--mode`, `--category`, `--plan` and `--target`.
+///
+/// # Examples
+///
+/// ```
+/// use luigi_cli::{arguments::StatsFilterArguments, commands::reading::attempt_filter};
+///
+/// let filters = StatsFilterArguments { mode: None, category: None, plan: None, target: None };
+/// assert_eq!(attempt_filter(&filters), luigi_app::reading::AttemptFilter::default());
+/// ```
+#[must_use]
+pub fn attempt_filter(filters: &StatsFilterArguments) -> AttemptFilter {
+    AttemptFilter {
+        execution_mode: filters
+            .mode
+            .map(crate::arguments::ModeFilter::execution_mode),
+        category: filters.category.clone(),
+        plan: filters.plan.clone(),
+        target: filters.target.clone(),
+    }
+}
+
+/// The repository filter of `--mode`, `--category`, `--plan` and `--target`.
 ///
 /// # Examples
 ///
@@ -132,50 +78,7 @@ impl ReadScope {
 /// ```
 #[must_use]
 pub fn stats_filter(filters: &StatsFilterArguments) -> StatsFilter {
-    StatsFilter {
-        execution_mode: filters
-            .mode
-            .map(crate::arguments::ModeFilter::execution_mode),
-        category: filters.category.clone(),
-        plan: filters.plan.clone(),
-        target: filters.target.clone(),
-        ..StatsFilter::default()
-    }
-}
-
-/// Loads the facts of a scope that `filter` lets through. For a run, the filter's time window
-/// is not used.
-///
-/// # Errors
-///
-/// Returns the repository's error, such as [`StatsRepositoryError::RunNotFound`].
-pub async fn load_scoped_facts<S: StatsRepositoryPort>(
-    repository: &S,
-    scope: ReadScope,
-    filter: StatsFilter,
-) -> Result<Vec<AttemptFact>, StatsRepositoryError> {
-    match scope {
-        ReadScope::Run(run_id) => repository.load_attempt_facts(run_id).await.map(|facts| {
-            facts
-                .into_iter()
-                .filter(|fact| filter.matches(fact))
-                .collect()
-        }),
-        ReadScope::Window { since, until } => {
-            repository
-                .load_facts_matching(&StatsFilter {
-                    since: Some(since),
-                    until,
-                    ..filter
-                })
-                .await
-        }
-    }
-}
-
-/// Now, in UTC, to the microsecond.
-pub(crate) fn now() -> UtcTimestamp {
-    whole_microseconds(UtcTimestamp::from_jiff(jiff::Timestamp::now()))
+    attempt_filter(filters).stats_filter()
 }
 
 /// Connects with `LUIGI_DATABASE_URL`, checks the schema as `luigi doctor` does, and runs `read`
@@ -198,15 +101,12 @@ where
 
 /// Connects to the configured database and checks that it is ready, as `luigi run` does.
 fn connect(context: &CliContext<'_>) -> Result<PgStatsRepository, ReadCommandError> {
-    store_config(context.environment)
-        .map_err(|error| ReadCommandError::Setup(RunCommandError::Store(error)))
-        .and_then(|config| {
-            context
-                .runtime
-                .block_on(ready_pool(&config))
-                .map(PgStatsRepository::new)
-                .map_err(ReadCommandError::Setup)
-        })
+    read_config(context.environment).and_then(|config| {
+        context
+            .runtime
+            .block_on(connect_for_reading(&config))
+            .map(PgStatsRepository::new)
+    })
 }
 
 /// Renders a successful read and returns `0`, or writes the error and returns `1`.
@@ -236,159 +136,40 @@ fn report_failure(
 
 #[cfg(test)]
 mod tests {
-    use luigi_core::{
-        execution::mode::ExecutionMode, ports::stats_repository::InvalidFilterReason,
-    };
+    use luigi_core::ports::stats_repository::StatsRepositoryError;
 
     use super::*;
-    use crate::{
-        arguments::ModeFilter,
-        test_events::{FIRST_RUN, SECOND_RUN, stored_runs},
-        test_facts::run_id,
-    };
+    use crate::arguments::ModeFilter;
 
-    fn window(since: Option<&str>, until: Option<&str>) -> WindowArguments {
-        WindowArguments {
+    #[test]
+    fn read_window_and_attempt_filter_when_flags_are_given_keep_every_flag() {
+        // Arrange
+        let window = WindowArguments {
             run: None,
-            since: since.map(|text| text.parse().unwrap()),
-            until: until.map(|text| text.parse().unwrap()),
-        }
-    }
-
-    fn block_on<T>(future: impl Future<Output = T>) -> T {
-        tokio::runtime::Builder::new_current_thread()
-            .build()
-            .unwrap()
-            .block_on(future)
-    }
-
-    #[test]
-    fn from_arguments_when_a_run_is_given_reads_the_run() {
-        // Arrange
-        let arguments = WindowArguments {
-            run: Some(run_id(4)),
-            ..window(None, None)
-        };
-
-        // Act
-        let scope = ReadScope::from_arguments(&arguments, now()).unwrap();
-
-        // Assert
-        assert_eq!(scope, ReadScope::Run(run_id(4)));
-    }
-
-    #[test]
-    fn from_arguments_when_an_age_reaches_too_far_back_says_to_shorten_it() {
-        // Arrange
-        let since_too_early = window(Some("99999999d"), None);
-        let until_too_early = window(Some("1d"), Some("99999999d"));
-
-        // Act
-        let errors = [
-            ReadScope::from_arguments(&since_too_early, now()).unwrap_err(),
-            ReadScope::from_arguments(&until_too_early, now()).unwrap_err(),
-        ];
-
-        // Assert
-        for error in errors {
-            assert!(
-                error
-                    .to_string()
-                    .ends_with("use a shorter age for --since or --until")
-            );
-        }
-    }
-
-    #[test]
-    fn load_scoped_facts_when_a_run_is_filtered_keeps_only_matching_attempts() {
-        // Arrange
-        let repository = stored_runs();
-        let live_only = StatsFilter {
-            execution_mode: Some(ExecutionMode::Live),
-            ..StatsFilter::default()
-        };
-
-        // Act
-        let all = block_on(load_scoped_facts(
-            &repository,
-            ReadScope::Run(run_id(SECOND_RUN)),
-            StatsFilter::default(),
-        ))
-        .unwrap();
-        let none = block_on(load_scoped_facts(
-            &repository,
-            ReadScope::Run(run_id(SECOND_RUN)),
-            live_only,
-        ))
-        .unwrap();
-
-        // Assert
-        assert_eq!(all.len(), 6);
-        assert_eq!(none.len(), 0);
-    }
-
-    #[test]
-    fn load_scoped_facts_when_a_window_is_given_reads_across_runs() {
-        // Arrange
-        let repository = stored_runs();
-        let scope = ReadScope::Window {
-            since: "2026-12-15T00:00:00Z".parse().unwrap(),
-            until: None,
+            since: Some("1d".parse().unwrap()),
+            until: Some("1h".parse().unwrap()),
         };
         let filters = StatsFilterArguments {
-            mode: Some(ModeFilter::Sandbox),
-            category: None,
+            mode: Some(ModeFilter::Live),
+            category: Some("21-ai-ml-llm".parse().unwrap()),
             plan: None,
             target: None,
         };
 
         // Act
-        let facts = block_on(load_scoped_facts(
-            &repository,
-            scope,
-            stats_filter(&filters),
-        ))
-        .unwrap();
+        let read = read_window(&window);
+        let filter = attempt_filter(&filters);
 
         // Assert
-        let runs: std::collections::BTreeSet<RunId> =
-            facts.iter().map(|fact| fact.run_id).collect();
+        assert_eq!(read.since, window.since);
+        assert_eq!(read.until, window.until);
+        assert_eq!(read.run, None);
         assert_eq!(
-            runs.into_iter().collect::<Vec<_>>(),
-            [run_id(FIRST_RUN), run_id(SECOND_RUN)]
+            filter.execution_mode,
+            Some(luigi_core::execution::mode::ExecutionMode::Live)
         );
-    }
-
-    #[test]
-    fn from_when_the_repository_fails_keeps_the_hint() {
-        // Arrange
-        let missing_attempt = StatsRepositoryError::AttemptNotFound {
-            attempt_id: crate::test_facts::attempt_id(1, 1),
-        };
-        let empty_window = StatsRepositoryError::InvalidFilter {
-            reason: InvalidFilterReason::EmptyWindow {
-                since: now(),
-                until: now(),
-            },
-        };
-
-        // Act
-        let errors = [
-            ReadCommandError::from(missing_attempt),
-            ReadCommandError::from(empty_window),
-        ];
-
-        // Assert
-        assert!(
-            errors[0]
-                .to_string()
-                .contains("luigi findings --run <run-id>")
-        );
-        assert!(
-            errors[1]
-                .to_string()
-                .contains("change the filter and try again")
-        );
+        assert_eq!(filter.category, filters.category);
+        assert_eq!(stats_filter(&filters), filter.stats_filter());
     }
 
     #[test]

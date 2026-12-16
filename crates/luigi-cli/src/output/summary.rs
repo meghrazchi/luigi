@@ -4,11 +4,10 @@
 //! what its numbers mean. Engine problems are always reported apart from the defense results.
 
 use luigi_core::{
-    ports::stats_repository::{StatsRepositoryError, StatsRepositoryPort},
     primitives::ids::RunId,
     stats::{
         compare::TechniqueComparison,
-        summary::{Regressions, RunSummary, TOP_TECHNIQUE_COUNT},
+        summary::{Regressions, TOP_TECHNIQUE_COUNT},
     },
 };
 use serde_json::{Value, json};
@@ -21,45 +20,7 @@ use crate::output::stat_text::{
 /// How many flipped attempts the table names; JSON lists them all.
 pub const FLIPS_SHOWN: usize = 3;
 
-/// A run summary and the run it was compared with.
-///
-/// # Examples
-///
-/// ```
-/// use luigi_cli::output::summary::SummaryView;
-/// use luigi_core::stats::summary::RunSummary;
-///
-/// let view = SummaryView { summary: RunSummary::from_facts(&[], None), previous_run_id: None };
-/// assert!(view.lines().iter().any(|line| line.contains("not enough data (n=0)")));
-/// ```
-#[derive(Clone, Debug, PartialEq)]
-pub struct SummaryView {
-    /// The summary.
-    pub summary: RunSummary,
-    /// The previous comparable run, when there is one.
-    pub previous_run_id: Option<RunId>,
-}
-
-/// Loads a run's facts and those of its previous comparable run, and summarizes them.
-///
-/// # Errors
-///
-/// Returns the repository's error, such as [`StatsRepositoryError::RunNotFound`].
-pub async fn load_summary<S: StatsRepositoryPort>(
-    repository: &S,
-    run_id: RunId,
-) -> Result<SummaryView, StatsRepositoryError> {
-    let current = repository.load_attempt_facts(run_id).await?;
-    let previous_run_id = repository.previous_comparable_run(run_id).await?;
-    let previous = match previous_run_id {
-        Some(previous_id) => Some(repository.load_attempt_facts(previous_id).await?),
-        None => None,
-    };
-    Ok(SummaryView {
-        summary: RunSummary::from_facts(&current, previous.as_deref()),
-        previous_run_id,
-    })
-}
+pub use luigi_app::run_summary::{SummaryView, load_summary};
 
 /// One technique that got worse, in words.
 fn worse_line(row: &TechniqueComparison) -> String {
@@ -125,14 +86,27 @@ fn regression_lines(
     lines
 }
 
-impl SummaryView {
+/// How the CLI shows a [`SummaryView`].
+///
+/// # Examples
+///
+/// ```
+/// use luigi_cli::output::summary::{SummaryText, SummaryView};
+/// use luigi_core::stats::summary::RunSummary;
+///
+/// let view = SummaryView { summary: RunSummary::from_facts(&[], None), previous_run_id: None };
+/// assert!(view.lines().iter().any(|line| line.contains("not enough data (n=0)")));
+/// ```
+pub trait SummaryText {
     /// The summary as table lines.
-    ///
-    /// # Examples
-    ///
-    /// See [`SummaryView`].
-    #[must_use]
-    pub fn lines(&self) -> Vec<String> {
+    fn lines(&self) -> Vec<String>;
+
+    /// The summary as JSON: the fields of the run summary and `previous_run_id`.
+    fn json(&self) -> Value;
+}
+
+impl SummaryText for SummaryView {
+    fn lines(&self) -> Vec<String> {
         let summary = &self.summary;
         let mut lines = vec!["Summary".to_owned()];
         lines.extend(HOW_TO_READ_RATES.iter().map(|line| (*line).to_owned()));
@@ -200,19 +174,7 @@ impl SummaryView {
         lines
     }
 
-    /// The summary as JSON: the fields of [`RunSummary`] and `previous_run_id`.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// use luigi_cli::output::summary::SummaryView;
-    /// use luigi_core::stats::summary::RunSummary;
-    ///
-    /// let view = SummaryView { summary: RunSummary::from_facts(&[], None), previous_run_id: None };
-    /// assert_eq!(view.json()["previous_run_id"], serde_json::Value::Null);
-    /// ```
-    #[must_use]
-    pub fn json(&self) -> Value {
+    fn json(&self) -> Value {
         let mut value = serde_json::to_value(&self.summary).unwrap_or(Value::Null);
         let previous_run_id = json!(self.previous_run_id.map(|run_id| run_id.to_string()));
         let _replaced = value

@@ -8,7 +8,7 @@ use luigi_core::primitives::ids::RunId;
 use super::*;
 use crate::{
     arguments::{DisplayArguments, ModeFilter, StatusFilter},
-    test_events::{FIRST_RUN, FailingCall, SECOND_RUN, stored_runs},
+    test_events::{FIRST_RUN, SECOND_RUN, stored_runs},
     test_facts::{berlin, run_id},
     test_harness::{assert_fails_at_every_offset, block_on, luigi_without_database},
 };
@@ -58,24 +58,6 @@ fn read_runs_when_filtered_returns_the_matching_runs_newest_first() {
     assert_eq!(ids, [run_id(SECOND_RUN), run_id(FIRST_RUN)]);
     assert_eq!(live, Vec::new());
     assert_eq!(completed.len(), 1);
-}
-
-#[test]
-fn read_runs_when_the_limit_is_too_high_or_the_read_fails_returns_the_error() {
-    // Act
-    let too_many = block_on(read_runs(&stored_runs(), &arguments(1001, None, None)));
-    let failed = block_on(read_runs(&FailingCall::new(1), &arguments(20, None, None)));
-    let worked = block_on(read_runs(&FailingCall::new(2), &arguments(20, None, None)));
-
-    // Assert
-    assert!(
-        too_many
-            .unwrap_err()
-            .to_string()
-            .contains("above the maximum of 1000")
-    );
-    assert!(failed.unwrap_err().to_string().contains("unavailable"));
-    assert_eq!(worked.unwrap().len(), 2);
 }
 
 #[test]

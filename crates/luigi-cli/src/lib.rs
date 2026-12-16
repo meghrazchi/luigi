@@ -7,8 +7,10 @@ pub mod output;
 pub mod planning;
 pub mod progress;
 pub mod roles;
-pub mod time_window;
 pub mod time_zone;
+
+/// Relative and absolute times for `--since` and `--until`, shared with the other interfaces.
+pub use luigi_app::time_window;
 
 #[cfg(test)]
 pub mod test_events;

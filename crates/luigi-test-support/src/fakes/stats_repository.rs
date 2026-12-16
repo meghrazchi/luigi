@@ -45,59 +45,19 @@ struct RunSketch {
 impl RunSketch {
     /// Reads the events of one run, in sequence order. `None` when the run never started.
     ///
-    /// The status follows the `runs` projection: it starts as `Running`, and each finish in
-    /// sequence order applies while the status is `Running` or `Interrupted`.
+    /// The listing follows the `runs` projection ([`RunListing::from_events`]).
     fn from_events(events: &[RunEventEnvelope]) -> Option<Self> {
-        let record = events.iter().find_map(|event| match event.payload() {
-            RunEventPayload::RunStarted { run } => Some(run),
-            _ => None,
-        })?;
-        let mut status = RunStatus::Running;
-        let mut finished_at = None;
-        let mut scheduled = BTreeSet::new();
-        let mut finished = BTreeSet::new();
-        let mut scenarios = BTreeSet::new();
-        for event in events {
-            match (event.payload(), event.attempt_id()) {
-                (RunEventPayload::ScenarioRecorded { scenario }, _) => {
-                    scenarios.insert(scenario.scenario_id.clone());
+        let listing = RunListing::from_events(events)?;
+        let scenarios = events
+            .iter()
+            .filter_map(|event| match event.payload() {
+                RunEventPayload::ScenarioRecorded { scenario } => {
+                    Some(scenario.scenario_id.clone())
                 }
-                (RunEventPayload::AttemptScheduled { .. }, Some(attempt_id)) => {
-                    scheduled.insert(attempt_id);
-                }
-                (RunEventPayload::AttemptFinished { .. }, Some(attempt_id)) => {
-                    finished.insert(attempt_id);
-                }
-                (
-                    RunEventPayload::RunFinished {
-                        status: final_status,
-                    },
-                    _,
-                ) if matches!(status, RunStatus::Running | RunStatus::Interrupted) => {
-                    status = *final_status;
-                    finished_at = Some(event.occurred_at().max(record.started_at()));
-                }
-                _ => {}
-            }
-        }
-        let count =
-            |attempts: &BTreeSet<AttemptId>| u64::try_from(attempts.len()).unwrap_or(u64::MAX);
-        let finished_attempts = count(&finished.intersection(&scheduled).copied().collect());
-        Some(Self {
-            listing: RunListing {
-                run_id: record.run_id(),
-                status,
-                execution_mode: record.execution_mode(),
-                profile: record.profile().to_owned(),
-                trigger: record.trigger(),
-                started_at: record.started_at(),
-                finished_at,
-                planned_attempts: record.scheduled_attempt_count(),
-                scheduled_attempts: count(&scheduled),
-                finished_attempts,
-            },
-            scenarios,
-        })
+                _ => None,
+            })
+            .collect();
+        Some(Self { listing, scenarios })
     }
 
     /// Whether this run comes before `other` in start order.

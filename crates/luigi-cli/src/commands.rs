@@ -14,8 +14,6 @@ pub mod run;
 pub mod runs;
 pub mod stats;
 
-use std::{future::Future, pin::Pin};
-
 use luigi_sandbox::preflight::host_probe::HostProbe;
 use tokio::runtime::Runtime;
 
@@ -24,13 +22,12 @@ use crate::progress::ProgressSink;
 /// Builds the host probe for a run. The flag says whether `--boot-canary` was given.
 pub type ProbeFactory<'factory> = &'factory dyn Fn(bool) -> Box<dyn HostProbe>;
 
-/// Looks up an environment variable by name. Pass `&|name| std::env::var(name).ok()` for the
-/// process environment.
-pub type Environment<'environment> = &'environment dyn Fn(&str) -> Option<String>;
-
 /// A future that resolves when the user presses Ctrl-C. An error means no handler could be
 /// installed, so the run goes on without one.
-pub type InterruptFuture = Pin<Box<dyn Future<Output = std::io::Result<()>> + Send>>;
+pub use luigi_app::running::session::InterruptFuture;
+/// Looks up an environment variable by name. Pass `&|name| std::env::var(name).ok()` for the
+/// process environment.
+pub use luigi_app::setup::Environment;
 
 /// Makes the Ctrl-C future for one run. Pass [`ctrl_c`] for the real signal.
 pub type InterruptSource<'source> = &'source dyn Fn() -> InterruptFuture;
