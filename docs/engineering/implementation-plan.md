@@ -379,7 +379,7 @@ Built in `v0.6.0`: eleven tools, one per `luigi-app` use case, each with the rol
 | Tool | Input | Output |
 | --- | --- | --- |
 | `list_plans` | category | plan summaries with their scenarios |
-| `run_scenarios` | category / plans / scenarios, trials, seed, parallelism, `dry_run` (default `true`) | the dry-run plan, or a `run_id` (runs in the background; progress via notifications; cancelling the request aborts it) |
+| `run_scenarios` | category / plans / scenarios, trials, seed, parallelism, `dry_run` (default `true`), `mode` (live: dry run only) | the dry-run plan, or a `run_id` (runs in the background; progress via notifications; cancelling the request aborts it) |
 | `get_run` | `run_id` | status and counts |
 | `get_run_summary` | `run_id` | the run summary |
 | `get_stats` | grouping, time window, filters | aggregates |
@@ -389,10 +389,12 @@ Built in `v0.6.0`: eleven tools, one per `luigi-app` use case, each with the rol
 | `export_run_report` | `run_id` | every attempt of the run |
 | `resume_run` | `run_id`, `dry_run` (default `true`) | resume check, or the continued run |
 | `abort_run` | `run_id` | confirmation |
+| `check_target` (Phase 4b, with `[mcp] allow_live`) | `target_id`, `authorization` | the target check, without text from the app |
 
 Tool input schemas are generated from Rust types with `schemars`, so they cannot drift from the code. Tools that change
 state (`run_scenarios`, `resume_run`, `abort_run`) are annotated as non-read-only. Every run started over MCP is a
-sandbox run; there is no live input. Text from targets appears only inside `untrusted_target_content`
+sandbox run. With `[mcp] allow_live = true`, `run_scenarios` with `mode = "live"` only plans and audits a live run for a
+person to confirm in the CLI, and `check_target` checks a live target ([ADR-0062](../adr/0062-phase-4b-live-adapter-wave-1-details.md) m). Text from targets appears only inside `untrusted_target_content`
 ([ADR-0029](../adr/0029-untrusted-content-and-prompt-injection.md)). Transports: stdio, and streamable HTTP bound to
 127.0.0.1 with a bearer token in a `0600` file ([ADR-0009](../adr/0009-mcp-implementation.md),
 [ADR-0060](../adr/0060-phase-5-mcp-server.md)).

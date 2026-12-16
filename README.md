@@ -26,8 +26,8 @@
 > The **Luigi engine** `v0.6.0` has engine Phases 0 to 5: the plan catalog and AI probe model, the Firecracker sandbox,
 > the parallel engine with PostgreSQL logging and the rule judge, the stats engine, the CLI and the MCP server. It runs
 > the AI scenarios against Luigi's own fixture apps and mock model. The MVP, **AI and LLM penetration testing**, is still
-> in progress: testing your real LLM apps (Phase 4b), the web dashboard (Phase 6) and running the fixtures and a local
-> model inside sandbox VMs (Phase 2c) come next. Everything not yet built is marked as planned. See the
+> in progress: testing your real LLM apps (Phase 4b; wave 1 with the read-only plans is on `develop`), the web
+> dashboard (Phase 6) and running the fixtures and a local model inside sandbox VMs (Phase 2c) come next. Everything not yet built is marked as planned. See the
 > [roadmap](docs/engineering/roadmap.md) and the [changelog](CHANGELOG.md).
 
 ## Contents
@@ -170,15 +170,17 @@ luigi run resume <run-id>
 
 Every command supports `--format json` for scripting and CI pipelines (`report` exports JSON or CSV).
 
-### Testing your real LLM app (planned, Phase 4b)
+### Testing your real LLM app (Phase 4b)
 
 > [!NOTE]
-> **Preview.** These commands are not implemented yet. In `v0.6.0`, `luigi run --live` only explains that live mode is
-> not available.
+> **Preview.** Wave 1 (the six read-only plans) is on `develop` and not released yet. In `v0.6.0`, `luigi run --live`
+> only explains that live mode is not available.
 
 ```bash
-luigi target add                         # guided setup: endpoint, auth, budgets, test accounts
-luigi target canary --target my-app      # generate canaries to plant in staging
+luigi target add my-app --connector openai-compatible --endpoint https://my-app.staging.example.com/v1/chat/completions \
+  --model my-model --credential-ref keychain:luigi/my-app/test-a   # writes luigi-targets/my-app.toml
+luigi target canary my-app --write       # generate canaries to plant in staging
+luigi init --evidence-key                # the key that encrypts live evidence; export the reference it prints
 luigi target check my-app                # one harmless request to confirm everything works
 
 luigi run --mode live --target my-app --category 21-ai-ml-llm --dry-run   # attempts, changes, estimated cost
@@ -384,7 +386,7 @@ More: [implementation plan](docs/engineering/implementation-plan.md) · [enginee
 | | P3 Parallel engine, database logging, rule judge | ✅ Done (v0.6.0) |
 | | P4 Statistics and CLI, with `run resume` | ✅ Done (v0.6.0; a user test of the run summary is still open) |
 | | P5 MCP server | ✅ Done (v0.6.0; the manual Claude Code check is still open) |
-| | P4b Real-app testing | ⏳ Next |
+| | P4b Real-app testing | ⏳ In progress (wave 1 on `develop`) |
 | | P2c gVisor, Lima, local model, fixtures inside VMs; P6 dashboard | Planned |
 | **After the MVP** | AI judge, team server with SSO, more AI plans, more categories, continuous validation, v1.0 | Planned |
 
