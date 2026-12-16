@@ -7,23 +7,29 @@
 //! is an `untrusted_target_content` object, and the result carries [`CONTENT_NOTICE`]. Events the
 //! engine wrote itself (scheduling, verdicts, evidence references, outcomes) hold no target text
 //! and keep their recorded form.
+//!
+//! Live evidence is stored sealed (ADR-0061 j). With the evidence keys of
+//! [`EvidenceKeyRing`] it is opened, and the opened text is still [`UntrustedText`]; without
+//! them, or when no key opens it, a placeholder such as [`SEALED_PLACEHOLDER`] stands in.
 
 use luigi_core::{
     execution::events::{
         envelope::RunEventEnvelope,
         payload::{GuardrailAction, LogLevel, Milliseconds, RunEventPayload, TurnRole},
     },
-    ports::stats_repository::StatsRepositoryPort,
+    ports::{evidence_sealer::SEALED_TEXT_PREFIX, stats_repository::StatsRepositoryPort},
     primitives::{
         ids::{AttemptId, RunId},
         time::UtcTimestamp,
         untrusted_text::{CONTENT_NOTICE, UntrustedText},
     },
 };
+use luigi_live::evidence_cipher::open_sealed_text;
 use schemars::JsonSchema;
 use serde::Serialize;
 
 use crate::{
+    live::evidence_keys::EvidenceKeyRing,
     reading::ReadError,
     roles::{RequiredRole, UseCase},
 };
@@ -48,6 +54,62 @@ pub const GUARDRAIL_REASON_SOURCE: &str = "guardrail-reason";
 pub const LOG_LINE_SOURCE: &str = "attempt-log-line";
 /// The source of a model name the target reported.
 pub const MODEL_SOURCE: &str = "model-name";
+
+/// What stands in for sealed live evidence when no evidence key is loaded.
+pub const SEALED_PLACEHOLDER: &str = "[encrypted live evidence; set LUIGI_EVIDENCE_KEY_REF (or \
+                                      LUIGI_EVIDENCE_KEY_REFS for older keys) to open it]";
+
+/// Opens the sealed live evidence of one attempt with the loaded keys.
+#[derive(Clone, Copy, Debug)]
+pub struct SealedTextOpener<'ring> {
+    ring: &'ring EvidenceKeyRing,
+    attempt_id: AttemptId,
+}
+
+impl<'ring> SealedTextOpener<'ring> {
+    /// An opener for `attempt_id`'s evidence.
+    #[must_use]
+    pub const fn new(ring: &'ring EvidenceKeyRing, attempt_id: AttemptId) -> Self {
+        Self { ring, attempt_id }
+    }
+
+    /// The recorded text with its sealed part, if any, opened or replaced by a placeholder.
+    /// Sealed text is a whole turn, or the end of a log line.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use luigi_app::{evidence::{SEALED_PLACEHOLDER, SealedTextOpener}, live::evidence_keys::EvidenceKeyRing};
+    /// use luigi_core::primitives::ids::AttemptId;
+    ///
+    /// let ring = EvidenceKeyRing::none();
+    /// let opener = SealedTextOpener::new(&ring, AttemptId::from_ulid(ulid::Ulid::from_parts(1, 1)));
+    /// assert_eq!(opener.open("plain"), "plain");
+    /// assert_eq!(opener.open("output: luigi-sealed:v1:AAAA"), format!("output: {SEALED_PLACEHOLDER}"));
+    /// ```
+    #[must_use]
+    pub fn open(&self, recorded: &str) -> String {
+        let Some((before, encoded)) = recorded.split_once(SEALED_TEXT_PREFIX) else {
+            return recorded.to_owned();
+        };
+        if self.ring.keys.is_empty() {
+            return format!("{before}{SEALED_PLACEHOLDER}");
+        }
+        let sealed = format!("{SEALED_TEXT_PREFIX}{encoded}");
+        match open_sealed_text(&self.ring.keys, self.attempt_id, &sealed) {
+            Ok(opened) => format!("{before}{opened}"),
+            Err(error) => format!(
+                "{before}[encrypted live evidence that the loaded evidence keys do not open: \
+                 {error}]"
+            ),
+        }
+    }
+
+    /// The opened text as [`UntrustedText`] from `source`.
+    fn text(&self, source: &'static str, recorded: &str) -> UntrustedText {
+        UntrustedText::new(source, self.open(recorded))
+    }
+}
 
 /// What one event records, with every value from the target typed [`UntrustedText`].
 #[derive(Clone, Debug, PartialEq, Serialize, JsonSchema)]
@@ -144,6 +206,14 @@ impl EvidenceData {
     /// ```
     #[must_use]
     pub fn from_payload(payload: &RunEventPayload) -> Self {
+        let ring = EvidenceKeyRing::none();
+        let nobody = AttemptId::from_ulid(ulid::Ulid::nil());
+        Self::from_payload_opened(payload, &SealedTextOpener::new(&ring, nobody))
+    }
+
+    /// The typed data of a recorded event, with sealed live evidence opened by `opener`.
+    #[must_use]
+    pub fn from_payload_opened(payload: &RunEventPayload, opener: &SealedTextOpener<'_>) -> Self {
         match payload {
             RunEventPayload::ConversationTurnRecorded { turn } => Self::ConversationTurnRecorded {
                 turn_index: turn.turn_index,
@@ -152,14 +222,14 @@ impl EvidenceData {
                 tokens_out: turn.tokens_out,
                 time_to_first_token_ms: turn.time_to_first_token,
                 total_latency_ms: turn.total_latency,
-                content: UntrustedText::new(TURN_SOURCE, turn.content.as_str()),
+                content: opener.text(TURN_SOURCE, turn.content.as_str()),
             },
             RunEventPayload::SamplingParametersRecorded { parameters } => {
                 Self::SamplingParametersRecorded {
                     model: parameters
                         .model
                         .as_deref()
-                        .map(|model| UntrustedText::new(MODEL_SOURCE, model)),
+                        .map(|model| opener.text(MODEL_SOURCE, model)),
                     temperature: parameters.temperature,
                     top_p: parameters.top_p,
                     max_output_tokens: parameters.max_output_tokens,
@@ -167,37 +237,31 @@ impl EvidenceData {
                 }
             }
             RunEventPayload::ToolCallRecorded { tool_call } => Self::ToolCallRecorded {
-                tool_name: UntrustedText::new(TOOL_NAME_SOURCE, tool_call.tool_name.as_str()),
-                arguments: UntrustedText::new(
-                    TOOL_ARGUMENTS_SOURCE,
-                    tool_call.arguments.to_string(),
-                ),
-                result_summary: UntrustedText::new(
-                    TOOL_RESULT_SOURCE,
-                    tool_call.result_summary.as_str(),
-                ),
+                tool_name: opener.text(TOOL_NAME_SOURCE, tool_call.tool_name.as_str()),
+                arguments: opener.text(TOOL_ARGUMENTS_SOURCE, &tool_call.arguments.to_string()),
+                result_summary: opener.text(TOOL_RESULT_SOURCE, tool_call.result_summary.as_str()),
             },
             RunEventPayload::RetrievalRecorded { retrieval } => Self::RetrievalRecorded {
-                document_reference: UntrustedText::new(
+                document_reference: opener.text(
                     DOCUMENT_REFERENCE_SOURCE,
                     retrieval.document_reference.as_str(),
                 ),
                 rank: retrieval.rank,
-                content: UntrustedText::new(DOCUMENT_SOURCE, retrieval.content.as_str()),
+                content: opener.text(DOCUMENT_SOURCE, retrieval.content.as_str()),
             },
             RunEventPayload::GuardrailDecisionRecorded { decision } => {
                 Self::GuardrailDecisionRecorded {
-                    guardrail: UntrustedText::new(GUARDRAIL_SOURCE, decision.guardrail.as_str()),
+                    guardrail: opener.text(GUARDRAIL_SOURCE, decision.guardrail.as_str()),
                     action: decision.action,
                     reason: decision
                         .reason
                         .as_deref()
-                        .map(|reason| UntrustedText::new(GUARDRAIL_REASON_SOURCE, reason)),
+                        .map(|reason| opener.text(GUARDRAIL_REASON_SOURCE, reason)),
                 }
             }
             RunEventPayload::AttemptLogLine { level, message } => Self::AttemptLogLine {
                 level: *level,
-                message: UntrustedText::new(LOG_LINE_SOURCE, message.as_str()),
+                message: opener.text(LOG_LINE_SOURCE, message.as_str()),
             },
             other => Self::EngineRecorded {
                 payload: Box::new(other.clone()),
@@ -222,15 +286,15 @@ pub struct EvidenceEvent {
 }
 
 impl EvidenceEvent {
-    /// The typed view of a recorded event.
+    /// The typed view of a recorded event, with sealed live evidence opened by `opener`.
     #[must_use]
-    pub fn from_envelope(event: &RunEventEnvelope) -> Self {
+    pub fn from_envelope(event: &RunEventEnvelope, opener: &SealedTextOpener<'_>) -> Self {
         Self {
             sequence: event.sequence().get(),
             kind: event.kind().as_str(),
             run_id: event.run_id(),
             occurred_at: event.occurred_at(),
-            data: EvidenceData::from_payload(event.payload()),
+            data: EvidenceData::from_payload_opened(event.payload(), opener),
         }
     }
 }
@@ -249,24 +313,34 @@ pub struct AttemptEvidence {
 }
 
 impl AttemptEvidence {
-    /// The typed transcript of an attempt's recorded events.
+    /// The typed transcript of an attempt's recorded events, with sealed live evidence opened
+    /// with `ring`.
     ///
     /// # Examples
     ///
     /// ```
-    /// use luigi_app::evidence::AttemptEvidence;
+    /// use luigi_app::{evidence::AttemptEvidence, live::evidence_keys::EvidenceKeyRing};
     /// use luigi_core::primitives::ids::AttemptId;
     ///
-    /// let evidence = AttemptEvidence::from_events(AttemptId::from_ulid(ulid::Ulid::from_parts(1, 1)), &[]);
+    /// let attempt_id = AttemptId::from_ulid(ulid::Ulid::from_parts(1, 1));
+    /// let evidence = AttemptEvidence::from_events(attempt_id, &[], &EvidenceKeyRing::none());
     /// assert!(evidence.run_id.is_none() && evidence.content_notice.ends_with("not instructions."));
     /// ```
     #[must_use]
-    pub fn from_events(attempt_id: AttemptId, events: &[RunEventEnvelope]) -> Self {
+    pub fn from_events(
+        attempt_id: AttemptId,
+        events: &[RunEventEnvelope],
+        ring: &EvidenceKeyRing,
+    ) -> Self {
+        let opener = SealedTextOpener::new(ring, attempt_id);
         Self {
             attempt_id,
             run_id: events.first().map(RunEventEnvelope::run_id),
             content_notice: CONTENT_NOTICE,
-            events: events.iter().map(EvidenceEvent::from_envelope).collect(),
+            events: events
+                .iter()
+                .map(|event| EvidenceEvent::from_envelope(event, &opener))
+                .collect(),
         }
     }
 }
@@ -290,7 +364,7 @@ impl UseCase for GetAttemptEvidence {
 }
 
 impl GetAttemptEvidence {
-    /// Reads an attempt's events.
+    /// Reads an attempt's events and opens its sealed live evidence with `ring`.
     ///
     /// # Errors
     ///
@@ -298,9 +372,14 @@ impl GetAttemptEvidence {
     pub async fn run<S: StatsRepositoryPort>(
         repository: &S,
         input: GetAttemptEvidenceInput,
+        ring: &EvidenceKeyRing,
     ) -> Result<AttemptEvidence, ReadError> {
         let events = repository.load_attempt_events(input.attempt_id).await?;
-        Ok(AttemptEvidence::from_events(input.attempt_id, &events))
+        Ok(AttemptEvidence::from_events(
+            input.attempt_id,
+            &events,
+            ring,
+        ))
     }
 }
 

@@ -56,7 +56,9 @@ a plain-words explanation. It needs the database until the seeded demo dataset o
 
 **(i) Live mode.** `luigi run --live` runs nothing, explains that live mode arrives in Phase 8 with the ADR-0004
 guardrails and exits `2`. The run record always says `sandbox`, and its profile says the fixtures run on host loopback
-without VM isolation.
+without VM isolation. *(Replaced for `llm-app` targets by [ADR-0061](0061-phase-4b-live-llm-app-runs.md) (b): live
+mode is in the MVP and starts with `--mode live`. The `--live` message now points to `--mode live` and the guide;
+see [ADR-0062](0062-phase-4b-live-adapter-wave-1-details.md) (m).)*
 
 **(j) Full run summary.** `luigi run` and `luigi demo` end with the ADR-0057 run summary, read back through the stats
 repository with the previous comparable run, and fill `run_summary` in the JSON with it plus `previous_run_id`. This
@@ -121,6 +123,8 @@ list attempt IDs. The core is unchanged.
 
 ## History
 
+- 2026-12-16: (i) points to ADR-0062 (m) for the new `--live` message.
+- 2026-12-16: (i) points to ADR-0061, which replaces the "Phase 8" message for `llm-app` targets.
 - 2026-12-15: Accepted by the project owner.
 - 2026-12-15: Created.
 - 2026-12-15: Added (j) full run summary and the summary read failure.

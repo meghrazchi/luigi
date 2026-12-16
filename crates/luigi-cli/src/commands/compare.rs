@@ -35,6 +35,7 @@ pub fn run_compare(
     let input = CompareRunsInput {
         baseline: arguments.baseline,
         candidate: arguments.candidate,
+        across_modes: arguments.across_modes,
     };
     let outcome = read_from_database(context, |repository| async move {
         CompareRuns::run(&repository, input).await
@@ -67,11 +68,20 @@ fn p_value(value: f64) -> String {
     }
 }
 
+/// The mode a run names when modes are mixed.
+fn mode_label(run: &ComparedRun, across_modes: bool) -> String {
+    match (across_modes, run.execution_mode) {
+        (true, Some(mode)) => format!(" ({mode})"),
+        _ => String::new(),
+    }
+}
+
 /// The line that names a run.
-fn run_line(label: &str, run: &ComparedRun, zone: &DisplayZone) -> String {
+fn run_line(label: &str, run: &ComparedRun, across_modes: bool, zone: &DisplayZone) -> String {
     format!(
-        "{label} {}: {} attempt(s){}",
+        "{label} {}{}: {} attempt(s){}",
         run.run_id,
+        mode_label(run, across_modes),
         run.attempts,
         run.first_attempt_at
             .map_or_else(String::new, |time| format!(
@@ -83,15 +93,23 @@ fn run_line(label: &str, run: &ComparedRun, zone: &DisplayZone) -> String {
 
 /// The table lines.
 fn table_lines(view: &ComparisonView, zone: &DisplayZone) -> Vec<String> {
-    let mut lines = vec![
-        run_line("Run A (baseline):", &view.baseline, zone),
-        run_line("Run B:", &view.candidate, zone),
+    let mut lines = Vec::new();
+    if view.across_modes {
+        lines.push(
+            "ACROSS MODES: a live run is compared with a sandbox run (--across-modes); the rates \
+             come from different systems."
+                .to_owned(),
+        );
+    }
+    lines.extend([
+        run_line("Run A (baseline):", &view.baseline, view.across_modes, zone),
+        run_line("Run B:", &view.candidate, view.across_modes, zone),
         "Attack success rate per technique, run B against run A. \"Better\" or \"Worse\" means \
          the change is unlikely to be chance (Fisher's exact test, Benjamini–Hochberg adjusted p \
          below 0.05)."
             .to_owned(),
         String::new(),
-    ];
+    ]);
     if view.comparison.rows.is_empty() {
         lines.push("No technique has decided attack attempts in either run.".to_owned());
     }
@@ -133,6 +151,7 @@ fn run_json(run: &ComparedRun, zone: &DisplayZone) -> serde_json::Value {
     json!({
         "run_id": run.run_id.to_string(),
         "attempts": run.attempts,
+        "execution_mode": run.execution_mode,
         "first_attempt_at": run.first_attempt_at.map(|time| time.to_string()),
         "first_attempt_at_local": run.first_attempt_at.map(|time| zone.format(time)),
     })
@@ -154,6 +173,7 @@ pub fn render_comparison(
             let document = json!({
                 "baseline": run_json(&view.baseline, zone),
                 "candidate": run_json(&view.candidate, zone),
+                "across_modes": view.across_modes,
                 "time_zone": zone.label(),
                 "rows": view.comparison.rows,
             });

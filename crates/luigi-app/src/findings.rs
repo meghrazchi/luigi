@@ -14,14 +14,13 @@ use luigi_core::{
     stats::{
         aggregate::{AttemptSelector, DefenseCounts, GroupKey, OutcomeRate},
         facts::AttemptFact,
-        filter::StatsFilter,
     },
 };
 use schemars::JsonSchema;
 use serde::Serialize;
 
 use crate::{
-    reading::{ReadError, ReadScope, load_scoped_facts},
+    reading::{AttemptFilter, ReadError, ReadScope, load_scoped_facts},
     roles::{RequiredRole, UseCase},
 };
 
@@ -124,6 +123,8 @@ pub struct FindingsView {
 pub struct ListFindingsInput {
     /// One run, or a window of attempts, resolved with [`ReadScope::resolve`] first.
     pub scope: ReadScope,
+    /// Only attempts in this mode; a window without one reads sandbox attempts (ADR-0061 k).
+    pub execution_mode: Option<ExecutionMode>,
 }
 
 /// The `list_findings` use case.
@@ -147,7 +148,12 @@ impl ListFindings {
         repository: &S,
         input: ListFindingsInput,
     ) -> Result<FindingsView, ReadError> {
-        load_scoped_facts(repository, input.scope, StatsFilter::default())
+        let filter = AttemptFilter {
+            execution_mode: input.execution_mode,
+            ..AttemptFilter::default()
+        }
+        .with_default_mode(input.scope);
+        load_scoped_facts(repository, input.scope, filter.stats_filter())
             .await
             .map(|facts| FindingsView {
                 scope: input.scope,

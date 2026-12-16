@@ -7,6 +7,7 @@
 mod cancellation;
 mod completion;
 mod failures;
+mod live;
 mod postgres;
 mod recovery;
 mod scenario_inputs;
@@ -70,7 +71,10 @@ use luigi_core::{
         audit_chain::{AuditActor, AuditEntry, AuditHead, AuditRecord, AuditSequence},
         redaction::rules::{PersonalDataOptions, RedactionRuleSet},
     },
-    scenarios::actions::{ActionAllowlist, ActionName},
+    scenarios::{
+        actions::{ActionAllowlist, ActionName},
+        safety::SafetyViolation,
+    },
 };
 use luigi_engine::{
     backoff::StorageBackoff,
@@ -291,6 +295,7 @@ struct TestTarget {
     gate: Option<Arc<Gate>>,
     free_executions: usize,
     failing_stage: Option<LifecycleStage>,
+    is_blocking: bool,
     should_panic: bool,
     action_delay: Option<Duration>,
     concurrency: Mutex<Concurrency>,
@@ -306,6 +311,7 @@ impl TestTarget {
             gate: None,
             free_executions: 0,
             failing_stage: None,
+            is_blocking: false,
             should_panic: false,
             action_delay: None,
             concurrency: Mutex::new(Concurrency::default()),
@@ -337,6 +343,12 @@ impl TestTarget {
     /// Fails the given stage; `Running` fails `execute`.
     const fn failing_at(mut self, stage: LifecycleStage) -> Self {
         self.failing_stage = Some(stage);
+        self
+    }
+
+    const fn blocking_at(mut self, stage: LifecycleStage) -> Self {
+        self.failing_stage = Some(stage);
+        self.is_blocking = true;
         self
     }
 
@@ -378,7 +390,11 @@ impl TestTarget {
     }
 
     fn fail(&self, stage: LifecycleStage) -> Result<(), ExecutionTargetError> {
-        if self.failing_stage == Some(stage) {
+        if self.failing_stage == Some(stage) && self.is_blocking {
+            Err(ExecutionTargetError::BlockedBySafetyPolicy {
+                violations: vec![SafetyViolation::MissingScope],
+            })
+        } else if self.failing_stage == Some(stage) {
             Err(ExecutionTargetError::AdapterFailure {
                 operation: stage,
                 message: format!(
@@ -576,6 +592,7 @@ fn target_blueprint(index: usize, limits: TargetLimits) -> TargetBlueprint {
         sandbox_profile: SandboxProfileName::new("ai-fixture").unwrap(),
         snapshot: None,
         limits,
+        pricing: None,
     }
 }
 

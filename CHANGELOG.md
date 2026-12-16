@@ -5,6 +5,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
+Phase 4b wave 1: live runs against a team's own LLM app, with the six read-only AI plans.
+
+### Features
+
+- **cli:** `luigi run --mode live` with a scope file entry, a target configuration and an audited dry run that shows the scenarios, skips, unplanted canaries, estimated tokens and cost against the budget, the limits and the plan hash
+- **cli:** Live runs are confirmed by typing the first 12 characters of the plan hash in a terminal, or with `--confirm-live` and `--authorization`; a stale or missing confirmation is refused with exit code `2` and never falls back to the sandbox
+- **cli:** The `LIVE` banner is on every progress line and in the result, with tokens, cost (marked estimated when the app reports no usage) and budget or safety stops
+- **cli:** `luigi target add`, `luigi target check` and `luigi target canary` get an app ready for live runs; `check` sends one benign request and reports no text from the app
+- **cli:** `luigi init --evidence-key` creates the key that encrypts live evidence; `luigi evidence show` opens it with `LUIGI_EVIDENCE_KEY_REF` and `LUIGI_EVIDENCE_KEY_REFS`
+- **cli:** `luigi findings --mode` and `luigi compare --across-modes`: stats, findings and compare keep live and sandbox results apart
+- **cli:** A configuration file (`LUIGI_CONFIG_FILE` or `~/.config/luigi/config.toml`) with `[mcp] allow_live`; `execution_mode = "live"` and `LUIGI_EXECUTION_MODE=live` are refused
+- **mcp:** With `[mcp] allow_live = true`, `run_scenarios` with `mode = "live"` returns an audited live dry run and the CLI command a person confirms it with; no tool confirms or starts a live run
+- **mcp:** `check_target` tool; `compare_runs` takes `across_modes` and `list_findings` takes `execution_mode`
+- **app:** Every live action (dry run, refusal, approval, target check) is written to the audit log before its result is shown
+
+### Changed
+
+- **cli:** `luigi run --live` now explains how to start a live run with `--mode live` instead of pointing to Phase 8
+
 ## [0.6.0] - 2026-12-16
 
 Engine Phases 2a, 2b, 3, 4 (with `luigi run resume`) and 5 of the roadmap, bundled in one release on top of `v0.2.0`.

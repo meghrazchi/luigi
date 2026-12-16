@@ -139,3 +139,33 @@ fn progress_printer_as_a_run_observer_announces_reports_and_closes_the_line() {
     );
     assert!(text.ends_with("0.0 attempts/s\x1b[K\n"), "{text}");
 }
+
+#[test]
+fn progress_printer_with_a_live_banner_prefixes_every_line_and_names_the_live_target() {
+    // Arrange
+    let buffer = SharedBuffer::default();
+    let mut printer = ProgressPrinter::new(buffer.sink(false))
+        .with_banner("LIVE run against bot (staging)".into());
+    let run_id = luigi_core::primitives::ids::RunId::from_ulid(ulid::Ulid::from_parts(1, 1));
+
+    // Act
+    printer.run_announced(&RunAnnouncement::Started {
+        run_id,
+        scheduled_attempts: 2,
+    });
+    printer.progress_changed(ProgressCounts::default(), 0);
+
+    // Assert
+    let text = buffer.text();
+    assert!(
+        text.starts_with(&format!(
+            "LIVE run against bot (staging): Run {run_id} started: 2 attempts, {LIVE_ISOLATION_LABEL}."
+        )),
+        "{text}"
+    );
+    assert!(!text.contains(ISOLATION_LABEL), "{text}");
+    assert!(
+        text.ends_with("LIVE run against bot (staging): Progress: 0/0 finished, 0 in flight, 0 waiting, 0.0 attempts/s\n"),
+        "{text}"
+    );
+}

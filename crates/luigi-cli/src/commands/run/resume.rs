@@ -64,6 +64,7 @@ use crate::{
 ///     runtime: &runtime,
 ///     interrupt: &ctrl_c,
 ///     progress_sink: &luigi_cli::progress::ProgressSink::stderr,
+///     live: &luigi_cli::live::LiveContext::system(),
 /// };
 /// let parsed = CliArguments::try_parse_from(["luigi", "run", "resume", "01J0000000000000000000000R"])?;
 /// let Command::Run(command) = parsed.command else {

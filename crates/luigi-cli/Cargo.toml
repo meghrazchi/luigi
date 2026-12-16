@@ -19,6 +19,7 @@ luigi-app = { workspace = true }
 luigi-catalog = { workspace = true }
 luigi-core = { workspace = true }
 luigi-engine = { workspace = true }
+luigi-live = { workspace = true }
 luigi-sandbox = { workspace = true }
 luigi-store = { workspace = true }
 luigi-mcp = { workspace = true }
@@ -33,6 +34,11 @@ ulid = { workspace = true }
 
 [dev-dependencies]
 insta = { workspace = true }
+rcgen = { workspace = true }
+rustls = { workspace = true }
+time = { workspace = true }
+tokio = { workspace = true, features = ["io-util", "net", "rt-multi-thread"] }
+tokio-rustls = { workspace = true }
 rmcp = { workspace = true, features = ["client"] }
 luigi-test-support = { workspace = true }
 proptest = { workspace = true }

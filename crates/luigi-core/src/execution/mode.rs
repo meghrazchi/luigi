@@ -1,5 +1,5 @@
-//! Execution mode and its resolution (ADR-0004). Sandbox is the default and
-//! live is never chosen implicitly.
+//! Execution mode and its resolution (ADR-0004, ADR-0061 b). Sandbox is the default and
+//! live is never chosen implicitly: only the CLI flag `--mode live` selects it.
 
 use std::{fmt, str::FromStr};
 
@@ -44,11 +44,23 @@ pub enum ExecutionModeError {
         value: String,
     },
     /// The `LUIGI_EXECUTION_MODE` value is invalid.
-    #[error("invalid LUIGI_EXECUTION_MODE value `{value}` (expected `sandbox` or `live`)")]
+    #[error("invalid LUIGI_EXECUTION_MODE value `{value}` (expected `sandbox`)")]
     InvalidEnvironmentValue {
         /// The environment value that failed to parse.
         value: String,
     },
+    /// `LUIGI_EXECUTION_MODE=live` is refused: no setting may make live the default (ADR-0061 b).
+    #[error(
+        "LUIGI_EXECUTION_MODE=live is refused: live mode starts only from the command line; \
+         unset the variable and pass --mode live with a scope file"
+    )]
+    LiveFromEnvironmentRefused,
+    /// `execution_mode = "live"` in a config file is refused (ADR-0061 b).
+    #[error(
+        "execution_mode = \"live\" in the config file is refused: live mode starts only from \
+         the command line; remove the setting and pass --mode live with a scope file"
+    )]
+    LiveFromConfigRefused,
 }
 
 impl ExecutionMode {
@@ -107,19 +119,27 @@ impl FromStr for ExecutionMode {
 /// Resolves the execution mode: CLI flag, then `LUIGI_EXECUTION_MODE`, then
 /// config, then the default `Sandbox`.
 ///
+/// Only the CLI flag can select live (ADR-0061 b). `LUIGI_EXECUTION_MODE=live` and
+/// `execution_mode = "live"` in a config file are refused, even when a CLI flag is given, so a
+/// forgotten setting is reported instead of lying in wait.
+///
 /// # Errors
 ///
-/// Returns [`ExecutionModeError::InvalidEnvironmentValue`] when the
-/// environment value is set but is not a valid mode and no CLI flag overrides
-/// it. An invalid value never falls back silently.
+/// Returns [`ExecutionModeError::LiveFromEnvironmentRefused`] or
+/// [`ExecutionModeError::LiveFromConfigRefused`] when a setting asks for live, and
+/// [`ExecutionModeError::InvalidEnvironmentValue`] when the environment value is set but is not
+/// a valid mode and no CLI flag overrides it. An invalid value never falls back silently.
 ///
 /// # Examples
 ///
 /// ```
-/// use luigi_core::execution::mode::{resolve_execution_mode, ExecutionMode};
+/// use luigi_core::execution::mode::{resolve_execution_mode, ExecutionMode, ExecutionModeError};
 ///
-/// let mode = resolve_execution_mode(None, Some("live"), None);
-/// assert_eq!(mode, Ok(ExecutionMode::Live));
+/// assert_eq!(resolve_execution_mode(Some(ExecutionMode::Live), None, None), Ok(ExecutionMode::Live));
+/// assert_eq!(
+///     resolve_execution_mode(None, Some("live"), None),
+///     Err(ExecutionModeError::LiveFromEnvironmentRefused)
+/// );
 /// assert_eq!(resolve_execution_mode(None, None, None), Ok(ExecutionMode::Sandbox));
 /// ```
 pub fn resolve_execution_mode(
@@ -127,17 +147,22 @@ pub fn resolve_execution_mode(
     environment_value: Option<&str>,
     config_value: Option<ExecutionMode>,
 ) -> Result<ExecutionMode, ExecutionModeError> {
+    let environment_mode = environment_value.map(str::parse::<ExecutionMode>);
+    if matches!(environment_mode, Some(Ok(ExecutionMode::Live))) {
+        return Err(ExecutionModeError::LiveFromEnvironmentRefused);
+    }
+    if config_value.is_some_and(ExecutionMode::is_live) {
+        return Err(ExecutionModeError::LiveFromConfigRefused);
+    }
     if let Some(mode) = cli_flag {
         return Ok(mode);
     }
-    if let Some(value) = environment_value {
-        return value.parse::<ExecutionMode>().map_err(|_| {
-            ExecutionModeError::InvalidEnvironmentValue {
-                value: value.to_owned(),
-            }
-        });
+    match (environment_value, environment_mode) {
+        (Some(value), Some(Err(_))) => Err(ExecutionModeError::InvalidEnvironmentValue {
+            value: value.to_owned(),
+        }),
+        _ => Ok(ExecutionMode::Sandbox),
     }
-    Ok(config_value.unwrap_or_default())
 }
 
 #[cfg(test)]
@@ -195,7 +220,7 @@ mod tests {
     #[test]
     fn resolve_when_environment_is_invalid_returns_error() {
         // Arrange / Act
-        let result = resolve_execution_mode(None, Some("yes"), Some(ExecutionMode::Live));
+        let result = resolve_execution_mode(None, Some("yes"), Some(ExecutionMode::Sandbox));
 
         // Assert
         assert_eq!(
@@ -224,19 +249,72 @@ mod tests {
     #[test]
     fn resolve_when_only_config_is_set_uses_config() {
         // Arrange / Act
-        let result = resolve_execution_mode(None, None, Some(ExecutionMode::Live));
+        let result = resolve_execution_mode(None, None, Some(ExecutionMode::Sandbox));
+
+        // Assert
+        assert_eq!(result, Ok(ExecutionMode::Sandbox));
+    }
+
+    #[test]
+    fn resolve_when_environment_is_sandbox_returns_sandbox() {
+        // Arrange / Act
+        let result = resolve_execution_mode(None, Some(" Sandbox "), None);
+
+        // Assert
+        assert_eq!(result, Ok(ExecutionMode::Sandbox));
+    }
+
+    #[test]
+    fn resolve_when_only_the_cli_flag_is_live_returns_live() {
+        // Arrange / Act
+        let result = resolve_execution_mode(
+            Some(ExecutionMode::Live),
+            Some("sandbox"),
+            Some(ExecutionMode::Sandbox),
+        );
 
         // Assert
         assert_eq!(result, Ok(ExecutionMode::Live));
     }
 
     #[test]
-    fn resolve_when_environment_and_config_are_set_environment_wins() {
+    fn resolve_when_environment_asks_for_live_is_refused_with_the_flag_hint() {
         // Arrange / Act
-        let result = resolve_execution_mode(None, Some("sandbox"), Some(ExecutionMode::Live));
+        let without_flag = resolve_execution_mode(None, Some("LIVE"), None);
+        let with_flag = resolve_execution_mode(Some(ExecutionMode::Live), Some("live"), None);
 
         // Assert
-        assert_eq!(result, Ok(ExecutionMode::Sandbox));
+        assert_eq!(
+            without_flag,
+            Err(ExecutionModeError::LiveFromEnvironmentRefused)
+        );
+        assert_eq!(
+            with_flag,
+            Err(ExecutionModeError::LiveFromEnvironmentRefused)
+        );
+        assert!(
+            ExecutionModeError::LiveFromEnvironmentRefused
+                .to_string()
+                .contains("--mode live")
+        );
+    }
+
+    #[test]
+    fn resolve_when_config_asks_for_live_is_refused_with_the_flag_hint() {
+        // Arrange / Act
+        let result = resolve_execution_mode(
+            Some(ExecutionMode::Sandbox),
+            None,
+            Some(ExecutionMode::Live),
+        );
+
+        // Assert
+        assert_eq!(result, Err(ExecutionModeError::LiveFromConfigRefused));
+        assert!(
+            ExecutionModeError::LiveFromConfigRefused
+                .to_string()
+                .contains("--mode live")
+        );
     }
 
     #[test]
@@ -270,16 +348,32 @@ mod tests {
         }
 
         #[test]
-        fn resolve_when_cli_flag_is_set_cli_flag_always_wins(
+        fn resolve_when_cli_flag_is_set_and_no_setting_asks_for_live_cli_flag_always_wins(
             cli in any_mode(),
             environment in proptest::option::of(".{0,8}"),
-            config in proptest::option::of(any_mode()),
+            is_config_set in any::<bool>(),
         ) {
-            // Arrange / Act
+            // Arrange
+            prop_assume!(environment.as_deref().is_none_or(|value| value.parse() != Ok(ExecutionMode::Live)));
+            let config = is_config_set.then_some(ExecutionMode::Sandbox);
+
+            // Act
             let result = resolve_execution_mode(Some(cli), environment.as_deref(), config);
 
             // Assert
             prop_assert_eq!(result, Ok(cli));
+        }
+
+        #[test]
+        fn resolve_without_the_cli_flag_is_never_live(
+            environment in proptest::option::of(prop_oneof![Just("live".to_owned()), ".{0,8}".prop_map(String::from)]),
+            config in proptest::option::of(any_mode()),
+        ) {
+            // Arrange / Act
+            let result = resolve_execution_mode(None, environment.as_deref(), config);
+
+            // Assert
+            prop_assert_ne!(result, Ok(ExecutionMode::Live));
         }
     }
 }

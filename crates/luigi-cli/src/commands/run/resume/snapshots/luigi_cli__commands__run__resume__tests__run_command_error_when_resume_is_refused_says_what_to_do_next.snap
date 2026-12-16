@@ -6,7 +6,7 @@ expression: "text.join(\"\\n\\n\")"
 
 [exit 1] run 00000000070000000000000007 is not known to this database; check the run ID that `luigi run` printed (`luigi runs` lists the stored runs) and that LUIGI_DATABASE_URL points at the database the run writes to
 
-[exit 2] run 00000000070000000000000007 is a live run, and live mode is not available: it arrives in Phase 8 with the ADR-0004 guardrails; only sandbox runs can be resumed, and nothing was changed
+[exit 2] run 00000000070000000000000007 is a live run, and live runs are not resumed: start a new live run with `luigi run --mode live` and confirm its plan hash again; nothing was changed
 
 [exit 1] run 00000000070000000000000007 already ended completed, and a finished run is never run again; start a new run with `luigi run --category <category>`
 

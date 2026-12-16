@@ -412,6 +412,7 @@ mod tests {
             RunEventPayload::AttemptFinished {
                 outcome: Outcome::ControlHeld,
                 duration: Milliseconds::new(1),
+                usage: None,
             },
         )
     }

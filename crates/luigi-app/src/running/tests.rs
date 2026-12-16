@@ -182,6 +182,8 @@ fn run_result_when_serialized_tags_the_stop_reason_and_the_summary_state() {
         outcomes: OutcomeTally::default(),
         stopped_by: Some(StopReason::Interrupt),
         summary: SummaryState::Unavailable("gone".to_owned()),
+
+        live: None,
     };
 
     // Act

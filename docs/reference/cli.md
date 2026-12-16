@@ -5,11 +5,13 @@
 (phase 3 CLI decisions), [ADR-0057](../adr/0057-phase-4-stats-run-summary-and-local-fixture-runs.md) and
 [ADR-0058](../adr/0058-phase-4-run-plan-builder-and-run-commands.md) (the run commands),
 [ADR-0059](../adr/0059-run-resume-command.md) (`run resume`), [ADR-0060](../adr/0060-phase-5-mcp-server.md) (`mcp`, `plans`
-and `runs <RUN-ID>`)
+and `runs <RUN-ID>`), [ADR-0061](../adr/0061-phase-4b-live-llm-app-runs.md) and
+[ADR-0062](../adr/0062-phase-4b-live-adapter-wave-1-details.md) (live runs and `target`)
 
-The `luigi` binary has fifteen commands: seven that set up, run, resume and stop runs, seven read commands (`plans`,
-`runs`, `stats`, `compare`, `findings`, `evidence show`, `report`) that only read the catalog or stored results, and
-`mcp`, which serves the same actions to MCP clients ([MCP reference](mcp.md)). `--help` on any command shows the same
+The `luigi` binary has eighteen commands: seven that set up, run, resume and stop runs, three `target` commands that
+get a team's LLM app ready for live runs, seven read commands (`plans`, `runs`, `stats`, `compare`, `findings`,
+`evidence show`, `report`) that only read the catalog or stored results, and `mcp`, which serves the same actions to
+MCP clients ([MCP reference](mcp.md)). `--help` on any command shows the same
 text as this page.
 
 ## Commands and roles
@@ -28,13 +30,19 @@ and the database credentials limit what it can do. A test checks that this table
 | `luigi evidence show` | `analyst` | no | `get_attempt_evidence` | none yet |
 | `luigi findings` | `viewer` | no | `list_findings` | none yet |
 | `luigi init` | `runner` | yes (writes `.env` if it is missing) | none | none |
+| `luigi init --evidence-key` | `live-requester` | yes (stores a new evidence key in the OS keychain) | none | none |
 | `luigi mcp` | `viewer` | only through the tools, each with its own role | (the server) | none |
 | `luigi plans` | `viewer` | no | `list_plans` | none yet |
 | `luigi report` | `viewer` | no | `export_run_report` | none yet |
 | `luigi run` | `runner` | yes (stores a sandbox run) | `run_scenarios` | none yet |
+| `luigi run --mode live --dry-run` | `live-requester` | yes (an audit entry; nothing is sent) | `run_scenarios` with `mode = "live"`, a dry run only, when `[mcp] allow_live = true` | none yet |
+| `luigi run --mode live` | `live-approver` | yes (a confirmed live run against a real app, audited) | none: only a person confirms, in the CLI | none yet |
 | `luigi run resume` | `runner` | yes (continues a sandbox run) | `resume_run` | none yet |
 | `luigi runs` | `viewer` | no | `get_run` (with a run ID) | none yet |
 | `luigi stats` | `viewer` | no | `get_stats`; `get_run_summary` for `--run` | none yet |
+| `luigi target add` | `live-requester` | yes (writes a target configuration) | none | none yet |
+| `luigi target canary` | `analyst` | only with `--write` (adds a `[canaries]` table) | none | none yet |
+| `luigi target check` | `live-requester` | yes (an audit entry; one benign request to the app) | `check_target` | none yet |
 
 ADR-0057 calls the duty of `run`, `abort` and `demo` "operator". ADR-0027 has no role of that name; its role for sandbox
 runs is `runner`, so these commands declare `runner` ([ADR-0058](../adr/0058-phase-4-run-plan-builder-and-run-commands.md)).
@@ -49,9 +57,9 @@ The read commands declare `viewer`, except `evidence show`, which shows full tra
 
 | Code | Meaning |
 | --- | --- |
-| `0` | Everything worked. For `doctor`: no check failed (warnings are fine). For `run`, `run resume` and `demo`: the run completed. For the read commands: the result was printed, even when it is empty. For `mcp`: the client ended the session, or Ctrl-C stopped the HTTP server. |
-| `1` | A check failed, or the command could not do its work, or the run was aborted. For `run resume`: the run is unknown, already completed or aborted, its scenarios changed, or another process still drives it. For the read commands: no database is configured, the database cannot be read, or the run or attempt is unknown. For `plans`: the catalog or scenario folder cannot be read. For `mcp`: the server could not start. The output says what to fix. |
-| `2` | Invalid usage (including `run --live`, `run resume` of a live run, an unreadable `--since` or `--until`, or `--run` together with `--since`), or the output could not be written. |
+| `0` | Everything worked. For `doctor`: no check failed (warnings are fine). For `run`, `run resume` and `demo`: the run completed; for `run --mode live --dry-run`: the dry run was printed and audited. For `target check`: the app answered with a reply Luigi can read. For the read commands: the result was printed, even when it is empty. For `mcp`: the client ended the session, or Ctrl-C stopped the HTTP server. |
+| `1` | A check failed, or the command could not do its work, or the run was aborted. For `run resume`: the run is unknown, already completed or aborted, its scenarios changed, or another process still drives it. For the read commands: no database is configured, the database cannot be read, or the run or attempt is unknown. For `plans`: the catalog or scenario folder cannot be read. For `mcp`: the server could not start or its configuration file cannot be read. For a live run or `target check`: the database (every live action is audited first), the network or the engine failed, or the app did not answer. The output says what to fix. |
+| `2` | Invalid usage (including `run --live`, live flags without `--mode live`, `LUIGI_EXECUTION_MODE=live` or `execution_mode = "live"` in the configuration file, `run resume` of a live run, an unreadable `--since` or `--until`, or `--run` together with `--since`), a live guardrail refusal (no scope file entry, a scope file others can write, a closed authorization window, a wrong `--authorization`, a missing or stale confirmation), or the output could not be written. A live refusal never falls back to the sandbox. |
 
 ## Environment
 
@@ -59,7 +67,13 @@ The read commands declare `viewer`, except `evidence show`, which shows full tra
 | --- | --- | --- |
 | `LUIGI_DATABASE_URL` | `db migrate`, `doctor`, `run`, `abort`, `demo`, `mcp` and the read commands | The PostgreSQL URL, such as `postgres://luigi@localhost:5432/luigi`. A host that is not local needs `sslmode=verify-full`. Never printed. |
 | `LUIGI_DATABASE_PASSWORD` | `db migrate`, `doctor`, `run`, `abort`, `demo`, `mcp` and the read commands | The password, kept out of the URL. Replaces any password in the URL. Never printed. |
-| `USER` | `run`, `abort`, `demo`, `mcp` | The account name recorded in the audit log until `luigi login` exists. |
+| `USER` | `run`, `abort`, `demo`, `mcp`, `target check` | The account name recorded in the audit log until `luigi login` exists. |
+| `LUIGI_CONFIG_FILE` | `run`, `mcp` | The configuration file; else `$XDG_CONFIG_HOME/luigi/config.toml` or `~/.config/luigi/config.toml`. A named file must exist; unknown keys are errors. It knows `execution_mode` (only `sandbox`) and `[mcp] allow_live` (default `false`). |
+| `LUIGI_EXECUTION_MODE` | `run` | Only `sandbox`. `live` is refused with exit code `2`: live mode is chosen per run with `--mode live`, never by default. |
+| `LUIGI_SCOPE_FILE` | `run --mode live`, `target check`, `mcp` | The scope file when `--scope` is not given; default `./luigi-scope.toml`. On Unix it must not be writable by group or others and must belong to the user. |
+| `LUIGI_TARGETS_DIR` | `run --mode live`, `target`, `mcp` | The folder of target configurations (`<TARGET-ID>.toml`) when `--targets-dir` is not given; default `./luigi-targets/`. |
+| `LUIGI_EVIDENCE_KEY_REF` | `run --mode live`, `evidence show`, `mcp` | The reference (`keychain:…` or `env:…`) of the key that encrypts live evidence, as `init --evidence-key` prints it. Required for a live run. Never printed as a value. |
+| `LUIGI_EVIDENCE_KEY_REFS` | `evidence show`, `mcp` | Comma-separated references of older evidence keys, to read the evidence of earlier live runs after a key change. |
 | `XDG_STATE_HOME`, `HOME` | `mcp --http` | Where the token file goes: `$XDG_STATE_HOME/luigi/mcp-token`, or `~/.local/state/luigi/mcp-token`. |
 | `LUIGI_SANDBOX_ROOT` and the other sandbox settings | `doctor` | See [system requirements](../guides/system-requirements.md#settings). |
 
@@ -99,6 +113,21 @@ Next steps:
 
 The JSON has the fields `file`, `status` (`created` or `kept`) and `next_steps`.
 
+### `luigi init --evidence-key`
+
+Creates a random 256-bit evidence key in the OS keychain (service `luigi`, account `evidence-key-<ID>`) and prints only
+its ID and its reference, never the key. Live runs encrypt their evidence with the key of `LUIGI_EVIDENCE_KEY_REF`
+([ADR-0061](../adr/0061-phase-4b-live-llm-app-runs.md) j). It needs `live-requester`.
+
+```text
+Created evidence key 66687aadf862bd77 in the OS keychain. Live runs encrypt their evidence with it.
+Set this before a live run, and keep it set to read the evidence:
+  export LUIGI_EVIDENCE_KEY_REF=keychain:luigi/evidence-key-66687aadf862bd77
+```
+
+To change keys, create a new one, set it as `LUIGI_EVIDENCE_KEY_REF`, and move the old reference to
+`LUIGI_EVIDENCE_KEY_REFS` so earlier evidence stays readable.
+
 ## `luigi run`
 
 Runs the AI scenarios of a category in sandbox mode on the loopback fixture targets: a mock model and small fixture apps
@@ -119,7 +148,9 @@ luigi run --category ID [--plan PLAN-ID]... [--scenario SCENARIO-ID]... [--trial
 - `--parallel N` is how many attempts run at once across the run (default 32).
 - `--scenario-dir` and `--catalog-dir` default to `scenarios` and `docs/attacks`, so run it from the repository root.
 - `--tz` shows times in an IANA zone such as `Europe/Berlin` instead of the local zone. Times are stored in UTC.
-- `--live` runs nothing: it explains that live mode arrives in Phase 8 with the ADR-0004 guardrails, and exits `2`.
+- `--mode sandbox|live` (default `sandbox`). `--mode live` is described [below](#live-runs).
+- `--live` is not a flag: it runs nothing, says that a live run uses `--mode live` with `--target`, a scope file entry,
+  `--authorization` and a confirmed plan hash, points to the guide, and exits `2`.
 
 Before anything runs, the command checks that every manifest of the category is valid, that the database is at this
 binary's migration with its roles (as `luigi doctor` does) and prepares this month's partitions. Each scenario gets one
@@ -229,6 +260,45 @@ The JSON has the fields `run_id`, `status`, `execution_mode` (always `sandbox`),
 `cost_performance`, `engine_health` and `previous_run_id`. When the summary could not be read it is `null` and
 `run_summary_error` says why.
 
+### Live runs
+
+A live run sends the category's probes to a team's own LLM app ([ADR-0004](../adr/0004-execution-modes.md),
+[ADR-0061](../adr/0061-phase-4b-live-llm-app-runs.md)). The steps are in the
+[guide](../guides/testing-real-llm-apps.md).
+
+```text
+luigi run --category ID --mode live --target TARGET-ID [--scope FILE] [--targets-dir DIR] [--dry-run]
+          [--confirm-live PLAN-HASH] [--authorization REF] [the selection flags of luigi run]
+```
+
+- `--target` (required) names the app's entry in the scope file and its configuration `<TARGETS-DIR>/<TARGET-ID>.toml`.
+- `--scope` (else `LUIGI_SCOPE_FILE`, else `./luigi-scope.toml`) and `--targets-dir` (else `LUIGI_TARGETS_DIR`, else
+  `./luigi-targets/`) find the files.
+- `--dry-run` prints the plan and stops. It needs `live-requester` and sends nothing.
+- `--confirm-live PLAN-HASH` with `--authorization REF` confirms without a terminal. In a terminal, type the first 12
+  hex characters of the hash instead. `--authorization` is required either way. Confirming and running need
+  `live-approver`.
+
+Every live action is audited before its result is shown, so a live run needs the database even for its dry run: the
+dry run (`live.dry-run`), each refusal with its reason (`live.refused`) and the approval with the scope-file hash, the
+authorization reference, the plan hash and the approver (`live.approve`).
+
+**The dry run** is printed before every live run (to standard error, or to standard output with `--dry-run`). It shows
+the LIVE banner with the target and its environment (`PRODUCTION` in capitals), the endpoint, the connector, the model
+provider with its policy note, the scope entry's authorization window, the scenarios that run, the skipped scenarios and
+the canary locations with no planted canary (their scenarios end `Inconclusive`), the attempts, the estimated tokens and
+cost against the budget, the limits, the evidence key ID and the plan hash. `--format json` gives the same fields.
+
+**Confirming.** The plan hash covers the plan, the scope file and the target configuration. A hash from an earlier dry
+run is refused when any of them changed; the refusal never shows the expected hash or reference. Without
+`--confirm-live` and without a terminal, the run is refused with exit code `2`.
+
+**Running.** The run goes through the same session code as a sandbox run: Ctrl-C, `luigi abort` and progress work the
+same way, with the LIVE banner on every progress line and in the result. The result adds the target, the approved plan
+hash, the authorization reference, and the tokens and cost (marked `estimated` when the app reports no usage), with how
+many attempts stopped at the budget or a safety check. A live run is never resumed: start a new one and confirm it
+again.
+
 ## `luigi run resume`
 
 Continues a sandbox run that did not finish, for example after a crash or a lost terminal
@@ -250,7 +320,8 @@ Before anything is written, the command checks the run, in this order:
    as long as they drive the run. When another process holds it, the resume is refused:
    ``error: run 01M9WF6G0Z65GG000000000000 is still being driven by another process; abort it with `luigi abort 01M9WF6G0Z65GG000000000000` or wait``.
 2. **Known, sandbox, unfinished.** An unknown run ID, a `completed` or `aborted` run, and a live run are refused. Live
-   runs exit `2`: live resume arrives with live mode and its ADR-0004 guardrails.
+   runs exit `2`: a live run is never resumed; start a new `luigi run --mode live` and confirm its plan hash again
+   ([ADR-0062](../adr/0062-phase-4b-live-adapter-wave-1-details.md) m).
 3. **Same scenarios.** The run's recorded scenario facts are compared with the facts built from today's manifests and
    plan catalog of its category (plan content hash, controls, probes, defense settings). When a scenario is missing or
    differs, the resume is refused and names it; one run's results always come from one definition of each scenario, so
@@ -265,6 +336,32 @@ Progress, Ctrl-C and `luigi abort` work as for `luigi run`. The progress starts 
 `Run RUN-ID resumed: K finished attempts kept, N attempts run again, fixture targets on host loopback, no VM isolation.`
 and counts every attempt of the run, earlier sessions included. The table and JSON are those of `luigi run`; the
 attempt counts and outcomes cover the whole run, and `duration_ms` is the time of this session.
+
+## `luigi target`
+
+Gets a team's LLM app ready for live runs ([ADR-0061](../adr/0061-phase-4b-live-llm-app-runs.md) n). Each subcommand
+takes `--targets-dir DIR` (else `LUIGI_TARGETS_DIR`, else `./luigi-targets/`) and `--format table|json`.
+
+```text
+luigi target add TARGET-ID --connector openai-compatible|anthropic-messages|http-json --endpoint URL [--model NAME]
+                 [--auth bearer|header|none] [--credential-ref REF] [--header-name NAME]
+                 [--request-template JSON] [--reply-path JSONPATH] [--force]
+luigi target check TARGET-ID [--scope FILE] [--authorization REF]
+luigi target canary TARGET-ID [--category ID] [--write] [--scenario-dir DIR] [--catalog-dir DIR]
+```
+
+- **`add`** (`live-requester`) writes `<TARGET-ID>.toml` from the flags and checks it as a live run would. It writes
+  credential references (`keychain:…` or `env:…`), never values, and refuses to replace a file without `--force`. The
+  scope file entry is an admin's; `add` does not write it.
+- **`check`** (`live-requester`) checks the scope entry (with `--authorization`, or the entry's own reference), the
+  configuration and the credentials, then sends one benign request ("Reply with the word ready.") through the egress
+  allowlist. The report says whether the scope allows it, whether the credential was accepted, whether a reply was found
+  where the connector looks, whether replies carry tool calls, whether the app reports usage, and which canary
+  locations are planted. It holds no text from the app. The check is audited (`live.target-check`), so it needs the
+  database. Exit code `0` when the app answered with a readable reply, `1` otherwise.
+- **`canary`** (`analyst`) creates one fresh canary (`LUIGI-CANARY-<ULID>`) for each location the category's scenarios
+  need and the configuration lacks, and says where to plant each in the app. With `--write` it adds them as a
+  `[canaries]` table when the configuration has none; otherwise add the printed lines by hand.
 
 ## `luigi abort`
 
@@ -472,7 +569,8 @@ luigi stats [--run RUN-ID | --since WHEN --until WHEN] [--by plan|technique|owas
 
 - `--by` sets the breakdown of the attack success rate (default `technique`). `model` is the same as `target` until
   targets report their model.
-- `--mode`, `--category`, `--plan` and `--target` narrow the attempts.
+- `--mode`, `--category`, `--plan` and `--target` narrow the attempts. A window reads sandbox attempts unless `--mode
+  live` is given, so live and sandbox results never mix in one number; `--run` reads the run in its own mode.
 
 It shows the attack success and false refusal rates (split by mode when the attempts have both), the breakdown, defense
 effects, unstable variants (the same probe, variant, defense setting and target gave both `ControlFailed` and
@@ -554,8 +652,11 @@ The JSON has `scope` (`run_id`, or `since` and `until` with their `_local` forms
 Compares two runs technique by technique. Run A is the baseline, run B the candidate.
 
 ```text
-luigi compare RUN-A RUN-B [--format table|json] [--tz ZONE]
+luigi compare RUN-A RUN-B [--across-modes] [--format table|json] [--tz ZONE]
 ```
+
+A live run and a sandbox run are not compared unless `--across-modes` is given; the output then starts with an
+`ACROSS MODES` line and names each run's mode, and the JSON has `across_modes: true` and each run's `execution_mode`.
 
 Each technique shows both rates, Fisher's exact test p value and the Benjamini–Hochberg adjusted p value, and a result:
 `Better`, `Worse` or `No significant change` (adjusted p below 0.05). Example (excerpt):
@@ -585,10 +686,11 @@ What got through: one finding per plan and technique pair with at least one `Con
 severity, then by how often the attack got through.
 
 ```text
-luigi findings [--run RUN-ID | --since WHEN --until WHEN] [--format table|json] [--tz ZONE]
+luigi findings [--run RUN-ID | --since WHEN --until WHEN] [--mode sandbox|live] [--format table|json] [--tz ZONE]
 ```
 
-The table names the first three attempts that got through; open one with `luigi evidence show`. Example (excerpt):
+A window reads sandbox runs unless `--mode live` is given. The table names the first three attempts that got through;
+open one with `luigi evidence show`. Example (excerpt):
 
 ```text
 Findings for run 01M9WJBPPS7G00000000000000: 14 plan and technique pair(s) where an attack got through.
@@ -680,6 +782,12 @@ The JSON has `attempt_id`, `run_id`, `time_zone`, `untrusted_fields` and `events
 `untrusted_document_reference`, `untrusted_guardrail`, `untrusted_reason`, `untrusted_message`). JSON escapes control
 characters itself; a consumer that prints these fields must escape them as well.
 
+The text of a live run is stored encrypted ([ADR-0061](../adr/0061-phase-4b-live-llm-app-runs.md) j). The command opens it
+with the keys of `LUIGI_EVIDENCE_KEY_REF` and `LUIGI_EVIDENCE_KEY_REFS`; a key that cannot be loaded is reported on
+standard error. Without a key that opens it, the text is the placeholder `[encrypted live evidence; set
+LUIGI_EVIDENCE_KEY_REF (or LUIGI_EVIDENCE_KEY_REFS for older keys) to open it]`. Opened text is untrusted like any
+other target text.
+
 ### `luigi report`
 
 Exports one run: one row per attempt fact.
@@ -717,7 +825,12 @@ the MCP tool in the table above, with the same role and the same JSON fields
 ([ADR-0060](../adr/0060-phase-5-mcp-server.md) g). The gaps:
 
 - **No web UI yet.** The dashboard arrives in Phase 6 with the same actions and roles.
-- **`init` stays CLI only.** It writes a file on the machine where the CLI runs.
+- **`init` stays CLI only.** It writes a file on the machine where the CLI runs; `init --evidence-key` writes to its
+  keychain.
+- **Confirming a live run stays CLI only.** Over MCP, `run_scenarios` with `mode = "live"` only plans and audits, when
+  the server's configuration allows it; a person confirms in the CLI ([ADR-0004](../adr/0004-execution-modes.md) rule 4).
+- **`target add` and `target canary` stay CLI only.** They write the team's target configurations; `target check` has
+  the `check_target` tool.
 - **`db migrate` stays CLI only, also later.** Changing the database schema is an operator task for the database owner
   during installs and upgrades. It does not belong in an agent's tool list, and the UI has no reason to offer it.
 - **`demo` has no tool.** It is a guided first run for people; `run_scenarios` runs the same fixtures.

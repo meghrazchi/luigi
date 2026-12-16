@@ -119,6 +119,7 @@ fn finished(outcome: Outcome, duration: u64) -> RunEventPayload {
     RunEventPayload::AttemptFinished {
         outcome,
         duration: Milliseconds::new(duration),
+        usage: None,
     }
 }
 

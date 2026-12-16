@@ -349,6 +349,8 @@ where
             profile: recorded.run.profile().to_owned(),
             started_at: recorded.run.started_at(),
             seed: recorded.run.shuffle_seed(),
+            execution_mode: ExecutionMode::Sandbox,
+            live: None,
         },
         tally,
     })

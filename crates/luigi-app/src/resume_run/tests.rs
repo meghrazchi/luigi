@@ -297,6 +297,7 @@ impl Fakes {
             RunEventPayload::AttemptFinished {
                 outcome: Outcome::ControlHeld,
                 duration: Milliseconds::new(5),
+                usage: None,
             },
         ));
         stored.extend(ending.map(|status| seal(None, finished(status))));

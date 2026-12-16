@@ -62,7 +62,7 @@ async fn tools_list_when_listed_matches_the_reference_table_and_the_use_case_rol
         assert_eq!(cli, tool.cli_equivalent(), "{}", listed.name);
         let annotations = listed.annotations.as_ref().unwrap();
         assert_eq!(annotations.read_only_hint, Some(tool.is_read_only()));
-        assert_eq!(annotations.open_world_hint, Some(false));
+        assert_eq!(annotations.open_world_hint, Some(tool.is_open_world()));
         assert_eq!(listed.input_schema["type"], "object");
         let properties = listed.input_schema.get("properties");
         assert!(

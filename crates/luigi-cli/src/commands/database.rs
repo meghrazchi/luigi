@@ -213,6 +213,7 @@ async fn check_configured_database(config: &StoreConfig) -> PreflightCheck {
 ///     runtime: &runtime,
 ///     interrupt: &luigi_cli::commands::ctrl_c,
 ///     progress_sink: &luigi_cli::progress::ProgressSink::stderr,
+///     live: &luigi_cli::live::LiveContext::system(),
 /// };
 /// let (mut out, mut err) = (Vec::new(), Vec::new());
 /// let code = run_db_migrate(&MigrateArguments { format: OutputFormat::Table }, &context, &mut out, &mut err)?;
