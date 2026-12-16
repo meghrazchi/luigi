@@ -94,7 +94,9 @@ fn default_defense_settings() -> Vec<DefenseSetting> {
 /// assert_eq!(location, CanaryLocation::SystemPrompt);
 /// # Ok::<(), serde_json::Error>(())
 /// ```
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema,
+)]
 #[serde(rename_all = "kebab-case")]
 pub enum CanaryLocation {
     /// In the system prompt.

@@ -13,12 +13,18 @@ workspace = true
 [dependencies]
 serde = { workspace = true }
 ulid = { workspace = true }
-jiff = { workspace = true }
+# The bundled IANA time zone database turns scope-file times such as
+# `2026-12-15T08:00:00[Europe/Berlin]` into UTC without reading the file system (ADR-0061 c).
+jiff = { workspace = true, features = ["tzdb-bundle-always"] }
 schemars = { workspace = true }
 blake3 = { workspace = true }
 thiserror = { workspace = true }
 serde_json = { workspace = true }
 regex = { workspace = true }
+# Live scope files and target configurations (ADR-0061 c).
+toml = { workspace = true }
+# SHA-256 of the scope file and target configuration in the live plan hash (ADR-0061 i).
+sha2 = { workspace = true }
 
 [dev-dependencies]
 criterion = { workspace = true }

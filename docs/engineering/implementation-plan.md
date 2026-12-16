@@ -270,7 +270,7 @@ or arbitrary code ([ADR-0025](../adr/0025-catalog-and-scenario-manifests.md)).
 
 | | Sandbox (default) | Live (opt-in) |
 | --- | --- | --- |
-| Selected by | default | `--mode live` / `LUIGI_EXECUTION_MODE=live` / config `execution_mode = "live"` (flag > env > config > default) |
+| Selected by | default | only the CLI flag `--mode live`; `LUIGI_EXECUTION_MODE=live` and config `execution_mode = "live"` are refused ([ADR-0061](../adr/0061-phase-4b-live-llm-app-runs.md) (b)) |
 | Targets | microVMs created by Luigi | only entries in `luigi-scope.toml`, each with an owner, an authorization reference and a validity window |
 | Scenarios | all | `live_impact = read-only`, or `reversible` with verified `[[rollback]]` steps |
 | Confirmation | none needed | dry run → run plan hash → interactive confirm or `--confirm-live <hash>` |
