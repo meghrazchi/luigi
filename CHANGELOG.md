@@ -31,6 +31,10 @@ plans (02, 08, 11, 15, 16) with seeding and verified rollback.
 
 - **cli:** `luigi run --live` now explains how to start a live run with `--mode live` instead of pointing to Phase 8
 
+### Bug Fixes
+
+- **sandbox:** A Firecracker API read interrupted by a signal is retried instead of failing the boot with "Interrupted system call"
+
 ## [0.6.0] - 2026-12-16
 
 Engine Phases 2a, 2b, 3, 4 (with `luigi run resume`) and 5 of the roadmap, bundled in one release on top of `v0.2.0`.
