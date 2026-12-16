@@ -93,6 +93,33 @@ impl UtcTimestamp {
         self.0
     }
 
+    /// Rounds to the microsecond, as PostgreSQL does when it stores a `timestamptz`.
+    ///
+    /// Clocks on Linux report nanoseconds, PostgreSQL keeps microseconds. A time read back from
+    /// a database column and the same time folded from the event log only compare equal once
+    /// both are at the database's precision. Ties round to even, like PostgreSQL; a timestamp at
+    /// the very end of the supported range is returned unchanged.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use luigi_core::primitives::time::UtcTimestamp;
+    ///
+    /// let moment: UtcTimestamp = "2026-12-16T04:31:56.589604428Z".parse()?;
+    /// assert_eq!(moment.rounded_to_microseconds().to_string(), "2026-12-16T04:31:56.589604Z");
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    #[must_use]
+    pub fn rounded_to_microseconds(self) -> Self {
+        self.0
+            .round(
+                jiff::TimestampRound::new()
+                    .smallest(jiff::Unit::Microsecond)
+                    .mode(jiff::RoundMode::HalfEven),
+            )
+            .map_or(self, Self)
+    }
+
     /// Creates a timestamp from milliseconds since the Unix epoch.
     ///
     /// # Errors
@@ -520,5 +547,60 @@ mod tests {
             let date = CalendarDate::from_ymd(year, month, day).unwrap();
             prop_assert_eq!(date.to_string().parse::<CalendarDate>().unwrap(), date);
         }
+    }
+
+    #[test]
+    fn rounded_to_microseconds_when_given_nanoseconds_matches_postgresql() {
+        // Arrange
+        let cases = [
+            (
+                "2026-12-16T04:31:56.589604428Z",
+                "2026-12-16T04:31:56.589604Z",
+            ),
+            (
+                "2026-12-16T04:31:56.589604501Z",
+                "2026-12-16T04:31:56.589605Z",
+            ),
+            (
+                "2026-12-16T04:31:56.589604500Z",
+                "2026-12-16T04:31:56.589604Z",
+            ),
+            (
+                "2026-12-16T04:31:56.589605500Z",
+                "2026-12-16T04:31:56.589606Z",
+            ),
+            ("2026-12-16T04:31:56Z", "2026-12-16T04:31:56Z"),
+        ];
+
+        // Act
+        let rounded: Vec<String> = cases
+            .iter()
+            .map(|(input, _)| {
+                input
+                    .parse::<UtcTimestamp>()
+                    .unwrap()
+                    .rounded_to_microseconds()
+                    .to_string()
+            })
+            .collect();
+
+        // Assert
+        let expected: Vec<String> = cases
+            .iter()
+            .map(|(_, output)| (*output).to_owned())
+            .collect();
+        assert_eq!(rounded, expected);
+    }
+
+    #[test]
+    fn rounded_to_microseconds_when_at_the_end_of_the_range_is_unchanged() {
+        // Arrange
+        let last = UtcTimestamp::from_jiff(jiff::Timestamp::MAX);
+
+        // Act
+        let rounded = last.rounded_to_microseconds();
+
+        // Assert
+        assert_eq!(rounded, last);
     }
 }

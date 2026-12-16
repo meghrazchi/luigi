@@ -54,8 +54,10 @@ pub enum Command {
     /// Write a starter `.env` with the database settings, if there is none, and show the next
     /// setup steps.
     Init(InitArguments),
-    /// List the stored runs, newest first.
+    /// List the stored runs, newest first, or show one run with `luigi runs <RUN-ID>`.
     Runs(RunsArguments),
+    /// List the defensive plans of the catalog and the scenarios that verify each one.
+    Plans(PlansArguments),
     /// Show the statistics of one run or of a time window: attack success, defense effects,
     /// false refusals, unstable variants, coverage, cost, speed and engine health.
     Stats(StatsArguments),
@@ -68,6 +70,9 @@ pub enum Command {
     Evidence(EvidenceArguments),
     /// Export every attempt of a run, one row each, as JSON (with the run summary) or CSV.
     Report(ReportArguments),
+    /// Serve Luigi's tools to an MCP client such as Claude Code: on standard input and output,
+    /// or with `--http` on 127.0.0.1 with a bearer token. Every run it starts is a sandbox run.
+    Mcp(McpArguments),
 }
 
 /// Where the scenarios and the plan catalog are read from.
@@ -79,6 +84,26 @@ pub struct SourceArguments {
     /// The plan catalog folder (`docs/attacks` in the Luigi repository).
     #[arg(long, value_name = "DIR", default_value = DEFAULT_CATALOG_DIRECTORY)]
     pub catalog_dir: PathBuf,
+}
+
+impl SourceArguments {
+    /// The folders, as the use cases take them.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use luigi_cli::arguments::SourceArguments;
+    ///
+    /// let sources = SourceArguments { scenario_dir: "scenarios".into(), catalog_dir: "docs/attacks".into() };
+    /// assert_eq!(sources.paths().scenario_dir, sources.scenario_dir);
+    /// ```
+    #[must_use]
+    pub fn paths(&self) -> luigi_app::running::SourcePaths {
+        luigi_app::running::SourcePaths {
+            scenario_dir: self.scenario_dir.clone(),
+            catalog_dir: self.catalog_dir.clone(),
+        }
+    }
 }
 
 /// How a run's result is shown.
@@ -340,6 +365,9 @@ pub enum Grouping {
 /// Arguments of `luigi runs`.
 #[derive(Debug, Clone, clap::Args)]
 pub struct RunsArguments {
+    /// Show only this run, as `luigi run` printed it. The list filters do not apply then.
+    #[arg(value_name = "RUN-ID", conflicts_with_all = ["limit", "mode", "status"])]
+    pub run_id: Option<RunId>,
     /// The most runs to show, at most 1000.
     #[arg(long, value_name = "N", default_value_t = DEFAULT_RUN_LIST_LIMIT)]
     pub limit: NonZeroU32,
@@ -352,6 +380,36 @@ pub struct RunsArguments {
     /// How the result is shown.
     #[command(flatten)]
     pub display: DisplayArguments,
+}
+
+/// Arguments of `luigi plans`.
+#[derive(Debug, Clone, clap::Args)]
+pub struct PlansArguments {
+    /// Only the plans of this category, such as `21-ai-ml-llm`.
+    #[arg(long, value_name = "ID")]
+    pub category: Option<CategoryId>,
+    /// Where the scenarios and the catalog are read from.
+    #[command(flatten)]
+    pub sources: SourceArguments,
+    /// Output format.
+    #[arg(long, value_enum, default_value = "table")]
+    pub format: OutputFormat,
+}
+
+/// Arguments of `luigi mcp`.
+#[derive(Debug, Clone, clap::Args)]
+pub struct McpArguments {
+    /// Serve streamable HTTP on 127.0.0.1 instead of standard input and output. A new bearer
+    /// token is written to `$XDG_STATE_HOME/luigi/mcp-token` (or
+    /// `~/.local/state/luigi/mcp-token`) at every start; the path is printed, the token never.
+    #[arg(long)]
+    pub http: bool,
+    /// The port on 127.0.0.1 to listen on; a free port when not given.
+    #[arg(long, value_name = "PORT", requires = "http")]
+    pub port: Option<u16>,
+    /// Where the scenarios and the catalog are read from.
+    #[command(flatten)]
+    pub sources: SourceArguments,
 }
 
 /// Which attempts a read covers: one run, or a time window.

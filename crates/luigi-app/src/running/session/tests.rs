@@ -1,14 +1,63 @@
 //! Tests of the run driver: completion, Ctrl-C, abort requests and progress.
 
-use std::future::{pending, ready};
+use std::{
+    future::{pending, ready},
+    sync::Mutex,
+};
 
 use luigi_core::execution::run::RunStatus;
 
 use super::*;
-use crate::{
-    progress::ProgressPrinter,
-    test_harness::{SharedBuffer, fake_executor, small_plan},
-};
+use crate::test_harness::{fake_executor, small_plan};
+
+/// What a recording observer saw, in order.
+#[derive(Clone, Default)]
+struct Seen(Arc<Mutex<Vec<String>>>);
+
+impl Seen {
+    fn entries(&self) -> Vec<String> {
+        self.0.lock().unwrap().clone()
+    }
+}
+
+/// An observer that records every call.
+struct RecordingObserver {
+    seen: Seen,
+    interval: Duration,
+}
+
+impl RunObserver for RecordingObserver {
+    fn progress_interval(&self) -> Duration {
+        self.interval
+    }
+
+    fn run_announced(&mut self, announcement: &RunAnnouncement) {
+        self.seen
+            .0
+            .lock()
+            .unwrap()
+            .push(format!("announced {}", announcement.run_id()));
+    }
+
+    fn progress_changed(&mut self, counts: ProgressCounts, _elapsed_milliseconds: u64) {
+        self.seen
+            .0
+            .lock()
+            .unwrap()
+            .push(format!("progress {}/{}", counts.finished, counts.scheduled));
+    }
+
+    fn session_ended(&mut self) {
+        self.seen.0.lock().unwrap().push("ended".to_owned());
+    }
+}
+
+fn recording(seen: &Seen, interval: Duration) -> Box<dyn RunObserver> {
+    Box::new(RecordingObserver {
+        seen: seen.clone(),
+        interval,
+    })
+}
 
 /// Abort requests that always answer the same.
 struct ScriptedAborts {
@@ -40,13 +89,13 @@ fn no_handler() -> InterruptFuture {
 fn drive_with(
     answer: Option<bool>,
     interrupt: InterruptFuture,
-    progress: Option<ProgressPrinter>,
+    observer: Option<Box<dyn RunObserver>>,
     plan: RunPlan,
 ) -> Result<SessionEnd, EngineError> {
     drive_work(
         answer,
         interrupt,
-        progress,
+        observer,
         SessionWork::Start(Box::new(plan)),
     )
 }
@@ -55,10 +104,14 @@ fn drive_with(
 fn drive_work(
     answer: Option<bool>,
     interrupt: InterruptFuture,
-    progress: Option<ProgressPrinter>,
+    observer: Option<Box<dyn RunObserver>>,
     work: SessionWork,
 ) -> Result<SessionEnd, EngineError> {
     let (executor, tally, _repository) = fake_executor();
+    let announcement = RunAnnouncement::Started {
+        run_id: work.run_id(),
+        scheduled_attempts: 1,
+    };
     let aborts = ScriptedAborts { answer };
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -72,8 +125,8 @@ fn drive_work(
             abort_requests: &aborts,
             abort_poll_interval: Duration::from_millis(1),
             interrupt,
-            progress,
-            announcement: "Run started.".to_owned(),
+            observer,
+            announcement,
         },
     ))
 }
@@ -106,28 +159,43 @@ fn drive_when_resuming_a_run_that_was_never_stored_returns_the_engine_error() {
 }
 
 #[test]
-fn drive_when_nothing_stops_the_run_completes_and_prints_final_progress() {
+fn drive_when_nothing_stops_the_run_completes_and_reports_final_progress() {
     // Arrange
-    let buffer = SharedBuffer::default();
-    let printer = ProgressPrinter::new(buffer.sink(false));
-    let scheduled = plan().start.scheduled_attempt_count;
+    let seen = Seen::default();
+    let observer = Some(recording(&seen, Duration::from_secs(2)));
+    let plan = plan();
+    let scheduled = plan.start.scheduled_attempt_count;
+    let run_id = plan.start.run_id;
 
     // Act
-    let end = drive_with(Some(false), never(), Some(printer), plan()).unwrap();
+    let end = drive_with(Some(false), never(), observer, plan).unwrap();
 
     // Assert
     assert_eq!(end.report.status, RunStatus::Completed);
     assert_eq!(end.stopped_by, None);
-    let text = buffer.text();
-    assert!(text.contains(&format!("Progress: {scheduled}/{scheduled} finished")));
-    assert_eq!(text.matches("Run started.\n").count(), 1, "{text}");
+    let entries = seen.entries();
+    assert_eq!(
+        entries
+            .iter()
+            .filter(|entry| **entry == format!("announced {run_id}"))
+            .count(),
+        1,
+        "{entries:?}"
+    );
+    assert_eq!(
+        entries.iter().rev().take(2).cloned().collect::<Vec<_>>(),
+        [
+            "ended".to_owned(),
+            format!("progress {scheduled}/{scheduled}")
+        ]
+    );
 }
 
 #[test]
 fn drive_when_the_run_is_still_going_announces_it_once_at_a_progress_tick() {
-    // Arrange: a long run on a terminal, stopped with Ctrl-C after a few progress ticks.
-    let buffer = SharedBuffer::default();
-    let printer = ProgressPrinter::new(buffer.sink(true));
+    // Arrange: a long run with frequent progress, interrupted after a few progress ticks.
+    let seen = Seen::default();
+    let observer = Some(recording(&seen, Duration::from_millis(250)));
     let late_ctrl_c: InterruptFuture = Box::pin(async {
         tokio::time::sleep(Duration::from_millis(700)).await;
         Ok(())
@@ -137,16 +205,26 @@ fn drive_when_the_run_is_still_going_announces_it_once_at_a_progress_tick() {
     let end = drive_with(
         Some(false),
         late_ctrl_c,
-        Some(printer),
+        observer,
         small_plan("setup-code-extraction", 1000),
     )
     .unwrap();
 
     // Assert
     assert_eq!(end.stopped_by, Some(StopReason::Interrupt));
-    let text = buffer.text();
-    assert_eq!(text.matches("Run started.\n").count(), 1, "{text}");
-    assert!(text.ends_with("\x1b[K\n"), "{text}");
+    let entries = seen.entries();
+    let announced: Vec<usize> = entries
+        .iter()
+        .enumerate()
+        .filter(|(_, entry)| entry.starts_with("announced"))
+        .map(|(index, _)| index)
+        .collect();
+    assert_eq!(announced.len(), 1, "{entries:?}");
+    assert!(
+        entries.len() > announced[0] + 3,
+        "announced at a progress tick, well before the end: {entries:?}"
+    );
+    assert_eq!(entries.last().map(String::as_str), Some("ended"));
 }
 
 #[test]

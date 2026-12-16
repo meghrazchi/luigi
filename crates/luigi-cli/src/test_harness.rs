@@ -1,4 +1,4 @@
-//! Shared helpers for the unit tests: the real sources, small plans and an engine on fakes.
+//! Shared helpers for the unit tests: the real sources, a small plan, a context and writers.
 
 use std::{
     io::Write,
@@ -9,33 +9,20 @@ use std::{
 
 use luigi_core::{
     primitives::{
-        ids::{CategoryId, IdSourcePort, RunId, ScenarioId},
+        ids::{CategoryId, RunId, ScenarioId},
         shuffle::ShuffleSeed,
     },
     results::audit_chain::AuditActor,
-    scenarios::actions::ActionAllowlist,
 };
-use luigi_engine::{
-    clock::TokioClock,
-    executor::{EnginePorts, ExecutorConfig, RunExecutor},
-    plan::RunPlan,
-};
+use luigi_engine::plan::RunPlan;
 use luigi_sandbox::preflight::host_probe::{HostProbe, SystemHostProbe};
-use luigi_telemetry::metrics::engine::EngineMetrics;
-use luigi_test_support::{
-    fakes::{
-        audit_log::InMemoryAuditLog, execution_target::InMemoryExecutionTarget,
-        judge::ScriptedJudge, run_repository::InMemoryRunRepository,
-    },
-    sequential_id_source::SequentialIdSource,
-};
-use prometheus_client::registry::Registry;
+use luigi_test_support::sequential_id_source::SequentialIdSource;
 
 use crate::{
     arguments::SourceArguments,
-    commands::{CliContext, InterruptFuture, run::load_sources},
+    commands::{CliContext, InterruptFuture},
     planning::{LOOPBACK_PROFILE, PlanSelection, RunIdentity, build_run_plan},
-    progress::{ObservedRepository, ProgressSink, RunTally},
+    progress::ProgressSink,
 };
 
 /// The category every test plans.
@@ -64,7 +51,8 @@ pub fn real_sources() -> SourceArguments {
 #[must_use]
 pub fn small_plan(scenario_id: &str, trials: u32) -> RunPlan {
     let category = CategoryId::new(CATEGORY).unwrap();
-    let (catalog, manifests) = load_sources(&real_sources(), &category).unwrap();
+    let (catalog, manifests) =
+        luigi_app::running::load_sources(&real_sources().paths(), &category).unwrap();
     let selection = PlanSelection {
         scenarios: vec![ScenarioId::new(scenario_id).unwrap()],
         trials: Some(NonZeroU32::new(trials).unwrap()),
@@ -75,6 +63,7 @@ pub fn small_plan(scenario_id: &str, trials: u32) -> RunPlan {
         seed: ShuffleSeed::new(42),
         started_at: "2026-12-15T10:00:00Z".parse().unwrap(),
         profile: LOOPBACK_PROFILE,
+        trigger: luigi_core::execution::run::RunTrigger::Cli,
         actor: AuditActor::CliUser {
             user: "alice".to_owned(),
         },
@@ -87,45 +76,6 @@ pub fn small_plan(scenario_id: &str, trials: u32) -> RunPlan {
         &SequentialIdSource::new(9),
     )
     .unwrap()
-}
-
-/// The engine on in-memory fakes, writing through an observed repository.
-pub type FakeExecutor = RunExecutor<
-    ObservedRepository<InMemoryRunRepository>,
-    InMemoryExecutionTarget,
-    ScriptedJudge,
-    InMemoryAuditLog,
->;
-
-/// An engine on fakes, the tally it feeds and its repository.
-#[must_use]
-pub fn fake_executor() -> (
-    FakeExecutor,
-    Arc<RunTally>,
-    Arc<ObservedRepository<InMemoryRunRepository>>,
-) {
-    let ids: Arc<dyn IdSourcePort> = Arc::new(SequentialIdSource::new(5));
-    let tally = Arc::new(RunTally::default());
-    let repository = Arc::new(ObservedRepository::new(
-        InMemoryRunRepository::new(),
-        Arc::clone(&tally),
-    ));
-    let executor = RunExecutor::new(
-        EnginePorts {
-            repository: Arc::clone(&repository),
-            target: Arc::new(InMemoryExecutionTarget::new(
-                Arc::clone(&ids),
-                ActionAllowlist::standard(),
-            )),
-            judge: Arc::new(ScriptedJudge::new()),
-            audit_log: Arc::new(InMemoryAuditLog::new()),
-            clock: Arc::new(TokioClock::from_system_time()),
-            id_source: ids,
-            metrics: EngineMetrics::register(&mut Registry::default()),
-        },
-        ExecutorConfig::default(),
-    );
-    (executor, tally, repository)
 }
 
 /// A Ctrl-C that never comes.

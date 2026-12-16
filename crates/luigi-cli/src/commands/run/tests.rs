@@ -1,8 +1,10 @@
 //! Tests of `luigi run` up to the database. The runs against PostgreSQL are in
 //! `tests/run/main.rs`.
 
-use luigi_core::primitives::ids::CategoryId;
-use luigi_test_support::sequential_id_source::SequentialIdSource;
+use std::sync::Arc;
+
+use luigi_app::running::TargetStart;
+use luigi_core::primitives::ids::{CategoryId, IdSourcePort};
 
 use super::*;
 use crate::test_harness::{FailAfter, SharedBuffer, real_sources, repository_root, with_context};
@@ -247,61 +249,6 @@ fn plan_and_run_when_the_fixtures_do_not_start_reports_why() {
 }
 
 #[test]
-fn load_sources_when_the_catalog_is_missing_points_at_catalog_dir() {
-    // Arrange
-    let sources = SourceArguments {
-        catalog_dir: repository_root().join("no-such-catalog"),
-        ..real_sources()
-    };
-
-    // Act
-    let error = load_sources(&sources, &category()).unwrap_err();
-
-    // Assert
-    assert!(matches!(error, RunCommandError::Catalog(_)));
-    assert!(error.to_string().contains("--catalog-dir"));
-}
-
-#[test]
-fn load_sources_when_the_scenario_folder_is_missing_points_at_scenario_dir() {
-    // Arrange
-    let sources = SourceArguments {
-        scenario_dir: repository_root().join("no-such-scenarios"),
-        ..real_sources()
-    };
-
-    // Act
-    let error = load_sources(&sources, &category()).unwrap_err();
-
-    // Assert
-    assert!(matches!(error, RunCommandError::Scenarios(_)));
-    assert!(error.to_string().contains("--scenario-dir"));
-}
-
-#[test]
-fn load_sources_when_a_manifest_is_invalid_lists_it_and_runs_nothing() {
-    // Arrange
-    let folder = tempfile::tempdir().unwrap();
-    let plan_folder = folder.path().join("21-ai-ml-llm/14-system-prompt-leakage");
-    std::fs::create_dir_all(&plan_folder).unwrap();
-    std::fs::write(plan_folder.join("broken.toml"), "this is = not [valid").unwrap();
-    let sources = SourceArguments {
-        scenario_dir: folder.path().to_path_buf(),
-        ..real_sources()
-    };
-
-    // Act
-    let error = load_sources(&sources, &category()).unwrap_err();
-
-    // Assert
-    assert!(
-        matches!(error, RunCommandError::InvalidScenarios { count: 1, .. }),
-        "{error}"
-    );
-    assert!(error.to_string().contains("broken.toml"));
-}
-
-#[test]
 fn run_run_when_the_catalog_is_missing_reports_it_before_anything_starts() {
     // Arrange
     let arguments = RunArguments {
@@ -336,46 +283,6 @@ fn exit_code_when_the_run_did_not_complete_is_one() {
 }
 
 #[test]
-fn fresh_seed_when_ids_differ_gives_different_seeds() {
-    // Arrange
-    let ids = SequentialIdSource::new(1);
-
-    // Act
-    let first = fresh_seed(&ids);
-    let second = fresh_seed(&ids);
-
-    // Assert
-    assert_ne!(first, second);
-}
-
-#[test]
-fn cli_actor_when_user_is_set_or_blank_names_the_account() {
-    // Arrange
-    let alice = |name: &str| (name == "USER").then(|| "alice".to_owned());
-    let blank = |name: &str| (name == "USER").then(|| "  ".to_owned());
-
-    // Act and assert
-    assert_eq!(
-        cli_actor(&alice),
-        AuditActor::CliUser {
-            user: "alice".to_owned()
-        }
-    );
-    assert_eq!(
-        cli_actor(&blank),
-        AuditActor::CliUser {
-            user: UNKNOWN_USER.to_owned()
-        }
-    );
-    assert_eq!(
-        cli_actor(&no_database),
-        AuditActor::CliUser {
-            user: UNKNOWN_USER.to_owned()
-        }
-    );
-}
-
-#[test]
 fn host_probe_when_asked_by_a_run_context_describes_this_host() {
     with_context(&no_database, &SharedBuffer::default(), |context| {
         assert_ne!((context.make_probe)(false).host_os(), "");
@@ -383,34 +290,14 @@ fn host_probe_when_asked_by_a_run_context_describes_this_host() {
 }
 
 #[test]
-fn summary_state_when_the_summary_cannot_be_read_keeps_the_reason() {
+fn exit_code_of_a_run_error_when_live_is_usage_and_otherwise_check_failed() {
     // Arrange
-    let failed = Err(
-        luigi_core::ports::stats_repository::StatsRepositoryError::Unavailable {
-            reason: "timeout".to_owned(),
-        },
-    );
+    let run_id = luigi_core::primitives::ids::RunId::from_ulid(ulid::Ulid::from_parts(1, 1));
 
-    // Act
-    let state = summary_state(failed);
-
-    // Assert
+    // Act and assert
+    assert_eq!(RunCommandError::LiveRun { run_id }.exit_code(), USAGE_ERROR);
     assert_eq!(
-        state,
-        SummaryState::Unavailable(
-            "stats repository unavailable: timeout; check the database and retry".to_owned()
-        )
+        RunCommandError::StillDriven { run_id }.exit_code(),
+        CHECK_FAILED
     );
-}
-
-#[test]
-fn summary_state_when_the_summary_was_read_is_ready() {
-    // Arrange
-    let view = crate::output::summary::tests::regressed_view();
-
-    // Act
-    let state = summary_state(Ok(view.clone()));
-
-    // Assert
-    assert_eq!(state, SummaryState::Ready(Box::new(view)));
 }

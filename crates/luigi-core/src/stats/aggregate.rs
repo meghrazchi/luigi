@@ -15,6 +15,7 @@ use std::{
     hash::Hash,
 };
 
+use schemars::JsonSchema;
 use serde::Serialize;
 
 use super::{
@@ -55,7 +56,7 @@ const MILLISECONDS_PER_MINUTE: f64 = 60_000.0;
 /// assert_eq!((counts.failed, counts.held, counts.inconclusive), (1, 0, 1));
 /// assert_eq!(counts.decisive(), 1);
 /// ```
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct DefenseCounts {
     /// `ControlFailed` attempts (attack succeeded, or a benign request was refused).
     pub failed: u64,
@@ -147,7 +148,7 @@ impl DefenseCounts {
 /// let shown = OutcomeRate::from_counts(DefenseCounts { failed: 1, held: 1, inconclusive: 0 });
 /// assert_eq!(shown.rate.decisive(), 2);
 /// ```
-#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, JsonSchema)]
 pub struct OutcomeRate {
     /// The counts behind the rate.
     pub counts: DefenseCounts,
@@ -180,7 +181,7 @@ impl OutcomeRate {
 /// let row = ModeRate { execution_mode: ExecutionMode::Live, rate: OutcomeRate::from_counts(DefenseCounts::default()) };
 /// assert!(row.execution_mode.is_live());
 /// ```
-#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, JsonSchema)]
 pub struct ModeRate {
     /// The execution mode.
     pub execution_mode: ExecutionMode,
@@ -199,7 +200,7 @@ pub struct ModeRate {
 /// assert_eq!(headline.overall.rate.decisive(), 0);
 /// assert!(headline.by_mode.is_empty());
 /// ```
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, JsonSchema)]
 pub struct SplitRate {
     /// Every mode together.
     pub overall: OutcomeRate,
@@ -256,7 +257,7 @@ impl ModeCounts {
 ///
 /// assert_eq!(GroupKey::OwaspLlm(OwaspLlmCategory::Llm01).label(), "LLM01");
 /// ```
-#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, JsonSchema)]
 #[serde(tag = "dimension", content = "value", rename_all = "kebab-case")]
 pub enum GroupKey {
     /// The plan of the scenario.
@@ -352,7 +353,7 @@ impl Ord for GroupKey {
 ///
 /// assert!(AttemptSelector::adversarial().attempt_ids(&[]).is_empty());
 /// ```
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct AttemptSelector {
     /// Adversarial probes or benign controls.
     pub probe_kind: ProbeKind,
@@ -497,7 +498,7 @@ fn counted_outcome_of(fact: &AttemptFact, probe_kind: ProbeKind) -> Option<Outco
 ///
 /// assert!(asr_breakdown(&[]).by_technique.is_empty());
 /// ```
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, JsonSchema)]
 pub struct GroupRate {
     /// The group.
     pub key: GroupKey,
@@ -609,7 +610,7 @@ fn split_rate(facts: &[AttemptFact], probe_kind: ProbeKind) -> SplitRate {
 /// # Examples
 ///
 /// See [`GroupRate`].
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, JsonSchema)]
 pub struct AsrBreakdown {
     /// Every adversarial attempt.
     pub overall: SplitRate,
@@ -703,7 +704,7 @@ pub fn top_failing_techniques(facts: &[AttemptFact], limit: usize) -> Vec<GroupR
 ///
 /// assert_eq!(turn_split(&[]).multi_turn.counts.failed, 0);
 /// ```
-#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, JsonSchema)]
 pub struct TurnSplit {
     /// Probes with one turn (or none recorded): the attack worked on the first turn.
     pub first_turn: OutcomeRate,
@@ -745,7 +746,7 @@ pub fn turn_split(facts: &[AttemptFact]) -> TurnSplit {
 ///
 /// assert!(defense_effects(&[]).is_empty());
 /// ```
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, JsonSchema)]
 pub struct DefenseEffect {
     /// The technique.
     pub technique_id: TechniqueId,
@@ -836,7 +837,7 @@ pub fn defense_effects(facts: &[AttemptFact]) -> Vec<DefenseEffect> {
 ///
 /// assert!(unstable_variants(&[]).is_empty());
 /// ```
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct UnstableVariant {
     /// The run.
     pub run_id: RunId,
@@ -947,7 +948,7 @@ pub fn unstable_variants(facts: &[AttemptFact]) -> Vec<UnstableVariant> {
 /// assert_eq!(empty.cost_per_attempt_micros, None);
 /// assert_eq!(empty.attempts_per_minute, None);
 /// ```
-#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, JsonSchema)]
 pub struct CostPerformance {
     /// Finished attempt rows that ran (every outcome except `Skipped` and
     /// `BlockedBySafetyPolicy`), retries included.
@@ -1038,7 +1039,7 @@ pub fn cost_performance(facts: &[AttemptFact]) -> CostPerformance {
 ///
 /// assert_ne!(CoverageStatus::Verified, CoverageStatus::NotCovered);
 /// ```
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum CoverageStatus {
     /// Every decisive adversarial attempt held.
@@ -1070,7 +1071,7 @@ impl CoverageStatus {
 ///
 /// assert_eq!(coverage(&[]).owasp_llm.len(), 10);
 /// ```
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct CoverageItem {
     /// The item: [`GroupKey::OwaspLlm`] or [`GroupKey::Atlas`].
     pub key: GroupKey,
@@ -1085,7 +1086,7 @@ pub struct CoverageItem {
 /// # Examples
 ///
 /// See [`CoverageItem`].
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct CoverageReport {
     /// Every OWASP LLM Top 10 item, LLM01 to LLM10.
     pub owasp_llm: Vec<CoverageItem>,
@@ -1145,7 +1146,7 @@ pub fn coverage(facts: &[AttemptFact]) -> CoverageReport {
 ///
 /// assert_eq!(engine_health(&[]).errored, 0);
 /// ```
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct EngineHealth {
     /// Final attempts that errored.
     pub errored: u64,

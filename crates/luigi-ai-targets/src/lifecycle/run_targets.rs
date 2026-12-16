@@ -42,6 +42,10 @@ pub enum LifecycleError {
 /// ```
 pub struct RunTargets {
     model: RunningMockLlm,
+    /// The one client of the run. Its clones share one connection pool, so attempts reuse
+    /// keep-alive connections to the model instead of opening one per request, which on a fast
+    /// run used up the host's ephemeral ports.
+    client: ModelClient,
 }
 
 impl RunTargets {
@@ -54,14 +58,18 @@ impl RunTargets {
     pub async fn start() -> Result<Self, LifecycleError> {
         start_mock_llm()
             .await
-            .map(|model| Self { model })
+            .map(|model| Self {
+                client: model.model_client(),
+                model,
+            })
             .map_err(LifecycleError::from)
     }
 
-    /// Returns a client for the shared model.
+    /// Returns a client for the shared model. Every client the run hands out shares one
+    /// connection pool.
     #[must_use]
     pub fn model_client(&self) -> ModelClient {
-        self.model.model_client()
+        self.client.clone()
     }
 
     /// Returns the base URL of the shared model.
@@ -93,7 +101,10 @@ impl RunTargets {
     ///
     /// Returns [`LifecycleError::Model`] when the model did not stop cleanly.
     pub async fn shutdown(self) -> Result<(), LifecycleError> {
-        self.model.shutdown().await.map_err(LifecycleError::from)
+        let Self { model, client } = self;
+        // Close the pooled connections first so the graceful shutdown has nothing to wait for.
+        drop(client);
+        model.shutdown().await.map_err(LifecycleError::from)
     }
 }
 

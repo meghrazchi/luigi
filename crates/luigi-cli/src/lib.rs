@@ -7,8 +7,10 @@ pub mod output;
 pub mod planning;
 pub mod progress;
 pub mod roles;
-pub mod time_window;
 pub mod time_zone;
+
+/// Relative and absolute times for `--since` and `--until`, shared with the other interfaces.
+pub use luigi_app::time_window;
 
 #[cfg(test)]
 pub mod test_events;
@@ -28,8 +30,9 @@ use crate::{
     commands::{
         CliContext, ExitStatusCode, SUCCESS, USAGE_ERROR, abort::run_abort, compare::run_compare,
         ctrl_c, database::run_db_migrate, demo::run_demo, doctor::run_doctor,
-        evidence::run_evidence_show, findings::run_findings, init::run_init, report::run_report,
-        run::run_run_command, runs::run_runs, stats::run_stats,
+        evidence::run_evidence_show, findings::run_findings, init::run_init, mcp::run_mcp,
+        plans::run_plans, report::run_report, run::run_run_command, runs::run_runs,
+        stats::run_stats,
     },
     output::OutputError,
     progress::ProgressSink,
@@ -132,6 +135,8 @@ fn run_command(
             EvidenceCommand::Show(show) => run_evidence_show(show, context, out, err),
         },
         Command::Report(arguments) => run_report(arguments, context, out, err),
+        Command::Plans(arguments) => run_plans(arguments, out, err),
+        Command::Mcp(arguments) => run_mcp(arguments, context, err),
     }
 }
 

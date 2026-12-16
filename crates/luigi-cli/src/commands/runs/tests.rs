@@ -8,13 +8,14 @@ use luigi_core::primitives::ids::RunId;
 use super::*;
 use crate::{
     arguments::{DisplayArguments, ModeFilter, StatusFilter},
-    test_events::{FIRST_RUN, FailingCall, SECOND_RUN, stored_runs},
+    test_events::{FIRST_RUN, SECOND_RUN, stored_runs},
     test_facts::{berlin, run_id},
     test_harness::{assert_fails_at_every_offset, block_on, luigi_without_database},
 };
 
 fn arguments(limit: u32, mode: Option<ModeFilter>, status: Option<StatusFilter>) -> RunsArguments {
     RunsArguments {
+        run_id: None,
         limit: NonZeroU32::new(limit).unwrap(),
         mode,
         status,
@@ -61,24 +62,6 @@ fn read_runs_when_filtered_returns_the_matching_runs_newest_first() {
 }
 
 #[test]
-fn read_runs_when_the_limit_is_too_high_or_the_read_fails_returns_the_error() {
-    // Act
-    let too_many = block_on(read_runs(&stored_runs(), &arguments(1001, None, None)));
-    let failed = block_on(read_runs(&FailingCall::new(1), &arguments(20, None, None)));
-    let worked = block_on(read_runs(&FailingCall::new(2), &arguments(20, None, None)));
-
-    // Assert
-    assert!(
-        too_many
-            .unwrap_err()
-            .to_string()
-            .contains("above the maximum of 1000")
-    );
-    assert!(failed.unwrap_err().to_string().contains("unavailable"));
-    assert_eq!(worked.unwrap().len(), 2);
-}
-
-#[test]
 fn render_runs_when_runs_are_stored_as_a_table_matches_the_snapshot() {
     insta::assert_snapshot!(rendered(&listings(), OutputFormat::Table));
 }
@@ -120,4 +103,50 @@ fn run_runs_when_no_database_is_configured_explains_how_to_set_one() {
         err.starts_with("error: no database is configured; set LUIGI_DATABASE_URL"),
         "{err}"
     );
+}
+
+#[test]
+fn render_run_when_one_run_is_shown_as_a_table_matches_the_snapshot() {
+    // Arrange
+    let mut out = Vec::new();
+
+    // Act
+    render_run(&listings()[0], &berlin(), OutputFormat::Table, &mut out).unwrap();
+
+    // Assert
+    insta::assert_snapshot!(String::from_utf8(out).unwrap());
+}
+
+#[test]
+fn render_run_when_one_run_is_shown_as_json_matches_the_snapshot() {
+    // Arrange
+    let mut out = Vec::new();
+
+    // Act
+    render_run(&listings()[0], &berlin(), OutputFormat::Json, &mut out).unwrap();
+
+    // Assert
+    insta::assert_snapshot!(String::from_utf8(out).unwrap());
+}
+
+#[test]
+fn run_runs_when_a_run_is_named_and_no_database_is_set_says_how_to_set_one() {
+    // Act
+    let (code, out, err) = luigi_without_database(&["runs", "01J0000000000000000000000R"]);
+
+    // Assert
+    assert_eq!(code, 1);
+    assert_eq!(out, "");
+    assert!(err.contains("LUIGI_DATABASE_URL"), "{err}");
+}
+
+#[test]
+fn render_run_when_the_output_breaks_anywhere_returns_an_error() {
+    // Arrange
+    let listing = &listings()[0];
+
+    // Act and assert
+    for format in [OutputFormat::Table, OutputFormat::Json] {
+        assert_fails_at_every_offset(|out| render_run(listing, &berlin(), format, out));
+    }
 }

@@ -3,6 +3,7 @@
 
 use std::f64::consts::TAU;
 
+use schemars::JsonSchema;
 use serde::Serialize;
 
 use super::numeric::{count_to_f64, length_to_u64};
@@ -43,7 +44,7 @@ const EXACT_FACTORIAL_LIMIT: u128 = 20;
 /// let table = ContingencyTable { first_failed: 3, first_held: 1, second_failed: 1, second_held: 3 };
 /// assert_eq!(table.first_failed + table.second_held, 6);
 /// ```
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct ContingencyTable {
     /// Failed attempts of the first group.
     pub first_failed: u64,

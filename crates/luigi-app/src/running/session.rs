@@ -1,7 +1,12 @@
-//! Drives one session of a run to its end, a new run or a resume: progress on standard error,
-//! `luigi abort` requests and Ctrl-C.
+//! Drives one session of a run to its end, a new run or a resume: progress, abort requests
+//! and the adapter's interrupt.
+//!
+//! The adapter decides what progress looks like and what interrupts a run. The CLI shows a line
+//! on standard error and interrupts on Ctrl-C; the MCP server sends progress notifications and
+//! interrupts when the request is cancelled. Both go through [`RunObserver`] and
+//! [`InterruptFuture`], so the driver is the same for every interface.
 
-use std::{future::Future, sync::Arc, time::Duration};
+use std::{future::Future, pin::Pin, sync::Arc, time::Duration};
 
 use luigi_core::{
     ports::{
@@ -20,13 +25,76 @@ use luigi_store::{abort::PgAbortRequests, error::StoreError};
 use tokio::time::{Instant, MissedTickBehavior, interval};
 
 use crate::{
-    commands::InterruptFuture,
-    output::run_report::StopReason,
-    progress::{ObservedRepository, ProgressPrinter, RunTally},
+    progress::{ObservedRepository, ProgressCounts, ResumeCounts, RunTally},
+    running::StopReason,
 };
 
-/// How often the run checks for `luigi abort` requests.
+/// How often the run checks for abort requests.
 pub const ABORT_POLL_INTERVAL: Duration = Duration::from_secs(1);
+
+/// A future that resolves when the adapter asks to stop the run: Ctrl-C in the CLI, a cancelled
+/// request over MCP. An error means no interrupt could be set up, so the run goes on without one.
+pub type InterruptFuture = Pin<Box<dyn Future<Output = std::io::Result<()>> + Send>>;
+
+/// What a session says once its run can be aborted.
+///
+/// # Examples
+///
+/// ```
+/// use luigi_app::running::session::RunAnnouncement;
+/// use luigi_core::primitives::ids::RunId;
+///
+/// let run_id = RunId::from_ulid(ulid::Ulid::from_parts(1, 1));
+/// let announcement = RunAnnouncement::Started { run_id, scheduled_attempts: 3 };
+/// assert_eq!(announcement.run_id(), run_id);
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RunAnnouncement {
+    /// A new run's start is stored.
+    Started {
+        /// The run.
+        run_id: RunId,
+        /// The attempts its plan schedules.
+        scheduled_attempts: u64,
+    },
+    /// A stored run is resumed.
+    Resumed {
+        /// The run.
+        run_id: RunId,
+        /// The attempts kept and the attempts run again.
+        counts: ResumeCounts,
+    },
+}
+
+impl RunAnnouncement {
+    /// The run it announces.
+    ///
+    /// # Examples
+    ///
+    /// See [`RunAnnouncement`].
+    #[must_use]
+    pub const fn run_id(&self) -> RunId {
+        match *self {
+            Self::Started { run_id, .. } | Self::Resumed { run_id, .. } => run_id,
+        }
+    }
+}
+
+/// What an adapter sees of a running session.
+///
+/// The CLI writes it to standard error; the MCP
+/// server turns it into progress notifications. Every call is best effort: an observer that
+/// cannot deliver never stops a run.
+pub trait RunObserver: Send {
+    /// How often [`Self::progress_changed`] is called.
+    fn progress_interval(&self) -> Duration;
+    /// Called once, when the run's start is stored, so the run ID can already be aborted.
+    fn run_announced(&mut self, announcement: &RunAnnouncement);
+    /// The current progress, with the session's elapsed time.
+    fn progress_changed(&mut self, counts: ProgressCounts, elapsed_milliseconds: u64);
+    /// The session ended; nothing more is reported.
+    fn session_ended(&mut self);
+}
 
 /// Where abort requests come from.
 pub trait AbortRequests: Sync {
@@ -40,7 +108,7 @@ pub trait AbortRequests: Sync {
 /// The abort requests one session honors: those made at or after the session started.
 ///
 /// A request left over from an earlier session, such as an abort of a crashed run that nothing
-/// was driving, does not stop a later `luigi run resume` (ADR-0059).
+/// was driving, does not stop a later resume (ADR-0059 e).
 pub struct SessionAbortRequests {
     /// The stored requests.
     pub requests: PgAbortRequests,
@@ -73,7 +141,7 @@ impl SessionWork {
     /// # Examples
     ///
     /// ```
-    /// use luigi_cli::commands::run::session::SessionWork;
+    /// use luigi_app::running::session::SessionWork;
     ///
     /// # fn example(request: luigi_engine::executor::ResumeRequest) {
     /// let run_id = request.run_id;
@@ -95,13 +163,13 @@ pub struct SessionHooks<'hooks, P> {
     pub abort_requests: &'hooks P,
     /// How often to check for them.
     pub abort_poll_interval: Duration,
-    /// Ctrl-C.
+    /// The adapter's interrupt.
     pub interrupt: InterruptFuture,
-    /// The progress display; `None` writes no progress.
-    pub progress: Option<ProgressPrinter>,
-    /// Written once through the progress display when the run's start is stored, so the run
-    /// ID it names can already be aborted.
-    pub announcement: String,
+    /// The adapter's view of the session; `None` reports no progress.
+    pub observer: Option<Box<dyn RunObserver>>,
+    /// Given once to the observer when the run's start is stored, so the run ID it names can
+    /// already be aborted.
+    pub announcement: RunAnnouncement,
 }
 
 /// How the session ended.
@@ -115,12 +183,13 @@ pub struct SessionEnd {
     pub duration_milliseconds: u64,
 }
 
-/// Executes or resumes the run and watches progress, abort requests and Ctrl-C until it ends.
+/// Executes or resumes the run and watches progress, abort requests and the interrupt until it
+/// ends.
 ///
-/// An abort request or Ctrl-C aborts the run through its [`RunControl`]: no new attempt starts,
-/// the attempts in flight are cancelled, every unfinished attempt is recorded as `Interrupted`,
-/// and the run ends `Aborted`. A failed abort check is ignored and tried again a second later.
-/// Writing progress is best effort: a closed standard error never stops a run.
+/// An abort request or the interrupt aborts the run through its [`RunControl`]: no new attempt
+/// starts, the attempts in flight are cancelled, every unfinished attempt is recorded as
+/// `Interrupted`, and the run ends `Aborted`. A failed abort check is ignored and tried again a
+/// second later. Reporting progress is best effort and never stops a run.
 ///
 /// # Errors
 ///
@@ -147,11 +216,11 @@ where
             SessionWork::Resume(request) => executor.resume(*request, &control).await,
         }
     });
-    let mut printer = hooks.progress;
+    let mut printer = hooks.observer;
     let mut progress_ticks = interval(
         printer
             .as_ref()
-            .map_or(ABORT_POLL_INTERVAL, ProgressPrinter::interval),
+            .map_or(ABORT_POLL_INTERVAL, |observer| observer.progress_interval()),
     );
     progress_ticks.set_missed_tick_behavior(MissedTickBehavior::Skip);
     let mut abort_ticks = interval(hooks.abort_poll_interval);
@@ -184,20 +253,20 @@ where
                 if let Some(progress) = printer.as_mut()
                     && tally.has_run_started()
                 {
-                    if let Some(text) = announcement.take() {
-                        progress.announce(&text).ok();
+                    if let Some(announced) = announcement.take() {
+                        progress.run_announced(&announced);
                     }
-                    progress.print(tally.progress(), elapsed()).ok();
+                    progress.progress_changed(tally.progress(), elapsed());
                 }
             }
         }
     };
     if let Some(progress) = printer.as_mut() {
-        if let Some(text) = announcement.take() {
-            progress.announce(&text).ok();
+        if let Some(announced) = announcement.take() {
+            progress.run_announced(&announced);
         }
-        progress.print(tally.progress(), elapsed()).ok();
-        progress.finish().ok();
+        progress.progress_changed(tally.progress(), elapsed());
+        progress.session_ended();
     }
     report.map(|report| SessionEnd {
         report,

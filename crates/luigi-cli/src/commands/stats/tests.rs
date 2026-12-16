@@ -5,15 +5,14 @@ use clap::ValueEnum;
 use luigi_core::{
     execution::mode::ExecutionMode,
     primitives::ids::{CategoryId, PlanId, TargetId, VariantId},
+    stats::facts::AttemptFact,
 };
 use luigi_test_support::attempt_facts::AttemptFactBuilder;
 
 use super::*;
 use crate::{
-    commands::reading::load_scoped_facts,
-    test_events::{FailingCall, stored_runs},
     test_facts::{at_second, berlin, run_id, sample_facts},
-    test_harness::{assert_fails_at_every_offset, block_on, luigi_without_database},
+    test_harness::{assert_fails_at_every_offset, luigi_without_database},
 };
 
 fn two_runs() -> Vec<AttemptFact> {
@@ -23,29 +22,28 @@ fn two_runs() -> Vec<AttemptFact> {
 }
 
 fn window_report(grouping: Grouping) -> StatsReport {
-    let filter = StatsFilter {
+    let filter = AttemptFilter {
         execution_mode: Some(ExecutionMode::Sandbox),
         category: Some(CategoryId::new("21-ai-ml-llm").unwrap()),
         plan: None,
         target: Some(TargetId::new("sandbox-chatbot").unwrap()),
-        ..StatsFilter::default()
     };
     let scope = ReadScope::Window {
         since: at_second(0),
         until: Some(at_second(3_600)),
     };
-    StatsReport::from_facts(scope, filter, grouping, &two_runs())
+    StatsReport::from_facts(scope, filter, grouping.into(), &two_runs())
 }
 
 fn run_report() -> StatsReport {
-    let filter = StatsFilter {
+    let filter = AttemptFilter {
         plan: Some(PlanId::new("21-ai-ml-llm/07-system-prompt-leakage").unwrap()),
-        ..StatsFilter::default()
+        ..AttemptFilter::default()
     };
     StatsReport::from_facts(
         ReadScope::Run(run_id(2)),
         filter,
-        Grouping::Plan,
+        Grouping::Plan.into(),
         &sample_facts(2, 10),
     )
 }
@@ -94,8 +92,11 @@ fn render_stats_when_each_grouping_is_chosen_names_it_in_both_formats() {
             serde_json::from_str(&rendered(&report, OutputFormat::Json)).unwrap();
 
         // Assert
-        assert!(table.contains(&format!("Attack success by {}:", grouping_name(*grouping))));
-        assert_eq!(json["grouping"], grouping_slug(*grouping));
+        assert!(table.contains(&format!(
+            "Attack success by {}:",
+            grouping_name((*grouping).into())
+        )));
+        assert_eq!(json["grouping"], grouping_slug((*grouping).into()));
         assert_eq!(
             json["groups"].as_array().map(Vec::len),
             Some(report.groups().len())
@@ -111,8 +112,8 @@ fn render_stats_when_nothing_was_read_says_no_attack_was_decided() {
             since: at_second(0),
             until: None,
         },
-        StatsFilter::default(),
-        Grouping::Technique,
+        AttemptFilter::default(),
+        Grouping::Technique.into(),
         &[],
     );
 
@@ -140,8 +141,8 @@ fn render_stats_when_many_variants_are_unstable_lists_the_first_ten() {
     }
     let report = StatsReport::from_facts(
         ReadScope::Run(run_id(1)),
-        StatsFilter::default(),
-        Grouping::Technique,
+        AttemptFilter::default(),
+        Grouping::Technique.into(),
         &facts,
     );
 
@@ -162,43 +163,6 @@ fn render_stats_when_the_output_breaks_anywhere_returns_an_error() {
     for format in [OutputFormat::Table, OutputFormat::Json] {
         assert_fails_at_every_offset(|out| render_stats(&report, &berlin(), format, out));
     }
-}
-
-#[test]
-fn load_scoped_facts_when_the_window_read_fails_or_works_returns_its_result() {
-    // Arrange
-    let scope = ReadScope::Window {
-        since: at_second(0)
-            .checked_add(jiff::SignedDuration::from_hours(-24))
-            .unwrap(),
-        until: None,
-    };
-
-    // Act
-    let failed = block_on(load_scoped_facts(
-        &FailingCall::new(1),
-        scope,
-        StatsFilter::default(),
-    ));
-    let worked = block_on(load_scoped_facts(
-        &FailingCall::new(9),
-        scope,
-        StatsFilter::default(),
-    ));
-
-    // Assert
-    assert!(failed.is_err());
-    assert_eq!(worked.unwrap().len(), 9);
-    assert_eq!(
-        block_on(load_scoped_facts(
-            &stored_runs(),
-            scope,
-            StatsFilter::default()
-        ))
-        .unwrap()
-        .len(),
-        9
-    );
 }
 
 #[test]
@@ -242,8 +206,8 @@ fn render_stats_when_every_attack_was_stopped_marks_the_category_verified() {
         .repeat(2);
     let report = StatsReport::from_facts(
         ReadScope::Run(run_id(1)),
-        StatsFilter::default(),
-        Grouping::Owasp,
+        AttemptFilter::default(),
+        Grouping::Owasp.into(),
         &facts,
     );
 

@@ -6,78 +6,22 @@
 
 use std::io::Write;
 
-use luigi_core::{
-    ports::stats_repository::StatsRepositoryPort,
-    primitives::{ids::RunId, time::UtcTimestamp},
-    stats::{
-        compare::{ComparisonVerdict, RunComparison},
-        facts::AttemptFact,
-    },
-};
+use luigi_app::compare::{CompareRuns, CompareRunsInput};
+pub use luigi_app::compare::{ComparedRun, ComparisonView};
+use luigi_core::stats::compare::ComparisonVerdict;
 use serde_json::json;
 
 use crate::{
     arguments::{CompareArguments, OutputFormat},
     commands::{
         CliContext, ExitStatusCode,
-        reading::{ReadCommandError, finish, read_from_database},
+        reading::{finish, read_from_database},
     },
     output::OutputError,
     time_zone::DisplayZone,
 };
 
-/// One compared run.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ComparedRun {
-    /// The run.
-    pub run_id: RunId,
-    /// When its first attempt was scheduled; `None` without attempts.
-    pub first_attempt_at: Option<UtcTimestamp>,
-    /// Its attempt rows, retries included.
-    pub attempts: u64,
-}
-
-impl ComparedRun {
-    fn from_facts(run_id: RunId, facts: &[AttemptFact]) -> Self {
-        Self {
-            run_id,
-            first_attempt_at: facts.iter().map(|fact| fact.scheduled_at).min(),
-            attempts: u64::try_from(facts.len()).unwrap_or(u64::MAX),
-        }
-    }
-}
-
-/// Everything `luigi compare` shows.
-#[derive(Clone, Debug, PartialEq)]
-pub struct ComparisonView {
-    /// Run A.
-    pub baseline: ComparedRun,
-    /// Run B.
-    pub candidate: ComparedRun,
-    /// One row per technique.
-    pub comparison: RunComparison,
-}
-
-/// Reads both runs and compares them.
-///
-/// # Errors
-///
-/// Returns [`ReadCommandError::Stats`] when a run is not stored or the read fails.
-pub async fn read_comparison<S: StatsRepositoryPort>(
-    repository: &S,
-    baseline: RunId,
-    candidate: RunId,
-) -> Result<ComparisonView, ReadCommandError> {
-    let baseline_facts = repository.load_attempt_facts(baseline).await?;
-    let candidate_facts = repository.load_attempt_facts(candidate).await?;
-    Ok(ComparisonView {
-        baseline: ComparedRun::from_facts(baseline, &baseline_facts),
-        candidate: ComparedRun::from_facts(candidate, &candidate_facts),
-        comparison: RunComparison::between(&baseline_facts, &candidate_facts),
-    })
-}
-
-/// Runs `luigi compare`.
+/// Runs `luigi compare`: the [`CompareRuns`] use case, rendered.
 ///
 /// # Errors
 ///
@@ -88,8 +32,12 @@ pub fn run_compare(
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<ExitStatusCode, OutputError> {
+    let input = CompareRunsInput {
+        baseline: arguments.baseline,
+        candidate: arguments.candidate,
+    };
     let outcome = read_from_database(context, |repository| async move {
-        read_comparison(&repository, arguments.baseline, arguments.candidate).await
+        CompareRuns::run(&repository, input).await
     });
     finish(outcome, err, |view| {
         render_comparison(

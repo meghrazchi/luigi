@@ -15,26 +15,25 @@ name = "luigi"
 path = "src/main.rs"
 
 [dependencies]
-luigi-ai-targets = { workspace = true }
+luigi-app = { workspace = true }
 luigi-catalog = { workspace = true }
 luigi-core = { workspace = true }
 luigi-engine = { workspace = true }
-luigi-judge = { workspace = true }
 luigi-sandbox = { workspace = true }
 luigi-store = { workspace = true }
-luigi-telemetry = { workspace = true }
+luigi-mcp = { workspace = true }
 clap = { workspace = true }
 # Time zones for display only (ADR-0043): the system zone and the IANA database of the host.
 jiff = { workspace = true, features = ["tz-system", "tzdb-zoneinfo"] }
-prometheus-client = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
-# `signal`: Ctrl-C aborts a run gracefully.
-tokio = { workspace = true, features = ["signal"] }
+# `signal`: Ctrl-C aborts a run gracefully. `io-std`: `luigi mcp` serves on stdin and stdout.
+tokio = { workspace = true, features = ["io-std", "signal"] }
 ulid = { workspace = true }
 
 [dev-dependencies]
 insta = { workspace = true }
+rmcp = { workspace = true, features = ["client"] }
 luigi-test-support = { workspace = true }
 proptest = { workspace = true }
 rustix = { workspace = true }

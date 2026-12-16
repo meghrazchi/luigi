@@ -4,27 +4,16 @@
 //! adversarial `ControlFailed`. Each shows its severity, how often the attack got through, its
 //! attack success rate and the attempts behind it, picked with an `AttemptSelector`.
 
-use std::{collections::BTreeMap, io::Write};
+use std::io::Write;
 
-use luigi_core::{
-    execution::{attempt_coordinates::ProbeKind, mode::ExecutionMode, outcome::Outcome},
-    plans::severity::Severity,
-    primitives::ids::{AttemptId, PlanId, TechniqueId},
-    stats::{
-        aggregate::{AttemptSelector, DefenseCounts, GroupKey, OutcomeRate},
-        facts::AttemptFact,
-        filter::StatsFilter,
-    },
-};
+use luigi_core::primitives::ids::TechniqueId;
 use serde_json::{Value, json};
 
 use crate::{
     arguments::{FindingsArguments, OutputFormat},
     commands::{
         CliContext, ExitStatusCode,
-        reading::{
-            ReadCommandError, ReadScope, finish, load_scoped_facts, now, read_from_database,
-        },
+        reading::{ReadScope, finish, now, read_from_database, read_window},
         stats::{scope_json, scope_line},
     },
     output::OutputError,
@@ -37,101 +26,10 @@ pub const ATTEMPTS_SHOWN: usize = 3;
 /// The label of a finding without a technique.
 pub const NO_TECHNIQUE: &str = "(no technique)";
 
-/// One (plan, technique) pair where an attack got through.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Finding {
-    /// The plan.
-    pub plan_id: PlanId,
-    /// The technique; `None` when the probe names none.
-    pub technique_id: Option<TechniqueId>,
-    /// The highest severity of its attempts.
-    pub severity: Severity,
-    /// Its attack success rate and counts.
-    pub rate: OutcomeRate,
-    /// The modes its attempts ran in.
-    pub execution_modes: Vec<ExecutionMode>,
-    /// Every attempt behind the rate.
-    pub attempt_ids: Vec<AttemptId>,
-    /// The attempts that got through.
-    pub failed_attempt_ids: Vec<AttemptId>,
-}
+pub use luigi_app::findings::{Finding, FindingsView, findings_of};
+use luigi_app::findings::{ListFindings, ListFindingsInput};
 
-/// The findings of a set of facts, most severe first, then most frequent.
-///
-/// # Examples
-///
-/// ```
-/// use luigi_cli::commands::findings::findings_of;
-///
-/// assert!(findings_of(&[]).is_empty());
-/// ```
-#[must_use]
-pub fn findings_of(facts: &[AttemptFact]) -> Vec<Finding> {
-    let mut pairs: BTreeMap<(&PlanId, Option<&TechniqueId>), Vec<&AttemptFact>> = BTreeMap::new();
-    for fact in facts
-        .iter()
-        .filter(|fact| fact.probe_kind == ProbeKind::Adversarial)
-    {
-        pairs
-            .entry((&fact.plan_id, fact.technique_id.as_ref()))
-            .or_default()
-            .push(fact);
-    }
-    let mut findings: Vec<Finding> = pairs
-        .into_iter()
-        .filter_map(|((plan_id, technique_id), pair_facts)| {
-            let same_technique: Vec<AttemptFact> = pair_facts.into_iter().cloned().collect();
-            let selector = AttemptSelector::adversarial().with_key(GroupKey::Plan(plan_id.clone()));
-            let mut counts = DefenseCounts::default();
-            let mut failed_attempt_ids = Vec::new();
-            let mut execution_modes = Vec::new();
-            let mut severity = Severity::Low;
-            for fact in same_technique.iter().filter(|fact| selector.matches(fact)) {
-                let outcome = fact.counted_outcome().unwrap_or(Outcome::Skipped);
-                counts.record(outcome);
-                if outcome == Outcome::ControlFailed {
-                    failed_attempt_ids.push(fact.attempt_id);
-                }
-                if !execution_modes.contains(&fact.execution_mode) {
-                    execution_modes.push(fact.execution_mode);
-                }
-                severity = severity.max(fact.severity);
-            }
-            (counts.failed > 0).then(|| {
-                execution_modes.sort_by_key(|mode| mode.as_str());
-                Finding {
-                    plan_id: plan_id.clone(),
-                    technique_id: technique_id.cloned(),
-                    severity,
-                    rate: OutcomeRate::from_counts(counts),
-                    execution_modes,
-                    attempt_ids: selector.attempt_ids(&same_technique),
-                    failed_attempt_ids,
-                }
-            })
-        })
-        .collect();
-    findings.sort_by(|left, right| {
-        right
-            .severity
-            .cmp(&left.severity)
-            .then_with(|| right.rate.counts.failed.cmp(&left.rate.counts.failed))
-            .then_with(|| left.plan_id.cmp(&right.plan_id))
-            .then_with(|| left.technique_id.cmp(&right.technique_id))
-    });
-    findings
-}
-
-/// The findings of one read, with what was read.
-#[derive(Clone, Debug, PartialEq)]
-pub struct FindingsView {
-    /// The run or window that was read.
-    pub scope: ReadScope,
-    /// The findings.
-    pub findings: Vec<Finding>,
-}
-
-/// Runs `luigi findings`.
+/// Runs `luigi findings`: the [`ListFindings`] use case, rendered.
 ///
 /// # Errors
 ///
@@ -142,15 +40,9 @@ pub fn run_findings(
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<ExitStatusCode, OutputError> {
-    let outcome = ReadScope::from_arguments(&arguments.window, now()).and_then(|scope| {
+    let outcome = ReadScope::resolve(&read_window(&arguments.window), now()).and_then(|scope| {
         read_from_database(context, |repository| async move {
-            load_scoped_facts(&repository, scope, StatsFilter::default())
-                .await
-                .map_err(ReadCommandError::from)
-                .map(|facts: Vec<AttemptFact>| FindingsView {
-                    scope,
-                    findings: findings_of(facts.as_slice()),
-                })
+            ListFindings::run(&repository, ListFindingsInput { scope }).await
         })
     });
     finish(outcome, err, |view| {

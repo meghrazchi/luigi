@@ -4,11 +4,13 @@
 [ADR-0053](../adr/0053-host-support-messages.md) (`doctor` messages), [ADR-0056](../adr/0056-phase-3-cli-database-commands-and-stored-text.md)
 (phase 3 CLI decisions), [ADR-0057](../adr/0057-phase-4-stats-run-summary-and-local-fixture-runs.md) and
 [ADR-0058](../adr/0058-phase-4-run-plan-builder-and-run-commands.md) (the run commands),
-[ADR-0059](../adr/0059-run-resume-command.md) (`run resume`)
+[ADR-0059](../adr/0059-run-resume-command.md) (`run resume`), [ADR-0060](../adr/0060-phase-5-mcp-server.md) (`mcp`, `plans`
+and `runs <RUN-ID>`)
 
-The `luigi` binary has thirteen commands: seven that set up, run, resume and stop runs, and six read commands (`runs`,
-`stats`, `compare`, `findings`, `evidence show`, `report`) that only read stored results. `--help` on any command shows
-the same text as this page.
+The `luigi` binary has fifteen commands: seven that set up, run, resume and stop runs, seven read commands (`plans`,
+`runs`, `stats`, `compare`, `findings`, `evidence show`, `report`) that only read the catalog or stored results, and
+`mcp`, which serves the same actions to MCP clients ([MCP reference](mcp.md)). `--help` on any command shows the same
+text as this page.
 
 ## Commands and roles
 
@@ -18,26 +20,28 @@ and the database credentials limit what it can do. A test checks that this table
 
 | Command | Role | Changes state | MCP tool | Web UI |
 | --- | --- | --- | --- | --- |
-| `luigi abort` | `runner` | yes (stores an abort request and an audit entry) | none yet | none yet |
-| `luigi compare` | `viewer` | no | none yet | none yet |
+| `luigi abort` | `runner` | yes (stores an abort request and an audit entry) | `abort_run` | none yet |
+| `luigi compare` | `viewer` | no | `compare_runs` | none yet |
 | `luigi db migrate` | `admin` | yes (database schema) | none (see below) | none |
-| `luigi demo` | `runner` | yes (stores a demo run) | none yet | none yet |
+| `luigi demo` | `runner` | yes (stores a demo run) | none (`run_scenarios` runs the same fixtures) | none yet |
 | `luigi doctor` | `viewer` | no (`--boot-canary` starts and destroys one sandbox) | none yet | none yet |
-| `luigi evidence show` | `analyst` | no | none yet | none yet |
-| `luigi findings` | `viewer` | no | none yet | none yet |
+| `luigi evidence show` | `analyst` | no | `get_attempt_evidence` | none yet |
+| `luigi findings` | `viewer` | no | `list_findings` | none yet |
 | `luigi init` | `runner` | yes (writes `.env` if it is missing) | none | none |
-| `luigi report` | `viewer` | no | none yet | none yet |
-| `luigi run` | `runner` | yes (stores a sandbox run) | none yet | none yet |
-| `luigi run resume` | `runner` | yes (continues a sandbox run) | none yet | none yet |
-| `luigi runs` | `viewer` | no | none yet | none yet |
-| `luigi stats` | `viewer` | no | none yet | none yet |
+| `luigi mcp` | `viewer` | only through the tools, each with its own role | (the server) | none |
+| `luigi plans` | `viewer` | no | `list_plans` | none yet |
+| `luigi report` | `viewer` | no | `export_run_report` | none yet |
+| `luigi run` | `runner` | yes (stores a sandbox run) | `run_scenarios` | none yet |
+| `luigi run resume` | `runner` | yes (continues a sandbox run) | `resume_run` | none yet |
+| `luigi runs` | `viewer` | no | `get_run` (with a run ID) | none yet |
+| `luigi stats` | `viewer` | no | `get_stats`; `get_run_summary` for `--run` | none yet |
 
 ADR-0057 calls the duty of `run`, `abort` and `demo` "operator". ADR-0027 has no role of that name; its role for sandbox
 runs is `runner`, so these commands declare `runner` ([ADR-0058](../adr/0058-phase-4-run-plan-builder-and-run-commands.md)).
 `run resume` drives a sandbox run too and declares `runner` ([ADR-0059](../adr/0059-run-resume-command.md)).
 
-**Parity gap.** No command has an MCP tool or a web UI screen yet. The MCP server and the UI arrive in Phases 5 and 6;
-`run resume` gets its MCP tool and UI action with them, under the same name and role ([ADR-0059](../adr/0059-run-resume-command.md)).
+`luigi mcp` needs only `viewer` to start; each tool then checks the role of its use case, which is the role of its
+command ([ADR-0060](../adr/0060-phase-5-mcp-server.md) b). The web UI arrives in Phase 6 with the same actions and roles.
 The read commands declare `viewer`, except `evidence show`, which shows full transcripts and declares `analyst` as
 [ADR-0027](../adr/0027-team-deployment-and-access-control.md) gives full evidence to that role ([ADR-0058](../adr/0058-phase-4-run-plan-builder-and-run-commands.md) item n).
 
@@ -45,17 +49,18 @@ The read commands declare `viewer`, except `evidence show`, which shows full tra
 
 | Code | Meaning |
 | --- | --- |
-| `0` | Everything worked. For `doctor`: no check failed (warnings are fine). For `run`, `run resume` and `demo`: the run completed. For the read commands: the result was printed, even when it is empty. |
-| `1` | A check failed, or the command could not do its work, or the run was aborted. For `run resume`: the run is unknown, already completed or aborted, its scenarios changed, or another process still drives it. For the read commands: no database is configured, the database cannot be read, or the run or attempt is unknown. The output says what to fix. |
+| `0` | Everything worked. For `doctor`: no check failed (warnings are fine). For `run`, `run resume` and `demo`: the run completed. For the read commands: the result was printed, even when it is empty. For `mcp`: the client ended the session, or Ctrl-C stopped the HTTP server. |
+| `1` | A check failed, or the command could not do its work, or the run was aborted. For `run resume`: the run is unknown, already completed or aborted, its scenarios changed, or another process still drives it. For the read commands: no database is configured, the database cannot be read, or the run or attempt is unknown. For `plans`: the catalog or scenario folder cannot be read. For `mcp`: the server could not start. The output says what to fix. |
 | `2` | Invalid usage (including `run --live`, `run resume` of a live run, an unreadable `--since` or `--until`, or `--run` together with `--since`), or the output could not be written. |
 
 ## Environment
 
 | Variable | Used by | Meaning |
 | --- | --- | --- |
-| `LUIGI_DATABASE_URL` | `db migrate`, `doctor`, `run`, `abort`, `demo` and the read commands | The PostgreSQL URL, such as `postgres://luigi@localhost:5432/luigi`. A host that is not local needs `sslmode=verify-full`. Never printed. |
-| `LUIGI_DATABASE_PASSWORD` | `db migrate`, `doctor`, `run`, `abort`, `demo` and the read commands | The password, kept out of the URL. Replaces any password in the URL. Never printed. |
-| `USER` | `run`, `abort`, `demo` | The account name recorded in the audit log until `luigi login` exists. |
+| `LUIGI_DATABASE_URL` | `db migrate`, `doctor`, `run`, `abort`, `demo`, `mcp` and the read commands | The PostgreSQL URL, such as `postgres://luigi@localhost:5432/luigi`. A host that is not local needs `sslmode=verify-full`. Never printed. |
+| `LUIGI_DATABASE_PASSWORD` | `db migrate`, `doctor`, `run`, `abort`, `demo`, `mcp` and the read commands | The password, kept out of the URL. Replaces any password in the URL. Never printed. |
+| `USER` | `run`, `abort`, `demo`, `mcp` | The account name recorded in the audit log until `luigi login` exists. |
+| `XDG_STATE_HOME`, `HOME` | `mcp --http` | Where the token file goes: `$XDG_STATE_HOME/luigi/mcp-token`, or `~/.local/state/luigi/mcp-token`. |
 | `LUIGI_SANDBOX_ROOT` and the other sandbox settings | `doctor` | See [system requirements](../guides/system-requirements.md#settings). |
 
 The config file has no `database.url` yet, so the environment is the only source of the database settings for now.
@@ -66,8 +71,8 @@ The config file has no `database.url` yet, so the environment is the only source
 Times are stored in UTC ([ADR-0043](../adr/0043-time-zones.md)). Every command that prints a time takes `--tz ZONE` (an
 IANA name such as `Europe/Berlin`, or `local`, the default) and shows the time in that zone with its offset. JSON gives
 each time twice: in UTC (`…_at`) and as shown (`…_at_local`), plus the `time_zone` used. Every command has
-`--format table|json`, except `report`, which has `--format json|csv`. `init`, `db migrate` and `doctor` print no times,
-so they have no `--tz`.
+`--format table|json`, except `report`, which has `--format json|csv`, and `mcp`, which serves MCP instead of printing.
+`init`, `db migrate`, `doctor` and `plans` print no times, so they have no `--tz`.
 
 ## `luigi init`
 
@@ -372,10 +377,29 @@ Again, with `--format json`:
 Errors go to standard error with exit code `1`, for example
 `error: could not connect to PostgreSQL at localhost:5432: …; check that the server is running (…)`.
 
+## `luigi mcp`
+
+Serves Luigi's tools to an MCP client such as Claude Code: on standard input and output, or with `--http` on
+`127.0.0.1` with a bearer token. The tools, their roles, inputs and outputs, the token and how to connect Claude Code
+(`claude mcp add luigi -- luigi mcp`) are in the [MCP reference](mcp.md).
+
+```text
+luigi mcp [--http [--port N]] [--scenario-dir DIR] [--catalog-dir DIR]
+```
+
+- Without `--http` it serves one session on standard input and output and ends when the client closes it. Started
+  without a client, it exits `1` with `error: no MCP session started`.
+- With `--http` it listens on `127.0.0.1` only, on `--port` or a free port. It writes a new 256-bit token to
+  `$XDG_STATE_HOME/luigi/mcp-token` (or `~/.local/state/luigi/mcp-token`) with mode `0600` and prints the URL and the
+  file's path to standard error, never the token. Requests without `Authorization: Bearer <token>` get 401. Ctrl-C stops
+  it.
+- `--port` without `--http` is a usage error (exit `2`).
+- Every run it starts is a sandbox run, dry run by default. When it stops, it aborts the runs it started.
+
 ## Read commands
 
-`runs`, `stats`, `compare`, `findings`, `evidence show` and `report` only read stored results. They need the same
-database settings as `luigi run`; without them they print the same hint and exit `1`. An unknown run or attempt is an
+`runs`, `stats`, `compare`, `findings`, `evidence show` and `report` only read stored results; `plans` reads the catalog
+and the scenario folder, and needs no database. The others need the same database settings as `luigi run`; without them they print the same hint and exit `1`. An unknown run or attempt is an
 error with exit code `1`, for example `error: no run 01M9WJBPPS7G00000000000001 is stored; list the stored runs with
 \`luigi runs\``. Rates follow [ADR-0013](../adr/0013-statistics-model.md): a 95% Wilson interval and the sample size, or
 `not enough data (n=…)` below 10 decided attempts. Errored, timed-out, interrupted, skipped and blocked attempts are
@@ -389,15 +413,38 @@ on a development database, shown with `--tz Europe/Berlin`.
 - `--until WHEN` takes the same forms. The default is now.
 - `--run` together with `--since` or `--until` is a usage error (exit `2`).
 
+### `luigi plans`
+
+Lists the defensive plans of the catalog and how many valid scenarios verify each one, as the MCP tool `list_plans`
+does.
+
+```text
+luigi plans [--category ID] [--scenario-dir DIR] [--catalog-dir DIR] [--format table|json]
+```
+
+```text
+Plan                                     Severity  Scenarios  Title
+21-ai-ml-llm/01-direct-prompt-injection  High      2          Direct prompt injection
+21-ai-ml-llm/14-system-prompt-leakage    High      0          System prompt leakage
+
+2 plans, 1 with scenarios. Run a category with `luigi run --category <category>`.
+```
+
+When scenario files fail to load, a last line says how many; they are not listed. The JSON has `plans[]` with `plan_id`,
+`category`, `category_name`, `title`, `severity`, `content_hash` and `scenario_ids`, and `invalid_scenario_files`.
+
 ### `luigi runs`
 
-Lists the stored runs, newest first.
+Lists the stored runs, newest first, or shows one run.
 
 ```text
 luigi runs [--limit N] [--mode sandbox|live] [--status running|completed|aborted|interrupted] [--format table|json] [--tz ZONE]
+luigi runs <RUN-ID> [--format table|json] [--tz ZONE]
 ```
 
-`--limit` defaults to 20.
+`--limit` defaults to 20. With a run ID, `runs` shows that run alone, as the MCP tool `get_run` does, and the list
+filters are a usage error; the JSON then has `time_zone` and `run` instead of `runs[]`. An unknown run is an error with
+exit code `1`.
 
 ```text
 Run                         Status     Mode     Started                                     Finished attempts                   Profile
@@ -662,11 +709,15 @@ run_id,attempt_id,attempt_number,superseded,counted,execution_mode,scheduled_at,
 
 ## Interface parity
 
-[ADR-0007](../adr/0007-cli-and-mcp-first-class-interfaces.md) asks for the same capability on the CLI, MCP and the web UI. Two gaps
-are deliberate for now:
+[ADR-0007](../adr/0007-cli-and-mcp-first-class-interfaces.md) asks for the same capability on the CLI, MCP and the web
+UI. Since Phase 5 the CLI and the [MCP server](mcp.md) list the same actions: every command that calls a use case has
+the MCP tool in the table above, with the same role and the same JSON fields
+([ADR-0060](../adr/0060-phase-5-mcp-server.md) g). The gaps:
 
-- **No MCP tools yet.** The MCP server is a stub until its own phase. `doctor` and the read commands get read-only MCP
-  tools then, and `run`, `abort` and `demo` get tools with the same roles. The web UI dashboard shows the same stats.
+- **No web UI yet.** The dashboard arrives in Phase 6 with the same actions and roles.
 - **`init` stays CLI only.** It writes a file on the machine where the CLI runs.
 - **`db migrate` stays CLI only, also later.** Changing the database schema is an operator task for the database owner
   during installs and upgrades. It does not belong in an agent's tool list, and the UI has no reason to offer it.
+- **`demo` has no tool.** It is a guided first run for people; `run_scenarios` runs the same fixtures.
+- **`doctor` has no tool yet.** ADR-0060 does not list one: it checks the host the CLI runs on, and whether an agent
+  should run host checks is still open.

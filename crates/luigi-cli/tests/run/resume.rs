@@ -136,6 +136,7 @@ fn plan_run(spec: &RunSpec<'_>, run_id: RunId, now: UtcTimestamp) -> RunPlan {
             seed: ShuffleSeed::new(7),
             started_at: now,
             profile: LOOPBACK_PROFILE,
+            trigger: luigi_core::execution::run::RunTrigger::Cli,
             actor: AuditActor::CliUser {
                 user: "tester".to_owned(),
             },

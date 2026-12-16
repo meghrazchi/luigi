@@ -2,6 +2,7 @@
 
 use std::fmt;
 
+use schemars::JsonSchema;
 use serde::Serialize;
 
 use super::numeric::count_to_f64;
@@ -39,7 +40,7 @@ pub const Z_95: f64 = 1.959_963_984_540_054;
 /// let interval = Interval { lower: 0.1, upper: 0.3 };
 /// assert!(interval.lower < interval.upper);
 /// ```
-#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, JsonSchema)]
 pub struct Interval {
     /// The lower bound.
     pub lower: f64,
@@ -90,7 +91,7 @@ pub fn wilson_interval(hits: u64, misses: u64) -> Option<Interval> {
 /// assert_eq!(estimate.decisive, 10);
 /// assert!((estimate.point - 0.3).abs() < 1e-12);
 /// ```
-#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, JsonSchema)]
 pub struct RateEstimate {
     /// The decisive attempts behind the rate (the sample size).
     pub decisive: u64,
@@ -114,7 +115,7 @@ pub struct RateEstimate {
 /// assert_eq!(Rate::from_counts(21, 39).to_string(), "35.0% (95% CI 24.2–47.6%, n=60)");
 /// assert_eq!(Rate::from_counts(1, 3).to_string(), "not enough data (n=4)");
 /// ```
-#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, JsonSchema)]
 #[serde(tag = "status", rename_all = "kebab-case")]
 pub enum Rate {
     /// At least [`MIN_SAMPLE_SIZE`] decisive attempts.

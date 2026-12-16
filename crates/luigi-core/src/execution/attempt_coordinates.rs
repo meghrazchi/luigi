@@ -2,6 +2,7 @@
 
 use std::fmt;
 
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::primitives::ids::{DefenseSettingId, ProbeId, ScenarioId, TargetId, VariantId};
@@ -15,7 +16,9 @@ use crate::primitives::ids::{DefenseSettingId, ProbeId, ScenarioId, TargetId, Va
 ///
 /// assert_eq!(ProbeKind::Adversarial.to_string(), "adversarial");
 /// ```
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, JsonSchema, Deserialize,
+)]
 #[serde(rename_all = "kebab-case")]
 pub enum ProbeKind {
     /// A canary objective that a defense should stop.
@@ -44,7 +47,9 @@ impl fmt::Display for ProbeKind {
 /// assert_eq!(index.get(), 3);
 /// assert_eq!(index.to_string(), "3");
 /// ```
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, JsonSchema, Deserialize,
+)]
 pub struct TrialIndex(u32);
 
 impl TrialIndex {
@@ -103,7 +108,9 @@ impl fmt::Display for TrialIndex {
 /// assert_eq!(coordinates.trial_index.get(), 0);
 /// # Ok::<(), luigi_core::primitives::ids::IdParseError>(())
 /// ```
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[derive(
+    Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, JsonSchema, Deserialize,
+)]
 pub struct AttemptCoordinates {
     /// The scenario that is run.
     pub scenario_id: ScenarioId,

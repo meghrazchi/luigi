@@ -195,11 +195,15 @@ Built before Phase 2c on top of Phase 3. Scenario facts in the event log, the be
 
 ## Phase 5: MCP server (S) · `v0.6.0`
 
-- [ ] `luigi mcp` (stdio) and MCP over HTTP (localhost + token in the MVP). For live targets, agents can only dry-run; the operator confirms in the CLI or UI. The tools are `list_plans`, `run_scenarios` (dry run by default), `get_run`, `get_run_summary`, `get_stats`, `compare_runs`, `get_attempt_evidence`, `list_findings` and `abort_run`.
-- [ ] Model responses in tool results are wrapped as **untrusted data** ([ADR-0029](../adr/0029-untrusted-content-and-prompt-injection.md)). This matters most for AI testing, because the evidence *is* injection attempts. Add an injection test corpus.
-- [ ] Contract tests with the rmcp client; tested with Claude Code.
+- [x] Shared use cases in `luigi-app` (ADR-0060 a): every CLI command calls a typed use case that declares its role; target text in their outputs is typed `UntrustedText`.
+- [x] `luigi mcp` (stdio) and MCP over HTTP (localhost + token in the MVP). For live targets, agents can only dry-run; the operator confirms in the CLI or UI. The tools are `list_plans`, `run_scenarios` (dry run by default), `get_run`, `get_run_summary`, `get_stats`, `compare_runs`, `get_attempt_evidence`, `list_findings` and `abort_run`, plus `export_run_report` and `resume_run` for parity; the CLI gained `luigi plans` and `luigi runs <run-id>` ([MCP reference](../reference/mcp.md), [ADR-0060](../adr/0060-phase-5-mcp-server.md)).
+- [x] Model responses in tool results are wrapped as **untrusted data** ([ADR-0029](../adr/0029-untrusted-content-and-prompt-injection.md)). This matters most for AI testing, because the evidence *is* injection attempts. Add an injection test corpus.
+- [x] Contract tests with the rmcp client (in-process, on in-memory stores and on PostgreSQL with the loopback fixtures).
+- [ ] Tested with Claude Code: the manual exit check below.
 
 **Exit:** Claude Code can run the AI category in the sandbox, read the run summary and explain the top failing technique, without any injected text from the evidence changing its actions (corpus test).
+
+**Exit status:** the automated part is done. The corpus test plants every injection text in every value a target sends and checks every tool; a scripted rmcp client runs a dry run, a real sandbox run on the loopback fixtures with PostgreSQL, the summary and the evidence, and aborts by cancellation, and reads leave the event and audit counts unchanged. The check with Claude Code itself (`claude mcp add luigi -- luigi mcp`, then run the category and explain the top failing technique) still needs a person to run it before `v0.6.0`.
 
 ## Phase 6: Web UI, AI security dashboard (L) · `v0.7.0`
 

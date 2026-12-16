@@ -1,5 +1,6 @@
 //! Nearest-rank percentiles over milliseconds (ADR-0057 d).
 
+use schemars::JsonSchema;
 use serde::Serialize;
 
 use super::numeric::length_to_u64;
@@ -40,7 +41,7 @@ pub fn nearest_rank(sorted: &[Milliseconds], percentile: u8) -> Option<Milliseco
 /// assert_eq!(summary.p95, Some(Milliseconds::new(95)));
 /// assert_eq!(LatencySummary::from_values([]).p50, None);
 /// ```
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct LatencySummary {
     /// How many values there were.
     pub samples: u64,

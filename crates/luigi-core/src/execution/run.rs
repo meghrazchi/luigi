@@ -3,6 +3,7 @@
 //! Live runs must carry every ADR-0004 guardrail reference before they can start.
 
 use jiff::SignedDuration;
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -20,7 +21,7 @@ use crate::{
 /// assert_eq!(serde_json::to_string(&RunTrigger::Mcp)?, "\"mcp\"");
 /// # Ok::<(), serde_json::Error>(())
 /// ```
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, JsonSchema, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum RunTrigger {
     /// The command line.
@@ -44,7 +45,7 @@ pub enum RunTrigger {
 /// assert_eq!(serde_json::to_string(&RunStatus::Completed)?, "\"completed\"");
 /// # Ok::<(), serde_json::Error>(())
 /// ```
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, JsonSchema, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum RunStatus {
     /// The run is in progress.

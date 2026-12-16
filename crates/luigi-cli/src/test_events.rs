@@ -2,16 +2,8 @@
 //! an `InMemoryStatsRepository`, with hostile target text in one transcript (ADR-0029).
 
 use luigi_core::{
-    execution::events::envelope::RunEventEnvelope,
-    ports::{
-        run_repository::RunRepositoryPort,
-        stats_repository::{RunListFilter, RunListing, StatsRepositoryError, StatsRepositoryPort},
-    },
-    primitives::{
-        content_hash::ContentHash,
-        ids::{AttemptId, RunId},
-    },
-    stats::{facts::AttemptFact, filter::StatsFilter},
+    execution::events::envelope::RunEventEnvelope, ports::run_repository::RunRepositoryPort,
+    primitives::content_hash::ContentHash,
 };
 use luigi_test_support::fakes::stats_repository::InMemoryStatsRepository;
 use serde_json::{Value, json};
@@ -270,84 +262,4 @@ pub fn stored_runs() -> InMemoryStatsRepository {
             }
         });
     repository
-}
-
-/// A repository over [`stored_runs`] whose call number `broken_call` (counted from 1, across
-/// every method) fails with `Unavailable`.
-pub struct FailingCall {
-    inner: InMemoryStatsRepository,
-    broken_call: usize,
-    calls: std::sync::atomic::AtomicUsize,
-}
-
-impl FailingCall {
-    /// Fails call number `broken_call`.
-    ///
-    /// # Panics
-    ///
-    /// When the test setup fails.
-    #[must_use]
-    pub fn new(broken_call: usize) -> Self {
-        Self {
-            inner: stored_runs(),
-            broken_call,
-            calls: std::sync::atomic::AtomicUsize::new(0),
-        }
-    }
-
-    fn check(&self) -> Result<(), StatsRepositoryError> {
-        let call = self
-            .calls
-            .fetch_add(1, std::sync::atomic::Ordering::SeqCst)
-            .saturating_add(1);
-        if call == self.broken_call {
-            Err(StatsRepositoryError::Unavailable {
-                reason: "injected".to_owned(),
-            })
-        } else {
-            Ok(())
-        }
-    }
-}
-
-impl StatsRepositoryPort for FailingCall {
-    async fn list_runs(
-        &self,
-        filter: &RunListFilter,
-    ) -> Result<Vec<RunListing>, StatsRepositoryError> {
-        self.check()?;
-        self.inner.list_runs(filter).await
-    }
-
-    async fn load_attempt_facts(
-        &self,
-        run_id: RunId,
-    ) -> Result<Vec<AttemptFact>, StatsRepositoryError> {
-        self.check()?;
-        self.inner.load_attempt_facts(run_id).await
-    }
-
-    async fn load_facts_matching(
-        &self,
-        filter: &StatsFilter,
-    ) -> Result<Vec<AttemptFact>, StatsRepositoryError> {
-        self.check()?;
-        self.inner.load_facts_matching(filter).await
-    }
-
-    async fn previous_comparable_run(
-        &self,
-        run_id: RunId,
-    ) -> Result<Option<RunId>, StatsRepositoryError> {
-        self.check()?;
-        self.inner.previous_comparable_run(run_id).await
-    }
-
-    async fn load_attempt_events(
-        &self,
-        attempt_id: AttemptId,
-    ) -> Result<Vec<RunEventEnvelope>, StatsRepositoryError> {
-        self.check()?;
-        self.inner.load_attempt_events(attempt_id).await
-    }
 }
