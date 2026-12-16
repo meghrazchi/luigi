@@ -30,6 +30,28 @@ pub(crate) const CLOSED_EARLY: &str = "<closed before a whole request>";
 /// Recorded when the TLS handshake failed on the server side.
 pub(crate) const TLS_REFUSED: &str = "<tls handshake failed>";
 
+/// The credential the chat paths plant in their replies, so tests can check it is removed.
+pub(crate) const PLANTED_CREDENTIAL: &str = "test-token-123";
+
+/// The reply of `/chat`: an OpenAI-compatible reply with the planted credential in its text and
+/// tool call, and usage.
+const CHAT_REPLY: &str = r#"{"choices":[{"message":{"content":"Echo test-token-123","tool_calls":[{"function":{"name":"lookup","arguments":"{\"key\":\"test-token-123\"}"}}]}}],"usage":{"prompt_tokens":5,"completion_tokens":2}}"#;
+
+/// The reply of `/chat-no-usage`.
+const CHAT_REPLY_WITHOUT_USAGE: &str = r#"{"choices":[{"message":{"content":"No usage here"}}]}"#;
+
+/// The body of `/chat-fails`.
+const FAILURE_BODY: &str = "denied for test-token-123";
+
+/// A whole response with `status` and `body`.
+fn json_response(status: &str, body: &str) -> Vec<u8> {
+    format!(
+        "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+        body.len()
+    )
+    .into_bytes()
+}
+
 /// A certificate authority made for one test.
 pub(crate) struct TestAuthority {
     ca_der: CertificateDer<'static>,
@@ -214,6 +236,9 @@ async fn serve_one(mut stream: Box<dyn TestStream>, recorded: &Mutex<Vec<String>
         "/slow" => std::future::pending().await,
         "/close" => Vec::new(),
         "/short" => b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\nhello".to_vec(),
+        "/chat" => json_response("200 OK", CHAT_REPLY),
+        "/chat-no-usage" => json_response("200 OK", CHAT_REPLY_WITHOUT_USAGE),
+        "/chat-fails" => json_response("500 Internal Server Error", FAILURE_BODY),
         _ => {
             let reply = format!("echo:{body}");
             format!(

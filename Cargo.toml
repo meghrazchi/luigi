@@ -102,6 +102,9 @@ zeroize = "1"
 # Live evidence at rest (ADR-0061 j): XChaCha20-Poly1305. Nonces come from `getrandom` above.
 chacha20poly1305 = { version = "0.11", default-features = false, features = ["alloc", "zeroize"] }
 base64 = "0.22"
+# JSONPath (RFC 9535) for the `http-json` live connector's reply, tool-call and usage mappings
+# (ADR-0061 e).
+serde_json_path = "0.7"
 # Dev-only.
 # Tests turn on the `log` fallback that sqlx enables in tracing macros, so those branches are covered.
 log = { version = "0.4", default-features = false }
@@ -127,6 +130,7 @@ luigi-catalog = { path = "crates/luigi-catalog" }
 luigi-ai-targets = { path = "crates/luigi-ai-targets" }
 luigi-app = { path = "crates/luigi-app" }
 luigi-mcp = { path = "crates/luigi-mcp" }
+luigi-live = { path = "crates/luigi-live" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

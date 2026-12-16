@@ -1,6 +1,6 @@
 //! Live-mode building blocks for runs against the team's real LLM apps (ADR-0048, ADR-0061).
 //!
-//! The live adapter is built on three modules:
+//! The live adapter is built from these modules:
 //!
 //! - [`egress`]: the only way live traffic leaves Luigi (ADR-0061 e). [`egress::EgressClient`]
 //!   sends one HTTP request and enforces, before any byte is sent:
@@ -24,14 +24,27 @@
 //!   stored.
 //! - [`evidence_cipher`]: live evidence at rest (ADR-0061 j). XChaCha20-Poly1305 with a 256-bit
 //!   key, a key id in every sealed value for rotation, and the attempt id as associated data.
+//!   [`evidence_cipher::EvidenceSealer`] is the engine's sealing seam (ADR-0062).
+//! - [`connector`]: the three request shapes (`openai-compatible`, `anthropic-messages`,
+//!   `http-json`) that turn a conversation into one request and a reply into text, tool calls and
+//!   token usage. Every reply and error excerpt is redacted and typed as untrusted text.
+//! - [`pacing`]: [`pacing::RequestPacer`], the shared limiter that keeps one run under its
+//!   `requests_per_second`.
+//! - [`target`]: [`target::LiveLlmAppTarget`], the engine's execution target for a real LLM app.
+//!   It does no network I/O to create, boot or start an instance, checks the scope window again
+//!   on every `create`, and runs only `send_chat_turns`, `check_canary_planted` and
+//!   `inspect_tool_call_log`.
 //!
 //! No error of this crate contains a credential, a header value or a body.
 #![forbid(unsafe_code)]
 #![deny(clippy::disallowed_methods, clippy::disallowed_types)]
 
+pub mod connector;
 pub mod egress;
 pub mod evidence_cipher;
+pub mod pacing;
 pub mod secret;
+pub mod target;
 
 #[cfg(test)]
 mod test_tls;

@@ -14,6 +14,7 @@
 //! [`open`] picks the key by id from a key list, so old keys can stay readable after rotation.
 
 mod key;
+mod sealer;
 
 use chacha20poly1305::{
     KeyInit, XChaCha20Poly1305, XNonce,
@@ -21,7 +22,10 @@ use chacha20poly1305::{
 };
 
 use self::key::RandomFill;
-pub use self::key::{EVIDENCE_KEY_BYTES, EvidenceKey, EvidenceKeyError, KEY_ID_BYTES, KeyId};
+pub use self::{
+    key::{EVIDENCE_KEY_BYTES, EvidenceKey, EvidenceKeyError, KEY_ID_BYTES, KeyId},
+    sealer::{EvidenceSealer, OpenSealedTextError, open_sealed_text},
+};
 
 /// The current sealed-format version.
 pub const SEALED_FORMAT_VERSION: u8 = 1;
