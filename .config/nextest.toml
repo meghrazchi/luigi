@@ -2,9 +2,11 @@
 slow-timeout = { period = "60s" }
 
 # Tests that start a PostgreSQL container (ADR-0012, ADR-0055). They stay in the default run;
-# the group only limits how many containers run at once so Docker is not overloaded.
+# the group only limits how many containers run at once so Docker is not overloaded. With four
+# at once, Docker Desktop's port forwarding on a loaded macOS host stopped answering during the
+# coverage run (SSLRequest 0x00 and connect timeouts); two keep it reliable.
 [test-groups]
-postgres = { max-threads = 4 }
+postgres = { max-threads = 2 }
 
 # The stats read gate writes LUIGI_STATS_ATTEMPTS attempts before it measures the read; with
 # 100,000 attempts in the `load` workflow the write takes a few minutes.
