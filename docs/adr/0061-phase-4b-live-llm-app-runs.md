@@ -196,6 +196,38 @@ match). No live content is ever sent to a model judge or placed in a prompt Luig
   - that the budget ledger never lets spending pass the budget under any interleaving;
   - that plan-hash confirmation fails on any change.
 
+**(p) Wave-1 details** (decided while building wave 1; same authority as the rules above).
+
+- **One hard stop.** Live budgets reuse the scheduler's `BudgetLedger`, `TargetLimits`, `CostMicros` and
+  `RequestRate`. There is no second ledger. Usage above a reservation is counted, and every later reservation is then
+  refused.
+- **Amounts.** `requests_per_second` may be a decimal, stored with 3 decimals, and becomes one permit per rounded-up
+  interval with no burst. USD amounts are exact decimals with at most 6 places; costs round up. A cost limit without
+  `[pricing]` is refused when the target configuration is read.
+- **Mode settings.** A `live` value in `LUIGI_EXECUTION_MODE` or the config file is refused even when `--mode` is
+  given, so a forgotten setting is reported, not hidden.
+- **Hosts.** Host names are compared in lowercase. A trailing dot, IPv6 zones and numeric host forms such as
+  `2130706433` are refused. A keychain reference splits service and account at the last `/`.
+- **Target configuration.** `[auth]` is required (`type = "none"` must be explicit). `model` is refused for `http-json`,
+  and `[http_json]` is refused for the other connectors.
+- **Scope check.** An empty destination list fails closed. The authorization comparison is case-sensitive and its
+  message never shows the expected reference. TOML errors give line and column but never echo the source line.
+- **Times.** RFC 9557 times use the bundled time zone database. A local time skipped or repeated by a clock change takes
+  the earlier offset; an offset that conflicts with the zone is refused.
+- **Addresses.** Always refused, even with `private_network = true`: unspecified (`0.0.0.0/8`, `::`), broadcast,
+  multicast, reserved (`240.0.0.0/4`) and the metadata addresses `169.254.169.254`, `fd00:ec2::254` and
+  `100.100.100.200`. `100.64.0.0/10`, `fec0::/10` and link-local count as private. IPv4-mapped, IPv4-compatible and
+  NAT64 addresses are judged by the IPv4 address inside them.
+- **Connections.** Every request opens a new connection, so a checked address is never reused for another request.
+  The client tries the checked addresses in turn within one connect timeout, which covers TCP and TLS. HTTP/1.1 only;
+  the `Host` header always comes from the URL, and URLs never appear in errors.
+- **TLS provider.** rustls uses the `ring` provider, as sqlx already does, although rustls marks `ring::default_provider`
+  deprecated (no post-quantum key exchange). Moving to `aws-lc-rs` is a separate decision.
+- **Keychain.** On Linux the Secret Service is reached in pure Rust (no `libdbus`); tests use an in-memory store, so
+  coverage needs no exclusion. Evidence keys are standard base64 with padding.
+- **Plan facts.** The live plan hash adds the scope and configuration SHA-256, target, environment, model provider,
+  budget, pricing, `max_output_tokens`, trials and estimated usage. The sandbox plan hash is unchanged.
+
 ## Alternatives considered
 
 - **A separate forward proxy process (CONNECT) on loopback.** It is not stronger: it runs as the same user, and the
@@ -237,5 +269,6 @@ match). No live content is ever sent to a model judge or placed in a prompt Luig
 
 ## History
 
+- 2026-12-16: Added (p), the wave-1 details decided while building.
 - 2026-12-16: Accepted by the project owner.
 - 2026-12-16: Created.
