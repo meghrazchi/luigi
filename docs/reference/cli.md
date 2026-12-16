@@ -90,10 +90,11 @@ Created ./.env with the database setting.
 
 Next steps:
   1. docker compose up -d postgres   (start the development database)
-  2. set -a; . ./.env; set +a        (load the settings into this shell)
-  3. luigi db migrate                (create the tables and roles)
-  4. luigi doctor                    (check the host and the database)
-  5. luigi demo                      (a small run on the loopback fixtures, explained)
+  2. edit .env                       (set LUIGI_DATABASE_PASSWORD; the development database uses luigi-dev-only)
+  3. set -a; . ./.env; set +a        (load the settings into this shell)
+  4. luigi db migrate                (create the tables and roles)
+  5. luigi doctor                    (check the host and the database)
+  6. luigi demo                      (a small run on the loopback fixtures, explained)
 ```
 
 The JSON has the fields `file`, `status` (`created` or `kept`) and `next_steps`.

@@ -6,6 +6,7 @@ expression: "rendered(EnvFileStatus::Created, OutputFormat::Json)"
   "file": "project/.env",
   "next_steps": [
     "docker compose up -d postgres   (start the development database)",
+    "edit .env                       (set LUIGI_DATABASE_PASSWORD; the development database uses luigi-dev-only)",
     "set -a; . ./.env; set +a        (load the settings into this shell)",
     "luigi db migrate                (create the tables and roles)",
     "luigi doctor                    (check the host and the database)",

@@ -11,11 +11,11 @@ Engine Phases 2a, 2b, 3, 4 (with `luigi run resume`) and 5 of the roadmap, bundl
 
 ### Bug Fixes
 
+- **cli:** `luigi init` names the password step: the `.env` it writes leaves the password out, and the development database needs one
 - **ai-targets:** Reuse connections to the mock model and close fixture connections without lingering, so large runs no longer use up ephemeral ports and error
 - **cli:** Run listings give times to the microsecond, so Linux nanosecond clocks give the same output as macOS
 - **stats:** Newcombe intervals are identical on every platform
 - **app:** A run honors only abort requests made since its current session started, so a leftover abort of a crashed run that nothing drove no longer stops its resume at once
-
 - **engine:** Store NUL characters from targets as U+FFFD so jsonb appends never fail
 - **core:** `UntrustedText` also strips soft hyphens, the Arabic letter mark, the Mongolian vowel separator and Unicode tag characters, which the MCP injection corpus showed could reach a client
 
