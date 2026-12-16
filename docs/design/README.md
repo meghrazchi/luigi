@@ -35,3 +35,22 @@ the same page, not separate pages.
 - **Storage:** each export embedded a 650 KB copy of the eagle logo. It is replaced with a link to
   [`../assets/brand/luigi-logo-256.png`](../assets/brand/README.md); nothing else in the exports is changed.
 - Differences found while building screens are added here, newest first, with the ADR that decides them.
+- **Rates without n or range** (UI foundation, 2026-12-16): the Runs list shows "52.2% (42.0–62.2%)" without n, and
+  the command palette shows "62.5% ASR · n = 16" without the range. The UI shows every rate with its 95% range and
+  n, and "Not enough data (n = …)" below 10 decided attempts (`RateWithInterval`;
+  [ADR-0013](../adr/0013-statistics-model.md), brief 5.1 and 5.5).
+- **Status shown by colour only** (UI foundation): run status cells colour the word (blue Running, amber
+  Interrupted) and outcome chips are coloured spans. The UI adds an icon to every outcome and status chip
+  ([ADR-0015](../adr/0015-ux-principles.md), brief 2.2).
+- **Undecided in amber** (UI foundation): the designs colour `Inconclusive` amber, the family the brief gives to
+  engine errors (brief 6.2 uses purple). The UI follows the designs and tells them apart by icon and text; open
+  question in [ADR-0064](../adr/0064-web-ui-foundation-details.md).
+- **11 px text** (UI foundation): the `mono-sm` token is 11 px, below the brief's 12 px minimum (brief 6.3). Kept
+  as designed for IDs; open question in ADR-0064.
+- **LIVE bar** (UI foundation): the design tints the bar `crimson-alert` at 25% with no Abort; the brief asks for a
+  solid red bar with Abort while running. The UI keeps the design's look and adds the word LIVE, an icon, the
+  Production badge and the Abort or "Cancel to sandbox" action ([ADR-0004](../adr/0004-execution-modes.md),
+  brief 2.7).
+- **Placeholder copy** (UI foundation): the user pill shows "Sam" in the designs; local mode shows "Local user" with
+  "all roles" (brief 3.2). The mobile drawer's "New Sandbox Run" button and the Findings badge appear only once the
+  New run page and the findings count exist (ADR-0063 rule 6).
