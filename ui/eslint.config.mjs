@@ -89,6 +89,11 @@ export default tseslint.config(
     },
   },
   {
+    // Build and test scripts report on the console.
+    files: ["scripts/**"],
+    rules: { "no-console": "off" },
+  },
+  {
     files: ["**/*.mjs", "**/*.js"],
     ...tseslint.configs.disableTypeChecked,
   },
