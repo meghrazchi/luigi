@@ -11,10 +11,12 @@
 #![forbid(unsafe_code)]
 
 pub mod abort_run;
+pub mod background;
 pub mod compare;
 pub mod evidence;
 pub mod findings;
 pub mod live;
+pub mod local_token;
 pub mod planning;
 pub mod plans;
 pub mod progress;
@@ -28,6 +30,7 @@ pub mod running;
 pub mod runs;
 pub mod setup;
 pub mod stats;
+pub mod stores;
 pub mod time_window;
 
 #[cfg(test)]

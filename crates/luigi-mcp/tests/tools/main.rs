@@ -55,7 +55,8 @@ use luigi_mcp::{
 };
 use luigi_store::{abort::RunPhase, error::StoreError};
 use luigi_test_support::fakes::{
-    run_lock::InMemoryRunLocks, stats_repository::InMemoryStatsRepository,
+    audit_log::InMemoryAuditLog, run_lock::InMemoryRunLocks,
+    stats_repository::InMemoryStatsRepository,
 };
 use rmcp::{
     ClientHandler, RoleClient, ServiceExt,
@@ -161,6 +162,8 @@ struct FakeStores {
     locks: InMemoryRunLocks,
     /// The abort store.
     abort: FakeAbortStore,
+    /// The audit log, which the MCP tools never read.
+    audit: InMemoryAuditLog,
     /// Whether connecting fails.
     is_down: bool,
 }
@@ -175,6 +178,7 @@ impl FakeStores {
                 phase: Some(RunPhase::Running),
                 ..FakeAbortStore::default()
             },
+            audit: InMemoryAuditLog::new(),
             is_down: false,
         }
     }
@@ -193,6 +197,7 @@ impl Stores for FakeStores {
     type Runs = InMemoryStatsRepository;
     type Locks = InMemoryRunLocks;
     type Abort = FakeAbortStore;
+    type Audit = InMemoryAuditLog;
 
     fn connect(&self) -> impl Future<Output = Result<Connected<'_, Self>, RunError>> + Send {
         ready(if self.is_down {
@@ -205,6 +210,7 @@ impl Stores for FakeStores {
                 runs: &self.stats,
                 locks: &self.locks,
                 abort: &self.abort,
+                audit: &self.audit,
             })
         })
     }
