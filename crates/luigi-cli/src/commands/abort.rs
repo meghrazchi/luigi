@@ -51,6 +51,7 @@ use crate::{
 ///     runtime: &runtime,
 ///     interrupt: &ctrl_c,
 ///     progress_sink: &luigi_cli::progress::ProgressSink::stderr,
+///     live: &luigi_cli::live::LiveContext::system(),
 /// };
 /// let Command::Abort(arguments) = CliArguments::try_parse_from(["luigi", "abort", "01J0000000000000000000000R"])?.command else {
 ///     return Ok(());

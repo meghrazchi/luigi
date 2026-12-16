@@ -127,6 +127,7 @@ fn parsed_arguments() -> RunArguments {
         seed: None,
         parallel: crate::planning::DEFAULT_PARALLEL_ATTEMPTS,
         live: false,
+        live_mode: Box::default(),
         sources: real_sources(),
         display: DisplayArguments {
             format: OutputFormat::Table,

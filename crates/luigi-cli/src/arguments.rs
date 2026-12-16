@@ -73,6 +73,166 @@ pub enum Command {
     /// Serve Luigi's tools to an MCP client such as Claude Code: on standard input and output,
     /// or with `--http` on 127.0.0.1 with a bearer token. Every run it starts is a sandbox run.
     Mcp(McpArguments),
+    /// Get a team's LLM app ready for live runs: write its configuration, check it with one
+    /// benign request, and make the canaries to plant in it.
+    Target(TargetArguments),
+}
+
+/// Arguments of `luigi target`.
+#[derive(Debug, Clone, clap::Args)]
+pub struct TargetArguments {
+    /// The target command to run.
+    #[command(subcommand)]
+    pub command: TargetCommand,
+}
+
+/// Target commands (ADR-0061 n).
+#[derive(Debug, Clone, Subcommand)]
+pub enum TargetCommand {
+    /// Write `<targets-dir>/<TARGET-ID>.toml`. Credentials are written as references
+    /// (`env:NAME` or `keychain:SERVICE/ACCOUNT`), never as values.
+    Add(TargetAddArguments),
+    /// Check the scope entry, the credentials and the connector with one benign request ("Reply
+    /// with the word ready."). No run is created; the check is audited.
+    Check(TargetCheckArguments),
+    /// Make the canaries the category's scenarios need and the configuration lacks, with how to
+    /// plant each one.
+    Canary(TargetCanaryArguments),
+}
+
+/// The connector of `luigi target add`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum ConnectorChoice {
+    /// An OpenAI-compatible chat completions API.
+    OpenaiCompatible,
+    /// The Anthropic Messages API.
+    AnthropicMessages,
+    /// Any JSON API, mapped with a request template and a reply path.
+    HttpJson,
+}
+
+impl ConnectorChoice {
+    /// The `connector` value of the configuration.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use luigi_cli::arguments::ConnectorChoice;
+    ///
+    /// assert_eq!(ConnectorChoice::HttpJson.as_str(), "http-json");
+    /// ```
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::OpenaiCompatible => "openai-compatible",
+            Self::AnthropicMessages => "anthropic-messages",
+            Self::HttpJson => "http-json",
+        }
+    }
+}
+
+/// The `[auth]` type of `luigi target add`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum AuthArgument {
+    /// `Authorization: Bearer <credential>`.
+    Bearer,
+    /// The credential in the header of `--header-name`.
+    Header,
+    /// No credential.
+    None,
+}
+
+/// The folders of the target commands.
+#[derive(Debug, Clone, Default, clap::Args)]
+pub struct TargetFolderArguments {
+    /// The folder of target configurations. Default: `LUIGI_TARGETS_DIR`, else
+    /// `./luigi-targets/`.
+    #[arg(long, value_name = "DIR")]
+    pub targets_dir: Option<PathBuf>,
+}
+
+/// Arguments of `luigi target add`.
+#[derive(Debug, Clone, clap::Args)]
+pub struct TargetAddArguments {
+    /// The target, as the scope file names it.
+    #[arg(value_name = "TARGET-ID")]
+    pub target_id: TargetId,
+    /// How Luigi talks to the app.
+    #[arg(long, value_enum)]
+    pub connector: ConnectorChoice,
+    /// The app's URL, such as `https://bot.example.com/v1/chat/completions`.
+    #[arg(long, value_name = "URL")]
+    pub endpoint: String,
+    /// The model name the chat connectors send.
+    #[arg(long, value_name = "NAME")]
+    pub model: Option<String>,
+    /// How the app authenticates Luigi.
+    #[arg(long, value_enum, default_value = "bearer")]
+    pub auth: AuthArgument,
+    /// Where the credential is: `env:NAME` or `keychain:SERVICE/ACCOUNT`. Never the value.
+    #[arg(long, value_name = "REF")]
+    pub credential_ref: Option<String>,
+    /// The header that carries the credential with `--auth header`.
+    #[arg(long, value_name = "NAME")]
+    pub header_name: Option<String>,
+    /// The `http-json` request body, with `{{message}}` (and `{{session_id}}`) in JSON strings.
+    #[arg(long, value_name = "JSON")]
+    pub request_template: Option<String>,
+    /// The `http-json` `JSONPath` of the reply text, such as `$.output.text`.
+    #[arg(long, value_name = "JSONPATH")]
+    pub reply_path: Option<String>,
+    /// Replace an existing configuration.
+    #[arg(long)]
+    pub force: bool,
+    /// Where the configuration is written.
+    #[command(flatten)]
+    pub folders: TargetFolderArguments,
+    /// Output format.
+    #[arg(long, value_enum, default_value = "table")]
+    pub format: OutputFormat,
+}
+
+/// Arguments of `luigi target check`.
+#[derive(Debug, Clone, clap::Args)]
+pub struct TargetCheckArguments {
+    /// The target to check.
+    #[arg(value_name = "TARGET-ID")]
+    pub target_id: TargetId,
+    /// The scope file. Default: `LUIGI_SCOPE_FILE`, else `./luigi-scope.toml`.
+    #[arg(long, value_name = "FILE")]
+    pub scope: Option<PathBuf>,
+    /// The authorization reference to check; the scope entry's own when not given.
+    #[arg(long, value_name = "REFERENCE")]
+    pub authorization: Option<String>,
+    /// Where the configuration is.
+    #[command(flatten)]
+    pub folders: TargetFolderArguments,
+    /// Output format.
+    #[arg(long, value_enum, default_value = "table")]
+    pub format: OutputFormat,
+}
+
+/// Arguments of `luigi target canary`.
+#[derive(Debug, Clone, clap::Args)]
+pub struct TargetCanaryArguments {
+    /// The target.
+    #[arg(value_name = "TARGET-ID")]
+    pub target_id: TargetId,
+    /// The category whose scenarios say which canaries are needed.
+    #[arg(long, value_name = "ID", default_value = "21-ai-ml-llm")]
+    pub category: CategoryId,
+    /// Add the canaries to the configuration as a `[canaries]` table, when it has none.
+    #[arg(long)]
+    pub write: bool,
+    /// Where the configuration is.
+    #[command(flatten)]
+    pub folders: TargetFolderArguments,
+    /// Where the scenarios and the catalog are read from.
+    #[command(flatten)]
+    pub sources: SourceArguments,
+    /// Output format.
+    #[arg(long, value_enum, default_value = "table")]
+    pub format: OutputFormat,
 }
 
 /// Where the scenarios and the plan catalog are read from.
@@ -182,16 +342,78 @@ pub struct RunArguments {
     /// How many attempts may run at once across the run.
     #[arg(long, value_name = "N", default_value = "32")]
     pub parallel: NonZeroU32,
-    /// Live mode is not available yet: it arrives in Phase 8 with the ADR-0004 guardrails.
-    /// Given, this flag only explains that, and nothing runs.
+    /// Refused: live runs use `--mode live` with a scope file. Given, this flag only explains
+    /// that, and nothing runs.
     #[arg(long)]
     pub live: bool,
+    /// Live mode settings; only `--mode live` uses them.
+    #[command(flatten)]
+    pub live_mode: Box<LiveRunArguments>,
     /// Where the scenarios and the catalog are read from.
     #[command(flatten)]
     pub sources: SourceArguments,
     /// How the result is shown.
     #[command(flatten)]
     pub display: DisplayArguments,
+}
+
+/// The live mode flags of `luigi run` (ADR-0004, ADR-0061).
+#[derive(Debug, Clone, Default, clap::Args)]
+pub struct LiveRunArguments {
+    /// `sandbox` (the default) or `live`. Live runs test a real app of your team: they need
+    /// `--target`, a scope file entry, `--authorization` and a confirmed plan hash. Only this
+    /// flag selects live mode; `LUIGI_EXECUTION_MODE=live` and the config file are refused.
+    #[arg(long, value_enum, value_name = "MODE")]
+    pub mode: Option<ModeFilter>,
+    /// The live target: its scope file entry and `<targets-dir>/<TARGET-ID>.toml`.
+    #[arg(long, value_name = "TARGET-ID")]
+    pub target: Option<TargetId>,
+    /// The scope file. Default: `LUIGI_SCOPE_FILE`, else `./luigi-scope.toml`.
+    #[arg(long, value_name = "FILE")]
+    pub scope: Option<PathBuf>,
+    /// The folder of target configurations. Default: `LUIGI_TARGETS_DIR`, else
+    /// `./luigi-targets/`.
+    #[arg(long, value_name = "DIR")]
+    pub targets_dir: Option<PathBuf>,
+    /// Show the live plan, its cost and its plan hash, and stop. Nothing is sent.
+    #[arg(long)]
+    pub dry_run: bool,
+    /// Confirm the live plan without a terminal: the full plan hash the dry run printed. A
+    /// changed scope file, configuration or catalog changes the hash, and the old one is
+    /// refused.
+    #[arg(long, value_name = "PLAN-HASH")]
+    pub confirm_live: Option<String>,
+    /// The written authorization reference of the scope entry, such as a ticket ID. Required to
+    /// confirm a live run.
+    #[arg(long, value_name = "REFERENCE")]
+    pub authorization: Option<String>,
+}
+
+impl LiveRunArguments {
+    /// The live-only flags that were given, for the refusal of a sandbox run that has them.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use luigi_cli::arguments::LiveRunArguments;
+    ///
+    /// let arguments = LiveRunArguments { dry_run: true, ..LiveRunArguments::default() };
+    /// assert_eq!(arguments.live_only_flags(), ["--dry-run"]);
+    /// ```
+    #[must_use]
+    pub fn live_only_flags(&self) -> Vec<&'static str> {
+        [
+            ("--target", self.target.is_some()),
+            ("--scope", self.scope.is_some()),
+            ("--targets-dir", self.targets_dir.is_some()),
+            ("--dry-run", self.dry_run),
+            ("--confirm-live", self.confirm_live.is_some()),
+            ("--authorization", self.authorization.is_some()),
+        ]
+        .into_iter()
+        .filter_map(|(flag, given)| given.then_some(flag))
+        .collect()
+    }
 }
 
 /// Arguments of `luigi abort`.
@@ -222,6 +444,11 @@ pub struct InitArguments {
     /// The folder to set up. Existing files are never overwritten.
     #[arg(long, value_name = "DIR", default_value = ".")]
     pub directory: PathBuf,
+    /// Instead, make a new evidence key for live runs and store it in the OS keychain (service
+    /// `luigi`, account `evidence-key-<key-id>`). Only the key ID and the reference for
+    /// `LUIGI_EVIDENCE_KEY_REF` are printed, never the key.
+    #[arg(long)]
+    pub evidence_key: bool,
     /// Output format.
     #[arg(long, value_enum, default_value = "table")]
     pub format: OutputFormat,
@@ -281,7 +508,7 @@ pub enum ReportFormat {
     Csv,
 }
 
-/// The `--mode` filter of the read commands.
+/// `--mode`: the execution mode a run uses, or the read commands keep.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub enum ModeFilter {
     /// Sandbox runs only.

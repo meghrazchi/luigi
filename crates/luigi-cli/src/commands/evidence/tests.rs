@@ -16,7 +16,12 @@ fn transcript() -> AttemptEvidence {
     let input = GetAttemptEvidenceInput {
         attempt_id: attempt_id(SECOND_RUN, TRANSCRIPT_ATTEMPT),
     };
-    block_on(GetAttemptEvidence::run(&stored_runs(), input)).unwrap()
+    block_on(GetAttemptEvidence::run(
+        &stored_runs(),
+        input,
+        &EvidenceKeyRing::none(),
+    ))
+    .unwrap()
 }
 
 fn rendered(transcript: &AttemptEvidence, format: OutputFormat) -> String {
@@ -97,6 +102,7 @@ fn variety() -> AttemptEvidence {
             verdict(11, "ai"),
             verdict(12, "human-override"),
         ],
+        &EvidenceKeyRing::none(),
     )
 }
 
@@ -154,6 +160,7 @@ fn render_transcript_when_every_event_kind_appears_shows_each() {
     let whole_run = AttemptEvidence::from_events(
         attempt_id(SECOND_RUN, TRANSCRIPT_ATTEMPT),
         &run_events().pop().unwrap(),
+        &EvidenceKeyRing::none(),
     );
 
     // Act

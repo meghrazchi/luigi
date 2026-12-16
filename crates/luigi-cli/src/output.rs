@@ -1,5 +1,6 @@
 //! Rendering of command output.
 
+pub mod live_dry_run;
 pub mod run_report;
 pub mod stat_text;
 pub mod summary;
