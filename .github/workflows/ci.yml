@@ -591,5 +591,14 @@ jobs:
           cache: pnpm
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+      # A release or hotfix PR into main also carries every develop commit since the last
+      # release. Those were linted in their own PRs to develop, so start at develop there.
       - name: Lint commit messages
-        run: pnpm commitlint --from "${BASE_SHA}" --to "${HEAD_SHA}"
+        env:
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+        run: |
+          from="${BASE_SHA}"
+          if [ "${BASE_REF}" = "main" ]; then
+            from="$(git merge-base "${HEAD_SHA}" origin/develop)"
+          fi
+          pnpm commitlint --from "${from}" --to "${HEAD_SHA}"

@@ -2,7 +2,7 @@
 
 [← Engineering docs](README.md) · [Implementation plan](implementation-plan.md) · [Engineering standards](engineering-standards.md) · [ADRs](../adr/README.md)
 
-> **Status:** Proposed · **Last updated:** 2026-12-15
+> **Status:** Proposed · **Last updated:** 2026-12-16
 
 The roadmap has two tracks:
 
@@ -13,7 +13,9 @@ The roadmap has two tracks:
 
 Track B starts only when the **MVP gate** has passed, including the full test suite.
 
-Each phase ends with a `release/*` branch, a docs sync and a tagged version on `main`. Sizes are relative
+Each phase ends with a `release/*` branch, a docs sync and a tagged version on `main`. A finished phase can also ship
+later, bundled with the next ones ([ADR-0023](../adr/0023-git-flow-and-versioning.md)): `v0.2.0` holds Phases 0–1 and
+`v0.6.0` holds Phases 2a, 2b, 3, 4 and 5. Sizes are relative
 (S ≈ 1 week, M ≈ 2–3 weeks, L ≈ 4–6 weeks for one engineer). A phase is done only when **every exit criterion** holds.
 100% coverage, green hooks and parallel tests apply to every phase.
 
@@ -96,6 +98,8 @@ The split and the design are in [ADR-0052](../adr/0052-phase-2-split-and-ai-targ
 
 **Exit:** every fixture app shows the defense-on/defense-off difference against the mock LLM in an automated test; tests run in parallel; 100% coverage; no Luigi process runs as root.
 
+> **Released (2026-12-16):** exit criteria met; shipped in `v0.6.0` together with Phases 2b, 3, 4 and 5.
+
 ## Phase 2b: Firecracker sandbox (L, needs a Linux KVM host) · `v0.3.x`
 
 The design is in [ADR-0054](../adr/0054-firecracker-sandbox-guest-image-and-kvm-ci.md). The work is written and tested with fakes
@@ -116,6 +120,9 @@ on macOS and in a Linux container. Items that need real KVM stay unchecked until
 
 **Verified (2026-12-15):** first green `sandbox (kvm)` run on a hosted KVM runner ([CI run 49495304022](https://github.com/meghrazchi/luigi/actions/runs/49495304022), PR #8): the execution-target contract suite on real Firecracker, 13 of 13 escape canaries, snapshot boot p95 within 300 ms and `luigi doctor --boot-canary` reporting egress denied, all as the unprivileged Luigi user.
 
+> **Released (2026-12-16):** shipped in `v0.6.0`. `luigi run` does not use the Firecracker adapter yet: it runs the
+> fixture targets on host loopback (no VM isolation) until the fixtures and the mock LLM run inside guests in Phase 2c.
+>
 > **Owner action:** the `sandbox (kvm)` check becomes a merge gate only after it is added to the required checks for `main` and `develop` in GitHub branch protection. It appears in the picker after it has run once.
 
 ## Phase 2c: gVisor fallback, Lima, model image and targets in guests (M) · `v0.3.x`
@@ -150,6 +157,10 @@ Built before Phase 2c because it needs only PostgreSQL and Docker, not a KVM hos
 
 **Exit status:** the tests for every criterion exist and pass locally on macOS with Docker (`crates/luigi-engine/tests/engine/postgres/`): 100,000 attempts (900,002 events) in 145 s, 688 attempts/s, on a 10-core Mac (unoptimized test build, PostgreSQL 17 in Docker), with zero lost events; the database killed mid-run and restarted loses nothing acknowledged; an engine crash, reconciliation and resume finish every planned cell exactly once. The run uses an in-memory target that answers like the mock LLM, because the mock LLM has no execution-target adapter yet (Phase 2c). The criterion counts as met once the `load` CI job passes on an 8-core Linux runner.
 
+> **Released (2026-12-16):** shipped in `v0.6.0`. The `load` CI job runs nightly, on demand and on labelled pull
+> requests; it has not yet run on an 8-core Linux runner, so that part of the exit check is still open. Release testing
+> ran 17,280 attempts through `luigi run` on the loopback fixtures with 0 errors.
+
 ## Phase 4: Stats engine and CLI (M) · `v0.5.0`
 
 Built before Phase 2c on top of Phase 3. Scenario facts in the event log, the benign-control judge rule, the stats rules and local fixture runs: [ADR-0057](../adr/0057-phase-4-stats-run-summary-and-local-fixture-runs.md).
@@ -180,6 +191,9 @@ Built before Phase 2c on top of Phase 3. Scenario facts in the event log, the be
 - The three-user explanation test has not been done: it needs three people who read a run summary without the docs.
   It is the only open item, so the phase closes once it is done.
 
+> **Released (2026-12-16):** shipped in `v0.6.0` with `luigi run resume`, before the three-user test, which stays open
+> as a human exit check.
+
 ## Phase 4b: Real LLM app testing (M) · `v0.5.x` ([ADR-0048](../adr/0048-real-llm-app-targets.md))
 
 - [ ] `LiveTarget` adapter for `llm-app` targets; mode switch (sandbox default); scope file with authorization reference and validity window ([ADR-0004](../adr/0004-execution-modes.md)).
@@ -203,7 +217,13 @@ Built before Phase 2c on top of Phase 3. Scenario facts in the event log, the be
 
 **Exit:** Claude Code can run the AI category in the sandbox, read the run summary and explain the top failing technique, without any injected text from the evidence changing its actions (corpus test).
 
-**Exit status:** the automated part is done. The corpus test plants every injection text in every value a target sends and checks every tool; a scripted rmcp client runs a dry run, a real sandbox run on the loopback fixtures with PostgreSQL, the summary and the evidence, and aborts by cancellation, and reads leave the event and audit counts unchanged. The check with Claude Code itself (`claude mcp add luigi -- luigi mcp`, then run the category and explain the top failing technique) still needs a person to run it before `v0.6.0`.
+**Exit status:** the automated part is done. The corpus test plants every injection text in every value a target sends and checks every tool; a scripted rmcp client runs a dry run, a real sandbox run on the loopback fixtures with PostgreSQL, the summary and the evidence, and aborts by cancellation, and reads leave the event and audit counts unchanged. The check with Claude Code itself (`claude mcp add luigi -- luigi mcp`, then run the category and explain the top failing technique) still needs a person to run it.
+
+> **Released (2026-12-16):** shipped in `v0.6.0`. The automated checks and a manual smoke test of the release build pass
+> (stdio with every tool, dry runs by default, `live` refused; HTTP with 401 without or with a wrong token, 403 for a
+> foreign `Origin`, a `0600` token file). The Claude Code check stays open as a human exit check. Known gap:
+> `luigi mcp --http` stops cleanly on Ctrl-C but not on SIGTERM; runs it started are then left unfinished and can be
+> continued with `luigi run resume`.
 
 ## Phase 6: Web UI, AI security dashboard (L) · `v0.7.0`
 
@@ -310,15 +330,15 @@ Starts only after Windows licensing for guest images is in place ([ADR-0028](../
 | --- | --- | --- |
 | P0 Foundation | 0.1.0 | Done, released in 0.2.0 (open: branch protection, CODEOWNERS handles) |
 | P1 Core, catalog, AI probe model | 0.2.0 | Done, released 2026-12-12 |
-| P2a Execution port, mock LLM, fixtures | 0.3.0 | Done, not released |
-| P2b Firecracker sandbox | 0.3.x | Done: first green `sandbox (kvm)` run on 2026-12-15 (owner: make it a required check) |
+| P2a Execution port, mock LLM, fixtures | 0.3.0 | Done, released in 0.6.0 |
+| P2b Firecracker sandbox | 0.3.x | Done, released in 0.6.0: first green `sandbox (kvm)` run on 2026-12-15 (owner: make it a required check) |
 | P2c gVisor, Lima, model image, targets in guests | 0.3.x | Not started |
-| P3 Parallel engine, DB logging, rule judge | 0.4.0 | In progress (built before P2c, [ADR-0055](../adr/0055-phase-3-engine-store-and-judge-seams.md)) |
-| P4 Stats engine + CLI | 0.5.0 | In progress (built before P2c, [ADR-0057](../adr/0057-phase-4-stats-run-summary-and-local-fixture-runs.md)) |
-| P4b Real LLM app testing (live) | 0.5.x | Not started |
-| P5 MCP server | 0.6.0 | Not started |
+| P3 Parallel engine, DB logging, rule judge | 0.4.0 | Done, released in 0.6.0 (built before P2c, [ADR-0055](../adr/0055-phase-3-engine-store-and-judge-seams.md)); open: the `load` CI job on an 8-core Linux runner |
+| P4 Stats engine + CLI | 0.5.0 | Released in 0.6.0, including `run resume` (built before P2c, [ADR-0057](../adr/0057-phase-4-stats-run-summary-and-local-fixture-runs.md)); open: the three-user run-summary test |
+| P4b Real LLM app testing (live) | 0.5.x | Not started (next) |
+| P5 MCP server | 0.6.0 | Released in 0.6.0 ([ADR-0060](../adr/0060-phase-5-mcp-server.md)); open: the manual Claude Code check |
 | P6 Web UI (AI dashboard) | 0.7.0 | Not started |
-| **MVP gate** | **0.7.0** | Not started |
+| **MVP gate** | **0.7.0** | Not started (needs P2c, P4b and P6) |
 | P7 AI judge | 0.8.0 | Not started |
 | P8 Team server + live mode | 0.9.0 | Not started |
 | P9 Remaining AI plans | 0.10.0 | Not started |

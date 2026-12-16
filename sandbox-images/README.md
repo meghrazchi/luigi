@@ -88,7 +88,9 @@ The same pins, the same agent binary and the same builder user give a byte-ident
 fixes the file times (`source_date_epoch`), the modes, the file system UUID and hash seed and the label, sets
 `E2FSPROGS_FAKE_TIME` and `SOURCE_DATE_EPOCH`, and uses its own `mke2fs.conf` so the file system features do
 not depend on the distribution. Files are created in sorted order, and the times are reset right before each
-mkfs run because reading the tree moves the access times. `--check-reproducible` proves this on every CI run.
+mkfs run because reading the tree moves the access times. mkfs also copies each file's change time, which
+cannot be set from user space, so the build then uses `debugfs` to set every change time to `source_date_epoch`.
+`--check-reproducible` proves this on every CI run.
 Without root, the file owners come from the builder's user id (only the root folder is forced to 0:0), so
 compare hashes only between builds by the same user. The agent binary itself is not promised to be
 bit-identical across machines (paths and toolchains can differ); the manifest records its hash.

@@ -408,6 +408,35 @@ def mkfs_command(staging, image_file, image_pins):
     ]
 
 
+def ctime_commands(staging, epoch):
+    """Return the debugfs script that sets the change time of every staged entry to epoch.
+
+    mkfs.ext4 -d copies each file's change time, which utime cannot set: it is the moment
+    fix_times ran. Without this, two builds a second apart differ.
+    """
+    staging = Path(staging)
+    lines = [f'set_inode_field "/" ctime @{int(epoch)}']
+    for entry in sorted(staging.rglob("*")):
+        inside = "/" + entry.relative_to(staging).as_posix()
+        if '"' in inside or "\n" in inside or "\\" in inside:
+            raise BuildError(f"cannot fix the change time of {inside}: unsupported character in the name")
+        lines.append(f'set_inode_field "{inside}" ctime @{int(epoch)}')
+    return "\n".join(lines) + "\n"
+
+
+def run_tool(command, environment, what):
+    """Run a file system tool and raise BuildError when it cannot run or fails."""
+    try:
+        result = subprocess.run(
+            command, env=environment, capture_output=True, text=True, check=False, timeout=300
+        )
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise BuildError(f"cannot run {what} (install e2fsprogs 1.47 or newer): {error}") from error
+    if result.returncode != 0:
+        raise BuildError(f"{what} failed: {result.stderr.strip() or result.stdout.strip()}")
+    return result
+
+
 def build_ext4(staging, image_file, pins, work_dir):
     """Build the root file system image from the staging folder."""
     image_file = Path(image_file)
@@ -424,15 +453,13 @@ def build_ext4(staging, image_file, pins, work_dir):
         "LC_ALL": "C",
         "TZ": "UTC",
     }
-    command = mkfs_command(staging, image_file, pins["guest_image"])
-    try:
-        result = subprocess.run(
-            command, env=environment, capture_output=True, text=True, check=False, timeout=300
-        )
-    except (OSError, subprocess.TimeoutExpired) as error:
-        raise BuildError(f"cannot run mkfs.ext4 (install e2fsprogs 1.47 or newer): {error}") from error
-    if result.returncode != 0:
-        raise BuildError(f"mkfs.ext4 failed: {result.stderr.strip() or result.stdout.strip()}")
+    run_tool(mkfs_command(staging, image_file, pins["guest_image"]), environment, "mkfs.ext4")
+    script = Path(work_dir) / "ctime.debugfs"
+    script.write_text(ctime_commands(staging, pins["source_date_epoch"]), encoding="utf-8")
+    result = run_tool(["debugfs", "-w", "-f", str(script), str(image_file)], environment, "debugfs")
+    failures = [line for line in result.stderr.splitlines() if not line.startswith("debugfs ")]
+    if failures:
+        raise BuildError(f"debugfs could not fix the change times: {failures[0]}")
     return image_file
 
 

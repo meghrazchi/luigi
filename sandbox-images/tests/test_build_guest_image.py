@@ -376,6 +376,29 @@ class ManifestTests(unittest.TestCase):
         self.assertEqual(command[-1], f"{pins['rootfs_size_mib']}M")
         self.assertIn("^has_journal", command)
 
+    def test_ctime_commands_cover_the_root_and_every_staged_entry(self):
+        with tempfile.TemporaryDirectory() as folder:
+            staging = Path(folder)
+            (staging / "etc").mkdir()
+            (staging / "etc" / "hostname").write_text("x", encoding="utf-8")
+            os.symlink("hostname", staging / "etc" / "name")
+            script = tool.ctime_commands(staging, 1700000000)
+        self.assertEqual(
+            script.splitlines(),
+            [
+                'set_inode_field "/" ctime @1700000000',
+                'set_inode_field "/etc" ctime @1700000000',
+                'set_inode_field "/etc/hostname" ctime @1700000000',
+                'set_inode_field "/etc/name" ctime @1700000000',
+            ],
+        )
+
+    def test_ctime_commands_refuse_a_name_debugfs_cannot_quote(self):
+        with tempfile.TemporaryDirectory() as folder:
+            (Path(folder) / 'bad"name').write_text("x", encoding="utf-8")
+            with self.assertRaises(tool.BuildError):
+                tool.ctime_commands(folder, 1700000000)
+
     def test_verify_refuses_an_empty_folder(self):
         pins, digest = tool.load_pins(PINS_FILE)
         with tempfile.TemporaryDirectory() as folder:

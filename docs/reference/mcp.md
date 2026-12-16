@@ -148,7 +148,8 @@ luigi mcp --http [--port N] [--scenario-dir DIR] [--catalog-dir DIR]
   Phase 8.
 - Without `--port` it takes a free port. The URL is printed to standard error at start.
 - Browser requests from another origin than `http://127.0.0.1:PORT` or `http://localhost:PORT` are refused with 403.
-- Ctrl-C stops the server and aborts the runs it started.
+- Ctrl-C stops the server and aborts the runs it started. SIGTERM does not stop it cleanly yet: runs it started are then
+  left unfinished; continue them with `luigi run resume` (or `resume_run`).
 
 **Token.** At every start of `luigi mcp --http`, Luigi draws a new random 256-bit token from the operating system and
 writes it as 64 hex digits to `$XDG_STATE_HOME/luigi/mcp-token`, or `~/.local/state/luigi/mcp-token` when

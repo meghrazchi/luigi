@@ -49,8 +49,17 @@ const POSTGRES_TAG: &str = "17";
 /// How often the published-port lookup is tried before a test fails.
 const PORT_LOOKUP_ATTEMPTS: u32 = 40;
 
-/// How often the first connection is tried, 500 ms apart, before a test fails.
-const READY_ATTEMPTS: u32 = 120;
+/// How often the first connection to one container is tried, 500 ms apart, before that
+/// container is replaced.
+const READY_ATTEMPTS: u32 = 40;
+
+/// How long one connection attempt may take; a broken port proxy can otherwise hang it.
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// How many fresh containers a test starts before it fails. Docker Desktop's port proxy on a
+/// loaded macOS host sometimes never forwards to a new container (`unexpected response from
+/// SSLRequest: 0x00`); a fresh container gets a fresh forward.
+const CONTAINER_ATTEMPTS: u32 = 3;
 
 /// How long a test waits for a background run to end.
 const END_TIMEOUT: Duration = Duration::from_secs(90);
@@ -63,6 +72,21 @@ struct Database {
 
 impl Database {
     async fn start() -> Self {
+        for _attempt in 1..CONTAINER_ATTEMPTS {
+            if let Some(database) = Self::start_container().await {
+                return database;
+            }
+        }
+        let database = Self::start_container().await;
+        assert!(
+            database.is_some(),
+            "PostgreSQL in {CONTAINER_ATTEMPTS} fresh containers never accepted a connection"
+        );
+        database.unwrap()
+    }
+
+    /// Starts and migrates one container; `None` when it never accepts a connection.
+    async fn start_container() -> Option<Self> {
         let container = PostgresImage::default()
             .with_tag(POSTGRES_TAG)
             .start()
@@ -81,21 +105,21 @@ impl Database {
             port.unwrap()
         );
         let config = StoreConfig::from_url(&SecretString::from(url.clone())).unwrap();
-        let mut pool = connect(&config).await;
-        for _attempt in 1..READY_ATTEMPTS {
-            if pool.is_ok() {
+        let mut ready = None;
+        for _attempt in 0..READY_ATTEMPTS {
+            if let Ok(Ok(pool)) = tokio::time::timeout(CONNECT_TIMEOUT, connect(&config)).await {
+                ready = Some(pool);
                 break;
             }
             tokio::time::sleep(Duration::from_millis(500)).await;
-            pool = connect(&config).await;
         }
-        let pool = pool.unwrap();
+        let pool = ready?;
         migrate(&pool).await.unwrap();
         pool.close().await;
-        Self {
+        Some(Self {
             _container: container,
             url,
-        }
+        })
     }
 
     /// Runs a counting query as the owner.

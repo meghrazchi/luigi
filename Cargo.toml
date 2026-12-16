@@ -4,7 +4,7 @@ members = ["crates/*"]
 exclude = ["fuzz", "sandbox-tests", "sandbox-images/guest-agent"]
 
 [workspace.package]
-version = "0.2.0"
+version = "0.6.0"
 edition = "2024"
 rust-version = "1.100.1"
 license = "MIT"

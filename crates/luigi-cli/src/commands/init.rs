@@ -35,12 +35,14 @@ pub const ENV_FILE_TEMPLATE: &str = "\
 LUIGI_DATABASE_URL=postgres://luigi@localhost:5432/luigi
 
 # The database password, kept out of the URL. Uncomment and fill in if your database needs one.
+# The development database of `docker compose up -d postgres` uses luigi-dev-only.
 # LUIGI_DATABASE_PASSWORD=
 ";
 
 /// What to do after `luigi init`, in order.
-pub const NEXT_STEPS: [&str; 5] = [
+pub const NEXT_STEPS: [&str; 6] = [
     "docker compose up -d postgres   (start the development database)",
+    "edit .env                       (set LUIGI_DATABASE_PASSWORD; the development database uses luigi-dev-only)",
     "set -a; . ./.env; set +a        (load the settings into this shell)",
     "luigi db migrate                (create the tables and roles)",
     "luigi doctor                    (check the host and the database)",
