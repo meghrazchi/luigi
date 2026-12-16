@@ -126,6 +126,21 @@ impl HttpResponse {
     }
 }
 
+/// The connector of every loopback client: `SO_LINGER` zero and no Nagle delay.
+///
+/// Each attempt talks to its own fixture on a fresh port, so a run opens one connection per
+/// attempt. Closed normally, each would wait in `TIME_WAIT` for up to a minute, and a run of
+/// thousands of attempts per second used up the host's ephemeral ports (requests then failed with
+/// "Can't assign requested address"). A zero linger closes with a reset instead. That is safe here:
+/// the client only closes a connection after it read the whole response, and the peer is always a
+/// loopback fixture or the mock model of the same process.
+fn loopback_connector() -> HttpConnector {
+    let mut connector = HttpConnector::new();
+    connector.set_linger(Some(Duration::ZERO));
+    connector.set_nodelay(true);
+    connector
+}
+
 /// An HTTP client that can only reach `127.0.0.1`.
 ///
 /// # Examples
@@ -154,7 +169,7 @@ impl LoopbackHttpClient {
     #[must_use]
     pub fn new() -> Self {
         Self {
-            client: Client::builder(TokioExecutor::new()).build_http(),
+            client: Client::builder(TokioExecutor::new()).build(loopback_connector()),
             timeout: DEFAULT_TIMEOUT,
             max_response_bytes: MAX_RESPONSE_BYTES,
         }
