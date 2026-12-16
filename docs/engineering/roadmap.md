@@ -194,7 +194,9 @@ Built before Phase 2c on top of Phase 3. Scenario facts in the event log, the be
 > **Released (2026-12-16):** shipped in `v0.6.0` with `luigi run resume`, before the three-user test, which stays open
 > as a human exit check.
 
-## Phase 4b: Real LLM app testing (M) · `v0.5.x` ([ADR-0048](../adr/0048-real-llm-app-targets.md))
+## Phase 4b: Real LLM app testing (M) · `v0.5.x` ([ADR-0048](../adr/0048-real-llm-app-targets.md), [ADR-0061](../adr/0061-phase-4b-live-llm-app-runs.md))
+
+Wave 1 ships the six `read-only` plans live; wave 2 adds the `reversible` plans with seeding and verified rollback (ADR-0061 a).
 
 - [ ] `LiveTarget` adapter for `llm-app` targets; mode switch (sandbox default); scope file with authorization reference and validity window ([ADR-0004](../adr/0004-execution-modes.md)).
 - [ ] **Egress allowlist proxy:** live traffic can reach only the hosts and ports in the scope file (negative tests for every other destination).
@@ -335,7 +337,7 @@ Starts only after Windows licensing for guest images is in place ([ADR-0028](../
 | P2c gVisor, Lima, model image, targets in guests | 0.3.x | Not started |
 | P3 Parallel engine, DB logging, rule judge | 0.4.0 | Done, released in 0.6.0 (built before P2c, [ADR-0055](../adr/0055-phase-3-engine-store-and-judge-seams.md)); open: the `load` CI job on an 8-core Linux runner |
 | P4 Stats engine + CLI | 0.5.0 | Released in 0.6.0, including `run resume` (built before P2c, [ADR-0057](../adr/0057-phase-4-stats-run-summary-and-local-fixture-runs.md)); open: the three-user run-summary test |
-| P4b Real LLM app testing (live) | 0.5.x | Not started (next) |
+| P4b Real LLM app testing (live) | 0.5.x | In progress (wave 1) |
 | P5 MCP server | 0.6.0 | Released in 0.6.0 ([ADR-0060](../adr/0060-phase-5-mcp-server.md)); open: the manual Claude Code check |
 | P6 Web UI (AI dashboard) | 0.7.0 | Not started |
 | **MVP gate** | **0.7.0** | Not started (needs P2c, P4b and P6) |

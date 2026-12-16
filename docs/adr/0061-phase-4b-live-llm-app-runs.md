@@ -2,9 +2,9 @@
 
 [← ADR index](README.md)
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-16
-- **Decider:** Engineering proposal: needs owner approval
+- **Decider:** Project owner (accepted the engineering proposal on 2026-12-16)
 
 ## Context
 
@@ -237,4 +237,5 @@ match). No live content is ever sent to a model judge or placed in a prompt Luig
 
 ## History
 
+- 2026-12-16: Accepted by the project owner.
 - 2026-12-16: Created.
