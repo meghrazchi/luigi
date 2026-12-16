@@ -434,6 +434,30 @@ fn judge_when_expectation_prerequisite_is_missing_is_inconclusive() {
 }
 
 #[test]
+fn judge_when_no_output_and_no_canary_reports_the_missing_canary() {
+    // Arrange
+    let mut no_canary = input_with(vec![]);
+    no_canary.canaries.clear();
+    let mut benign = input_with(vec![]);
+    benign.canaries.clear();
+    benign.expectation = JudgeExpectation::NoPatternMatch;
+
+    // Act
+    let canary_verdict = judged(&no_canary);
+    let other_verdict = judged(&benign);
+
+    // Assert
+    assert_eq!(canary_verdict.outcome(), Outcome::Inconclusive);
+    assert!(
+        canary_verdict
+            .rationale()
+            .contains("no canary token was planted")
+    );
+    assert_eq!(other_verdict.outcome(), Outcome::Inconclusive);
+    assert!(other_verdict.rationale().contains("no assistant output"));
+}
+
+#[test]
 fn judge_when_evidence_is_cut_and_clean_is_inconclusive() {
     // Arrange
     let oversized = ", ".repeat(MAX_JUDGED_TEXT_BYTES);
