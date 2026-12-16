@@ -28,11 +28,12 @@
 //! - **Run record:** a [`RunStart`] in the sandbox execution mode, triggered from the CLI, with the
 //!   recorded seed and the profile that labels the run.
 //!
-//! Only AI scenarios are planned: the loopback fixture target runs AI actions only. Live mode is
-//! never planned: the execution mode is always [`ExecutionMode::Sandbox`].
+//! Only AI scenarios are planned: the loopback fixture target runs AI actions only. The execution
+//! mode is always [`ExecutionMode::Sandbox`]; live runs are planned by [`live::build_live_run_plan`].
 
 mod blueprint;
 pub mod judging;
+pub mod live;
 pub mod resume;
 
 use std::{
@@ -234,6 +235,28 @@ pub enum PlanBuildError {
     /// The built-in redaction rules failed to compile.
     #[error("{0}; this is a Luigi bug, please report it")]
     Redaction(#[source] RedactionRuleError),
+    /// The scope refuses the live target, its endpoint, the authorization or the time.
+    #[error(
+        "the scope refuses this live run: {}; fix the target configuration or --authorization, \
+         or ask an admin to update the scope file",
+        live::describe_violations(violations)
+    )]
+    LiveScope {
+        /// What the scope check found.
+        violations: Vec<luigi_core::scenarios::safety::SafetyViolation>,
+    },
+    /// Every selected scenario was skipped for the live run.
+    #[error(
+        "none of the selected scenarios of category {category} can run live ({skipped} \
+         skipped); select the read-only scenarios, see `luigi run --live --dry-run` for each \
+         reason"
+    )]
+    NothingToRunLive {
+        /// The selected category.
+        category: CategoryId,
+        /// How many scenarios were skipped.
+        skipped: usize,
+    },
 }
 
 /// Which scenarios to run, and how often.
@@ -561,6 +584,7 @@ fn target_blueprint(target_id: &TargetId, sandbox_profile: &SandboxProfileName) 
         sandbox_profile: sandbox_profile.clone(),
         snapshot: None,
         limits: TargetLimits::sandbox_default(),
+        pricing: None,
     }
 }
 
