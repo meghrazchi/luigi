@@ -72,3 +72,4 @@ Every decision for the Luigi engine is recorded here, including the project owne
 | [ADR-0059](0059-run-resume-command.md) | The `luigi run resume` command | Accepted | Owner |
 | [ADR-0060](0060-phase-5-mcp-server.md) | Phase 5 MCP server: shared use cases, tools, roles and untrusted output | Accepted | Owner |
 | [ADR-0063](0063-web-ui-follows-the-owner-screen-designs.md) | The web UI follows the owner's screen designs | Accepted | Owner |
+| [ADR-0064](0064-web-ui-foundation-details.md) | Web UI foundation details | Proposed | Engineering |
