@@ -361,6 +361,7 @@ system sits behind a trait with a test fake, which is how the code base keeps 10
 | `luigi-catalog` | Parses the 458 plans and the scenario manifests |
 | `luigi-sandbox` | Execution targets: Firecracker adapter and host checks (gVisor and live adapter later) |
 | `luigi-ai-targets` | Mock LLM and fixture apps with defense switches, on loopback |
+| `luigi-live` | Live-mode building blocks: the allowlisted egress client, credentials, evidence encryption |
 | `luigi-guest-agent` | Guest agent protocol, isolation probes and vsock transports |
 | `luigi-engine` | Parallel run executor: scheduler, batched event writer, cancellation, crash recovery and resume |
 | `luigi-judge` | Rule judge, with an AI judge behind a feature flag (later) |

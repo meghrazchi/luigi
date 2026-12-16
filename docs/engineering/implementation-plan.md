@@ -123,6 +123,7 @@ luigi/
 │   ├── luigi-catalog/             markdown plan parser + scenario manifest loader/validator
 │   ├── luigi-sandbox/             Firecracker adapter (jailer, API client, snapshots; Linux only), host config, image manifest checks, preflight checks for `luigi doctor` (gVisor and live: later)
 │   ├── luigi-ai-targets/          mock LLM, fixture apps with defense switches, target lifecycle (loopback only)
+│   ├── luigi-live/                live-mode building blocks (ADR-0061): the only egress client for live traffic (scope allowlist, address checks, rustls with the OS trust store), credentials, evidence encryption
 │   ├── luigi-guest-agent/         guest-agent protocol, allowlisted dispatch, isolation probes, guest runtime and the host/guest vsock transports (no OS glue)
 │   ├── luigi-judge/               rule judge implementing JudgePort; ai-judge behind a cargo feature (later)
 │   ├── luigi-engine/              async run executor: scheduler, batched event writer, cancellation, reconciliation and resume (ADR-0055 e)
