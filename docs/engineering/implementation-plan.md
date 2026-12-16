@@ -137,7 +137,7 @@ luigi/
 │   ├── luigi-worker/              sandbox worker binary for KVM hosts (mTLS to the server; skeleton until Phase 8)
 │   ├── luigi-cli/                 `luigi` binary (clap): parses, calls `luigi-app`, renders
 │   └── luigi-test-support/        fixtures, builders, fakes and contract suites, including the ExecutionTargetPort fake (dev-dependency only)
-├── ui/                            web UI (TypeScript, React, Vite; Phase 6)
+├── ui/                            web UI (Next.js static export, React, ECharts; Phase 6)
 ├── scenarios/                     <NN-category>/<NN-plan>/<scenario>.toml + sandbox images refs
 ├── sandbox-images/                pinned downloads (pins.toml), reproducible guest image build script, jailer sudoers template
 │   └── guest-agent/               static musl guest agent binary and its OS glue (mount, reboot, vsock); outside the workspace
