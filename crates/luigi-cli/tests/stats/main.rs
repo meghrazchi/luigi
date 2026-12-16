@@ -268,8 +268,8 @@ fn read_commands_after_two_runs_agree_with_each_other_and_the_summary() {
         .map(|run| text(&run["run_id"]))
         .collect();
     assert_eq!(listed, [second_id, first_id]);
-    // `runs <RUN-ID>` folds the events (nanoseconds); the list reads the `runs` projection, whose
-    // times PostgreSQL keeps to the microsecond.
+    // `runs <RUN-ID>` folds the events and the list reads the `runs` projection; both give times
+    // to the microsecond, as PostgreSQL keeps them, even where the clock has nanoseconds.
     for field in [
         "run_id",
         "status",

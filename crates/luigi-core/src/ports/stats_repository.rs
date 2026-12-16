@@ -131,7 +131,7 @@ impl RunListing {
     ///
     /// The status starts as `Running`, and each finish in sequence order applies while the
     /// status is `Running` or `Interrupted`. Finished attempts count only when they were
-    /// scheduled.
+    /// scheduled. Times are rounded to the microsecond, the precision the projection stores.
     ///
     /// # Examples
     ///
@@ -165,7 +165,12 @@ impl RunListing {
                     _,
                 ) if matches!(status, RunStatus::Running | RunStatus::Interrupted) => {
                     status = *final_status;
-                    finished_at = Some(event.occurred_at().max(record.started_at()));
+                    finished_at = Some(
+                        event
+                            .occurred_at()
+                            .max(record.started_at())
+                            .rounded_to_microseconds(),
+                    );
                 }
                 _ => {}
             }
@@ -177,7 +182,7 @@ impl RunListing {
             execution_mode: record.execution_mode(),
             profile: record.profile().to_owned(),
             trigger: record.trigger(),
-            started_at: record.started_at(),
+            started_at: record.started_at().rounded_to_microseconds(),
             finished_at,
             planned_attempts: record.scheduled_attempt_count(),
             scheduled_attempts: count(scheduled.len()),
