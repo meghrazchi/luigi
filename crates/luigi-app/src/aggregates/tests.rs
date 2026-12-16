@@ -131,19 +131,29 @@ fn get_coverage_when_a_run_is_read_marks_llm01_failing_and_the_rest_not_covered(
 
 #[test]
 fn aggregates_when_the_read_fails_return_the_error() {
+    // Arrange: the in-memory store, so the type of the passing reads also fails once.
+    let failing = || {
+        let repository = stored_runs();
+        repository.fail_next_calls(1);
+        repository
+    };
+
     // Act
-    let matrix = block_on(GetAsrMatrix::run(&FailingCall::new(1), of_run(SECOND_RUN)));
+    let matrix = block_on(GetAsrMatrix::run(&failing(), of_run(SECOND_RUN)));
     let top = block_on(GetTopTechniques::run(
-        &FailingCall::new(1),
+        &failing(),
         TopTechniquesInput {
             aggregate: of_run(SECOND_RUN),
             limit: 1,
         },
     ));
-    let coverage = block_on(GetCoverage::run(&FailingCall::new(1), of_run(SECOND_RUN)));
+    let coverage = block_on(GetCoverage::run(&failing(), of_run(SECOND_RUN)));
+    let matrix_of_failing_call =
+        block_on(GetAsrMatrix::run(&FailingCall::new(1), of_run(SECOND_RUN)));
 
     // Assert
     assert!(matrix.unwrap_err().to_string().contains("unavailable"));
     assert!(top.unwrap_err().to_string().contains("unavailable"));
     assert!(coverage.unwrap_err().to_string().contains("unavailable"));
+    assert!(matrix_of_failing_call.is_err());
 }

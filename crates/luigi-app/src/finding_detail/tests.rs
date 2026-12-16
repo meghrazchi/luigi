@@ -106,6 +106,12 @@ fn get_finding_when_the_key_got_through_returns_it_and_otherwise_not_found() {
         &FailingCall::new(1),
         input("21-ai-ml-llm~01-direct-prompt-injection~-"),
     ));
+    let failing = stored_runs();
+    failing.fail_next_calls(1);
+    let failed_in_memory = block_on(GetFinding::run(
+        &failing,
+        input("21-ai-ml-llm~01-direct-prompt-injection~-"),
+    ));
 
     // Assert
     assert_eq!(
@@ -118,5 +124,6 @@ fn get_finding_when_the_key_got_through_returns_it_and_otherwise_not_found() {
         found.finding_key
     );
     assert!(matches!(missing, Err(ReadError::FindingNotFound { .. })));
+    assert!(failed_in_memory.is_err());
     assert!(failed.unwrap_err().to_string().contains("unavailable"));
 }

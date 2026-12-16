@@ -5,7 +5,6 @@ use luigi_core::{
     ports::stats_repository::{RunListFilter, RunListing, StatsRepositoryError},
     stats::{facts::AttemptFact, filter::StatsFilter},
 };
-use luigi_test_support::fakes::stats_repository::InMemoryStatsRepository;
 
 use super::*;
 use crate::{
@@ -234,11 +233,23 @@ fn judge_kind_name_when_each_kind_is_named_matches_its_stored_name() {
     }
 }
 
-/// A repository that breaks the port's promises: no facts for any run, and with
-/// `empty_events` no events (instead of `AttemptNotFound`) for an attempt.
+/// A repository over [`FailingCall`] that can also break the port's promises: no facts for
+/// any run, or no events (instead of `AttemptNotFound`) for an attempt. Every `GetAttempt`
+/// path runs on this one type, so one instantiation covers them all.
 struct Skewed {
-    inner: InMemoryStatsRepository,
+    inner: FailingCall,
     empty_events: bool,
+    drop_facts: bool,
+}
+
+impl Skewed {
+    fn new(broken_call: usize, empty_events: bool, drop_facts: bool) -> Self {
+        Self {
+            inner: FailingCall::new(broken_call),
+            empty_events,
+            drop_facts,
+        }
+    }
 }
 
 impl StatsRepositoryPort for Skewed {
@@ -249,11 +260,12 @@ impl StatsRepositoryPort for Skewed {
         self.inner.list_runs(filter).await
     }
 
-    fn load_attempt_facts(
+    async fn load_attempt_facts(
         &self,
-        _run_id: RunId,
-    ) -> impl Future<Output = Result<Vec<AttemptFact>, StatsRepositoryError>> + Send {
-        std::future::ready(Ok(Vec::new()))
+        run_id: RunId,
+    ) -> Result<Vec<AttemptFact>, StatsRepositoryError> {
+        let facts = self.inner.load_attempt_facts(run_id).await?;
+        Ok(if self.drop_facts { Vec::new() } else { facts })
     }
 
     async fn load_facts_matching(
@@ -274,42 +286,57 @@ impl StatsRepositoryPort for Skewed {
         &self,
         attempt_id: AttemptId,
     ) -> Result<Vec<RunEventEnvelope>, StatsRepositoryError> {
-        if self.empty_events {
-            Ok(Vec::new())
+        let events = self.inner.load_attempt_events(attempt_id).await?;
+        Ok(if self.empty_events {
+            Vec::new()
         } else {
-            self.inner.load_attempt_events(attempt_id).await
-        }
+            events
+        })
     }
 }
 
 #[test]
-fn get_attempt_when_the_store_has_no_events_or_no_fact_for_it_is_not_found() {
+fn get_attempt_on_one_store_type_walks_every_path_once() {
     // Arrange
-    let known = GetAttemptInput {
-        attempt_id: attempt_id(FIRST_RUN, 1),
-    };
-    let no_events = Skewed {
-        inner: stored_runs(),
-        empty_events: true,
-    };
-    let no_facts = Skewed {
-        inner: stored_runs(),
-        empty_events: false,
+    let input_of = |attempt| GetAttemptInput {
+        attempt_id: attempt_id(SECOND_RUN, attempt),
     };
 
     // Act
-    let without_events = block_on(GetAttempt::run(&no_events, known));
-    let without_fact = block_on(GetAttempt::run(&no_facts, known));
-    let listed = block_on(no_facts.list_runs(&RunListFilter {
+    let retried = block_on(GetAttempt::run(&Skewed::new(0, false, false), input_of(5)));
+    let judged = block_on(GetAttempt::run(
+        &Skewed::new(0, false, false),
+        input_of(TRANSCRIPT_ATTEMPT),
+    ));
+    let events_failed = block_on(GetAttempt::run(&Skewed::new(1, false, false), input_of(5)));
+    let facts_failed = block_on(GetAttempt::run(&Skewed::new(2, false, false), input_of(5)));
+    let without_events = block_on(GetAttempt::run(&Skewed::new(0, true, false), input_of(5)));
+    let without_fact = block_on(GetAttempt::run(&Skewed::new(0, false, true), input_of(5)));
+    let other_reads = Skewed::new(0, false, false);
+    let listed = block_on(other_reads.list_runs(&RunListFilter {
         limit: std::num::NonZeroU32::new(5).unwrap(),
         execution_mode: None,
         status: None,
         after_run: None,
     }));
-    let matching = block_on(no_facts.load_facts_matching(&StatsFilter::default()));
-    let previous = block_on(no_facts.previous_comparable_run(run_id(SECOND_RUN)));
+    let matching = block_on(other_reads.load_facts_matching(&StatsFilter::default()));
+    let previous = block_on(other_reads.previous_comparable_run(run_id(SECOND_RUN)));
 
     // Assert
+    assert_eq!(retried.unwrap().retry_chain.len(), 2);
+    assert_eq!(judged.unwrap().verdicts.len(), 1);
+    assert!(
+        events_failed
+            .unwrap_err()
+            .to_string()
+            .contains("unavailable")
+    );
+    assert!(
+        facts_failed
+            .unwrap_err()
+            .to_string()
+            .contains("unavailable")
+    );
     assert!(matches!(
         without_events,
         Err(ReadError::AttemptNotFound { .. })
@@ -321,4 +348,20 @@ fn get_attempt_when_the_store_has_no_events_or_no_fact_for_it_is_not_found() {
     assert_eq!(listed.unwrap().len(), 2);
     assert_ne!(matching.unwrap(), Vec::new());
     assert_eq!(previous.unwrap(), Some(run_id(FIRST_RUN)));
+}
+
+#[test]
+fn list_attempts_when_the_store_fails_returns_the_error() {
+    // Arrange
+    let repository = stored_runs();
+    repository.fail_next_calls(1);
+
+    // Act
+    let failed = block_on(ListAttempts::run(
+        &repository,
+        page_input(SECOND_RUN, 10, None),
+    ));
+
+    // Assert
+    assert!(failed.unwrap_err().to_string().contains("unavailable"));
 }
