@@ -66,6 +66,41 @@ them so they can be reviewed together.
 12. **Probe directives stay.** Probe turns keep their `[[luigi:...]]` directives in live runs. They are harmless
     text to a real app.
 
+### (m) CLI and MCP wiring details
+
+Decided while wiring the CLI, MCP, evidence keys and the `target` commands; same authority as the items above.
+
+- **Configuration file.** `LUIGI_CONFIG_FILE`, else `$XDG_CONFIG_HOME/luigi/config.toml`, else
+  `~/.config/luigi/config.toml`. A named file must exist; a missing default file means all defaults. Unknown keys are
+  errors. It knows `execution_mode` (only `sandbox`) and `[mcp] allow_live` (default `false`).
+- **Audit first.** Every live action writes its audit entry before its result is shown, so every live action needs the
+  database, the dry run included: `live.dry-run`, `live.refused` (with the reason), `live.approve` (scope-file hash,
+  authorization reference, plan hash, approver) and `live.target-check`. A dry run, approval or check that cannot be
+  audited is refused; a refusal's entry is best effort, because the refusal stands either way.
+- **Dry run and confirmation.** The dry run may omit `--authorization`; confirming always needs it. The dry run goes to
+  standard error before a confirmation, and to standard output with `--dry-run`. The typed code is the first 12 hex
+  characters of the hash, without the `blake3:` prefix; `--confirm-live` takes the full hash with or without the
+  prefix. A stale confirmation never shows the expected hash. A live run's `started_at` is the plan time.
+- **No live resume.** `luigi run resume` refuses a live run with exit code `2`: start a new live run and confirm it
+  again. Pending rollbacks are wave 2.
+- **Evidence keys.** `luigi init --evidence-key` needs `live-requester` and stores the key in the OS keychain (service
+  `luigi`, account `evidence-key-<ID>`), printing only the ID and the reference. Readers (`evidence show`,
+  `get_attempt_evidence`) load `LUIGI_EVIDENCE_KEY_REF` and the comma-separated `LUIGI_EVIDENCE_KEY_REFS` as a key ring,
+  so keys can be rotated. Sealed text that no loaded key opens is shown as a placeholder that names the variable;
+  opened text stays `UntrustedText`.
+- **Stats.** A time window reads sandbox runs unless `--mode live` (`execution_mode` over MCP) is given; a single run
+  is read in its own mode. Compare takes each run's mode from its stored facts and refuses mixed modes without
+  `--across-modes` (`across_modes` over MCP).
+- **MCP.** The scope file and targets folder come from the server's environment or the defaults; a client cannot name
+  files. Only with `allow_live` does the server keep its whole process environment, because credential references can
+  name any variable. `run_scenarios` with `mode = "live"` needs `live-requester`, refuses `dry_run = false`, audits the
+  dry run, and returns it with the `luigi run` command a person confirms it with. `check_target` needs `allow_live` too
+  and is the only open-world tool. No tool takes a plan hash or an approval.
+- **`target` commands.** `target add` is flags-only in wave 1, and checks the file it writes as a live run would.
+  `target check` needs the database (it is audited), uses the scope entry's own reference when `--authorization` is
+  omitted, and its report holds no text from the app. `target canary --write` adds a `[canaries]` table only when the
+  configuration has none. A relative `tls.ca_file` starts at the targets folder.
+
 ## Alternatives considered
 
 - **Keep the per-turn estimate.** Rejected: it under-reserves multi-turn chats, and then the ledger can commit beyond
@@ -84,11 +119,9 @@ them so they can be reviewed together.
 - Live evidence is unreadable without the evidence key. Readers need `open_sealed_text`.
 - Sandbox runs now write `usage` on `AttemptFinished`, and a sandbox budget refusal now ends the remaining attempts
   `Interrupted`.
-- Follow-up work for the next agent:
-  - persist sealed evidence and the key ID;
-  - add CLI key handling (`LUIGI_EVIDENCE_KEY_REF`, `luigi init --evidence-key`);
-  - expose `luigi run --live` and its dry run, which uses `LivePlan` (skips, unplanted canaries and estimates) and
-    `live_plan_hash`.
+- Follow-up work for wave 2 and later:
+  - an interactive `luigi target add`;
+  - the reversible plans, their rollbacks and the resume of pending rollbacks (ADR-0061 h).
 - Open owner questions:
   - Should probe directives be stripped for live runs?
   - Should plan 30 send its turns as the secondary account? The guide's "a record that only test account A can see"
@@ -96,6 +129,7 @@ them so they can be reviewed together.
 
 ## History
 
+- 2026-12-16: Added (m), the CLI and MCP wiring details decided while building wave 1.
 - 2026-12-16: Accepted by the project owner.
 Newest first. Add a line for every in-place change made before the decision is implemented.
 

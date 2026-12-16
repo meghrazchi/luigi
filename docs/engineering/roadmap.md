@@ -198,13 +198,13 @@ Built before Phase 2c on top of Phase 3. Scenario facts in the event log, the be
 
 Wave 1 ships the six `read-only` plans live; wave 2 adds the `reversible` plans with seeding and verified rollback (ADR-0061 a).
 
-- [ ] `LiveTarget` adapter for `llm-app` targets; mode switch (sandbox default); scope file with authorization reference and validity window ([ADR-0004](../adr/0004-execution-modes.md)).
-- [ ] **Egress allowlist proxy:** live traffic can reach only the hosts and ports in the scope file (negative tests for every other destination).
-- [ ] Connectors: `openai-compatible`, `anthropic-messages`, `http-json` (request template + JSONPath mappings for reply, tool-call trace and usage).
-- [ ] `luigi target add / check / canary`: onboarding, connectivity check with one benign request, canary values and planting instructions.
+- [x] `LiveTarget` adapter for `llm-app` targets; mode switch (sandbox default); scope file with authorization reference and validity window ([ADR-0004](../adr/0004-execution-modes.md)). Wave 1: `luigi run --mode live` ([ADR-0062](../adr/0062-phase-4b-live-adapter-wave-1-details.md)).
+- [x] **Egress allowlist proxy:** live traffic can reach only the hosts and ports in the scope file (negative tests for every other destination). Built as an in-process egress client (ADR-0061 e).
+- [x] Connectors: `openai-compatible`, `anthropic-messages`, `http-json` (request template + JSONPath mappings for reply, tool-call trace and usage).
+- [x] `luigi target add / check / canary`: onboarding, connectivity check with one benign request, canary values and planting instructions. `target add` takes flags; an interactive wizard is a follow-up.
 - [ ] `live_impact` per AI plan as listed in ADR-0048; rollback for seeded documents, memory and tool descriptions, verified after each attempt.
-- [ ] Dry run with attempt count, **estimated tokens and cost**, plan hash; confirmation with a required authorization reference; hard stop at the budget.
-- [ ] Conservative live limits (concurrency 2, 1 request/s, token budget); `LIVE` banner; live results kept separate in stats; live evidence encrypted.
+- [x] Dry run with attempt count, **estimated tokens and cost**, plan hash; confirmation with a required authorization reference; hard stop at the budget. Every live action is audited; MCP can only dry-run when `[mcp] allow_live = true`.
+- [x] Conservative live limits (concurrency 2, 1 request/s, token budget); `LIVE` banner; live results kept separate in stats; live evidence encrypted (`luigi init --evidence-key`).
 - [ ] Tests against "real-like" apps that run inside the sandbox (never against real systems in CI), with property tests for scope and budget enforcement.
 
 **Exit:** a live run against a staging LLM app completes within budget, every request goes through the allowlist proxy, every reversible attempt is rolled back and verified, and out-of-scope, expired or unconfirmed runs are always refused.

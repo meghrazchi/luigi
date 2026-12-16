@@ -6,7 +6,9 @@ use luigi_core::live::{scope::ScopeEntry, target_config::TargetConfig};
 use crate::{
     egress::{EgressPolicy, EgressPolicySettings, PolicyError},
     evidence_cipher::EvidenceKey,
-    secret::{Credential, CredentialError, KeychainStore, resolve_credential},
+    secret::{
+        Credential, CredentialError, EnvironmentLookup, KeychainStore, resolve_credential_in,
+    },
 };
 
 /// The credentials of one run, resolved once before the run starts (ADR-0061 f).
@@ -63,15 +65,52 @@ impl ResolvedCredentials {
         config: &TargetConfig,
         keychain: &dyn KeychainStore,
     ) -> Result<Self, CredentialError> {
+        Self::resolve_in(config, keychain, &|name| std::env::var(name).ok())
+    }
+
+    /// Resolves like [`Self::resolve`], reading `env:` references through `environment`.
+    ///
+    /// # Errors
+    ///
+    /// Returns the first [`CredentialError`]; the dry run refuses the run with it.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use luigi_core::live::target_config::TargetConfig;
+    /// use luigi_live::{secret::OsKeychain, target::ResolvedCredentials};
+    ///
+    /// let config = TargetConfig::parse(
+    ///     r#"
+    ///     format_version = 1
+    ///     target_id = "bot"
+    ///     connector = "openai-compatible"
+    ///     endpoint = "https://bot.example.com/v1/chat/completions"
+    ///     model = "bot-model"
+    ///     [auth]
+    ///     type = "bearer"
+    ///     credential_ref = "env:BOT_TOKEN"
+    ///     "#,
+    /// )?;
+    /// let environment = |name: &str| (name == "BOT_TOKEN").then(|| "t0ken".to_owned());
+    /// let credentials = ResolvedCredentials::resolve_in(&config, &OsKeychain::new(), &environment)?;
+    /// assert_eq!(credentials.auth().map(|credential| credential.expose()), Some("t0ken"));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    pub fn resolve_in(
+        config: &TargetConfig,
+        keychain: &dyn KeychainStore,
+        environment: EnvironmentLookup<'_>,
+    ) -> Result<Self, CredentialError> {
         let auth = config
             .auth
             .credential_ref()
-            .map(|reference| resolve_credential(reference, keychain))
+            .map(|reference| resolve_credential_in(reference, keychain, environment))
             .transpose()?;
         let all = config
             .credential_references()
             .into_iter()
-            .map(|reference| resolve_credential(reference, keychain))
+            .map(|reference| resolve_credential_in(reference, keychain, environment))
             .collect::<Result<Vec<_>, _>>()?;
         Ok(Self { auth, all })
     }

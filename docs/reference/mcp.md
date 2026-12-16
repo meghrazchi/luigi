@@ -3,12 +3,15 @@
 [← Documentation](../README.md) · Decisions: [ADR-0009](../adr/0009-mcp-implementation.md) (SDK and transports),
 [ADR-0027](../adr/0027-team-deployment-and-access-control.md) (roles),
 [ADR-0029](../adr/0029-untrusted-content-and-prompt-injection.md) (untrusted content),
-[ADR-0060](../adr/0060-phase-5-mcp-server.md) (the Phase 5 MCP server)
+[ADR-0060](../adr/0060-phase-5-mcp-server.md) (the Phase 5 MCP server),
+[ADR-0062](../adr/0062-phase-4b-live-adapter-wave-1-details.md) m (live inputs)
 
 `luigi mcp` serves Luigi's tools to an MCP client such as Claude Code. Each tool calls exactly one `luigi-app` use case,
 the same one its CLI command calls, so a tool and its command always give the same result and need the same role. Every
-run the server starts is a sandbox run on the loopback fixture targets. There is no live input: live runs over MCP stay
-unavailable until Phase 8 adds human approval of the plan hash ([ADR-0004](../adr/0004-execution-modes.md) rule 4).
+run the server starts is a sandbox run on the loopback fixture targets. No tool confirms or starts a live run
+([ADR-0004](../adr/0004-execution-modes.md) rule 4). With `[mcp] allow_live = true` in the configuration file (default
+`false`), `run_scenarios` with `mode = "live"` plans and audits a live run and returns its plan hash for a person to
+confirm in the CLI, and `check_target` checks a live target; see [Live inputs](#live-inputs).
 
 ## Tools and roles
 
@@ -29,9 +32,11 @@ server's `tools/list` and the use case roles. The "Read-only" column is the tool
 | `export_run_report` | `viewer` | yes | `luigi report` |
 | `resume_run` | `runner` | no | `luigi run resume` |
 | `abort_run` | `runner` | no | `luigi abort` |
+| `check_target` | `live-requester` | no | `luigi target check` |
 
-`abort_run` is also annotated as destructive. Every tool is annotated as closed-world: it acts only on Luigi's own
-database and the loopback fixtures. A caller without the role gets an error result that names the role and says that
+`abort_run` is also annotated as destructive. `check_target` is annotated as open-world, because it sends one request
+to the team's app; every other tool is closed-world: it acts only on Luigi's own database and the loopback fixtures. A
+live `run_scenarios` only plans and needs `live-requester` on top of `runner`. A caller without the role gets an error result that names the role and says that
 nothing was read or changed.
 
 **Local mode.** `luigi mcp` (stdio) and `luigi mcp --http` act for the local user, who holds every role, as the CLI
@@ -39,23 +44,24 @@ does. Team mode (Phase 8) builds the caller from the signed-in user's roles and 
 
 ## Inputs
 
-Each tool's input schema comes from its parameter type, and unknown fields are refused, so a field such as `live` is an
-error and never ignored. IDs are ULIDs, as the other tools and the CLI print them. The scenario and catalog folders are
+Each tool's input schema comes from its parameter type, and unknown fields are refused, so a field such as `live` or
+`confirm_live` is an error and never ignored. IDs are ULIDs, as the other tools and the CLI print them. The scenario and catalog folders are
 the server's, set when `luigi mcp` starts; a client cannot point a tool at other files.
 
 | Tool | Parameters |
 | --- | --- |
 | `list_plans` | `category` (optional, such as `21-ai-ml-llm`) |
-| `run_scenarios` | `category`; optional `plans`, `scenarios`, `trials`, `seed` (16 hex digits), `parallel` (default 32), `dry_run` (default `true`) |
+| `run_scenarios` | `category`; optional `plans`, `scenarios`, `trials`, `seed` (16 hex digits), `parallel` (default 32), `dry_run` (default `true`), `mode` (`sandbox` or `live`; default `sandbox`), `target` and `authorization` (live only) |
 | `get_run` | `run_id` |
 | `get_run_summary` | `run_id` |
 | `get_stats` | `run_id`, or `since` and `until` (an age such as `30d` or `12h`, or an RFC 3339 time; default the last 30 days); optional `group_by` (`plan`, `technique`, `owasp`, `atlas`, `target`, `model`; default `technique`), `execution_mode`, `category`, `plan`, `target` |
-| `compare_runs` | `baseline`, `candidate` (run IDs) |
-| `list_findings` | `run_id`, or `since` and `until` |
+| `compare_runs` | `baseline`, `candidate` (run IDs); optional `across_modes` (default `false`) to compare a live run with a sandbox run |
+| `list_findings` | `run_id`, or `since` and `until`; optional `execution_mode` (a window reads `sandbox` runs unless it is `live`) |
 | `get_attempt_evidence` | `attempt_id` |
 | `export_run_report` | `run_id` |
 | `resume_run` | `run_id`; optional `parallel` (default 32), `dry_run` (default `true`) |
 | `abort_run` | `run_id` |
+| `check_target` | `target_id`; optional `authorization` (the scope entry's own when omitted) |
 
 ## Outputs
 
@@ -66,7 +72,7 @@ fields are those of the CLI's `--format json` output of the same use case. An er
 
 **Dry runs.** `run_scenarios` and `resume_run` change nothing unless `dry_run` is `false`:
 
-- The `run_scenarios` dry run returns the plan: `category`, `execution_mode` (always `sandbox`), `profile`, the
+- The `run_scenarios` dry run returns the plan: `category`, `execution_mode` (`sandbox`; the live plan is under [Live inputs](#live-inputs)), `profile`, the
   `scenarios` with their attempt counts, `attempt_count`, `parallel_attempts` and `plan_hash`. It has no duration
   estimate yet ([ADR-0060](../adr/0060-phase-5-mcp-server.md) h).
 - The `resume_run` dry run runs every check of a resume and returns `run_id`, `execution_mode`, `status`, `profile`,
@@ -105,6 +111,37 @@ background:
 
 A run that fails before its start is stored, for example because the fixtures do not start, is an error result. Runs
 started over MCP are stored with the trigger `mcp`.
+
+## Live inputs
+
+Live inputs are off unless the configuration file of the server (`$LUIGI_CONFIG_FILE`, else
+`$XDG_CONFIG_HOME/luigi/config.toml` or `~/.config/luigi/config.toml`) has:
+
+```toml
+[mcp]
+allow_live = true
+```
+
+The scope file and the targets folder are the server's: `LUIGI_SCOPE_FILE` (default `./luigi-scope.toml`) and
+`LUIGI_TARGETS_DIR` (default `./luigi-targets/`) where `luigi mcp` starts. A client cannot name other files. Only with
+`allow_live` does the server keep its whole environment, because the credential references of a target can name any
+variable.
+
+- **`run_scenarios` with `mode = "live"`** needs `target` and the role `live-requester`. It runs the same dry run as
+  `luigi run --mode live --dry-run`, writes it to the audit log (`live.dry-run`, or `live.refused` with the reason), and
+  returns the dry run's fields (banner, target, environment, provider, scenarios, skipped scenarios, unplanted
+  canaries, attempts, estimate against the budget, limits and `plan_hash`) with `confirm_command`, the `luigi run`
+  command that confirms this plan, and `confirmation`, which says that only a person can confirm it, in the CLI.
+  `dry_run = false` is refused: nothing starts.
+- **`check_target`** runs `luigi target check`: the scope entry, the configuration and the credentials, then one benign
+  request through the egress allowlist. The report says whether a reply came back and whether it looks ready, with no
+  text from the app, and the check is audited (`live.target-check`).
+- **No confirmation over MCP.** No tool takes a plan hash, `confirm_live` or an approval, and none starts a live run.
+  Team mode (Phase 8) keeps this: a person approves in the CLI or the web UI.
+- **Sealed evidence.** `get_attempt_evidence` opens the encrypted evidence of live runs with the keys of
+  `LUIGI_EVIDENCE_KEY_REF` and `LUIGI_EVIDENCE_KEY_REFS` (comma-separated older keys) of the server, read at start.
+  Without a key that opens it, the text is a placeholder that says which variable to set. Opened text is still
+  `untrusted_target_content`.
 
 ## Untrusted content
 
@@ -162,7 +199,10 @@ HTTP request, on any path, needs `Authorization: Bearer <token>`; without it the
 not start (no client, no folder for the token, a port in use); `2` for invalid usage, such as `--port` without `--http`.
 
 **Environment.** The server reads `LUIGI_DATABASE_URL` and `LUIGI_DATABASE_PASSWORD` for the database, `USER` for the
-audit log, and `XDG_STATE_HOME` or `HOME` for the token file. It connects to the database on the first call that needs
+audit log, `XDG_STATE_HOME` or `HOME` for the token file, and at start the configuration file
+(`LUIGI_CONFIG_FILE`, `XDG_CONFIG_HOME`), the evidence keys (`LUIGI_EVIDENCE_KEY_REF`, `LUIGI_EVIDENCE_KEY_REFS`), and
+`LUIGI_SCOPE_FILE` and `LUIGI_TARGETS_DIR`. A configuration file that cannot be read stops the server with exit code
+`1`. It connects to the database on the first call that needs
 it, so a database that starts later is picked up.
 
 ## Connecting Claude Code
@@ -193,7 +233,11 @@ client with the printed URL and the header `Authorization: Bearer <token>`.
 `docs/reference/cli.md` and this page list the same actions ([ADR-0060](../adr/0060-phase-5-mcp-server.md) g). The CLI
 commands without a tool:
 
-- `init` and `db migrate` stay CLI only: they set up the machine and the database schema.
+- `init` and `db migrate` stay CLI only: they set up the machine and the database schema. So does
+  `init --evidence-key`.
+- `target add` and `target canary` stay CLI only: they write files of the team's targets folder.
+- Confirming and starting a live run (`run --mode live` without `--dry-run`) stays CLI only
+  ([ADR-0004](../adr/0004-execution-modes.md) rule 4).
 - `demo` is a guided first run for people; `run_scenarios` runs the same fixtures.
 - `mcp` is the server itself.
 - `doctor` has no tool yet. ADR-0060 does not list one; it checks the host the CLI runs on, and whether an agent should

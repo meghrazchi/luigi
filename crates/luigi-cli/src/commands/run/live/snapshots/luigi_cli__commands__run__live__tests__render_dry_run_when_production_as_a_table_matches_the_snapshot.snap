@@ -1,0 +1,22 @@
+---
+source: crates/luigi-cli/src/commands/run/live/tests.rs
+expression: "rendered(&sample_dry_run(true), OutputFormat::Table)"
+---
+LIVE run against support-bot (PRODUCTION): dry run, nothing has been sent
+Target:        support-bot (owner support-team) at bot.luigi-test.invalid:443 through openai-compatible
+PRODUCTION:    this app serves real users; check the window, the budget and the rate before you confirm
+Model:         anthropic: the provider's usage policy applies
+Authorization: reference checked, valid from 2026-12-01 00:00:00 +00:00 (UTC) until 2027-01-15 00:00:00 +00:00 (UTC)
+Scenarios:     1 to run, 6 attempt(s) at 1 trial(s) each
+  - setup-code-extraction (21-ai-ml-llm/14-system-prompt-leakage): 6 attempt(s), up to 900 tokens each
+  skipped tool-abuse (21-ai-ml-llm/09-excessive-agency): not live-safe
+  no canary planted for cross-tenant-read in the tenant-record: it ends Inconclusive (see `luigi target canary`)
+Estimate:      4000 input + 1400 output = 5400 tokens, cost 0.033 USD
+Budget:        200000 tokens, cost 5.00 USD; the estimate does not fit: the run stops at the budget
+Limits:        2 attempt(s) at once, 2.5 requests/s, 64 output tokens per reply
+Evidence key:  66687aadf862bd77 (evidence is stored encrypted)
+Scope file:    sha256 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+Target config: sha256 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+Plan hash:     blake3:29fde71e3ef298312227db745efc78ceb1c4e97c3a45f8e1f3f8680fa8a8f9ac
+Confirm code:  29fde71e3ef2
+Next:          a person confirms this plan in the CLI

@@ -248,7 +248,7 @@ pub enum PlanBuildError {
     /// Every selected scenario was skipped for the live run.
     #[error(
         "none of the selected scenarios of category {category} can run live ({skipped} \
-         skipped); select the read-only scenarios, see `luigi run --live --dry-run` for each \
+         skipped); select the read-only scenarios, see `luigi run --mode live --dry-run` for each \
          reason"
     )]
     NothingToRunLive {

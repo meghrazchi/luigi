@@ -180,6 +180,14 @@ fn luigi_with(
         runtime,
         interrupt: &luigi_cli::commands::ctrl_c,
         progress_sink: &luigi_cli::progress::ProgressSink::stderr,
+        live: &luigi_cli::live::LiveContext {
+            keychain: std::sync::Arc::new(
+                luigi_test_support::fakes::keychain::MemoryKeychain::default(),
+            ),
+            resolver: std::sync::Arc::new(luigi_live::egress::resolver::StaticResolver::new()),
+            terminal: std::sync::Arc::new(luigi_cli::live::ScriptedTerminal::new(false, [])),
+            environment: std::sync::Arc::new(|_: &str| None),
+        },
     };
     luigi_cli::execute(args.iter().copied(), &context, out, err)
 }

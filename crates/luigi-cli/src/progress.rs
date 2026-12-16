@@ -16,6 +16,8 @@ use luigi_app::{
     },
 };
 
+use crate::output::run_report::LIVE_ISOLATION_LABEL;
+
 /// How often the progress line may be redrawn on a terminal.
 pub const TERMINAL_PROGRESS_INTERVAL: Duration = Duration::from_millis(250);
 
@@ -118,6 +120,7 @@ impl ProgressSink {
 pub struct ProgressPrinter {
     sink: ProgressSink,
     has_open_line: bool,
+    banner: Option<String>,
 }
 
 impl ProgressPrinter {
@@ -131,6 +134,35 @@ impl ProgressPrinter {
         Self {
             sink,
             has_open_line: false,
+            banner: None,
+        }
+    }
+
+    /// The same printer for a live run: every line starts with `banner`, such as
+    /// `LIVE run against support-bot (staging)`, and the announcement names the live target
+    /// instead of the fixtures (ADR-0061 i).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use luigi_cli::progress::{ProgressPrinter, ProgressSink};
+    ///
+    /// let sink = ProgressSink { writer: Box::new(std::io::sink()), is_terminal: false };
+    /// let _printer = ProgressPrinter::new(sink).with_banner("LIVE run against bot (staging)".to_owned());
+    /// ```
+    #[must_use]
+    pub fn with_banner(self, banner: String) -> Self {
+        Self {
+            banner: Some(banner),
+            ..self
+        }
+    }
+
+    /// `text` behind the live banner, if there is one.
+    fn bannered(&self, text: String) -> String {
+        match &self.banner {
+            Some(banner) => format!("{banner}: {text}"),
+            None => text,
         }
     }
 
@@ -182,7 +214,7 @@ impl ProgressPrinter {
         counts: ProgressCounts,
         elapsed_milliseconds: u64,
     ) -> std::io::Result<()> {
-        let line = progress_line(counts, elapsed_milliseconds);
+        let line = self.bannered(progress_line(counts, elapsed_milliseconds));
         if self.sink.is_terminal {
             self.has_open_line = true;
             write!(self.sink.writer, "\r{line}\x1b[K")?;
@@ -251,7 +283,14 @@ impl RunObserver for ProgressPrinter {
     }
 
     fn run_announced(&mut self, announcement: &RunAnnouncement) {
-        self.announce(&announcement_text(announcement)).ok();
+        let text = match self.banner {
+            Some(_) => {
+                announcement_text(announcement).replace(ISOLATION_LABEL, LIVE_ISOLATION_LABEL)
+            }
+            None => announcement_text(announcement),
+        };
+        let text = self.bannered(text);
+        self.announce(&text).ok();
     }
 
     fn progress_changed(&mut self, counts: ProgressCounts, elapsed_milliseconds: u64) {

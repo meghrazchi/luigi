@@ -4,7 +4,9 @@ use luigi_test_support::attempt_facts::AttemptFactBuilder;
 
 use super::*;
 use crate::{
-    test_events::{FailingCall, SECOND_RUN, TRANSCRIPT_ATTEMPT, stored_runs},
+    test_events::{
+        FailingCall, SECOND_RUN, TRANSCRIPT_ATTEMPT, stored_runs, stored_runs_with_live,
+    },
     test_facts::{attempt_id, run_id, sample_facts},
 };
 
@@ -94,6 +96,7 @@ fn run_when_a_stored_run_is_read_names_the_failing_attempt() {
         &stored_runs(),
         ListFindingsInput {
             scope: ReadScope::Run(run_id(SECOND_RUN)),
+            execution_mode: None,
         },
     ))
     .unwrap();
@@ -101,6 +104,7 @@ fn run_when_a_stored_run_is_read_names_the_failing_attempt() {
         &FailingCall::new(1),
         ListFindingsInput {
             scope: ReadScope::Run(run_id(SECOND_RUN)),
+            execution_mode: None,
         },
     ));
 
@@ -113,6 +117,34 @@ fn run_when_a_stored_run_is_read_names_the_failing_attempt() {
     );
     assert_eq!(view.findings[0].attempt_ids.len(), 4);
     assert!(failed.is_err());
+}
+
+#[test]
+fn run_when_a_window_has_no_mode_lists_sandbox_findings_only() {
+    // Arrange
+    let repository = stored_runs_with_live();
+    let window = ReadScope::Window {
+        since: "2026-12-15T00:00:00Z".parse().unwrap(),
+        until: None,
+    };
+    let read = |execution_mode| {
+        block_on(ListFindings::run(
+            &repository,
+            ListFindingsInput {
+                scope: window,
+                execution_mode,
+            },
+        ))
+        .unwrap()
+    };
+
+    // Act
+    let default = read(None);
+    let live = read(Some(ExecutionMode::Live));
+
+    // Assert
+    assert_eq!(default.findings.len(), 1);
+    assert_eq!(live.findings.len(), 0);
 }
 
 #[test]

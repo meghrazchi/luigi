@@ -1,0 +1,13 @@
+---
+source: crates/luigi-cli/src/commands/target/tests.rs
+expression: "rendered_check(&sample_check(Some(\"the app answered with HTTP status 401\"),\n(false, false)), OutputFormat::Table)"
+---
+LIVE run against support-bot (PRODUCTION): target check, one benign request
+Endpoint:   bot.luigi-test.invalid:443 through http-json
+Scope:      allowed
+Auth:       rejected
+Reply:      not found where the connector looks
+Tool calls: not reported (set tool_calls_path in [http_json])
+Usage:      not reported (the run commits its estimate)
+Canaries:   system-prompt planted, tenant-record missing
+Result:     the app answered with HTTP status 401

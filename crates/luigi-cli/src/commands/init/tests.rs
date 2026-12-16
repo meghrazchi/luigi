@@ -1,11 +1,105 @@
 //! Tests of `luigi init`.
 
+use std::sync::Arc;
+
+use luigi_test_support::fakes::keychain::MemoryKeychain;
+
 use super::*;
-use crate::test_harness::{FailAfter, assert_fails_at_every_offset};
+use crate::{
+    live::LiveContext,
+    test_harness::{
+        FailAfter, SharedBuffer, assert_fails_at_every_offset, test_live, with_live_context,
+    },
+};
+
+/// `luigi init` with `keychain` as the OS keychain.
+fn init_with(
+    arguments: &InitArguments,
+    keychain: Arc<MemoryKeychain>,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> Result<ExitStatusCode, OutputError> {
+    let live = LiveContext {
+        keychain,
+        ..test_live()
+    };
+    with_live_context(&|_| None, &SharedBuffer::default(), &live, |context| {
+        run_init(arguments, context, out, err)
+    })
+}
+
+/// `luigi init` with an empty in-memory keychain.
+fn init(
+    arguments: &InitArguments,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> Result<ExitStatusCode, OutputError> {
+    init_with(arguments, Arc::new(MemoryKeychain::default()), out, err)
+}
+
+#[test]
+fn run_init_with_evidence_key_stores_the_key_and_prints_only_its_reference() {
+    // Arrange
+    let folder = tempfile::tempdir().unwrap();
+    let keychain = Arc::new(MemoryKeychain::default());
+    let evidence_key = InitArguments {
+        evidence_key: true,
+        ..arguments(folder.path(), OutputFormat::Table)
+    };
+    let as_json = InitArguments {
+        format: OutputFormat::Json,
+        ..evidence_key.clone()
+    };
+    let (mut table, mut json, mut err) = (Vec::new(), Vec::new(), Vec::new());
+
+    // Act
+    let code = init_with(&evidence_key, Arc::clone(&keychain), &mut table, &mut err).unwrap();
+    init_with(&as_json, Arc::clone(&keychain), &mut json, &mut err).unwrap();
+    let refused = init_with(
+        &evidence_key,
+        Arc::new(MemoryKeychain::refusing()),
+        &mut Vec::new(),
+        &mut err,
+    )
+    .unwrap();
+    let unwritable = init_with(
+        &evidence_key,
+        Arc::new(MemoryKeychain::refusing()),
+        &mut Vec::new(),
+        &mut FailAfter { remaining: 0 },
+    );
+
+    // Assert
+    assert_eq!((code, refused), (SUCCESS, CHECK_FAILED));
+    assert_eq!(keychain.item_count(), 2);
+    let table = String::from_utf8(table).unwrap();
+    assert!(table.starts_with("Created evidence key "), "{table}");
+    assert!(table.contains("export LUIGI_EVIDENCE_KEY_REF=keychain:luigi/evidence-key-"));
+    let document: serde_json::Value = serde_json::from_slice(&json).unwrap();
+    assert_eq!(document.as_object().unwrap().len(), 2);
+    assert!(
+        String::from_utf8(err)
+            .unwrap()
+            .starts_with("error: the evidence key cannot be stored")
+    );
+    assert!(unwritable.is_err());
+    assert!(!folder.path().join(ENV_FILE_NAME).exists());
+    assert_fails_at_every_offset(|out| {
+        render_evidence_key(
+            &CreatedEvidenceKey {
+                key_id: "66687aadf862bd77".to_owned(),
+                reference: "keychain:luigi/evidence-key-66687aadf862bd77".to_owned(),
+            },
+            OutputFormat::Table,
+            out,
+        )
+    });
+}
 
 fn arguments(directory: &Path, format: OutputFormat) -> InitArguments {
     InitArguments {
         directory: directory.to_path_buf(),
+        evidence_key: false,
         format,
     }
 }
@@ -48,13 +142,13 @@ fn run_init_when_the_folder_is_missing_explains_the_fix() {
     let (mut out, mut err) = (Vec::new(), Vec::new());
 
     // Act
-    let code = run_init(
+    let code = init(
         &arguments(&missing, OutputFormat::Table),
         &mut out,
         &mut err,
     )
     .unwrap();
-    let unwritable = run_init(
+    let unwritable = init(
         &arguments(&missing, OutputFormat::Table),
         &mut Vec::new(),
         &mut FailAfter { remaining: 0 },
@@ -76,13 +170,13 @@ fn run_init_when_run_twice_creates_then_keeps_the_file() {
     let (mut first, mut second, mut err) = (Vec::new(), Vec::new(), Vec::new());
 
     // Act
-    let first_code = run_init(
+    let first_code = init(
         &arguments(folder.path(), OutputFormat::Table),
         &mut first,
         &mut err,
     )
     .unwrap();
-    let second_code = run_init(
+    let second_code = init(
         &arguments(folder.path(), OutputFormat::Json),
         &mut second,
         &mut err,

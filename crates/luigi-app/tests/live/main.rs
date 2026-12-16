@@ -5,6 +5,7 @@
 // Test helpers outside `#[test]` functions fail loudly on setup errors, like the tests do.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+mod target_check;
 mod test_app;
 
 use std::{

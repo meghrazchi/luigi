@@ -7,7 +7,9 @@ use luigi_core::{
 
 use super::*;
 use crate::{
-    test_events::{FIRST_RUN, FailingCall, SECOND_RUN, stored_runs},
+    test_events::{
+        FIRST_RUN, FailingCall, LIVE_RUN, SECOND_RUN, stored_runs, stored_runs_with_live,
+    },
     test_facts::{at_second, run_id, sample_facts},
 };
 
@@ -96,6 +98,44 @@ fn run_when_a_run_or_a_window_is_read_computes_from_the_matching_attempts() {
     assert_eq!(one_run.attempts, 6);
     assert_eq!(one_run.grouping, StatsGrouping::Technique);
     assert_eq!(across.runs, [run_id(FIRST_RUN), run_id(SECOND_RUN)]);
+}
+
+#[test]
+fn run_when_a_window_has_no_mode_reads_sandbox_attempts_and_live_only_on_request() {
+    // Arrange
+    let repository = stored_runs_with_live();
+    let window = ReadScope::Window {
+        since: "2026-12-15T00:00:00Z".parse().unwrap(),
+        until: None,
+    };
+    let read = |scope, execution_mode| {
+        block_on(GetStats::run(
+            &repository,
+            GetStatsInput {
+                scope,
+                filter: AttemptFilter {
+                    execution_mode,
+                    ..AttemptFilter::default()
+                },
+                grouping: StatsGrouping::default(),
+            },
+        ))
+        .unwrap()
+    };
+
+    // Act
+    let default = read(window, None);
+    let live = read(window, Some(ExecutionMode::Live));
+    let live_run = read(ReadScope::Run(run_id(LIVE_RUN)), None);
+
+    // Assert
+    assert_eq!(default.runs, [run_id(FIRST_RUN), run_id(SECOND_RUN)]);
+    assert_eq!(default.filter.execution_mode, Some(ExecutionMode::Sandbox));
+    assert_eq!(live.runs, [run_id(LIVE_RUN)]);
+    assert_eq!(
+        (live_run.attempts, live_run.filter.execution_mode),
+        (1, None)
+    );
 }
 
 #[test]

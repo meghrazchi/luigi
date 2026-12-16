@@ -16,20 +16,22 @@ luigi-catalog = { workspace = true }
 luigi-core = { workspace = true }
 luigi-engine = { workspace = true }
 luigi-judge = { workspace = true }
+luigi-live = { workspace = true }
 luigi-sandbox = { workspace = true }
 luigi-store = { workspace = true }
 luigi-telemetry = { workspace = true }
 jiff = { workspace = true }
 prometheus-client = { workspace = true }
+rustix = { workspace = true }
 schemars = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
+toml = { workspace = true }
 tokio = { workspace = true }
 ulid = { workspace = true }
 
 [dev-dependencies]
-luigi-live = { workspace = true }
 luigi-test-support = { workspace = true }
 proptest = { workspace = true }
 rcgen = { workspace = true }

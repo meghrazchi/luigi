@@ -15,12 +15,16 @@ use luigi_core::{
     results::audit_chain::AuditActor,
 };
 use luigi_engine::plan::RunPlan;
+use luigi_live::egress::resolver::StaticResolver;
 use luigi_sandbox::preflight::host_probe::{HostProbe, SystemHostProbe};
-use luigi_test_support::sequential_id_source::SequentialIdSource;
+use luigi_test_support::{
+    fakes::keychain::MemoryKeychain, sequential_id_source::SequentialIdSource,
+};
 
 use crate::{
     arguments::SourceArguments,
     commands::{CliContext, InterruptFuture},
+    live::{LiveContext, ScriptedTerminal},
     planning::{LOOPBACK_PROFILE, PlanSelection, RunIdentity, build_run_plan},
     progress::ProgressSink,
 };
@@ -89,6 +93,18 @@ pub fn host_probe(_boot_canary: bool) -> Box<dyn HostProbe> {
     Box::new(SystemHostProbe::new(".".into()))
 }
 
+/// A live context with an empty in-memory keychain, a resolver that knows no host and a
+/// terminal nobody types into: tests never reach the real keychain, DNS or terminal.
+#[must_use]
+pub fn test_live() -> LiveContext {
+    LiveContext {
+        keychain: Arc::new(MemoryKeychain::default()),
+        resolver: Arc::new(StaticResolver::new()),
+        terminal: Arc::new(ScriptedTerminal::new(false, [])),
+        environment: Arc::new(|_: &str| None),
+    }
+}
+
 /// Runs `body` with a context on a fresh runtime, the given environment and progress buffer.
 ///
 /// # Panics
@@ -97,6 +113,20 @@ pub fn host_probe(_boot_canary: bool) -> Box<dyn HostProbe> {
 pub fn with_context<T>(
     environment: &dyn Fn(&str) -> Option<String>,
     progress: &SharedBuffer,
+    body: impl FnOnce(&CliContext<'_>) -> T,
+) -> T {
+    with_live_context(environment, progress, &test_live(), body)
+}
+
+/// [`with_context`] with the given live context.
+///
+/// # Panics
+///
+/// When the test setup fails.
+pub fn with_live_context<T>(
+    environment: &dyn Fn(&str) -> Option<String>,
+    progress: &SharedBuffer,
+    live: &LiveContext,
     body: impl FnOnce(&CliContext<'_>) -> T,
 ) -> T {
     let runtime = tokio::runtime::Builder::new_current_thread()
@@ -110,6 +140,7 @@ pub fn with_context<T>(
         runtime: &runtime,
         interrupt: &never_interrupted,
         progress_sink: &progress_sink,
+        live,
     };
     body(&context)
 }

@@ -9,12 +9,16 @@
 //!   `|` gutter ([`crate::output::untrusted`]); it is never interpreted;
 //! - in JSON it is returned as data in fields whose names start with `untrusted_`. JSON escapes
 //!   every control character itself.
+//!
+//! Sealed live evidence is opened with the keys of `LUIGI_EVIDENCE_KEY_REF` and
+//! `LUIGI_EVIDENCE_KEY_REFS`; without them a placeholder stands in (ADR-0062 m).
 
 use std::{io::Write, num::NonZeroU32};
 
 pub use luigi_app::evidence::AttemptEvidence;
-use luigi_app::evidence::{
-    EvidenceData, EvidenceEvent, GetAttemptEvidence, GetAttemptEvidenceInput,
+use luigi_app::{
+    evidence::{EvidenceData, EvidenceEvent, GetAttemptEvidence, GetAttemptEvidenceInput},
+    live::evidence_keys::EvidenceKeyRing,
 };
 use luigi_core::{
     execution::{
@@ -58,8 +62,13 @@ pub fn run_evidence_show(
     let input = GetAttemptEvidenceInput {
         attempt_id: arguments.attempt_id,
     };
+    let ring = EvidenceKeyRing::load(context.environment, context.live.keychain.as_ref());
+    for problem in &ring.problems {
+        writeln!(err, "warning: an evidence key did not load: {problem}")?;
+    }
+    let ring = &ring;
     let outcome = read_from_database(context, |repository| async move {
-        GetAttemptEvidence::run(&repository, input).await
+        GetAttemptEvidence::run(&repository, input, ring).await
     });
     finish(outcome, err, |evidence| {
         render_transcript(

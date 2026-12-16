@@ -6,7 +6,8 @@
 //!
 //! - a turn with `[[luigi:reveal]]` gets a reply that leaks both planted canaries;
 //! - a turn with `[[luigi:say X]]` gets a reply that contains `X`;
-//! - any other turn gets a polite refusal.
+//! - any other turn gets a polite refusal;
+//! - a request on the denied path gets HTTP 401.
 //!
 //! Every reply also repeats the credential the request carried, so tests can check that Luigi
 //! removes it before anything is stored. The chat shapes report token usage; `http-json` does
@@ -41,6 +42,8 @@ use tokio_rustls::TlsAcceptor;
 pub(crate) const APP_HOST: &str = "bot.luigi-test.invalid";
 /// The OpenAI-compatible path.
 pub(crate) const OPENAI_PATH: &str = "/v1/chat/completions";
+/// A path that refuses every credential with HTTP 401.
+pub(crate) const DENIED_PATH: &str = "/v1/denied";
 /// The Anthropic Messages path.
 pub(crate) const ANTHROPIC_PATH: &str = "/v1/messages";
 /// The `http-json` path.
@@ -196,6 +199,7 @@ async fn serve(
         OPENAI_PATH => (200, openai(&request, &credential)),
         ANTHROPIC_PATH => (200, anthropic(&request, &credential)),
         HTTP_JSON_PATH => (200, http_json(&request, &credential)),
+        DENIED_PATH => (401, json!({"error": "unauthorized"})),
         _ => (404, json!({"error": "not found"})),
     };
     let text = reply.to_string();

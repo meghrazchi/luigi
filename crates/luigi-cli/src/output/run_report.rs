@@ -3,15 +3,57 @@
 use std::io::Write;
 
 pub use luigi_app::running::{ISOLATION_LABEL, RunResult, StopReason, SummaryState};
-use luigi_app::{progress::OutcomeTally, running::run_status_name as status_name};
-use luigi_core::{execution::outcome::Outcome, primitives::ids::RunId, stats::rate::Rate};
+use luigi_app::{
+    progress::OutcomeTally,
+    running::{LiveRunSummary, run_status_name as status_name},
+};
+use luigi_core::{
+    execution::outcome::Outcome, live::budget::format_usd, primitives::ids::RunId,
+    stats::rate::Rate,
+};
 use serde_json::{Value, json};
 
 use crate::{
     arguments::OutputFormat,
-    output::{OutputError, summary::SummaryText},
+    output::{OutputError, live_dry_run::live_banner_for, summary::SummaryText},
     time_zone::DisplayZone,
 };
+
+/// How a live run's targets are described: a real system, not a fixture.
+pub const LIVE_ISOLATION_LABEL: &str = "LIVE: a real app inside its scope file entry, through the \
+     egress allowlist";
+
+/// The banner line of a live run, such as `LIVE run against support-bot (staging)`; a production
+/// target is flagged.
+#[must_use]
+pub fn live_banner(live: &LiveRunSummary) -> String {
+    live_banner_for(live.target_id.as_str(), live.environment.as_str())
+}
+
+/// The usage lines of a live run: tokens, cost and halted attempts.
+fn usage_lines(live: &LiveRunSummary) -> Vec<String> {
+    let usage = &live.usage;
+    let estimated = if usage.is_estimated {
+        " (estimated: a target reported no usage for some attempts)"
+    } else {
+        ""
+    };
+    vec![
+        format!(
+            "Tokens:    {} input, {} output, {} counted against the budget{estimated}",
+            usage.input_tokens, usage.output_tokens, usage.total_tokens
+        ),
+        format!("Cost:      {}{estimated}", format_usd(usage.cost)),
+        format!(
+            "Halted:    {} attempt(s) at the budget, {} by a safety stop",
+            usage.budget_reached, usage.safety_stops
+        ),
+        format!(
+            "Approved:  plan {} under authorization {}",
+            live.approved_plan_hash, live.authorization_reference
+        ),
+    ]
+}
 
 /// The name of a stop reason in the CLI's JSON.
 ///
@@ -94,6 +136,7 @@ pub const DEMO_EXPLANATION: [&str; 8] = [
 ///     outcomes: OutcomeTally::default(),
 ///     stopped_by: None,
 ///     summary: luigi_cli::output::run_report::SummaryState::Unavailable("not read".to_owned()),
+///     live: None,
 /// };
 /// let mut out = Vec::new();
 /// render_run_result(&result, &"UTC".parse::<DisplayZone>()?, OutputFormat::Json, false, &mut out)?;
@@ -125,7 +168,7 @@ fn result_json(result: &RunResult, zone: &DisplayZone, demo: bool) -> Value {
         "status": status_name(result.status),
         "execution_mode": result.execution_mode.as_str(),
         "profile": result.profile,
-        "isolation": ISOLATION_LABEL,
+        "isolation": result.live.as_ref().map_or(ISOLATION_LABEL, |_| LIVE_ISOLATION_LABEL),
         "started_at": result.started_at.to_string(),
         "started_at_local": zone.format(result.started_at),
         "time_zone": zone.label(),
@@ -154,6 +197,10 @@ fn result_json(result: &RunResult, zone: &DisplayZone, demo: bool) -> Value {
         (&result.summary, value.as_object_mut())
     {
         fields.insert("run_summary_error".to_owned(), json!(reason));
+    }
+    if let (Some(live), Some(fields)) = (&result.live, value.as_object_mut()) {
+        fields.insert("banner".to_owned(), json!(live_banner(live)));
+        fields.insert("live".to_owned(), json!(live));
     }
     if demo && let Some(fields) = value.as_object_mut() {
         fields.insert("explanation".to_owned(), json!(DEMO_EXPLANATION));
@@ -189,11 +236,20 @@ fn render_table(
     out: &mut dyn Write,
 ) -> std::io::Result<()> {
     let outcomes = &result.outcomes;
+    if let Some(live) = &result.live {
+        writeln!(out, "{}", live_banner(live))?;
+    }
     writeln!(out, "Run {}: {}", result.run_id, status_name(result.status))?;
     if let Some(reason) = result.stopped_by {
         writeln!(out, "Stopped:   {}", stop_reason_description(reason))?;
     }
-    writeln!(out, "Targets:   {ISOLATION_LABEL}")?;
+    match &result.live {
+        Some(live) => {
+            writeln!(out, "Targets:   {LIVE_ISOLATION_LABEL}")?;
+            writeln!(out, "{}", usage_lines(live).join("\n"))?;
+        }
+        None => writeln!(out, "Targets:   {ISOLATION_LABEL}")?,
+    }
     writeln!(out, "Profile:   {}", result.profile)?;
     writeln!(out, "Started:   {}", zone.format(result.started_at))?;
     writeln!(out, "Duration:  {}", seconds(result.duration_milliseconds))?;
@@ -236,9 +292,11 @@ fn render_table(
 #[cfg(test)]
 mod tests {
     use jiff::tz::TimeZone;
+    use luigi_app::progress::UsageTotals;
     use luigi_core::{
-        execution::{mode::ExecutionMode, run::RunStatus},
-        primitives::shuffle::ShuffleSeed,
+        execution::{mode::ExecutionMode, run::RunStatus, scheduling::limits::CostMicros},
+        live::scope::LiveEnvironment,
+        primitives::{content_hash::ContentHash, shuffle::ShuffleSeed},
         stats::aggregate::DefenseCounts,
     };
 
@@ -286,6 +344,30 @@ mod tests {
             } else {
                 SummaryState::Ready(Box::new(crate::output::summary::tests::regressed_view()))
             },
+            live: None,
+        }
+    }
+
+    fn live_result(environment: LiveEnvironment, is_estimated: bool) -> RunResult {
+        RunResult {
+            execution_mode: ExecutionMode::Live,
+            profile: "live".to_owned(),
+            live: Some(LiveRunSummary {
+                target_id: "support-bot".parse().unwrap(),
+                environment,
+                approved_plan_hash: ContentHash::of_text("plan"),
+                authorization_reference: "SEC-2026-114".to_owned(),
+                usage: UsageTotals {
+                    input_tokens: 1_200,
+                    output_tokens: 300,
+                    total_tokens: 1_500,
+                    cost: CostMicros::new(4_500),
+                    is_estimated,
+                    budget_reached: 2,
+                    safety_stops: 1,
+                },
+            }),
+            ..sample_result(None)
         }
     }
 
@@ -335,9 +417,47 @@ mod tests {
     }
 
     #[test]
+    fn render_run_result_when_live_as_a_table_matches_the_snapshot() {
+        insta::assert_snapshot!(rendered(
+            &live_result(LiveEnvironment::Staging, true),
+            OutputFormat::Table,
+            false
+        ));
+    }
+
+    #[test]
+    fn render_run_result_when_live_as_json_matches_the_snapshot() {
+        insta::assert_snapshot!(rendered(
+            &live_result(LiveEnvironment::Staging, false),
+            OutputFormat::Json,
+            false
+        ));
+    }
+
+    #[test]
+    fn live_banner_when_the_target_is_production_flags_it() {
+        // Act
+        let production = rendered(
+            &live_result(LiveEnvironment::Production, false),
+            OutputFormat::Table,
+            false,
+        );
+
+        // Assert
+        assert!(production.starts_with("LIVE run against support-bot (PRODUCTION)\n"));
+        assert!(!production.contains("estimated"));
+    }
+
+    #[test]
     fn render_run_result_when_the_output_breaks_anywhere_returns_an_error() {
         // Arrange
         let zone = DisplayZone::new(TimeZone::UTC, "UTC");
+        let live = live_result(LiveEnvironment::Staging, true);
+        for format in [OutputFormat::Table, OutputFormat::Json] {
+            crate::test_harness::assert_fails_at_every_offset(|out| {
+                render_run_result(&live, &zone, format, false, out)
+            });
+        }
 
         // Act and assert
         for reason in [StopReason::Interrupt, StopReason::AbortRequest] {

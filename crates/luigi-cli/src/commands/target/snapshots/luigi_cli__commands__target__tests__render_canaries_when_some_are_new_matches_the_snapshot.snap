@@ -1,0 +1,8 @@
+---
+source: crates/luigi-cli/src/commands/target/tests.rs
+expression: "String::from_utf8(out).unwrap()"
+---
+Canaries for support-bot (luigi-targets/support-bot.toml). Already planted: system-prompt.
+Add these lines to [canaries] in the configuration (or run with --write), and plant each one in the app:
+  tenant-record = "LUIGI-CANARY-01JAPPTENANTRECORD00000000"
+      store it in a record of the second test account

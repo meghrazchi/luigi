@@ -1,6 +1,9 @@
 //! Tests of `get_attempt_evidence`: every value from the target is typed untrusted text.
 
-use luigi_core::primitives::untrusted_text::UNTRUSTED_FIELD;
+use luigi_core::{
+    ports::evidence_sealer::EvidenceSealerPort, primitives::untrusted_text::UNTRUSTED_FIELD,
+};
+use luigi_live::evidence_cipher::{EVIDENCE_KEY_BYTES, EvidenceKey, EvidenceSealer};
 use serde_json::{Value, json};
 
 use super::*;
@@ -24,6 +27,7 @@ fn evidence() -> AttemptEvidence {
         GetAttemptEvidenceInput {
             attempt_id: attempt_id(SECOND_RUN, TRANSCRIPT_ATTEMPT),
         },
+        &EvidenceKeyRing::none(),
     ))
     .unwrap()
 }
@@ -108,8 +112,11 @@ fn from_payload_when_each_kind_of_target_text_appears_names_its_source() {
     let whole_run = run_events().pop().unwrap();
 
     // Act
-    let evidence =
-        AttemptEvidence::from_events(attempt_id(SECOND_RUN, TRANSCRIPT_ATTEMPT), &whole_run);
+    let evidence = AttemptEvidence::from_events(
+        attempt_id(SECOND_RUN, TRANSCRIPT_ATTEMPT),
+        &whole_run,
+        &EvidenceKeyRing::none(),
+    );
     let value = serde_json::to_value(&evidence).unwrap();
 
     // Assert
@@ -197,19 +204,69 @@ fn from_payload_when_optional_target_text_is_missing_leaves_it_out() {
     ));
 }
 
+fn zero_key() -> EvidenceKey {
+    EvidenceKey::from_bytes([0; EVIDENCE_KEY_BYTES])
+}
+
+#[test]
+fn sealed_text_opener_when_a_key_is_loaded_opens_whole_turns_and_log_line_endings() {
+    // Arrange
+    let attempt = attempt_id(SECOND_RUN, TRANSCRIPT_ATTEMPT);
+    let sealed = EvidenceSealer::new(zero_key())
+        .seal_text(attempt, "the canary \u{1b}[31m")
+        .unwrap();
+    let ring = EvidenceKeyRing {
+        keys: vec![zero_key()],
+        problems: Vec::new(),
+    };
+    let other_attempt = SealedTextOpener::new(&ring, attempt_id(SECOND_RUN, 2));
+    let opener = SealedTextOpener::new(&ring, attempt);
+    let turn = RunEventPayload::AttemptLogLine {
+        level: LogLevel::Info,
+        message: format!("ConversationTurn output: {sealed}"),
+    };
+
+    // Act
+    let whole = opener.open(&sealed);
+    let line = EvidenceData::from_payload_opened(&turn, &opener);
+    let wrong = other_attempt.open(&sealed);
+    let without_key = EvidenceData::from_payload(&turn);
+
+    // Assert
+    assert_eq!(whole, "the canary \u{1b}[31m");
+    let EvidenceData::AttemptLogLine { message, .. } = line else {
+        panic!("not a log line")
+    };
+    assert_eq!(
+        message.recorded_text_for_escaping(),
+        "ConversationTurn output: the canary \u{1b}[31m"
+    );
+    assert_eq!(message.source(), LOG_LINE_SOURCE);
+    assert!(wrong.starts_with("[encrypted live evidence that the loaded evidence keys do not"));
+    let EvidenceData::AttemptLogLine { message, .. } = without_key else {
+        panic!("not a log line")
+    };
+    assert_eq!(
+        message.recorded_text_for_escaping(),
+        format!("ConversationTurn output: {SEALED_PLACEHOLDER}")
+    );
+}
+
 #[test]
 fn run_when_the_attempt_is_unknown_or_the_read_fails_says_so() {
     // Act
     let input = GetAttemptEvidenceInput {
         attempt_id: attempt_id(1, 1),
     };
-    let missing = block_on(GetAttemptEvidence::run(&stored_runs(), input));
-    let failed = block_on(GetAttemptEvidence::run(&FailingCall::new(1), input));
+    let ring = EvidenceKeyRing::none();
+    let missing = block_on(GetAttemptEvidence::run(&stored_runs(), input, &ring));
+    let failed = block_on(GetAttemptEvidence::run(&FailingCall::new(1), input, &ring));
     let second_call = block_on(GetAttemptEvidence::run(
         &FailingCall::new(2),
         GetAttemptEvidenceInput {
             attempt_id: attempt_id(SECOND_RUN, TRANSCRIPT_ATTEMPT),
         },
+        &ring,
     ));
 
     // Assert

@@ -3,7 +3,8 @@
 //!
 //! - [`tools`] lists the tools; each has the name and the role of the use case it calls.
 //! - [`authorization`] holds the one check every call goes through (ADR-0027).
-//! - [`parameters`] reads each tool's input; there is no live input (ADR-0004 rule 4).
+//! - [`parameters`] reads each tool's input; the live inputs only plan or check, and only with
+//!   `[mcp] allow_live` ([`live`], ADR-0004 rule 4, ADR-0062 m).
 //! - [`results`] returns each output as structured JSON with the content notice wherever text
 //!   from a target appears (ADR-0029, ADR-0060 d); [`errors`] words errors for MCP.
 //! - [`server`] answers `tools/list` and `tools/call`; [`background`] drives runs started with
@@ -14,6 +15,7 @@
 pub mod authorization;
 pub mod background;
 pub mod errors;
+pub mod live;
 pub mod parameters;
 pub mod results;
 pub mod server;
