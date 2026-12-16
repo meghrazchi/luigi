@@ -2289,6 +2289,7 @@ dependencies = [
  "clap",
  "insta",
  "jiff 1.1.1",
+ "luigi-api",
  "luigi-app",
  "luigi-catalog",
  "luigi-core",

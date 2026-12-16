@@ -64,7 +64,7 @@ enum McpStartError {
 }
 
 /// A copy of the server's variables that background runs can keep.
-fn shared_environment(context: &CliContext<'_>) -> SharedEnvironment {
+pub(crate) fn shared_environment(context: &CliContext<'_>) -> SharedEnvironment {
     let values: Vec<(&'static str, String)> = SERVER_VARIABLES
         .into_iter()
         .filter_map(|name| (context.environment)(name).map(|value| (name, value)))

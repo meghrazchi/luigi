@@ -90,6 +90,8 @@ impl Command {
             // Starting the server needs only `viewer`; each tool checks its own role
             // (ADR-0060 b).
             Self::Mcp(_) => luigi_mcp::SERVER_REQUIRED_ROLE,
+            // The same for the HTTP API: each route checks its own role (ADR-0065).
+            Self::Serve(_) => luigi_api::SERVER_REQUIRED_ROLE,
             Self::Stats(_) => GetStats::REQUIRED_ROLE,
             Self::Compare(_) => CompareRuns::REQUIRED_ROLE,
             Self::Findings(_) => ListFindings::REQUIRED_ROLE,
@@ -107,7 +109,7 @@ mod tests {
     use crate::arguments::CliArguments;
 
     /// The documented authorization matrix: command path and role.
-    const MATRIX: [(&str, &str); 18] = [
+    const MATRIX: [(&str, &str); 19] = [
         ("abort", "runner"),
         ("compare", "viewer"),
         ("db migrate", "admin"),
@@ -122,6 +124,7 @@ mod tests {
         ("run", "runner"),
         ("run resume", "runner"),
         ("runs", "viewer"),
+        ("serve", "viewer"),
         ("stats", "viewer"),
         ("target add", "live-requester"),
         ("target canary", "analyst"),
