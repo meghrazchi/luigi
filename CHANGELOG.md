@@ -24,6 +24,10 @@ Phase 4b wave 1: live runs against a team's own LLM app, with the six read-only 
 
 - **cli:** `luigi run --live` now explains how to start a live run with `--mode live` instead of pointing to Phase 8
 
+### Bug Fixes
+
+- **sandbox:** A Firecracker API read interrupted by a signal is retried instead of failing the boot with "Interrupted system call"
+
 ## [0.6.0] - 2026-12-16
 
 Engine Phases 2a, 2b, 3, 4 (with `luigi run resume`) and 5 of the roadmap, bundled in one release on top of `v0.2.0`.
