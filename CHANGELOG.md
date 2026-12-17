@@ -32,6 +32,9 @@ plans (02, 08, 11, 15, 16) with seeding and verified rollback.
 - **ui:** A typed API client: every path, parameter, body, answer and RFC 9457 problem is checked against the OpenAPI document; TanStack Query reads through it and retries only network and server errors
 - **ui:** The web UI asks for the API token once per browser tab, explains where the token file is, keeps it in session storage only and asks again after a 401
 - **ui:** Run events are read with the token in an `Authorization` header (never in a URL) and resume with `Last-Event-ID` after a dropped connection
+- **ui:** Catalog, plan detail and scenario detail pages: the plans of each category (AI and LLM security first) with severity, scenarios, search and a sandbox Run link
+- **ui:** Targets pages: built-in fixture apps and the scope file's live apps, Add app target with a TOML preview, the target check, canary setup and the budget and limits of a target
+- **ui:** Live run planning: the audited dry run with scope, tests, skips, estimated usage against the budget, seeding and rollback requests and the plan hash, under the `LIVE` bar; the web UI never starts a live run and names the CLI command that confirms it
 
 ### Changed
 

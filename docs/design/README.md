@@ -54,3 +54,32 @@ the same page, not separate pages.
 - **Placeholder copy** (UI foundation): the user pill shows "Sam" in the designs; local mode shows "Local user" with
   "all roles" (brief 3.2). The mobile drawer's "New Sandbox Run" button and the Findings badge appear only once the
   New run page and the findings count exist (ADR-0063 rule 6).
+- **Catalog & Targets split** (catalog and targets, 2026-12-17): `luigi_catalog_targets` shows the plans and the
+  targets on one page. The UI keeps the routes `/catalog/` and `/targets/` and joins them with a "Catalog | Targets"
+  switch, the segmented control of `luigi_catalog_targets_mobile`. On small screens the plans are cards; from `md`
+  up they are a table.
+- **Catalog columns** (catalog and targets): OWASP LLM, live impact and last result are not in the catalog API
+  (`PlanEntry` has title, severity, scenario IDs and content hash), so the table shows Plan, Severity, Scenarios and
+  Run. The mobile OWASP filter chips and turn counts are left out for the same reason; a search box and a category
+  select are added (brief 4.4).
+- **Plan and scenario detail** (catalog and targets): the API serves no plan document text and no scenario manifest.
+  The Defense plan tab names the knowledge base file and content hash, the Results tab links to Results and Findings,
+  and the scenario page shows its plan, severity and sibling scenarios with a dashed "not available yet" panel for
+  probes, variants and probe text (ADR-0063 rule 6: no invented data).
+- **Built-in test apps** (catalog and targets): the API does not list the sandbox fixtures, so the Targets page shows
+  the engine's fixed table of eight fixture apps (brief 4.17) with their defense switches and no "Ready" status.
+- **Add app target** (catalog and targets): `POST /targets` takes basics, authentication and the `http-json` mapping
+  only, so the six-step stepper is one form with three numbered sections; budget, pricing, accounts and canaries are
+  added to the file afterwards, as the API's next steps say. The TOML preview mirrors what `luigi target add` writes.
+- **Token budget and rate limits** (catalog and targets): there is no spend or monthly cap API, so the page of
+  `luigi_token_budget_rate_limits` is a read-only "Budget and rate limits" panel on the target page (tokens per run,
+  attempts at once, output token limit) without the spend tiles, the daily spend chart or "Save Budget Caps".
+- **Target check** (catalog and targets): the check answer has no latency, token or cost line, so the summary line
+  of the design is left out; the checklist adds tool-call trace and usage reporting, and the `LIVE` bar shows while
+  the one check request is sent (brief 4.19).
+- **Live run confirmation** (catalog and targets): the API only plans live runs (ADR-0065), so the confirm panel has
+  no authorization or plan-hash inputs and no "Start live run" or "Launch Live Run" button, and the mobile "Type RUN
+  LIVE" field and four-eyes row are left out. It shows the plan hash, the confirmation code and the `luigi run`
+  command to confirm it in the CLI ([ADR-0004](../adr/0004-execution-modes.md),
+  [ADR-0027](../adr/0027-team-deployment-and-access-control.md)). The budget bullet chart is a plain labelled meter,
+  not ECharts, to keep the page light; the numbers are in its text.
