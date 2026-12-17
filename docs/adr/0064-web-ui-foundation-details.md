@@ -89,6 +89,8 @@ static export.
 
 Newest first. Add a line for every in-place change made before the decision is implemented.
 
+- 2026-12-17: The project owner approved measuring the Lighthouse LCP budget on the local server with no simulated
+  network or CPU slowdown, as below.
 - 2026-12-17: Lighthouse CI and the run page budget (`pnpm lighthouse`, last step of the `ui` CI job). Playwright
   serves the export with the per-page CSP, and every Chromium page gets an API token and the fixture API of
   `ui/e2e/all-routes-api.ts`, so Lighthouse measures six main pages with data (Overview, Runs, a run, Findings, a

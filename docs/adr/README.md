@@ -76,3 +76,4 @@ Every decision for the Luigi engine is recorded here, including the project owne
 | [ADR-0063](0063-web-ui-follows-the-owner-screen-designs.md) | The web UI follows the owner's screen designs | Accepted | Owner |
 | [ADR-0064](0064-web-ui-foundation-details.md) | Web UI foundation details | Accepted | Owner |
 | [ADR-0065](0065-luigi-api-local-mode.md) | The local HTTP API (`luigi-api`) and `luigi serve` | Accepted | Owner |
+| [ADR-0066](0066-phase-6-api-data-for-the-mvp-screens.md) | Phase 6 adds four kinds of API data for the MVP screens | Accepted | Owner |
