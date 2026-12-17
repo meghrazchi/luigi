@@ -36,6 +36,8 @@ plans (02, 08, 11, 15, 16) with seeding and verified rollback.
 - **ui:** Catalog, plan detail and scenario detail pages: the plans of each category (AI and LLM security first) with severity, scenarios, search and a sandbox Run link
 - **ui:** Targets pages: built-in fixture apps and the scope file's live apps, Add app target with a TOML preview, the target check, canary setup and the budget and limits of a target
 - **ui:** Live run planning: the audited dry run with scope, tests, skips, estimated usage against the budget, seeding and rollback requests and the plan hash, under the `LIVE` bar; the web UI never starts a live run and names the CLI command that confirms it
+- **ui:** Overview: attack success and false refusal rates with their 95% range and n, findings by severity, engine health, top failing techniques, ASR by OWASP LLM category and target, coverage, recent and running runs, for one mode and window
+- **ui:** Stats explorer, canary and false refusal monitor, and OWASP LLM Top 10 and MITRE ATLAS coverage pages; every rate shows its range and n, or "Not enough data (n = …)", and every chart has a table
 
 ### Changed
 

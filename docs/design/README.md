@@ -83,3 +83,25 @@ the same page, not separate pages.
   command to confirm it in the CLI ([ADR-0004](../adr/0004-execution-modes.md),
   [ADR-0027](../adr/0027-team-deployment-and-access-control.md)). The budget bullet chart is a plain labelled meter,
   not ECharts, to keep the page light; the numbers are in its text.
+- **Overview desktop layout** (Overview): there is no desktop design; the desktop page stacks the mobile design's
+  tiles in a row of four (ASR, false refusal rate, engine health, findings) and lays out brief 4.3 in two columns
+  in the look of `luigi_run_summary` and `luigi_stats_explorer`. Mode and window are segmented filters; the
+  Category filter is left out while the MVP has one category.
+- **Overview change chip and trend** (Overview): "▼ 6.1 pp vs previous" and the ASR trend need an overall
+  comparison with the previous period, which the API does not report (`/compare` compares techniques of two runs),
+  so neither is shown. The live cost tile waits for live cost in `/stats`.
+- **Open findings** (Overview): the API has no triage state, so the tile counts every finding in the window and is
+  labelled "Findings".
+- **Stats explorer sections** (Stats): the ASR vs false refusal trade-off scatter needs false refusal per defense
+  posture and target, which the API does not report; it shows a "Not available yet" card. Trend over time, cost
+  and speed, first turn vs multi-turn, the Run scope and the Category, Plan and Target filters are not built yet.
+  With "Both (labeled)", the headline rates and the breakdown show one column per mode and the top techniques and
+  ASR matrix read sandbox only, so modes never mix in one number. The defense effect is a table with ranges, not
+  the paired dot plot of brief 5.4.4. The ASR heatmap is a coloured table without drill-down.
+- **Canary monitor** (Stats): the 14-day refusal trend and per-target false refusal rates need data the API does
+  not report; the trend card says "Not available yet". "Run canary suite" opens New run, and the button does not
+  show n because the suite size depends on the profile.
+- **Coverage matrix** (Stats): the API maps attempts to OWASP categories and ATLAS techniques separately, so the
+  matrix shows two tables instead of one ATLAS column per OWASP row, attempts (n) instead of scenario counts, and
+  the API's three statuses (Verified, Action needed, Untested) instead of "Monitor" and "Critical gap". There is no
+  "Export evidence bundle" yet; evidence is exported per run.
