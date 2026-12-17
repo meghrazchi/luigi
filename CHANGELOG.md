@@ -32,6 +32,7 @@ plans (02, 08, 11, 15, 16) with seeding and verified rollback.
 - **ui:** A typed API client: every path, parameter, body, answer and RFC 9457 problem is checked against the OpenAPI document; TanStack Query reads through it and retries only network and server errors
 - **ui:** The web UI asks for the API token once per browser tab, explains where the token file is, keeps it in session storage only and asks again after a 401
 - **ui:** Run events are read with the token in an `Authorization` header (never in a URL) and resume with `Last-Event-ID` after a dropped connection
+- **ui:** Findings pages: the findings list with severity, category and mode filters and CSV/JSON export, finding detail, the transcript with a turn-by-turn replay where target text is shown only as untrusted content, and an attempt's evidence with content hashes
 
 ### Changed
 

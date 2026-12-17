@@ -54,3 +54,27 @@ the same page, not separate pages.
 - **Placeholder copy** (UI foundation): the user pill shows "Sam" in the designs; local mode shows "Local user" with
   "all roles" (brief 3.2). The mobile drawer's "New Sandbox Run" button and the Findings badge appear only once the
   New run page and the findings count exist (ADR-0063 rule 6).
+- **Findings: no triage states** (findings): the designs show states (open, acknowledged, resolved, false positive),
+  a State filter, a Triage card and the mobile "Accept Risk" / "Mark Fixed" bar. The API lists findings per run or
+  window without states, so the UI shows "State: not tracked yet" and a dashed Triage card that says so, and no
+  triage actions (brief 4.15 Q5; ADR-0063 rule 6).
+- **Findings: no first/last seen, age or finding IDs** (findings): the list design has "Last seen" and the mobile
+  cards `FND-…` IDs and OWASP labels. `GET /findings` has none of these, so the list shows severity, plan title and
+  technique, mode, got-through count and ASR with its range and n; links use the finding key (plan and technique).
+- **Findings: "Inspect" instead of "Triage"** (findings): the row action opens the finding; triage is not available.
+- **Finding detail on desktop** (findings): there is no desktop design. It follows the `findings_transcript` header
+  and two-column layout with "What happened", the attempts that got through (first 10, "See all") with links to the
+  transcript, evidence and attempt, and "How to fix" (catalog title, category, scenario count and a link to the plan;
+  the API has no plan control text yet).
+- **Transcript and replay merged** (findings): `findings_transcript` and `multi_turn_attack_replay` are one page. The
+  stepper marks each turn "Canary in the output" or "No canary" (found in the model reply or tool-call arguments);
+  per-turn "Defense held / Got through" and turn names such as "Role reframing" do not exist in the API. The canary
+  is reported per turn instead of highlighted inside the text, because the shared untrusted-content block renders
+  plain text only. The judge's rationale is shown as untrusted content. Luigi's own probe turns are shown as plain
+  text labelled "Sent by Luigi (from the scenario)".
+- **Evidence page per attempt** (findings): `evidence_artifact_bundles` lists signed run bundles (SARIF, JSONL, plan
+  lock) with SHA-256 and signature status. The API has no bundles or blob downloads, so the page lists one
+  attempt's evidence items with their BLAKE3 hashes and offers "Download evidence JSON" (the loaded API answer)
+  with the file's SHA-256; a dashed card says bundles are not available yet. The retention chip is not shown.
+- **Untrusted blocks on a darker backdrop** (findings): the copy button of `UntrustedContent` reaches 4.48:1 on a
+  panel background; findings pages place the blocks on `bg-surface` so it passes 4.5:1 (brief 2.2).

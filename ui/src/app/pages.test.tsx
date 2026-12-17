@@ -2,7 +2,6 @@ import { render, screen } from "@testing-library/react";
 import type { ComponentType } from "react";
 
 import CatalogPage from "./catalog/page";
-import FindingsPage from "./findings/page";
 import HelpPage from "./help/page";
 import NotFoundPage from "./not-found";
 import OverviewPage from "./page";
@@ -17,7 +16,6 @@ describe("shell pages", () => {
     ["Overview", OverviewPage],
     ["Runs", RunsPage],
     ["Results", StatsPage],
-    ["Findings", FindingsPage],
     ["Catalog", CatalogPage],
     ["Targets", TargetsPage],
     ["Reports", ReportsPage],
