@@ -35,7 +35,7 @@ async fn serve_when_bound_answers_on_loopback_and_stops_on_shutdown() {
     let (stop, stopped) = oneshot::channel::<()>();
     let state = Arc::new(state(FakeStores::holding(InMemoryStatsRepository::new())));
     let serving = tokio::spawn(
-        server.serve(Arc::clone(&state), token(), crate::no_ui, async {
+        server.serve(Arc::clone(&state), token(), crate::NO_UI, async {
             stopped.await.ok();
         }),
     );

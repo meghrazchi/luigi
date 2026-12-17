@@ -7,7 +7,7 @@ use axum::{
     body::Body,
     http::{Method, Request, StatusCode, header},
 };
-use luigi_api::{security::CONTENT_SECURITY_POLICY_VALUE, state::Timing};
+use luigi_api::{security::CONTENT_SECURITY_POLICY_VALUE, state::Timing, ui::UiAssets};
 use luigi_test_support::fakes::stats_repository::InMemoryStatsRepository;
 use serde_json::json;
 
@@ -137,20 +137,42 @@ async fn unknown_routes_and_methods_when_asked_answer_problems() {
     assert_eq!(wrong_method.problem(), "method-not-allowed");
 }
 
-/// A UI with an index page, a page and a script.
-fn fixture_ui(path: &str) -> Option<Cow<'static, [u8]>> {
+/// A UI with an index page, two pages and a script.
+fn fixture_file(path: &str) -> Option<Cow<'static, [u8]>> {
     match path {
         "index.html" => Some(Cow::Borrowed(b"<html>index</html>")),
         "runs.html" => Some(Cow::Borrowed(b"<html>runs</html>")),
+        "stats.html" => Some(Cow::Borrowed(b"<html>stats</html>")),
         "_next/app.js" => Some(Cow::Borrowed(b"console.log(1)")),
         _ => None,
     }
 }
 
+/// The policy the fixture's index page carries, as `ui/scripts/write-csp.mjs` writes one.
+const INDEX_POLICY: &str = "default-src 'none'; script-src 'self' 'sha256-Ab0='; \
+     style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; \
+     form-action 'self'; frame-ancestors 'none'; object-src 'none'";
+
+/// The fixture's policies: the index page's own, an unsafe one for `stats.html` and none for
+/// `runs.html`.
+fn fixture_policy(path: &str) -> Option<&'static str> {
+    match path {
+        "index.html" => Some(INDEX_POLICY),
+        "stats.html" => Some("default-src 'self'; script-src 'self' 'unsafe-inline'"),
+        _ => None,
+    }
+}
+
+/// The fixture UI.
+const FIXTURE_UI: UiAssets = UiAssets {
+    file: fixture_file,
+    policy: fixture_policy,
+};
+
 #[tokio::test]
 async fn ui_pages_when_built_are_served_without_a_token_and_otherwise_say_how_to_build() {
     // Arrange
-    let built = app_with_ui(state(FakeStores::down()), fixture_ui);
+    let built = app_with_ui(state(FakeStores::down()), FIXTURE_UI);
     let unbuilt = app(state(FakeStores::down()));
     let page = |path: &str, method: Method| {
         Request::builder()
@@ -186,4 +208,62 @@ async fn ui_pages_when_built_are_served_without_a_token_and_otherwise_say_how_to
     assert_eq!(posted.status, StatusCode::METHOD_NOT_ALLOWED);
     assert!(not_built.text().contains("not built"));
     assert_eq!(not_built.headers[header::X_FRAME_OPTIONS], "DENY");
+}
+
+#[tokio::test]
+async fn ui_pages_when_the_manifest_has_a_safe_policy_send_it_and_otherwise_the_fixed_one() {
+    // Arrange
+    let built = app_with_ui(state(FakeStores::down()), FIXTURE_UI);
+    let unbuilt = app_with_ui(
+        state(FakeStores::down()),
+        UiAssets {
+            file: |_path| None,
+            policy: fixture_policy,
+        },
+    );
+    let page = |path: &str| {
+        Request::builder()
+            .uri(path)
+            .header(header::HOST, crate::HOST)
+            .body(Body::empty())
+            .unwrap()
+    };
+
+    // Act
+    let answers = [
+        ("/", send(&built, page("/")).await),
+        (
+            "/runs/01ABC/attempts",
+            send(&built, page("/runs/01ABC/attempts")).await,
+        ),
+        ("/runs", send(&built, page("/runs")).await),
+        ("/stats", send(&built, page("/stats")).await),
+        ("/_next/app.js", send(&built, page("/_next/app.js")).await),
+        ("not built", send(&unbuilt, page("/missing")).await),
+        ("api", get(&built, "/api/v1/health").await),
+    ];
+
+    // Assert
+    let expected = [
+        INDEX_POLICY,
+        INDEX_POLICY,
+        CONTENT_SECURITY_POLICY_VALUE,
+        CONTENT_SECURITY_POLICY_VALUE,
+        CONTENT_SECURITY_POLICY_VALUE,
+        CONTENT_SECURITY_POLICY_VALUE,
+        CONTENT_SECURITY_POLICY_VALUE,
+    ];
+    for ((path, answer), policy) in answers.iter().zip(expected) {
+        assert_eq!(
+            answer.headers[header::CONTENT_SECURITY_POLICY],
+            policy,
+            "{path}"
+        );
+        assert_eq!(answer.headers[header::X_FRAME_OPTIONS], "DENY", "{path}");
+        assert_eq!(
+            answer.headers[header::X_CONTENT_TYPE_OPTIONS],
+            "nosniff",
+            "{path}"
+        );
+    }
 }

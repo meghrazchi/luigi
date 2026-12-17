@@ -71,6 +71,7 @@ descriptions could drift.
 
 **(h) Strict answers.** Every answer carries `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`,
 `Referrer-Policy: no-referrer`, a same-origin CSP (`default-src 'self'`, `frame-ancestors 'none'`, no inline script),
+or for a UI HTML file the policy of the UI build's `csp-manifest.json` (ADR-0064, below),
 `Cross-Origin-Resource-Policy` and `Cross-Origin-Opener-Policy` `same-origin`, and `Cache-Control: no-store` unless the
 handler set one. Request bodies are JSON with unknown fields refused.
 
@@ -78,7 +79,13 @@ handler set one. Request bodies are JSON with unknown fields refused.
 `include_bytes!` entries. Paths are served as the file, `<path>.html` or `<path>/index.html`, and other page paths get
 `index.html` for the UI's router; missing assets are 404. Without `ui/out` every page is a short "UI not built" page
 that says how to build it. A generated table instead of `rust-embed`: no extra dependency, the same behaviour in debug
-and release builds, and no generated code that coverage cannot reach.
+and release builds, and no generated code that coverage cannot reach. `build.rs` also turns `ui/out/csp-manifest.json`
+into a second sorted table (HTML file to policy), so the server parses no JSON, and does not serve the manifest. Each
+policy must pass a page-policy check (`script-src` only `'self'` and hashes, never `'unsafe-inline'`, `'unsafe-eval'`, a
+wildcard or another host; `frame-ancestors`, `base-uri` and `object-src` `'none'`; other directives `'self'` or
+`'none'`, `style-src` also `'unsafe-hashes'` and hashes) or the build fails; the server runs the same check again
+before it sends one. An HTML file without an entry, the "UI not built" page, other files and API answers get the fixed
+policy.
 
 **(j) Observability.** Each request runs in a tracing span with the operation ID; `GET /metrics` (role `admin`) exposes
 `luigi_api_requests_total` by operation and status and `luigi_api_request_duration_seconds`. Writes are audited by their
@@ -121,6 +128,8 @@ Owner decisions on the open questions (2026-12-17, "accept all as proposed"):
 
 Newest first. Add a line for every in-place change made before the decision is implemented.
 
+- 2026-12-17: (h) and (i) detailed: UI HTML files get their own policy from `ui/out/csp-manifest.json`, built into a
+  table by `build.rs` and checked at build time and before sending; everything else keeps the fixed policy.
 - 2026-12-17: UI client details. `pnpm api-types` writes `ui/src/data/api-client/schema.gen.ts` (types only,
   `openapi-typescript` 7.13, Prettier-formatted, not linted); `pnpm api-types:check` fails CI when it is stale. The
   client is a small typed `fetch` wrapper over those types rather than `openapi-fetch`, to keep the first load small

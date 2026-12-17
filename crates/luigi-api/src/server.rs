@@ -25,7 +25,7 @@ use crate::{
     routes::{API_PREFIX, Route},
     security::{Guarded, LocalOrigins, check_origin, guard, require_bearer, security_headers},
     state::ApiState,
-    ui::{AssetLookup, serve_ui},
+    ui::{UiAssets, serve_ui},
 };
 
 /// The largest request body: 64 KiB.
@@ -55,8 +55,8 @@ pub struct RouterParts {
     pub token: Arc<LocalToken>,
     /// The hosts and origins of the server.
     pub origins: Arc<LocalOrigins>,
-    /// Where the UI's files are.
-    pub ui: AssetLookup,
+    /// The UI's files and their policies.
+    pub ui: UiAssets,
 }
 
 /// The answer to an unknown API path.
@@ -147,7 +147,7 @@ impl LocalApiServer {
         self,
         state: Arc<ApiState<S>>,
         token: LocalToken,
-        ui: AssetLookup,
+        ui: UiAssets,
         shutdown: impl Future<Output = ()> + Send + 'static,
     ) {
         let parts = RouterParts {

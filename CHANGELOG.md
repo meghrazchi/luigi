@@ -28,6 +28,7 @@ plans (02, 08, 11, 15, 16) with seeding and verified rollback.
 - **app:** Every live action (dry run, refusal, approval, target check) is written to the audit log before its result is shown
 - **api:** `luigi-api`, the local HTTP API under `/api/v1` with an OpenAPI 3.1 document, problem details, keyset paging, run events as server-sent events with `Last-Event-ID`, and a role on every route
 - **cli:** `luigi serve` serves the API and the web UI on 127.0.0.1 with a bearer token in a `0600` file; with `[api] allow_live = true` the API plans live runs and sets up targets, and it never confirms or starts a live run
+- **api:** `luigi serve` sends each UI page the Content-Security-Policy of the UI build's `csp-manifest.json`, which allows its inline scripts by hash, so the built UI runs; the build fails on a policy with `'unsafe-inline'`, `'unsafe-eval'` or another host, and every other answer keeps the fixed policy
 - **ui:** TypeScript types generated from `crates/luigi-api/openapi.json` with `openapi-typescript` (`pnpm api-types`); CI fails when they are stale
 - **ui:** A typed API client: every path, parameter, body, answer and RFC 9457 problem is checked against the OpenAPI document; TanStack Query reads through it and retries only network and server errors
 - **ui:** The web UI asks for the API token once per browser tab, explains where the token file is, keeps it in session storage only and asks again after a 401

@@ -47,3 +47,31 @@ fn built_ui_file_when_the_ui_is_not_built_finds_nothing() {
     assert!(built_ui_file("no-such-file.txt").is_none());
     assert!(UI_NOT_BUILT_PAGE.contains("pnpm --dir ui build"));
 }
+
+/// Two policies, sorted by path.
+const POLICY_FIXTURE: PolicyTable = &[
+    ("index.html", "default-src 'none'"),
+    ("runs/index.html", "default-src 'self'"),
+];
+
+#[test]
+fn find_policy_when_the_path_is_listed_returns_its_policy_and_otherwise_none() {
+    assert_eq!(
+        find_policy(POLICY_FIXTURE, "index.html"),
+        Some("default-src 'none'")
+    );
+    assert_eq!(
+        find_policy(POLICY_FIXTURE, "runs/index.html"),
+        Some("default-src 'self'")
+    );
+    assert_eq!(find_policy(POLICY_FIXTURE, "app.js"), None);
+    assert_eq!(find_policy(&[], "index.html"), None);
+}
+
+#[test]
+fn built_ui_policy_when_the_file_is_not_listed_finds_nothing() {
+    // Holds with or without a built UI: the manifest lists HTML files only.
+    assert_eq!(built_ui_policy("no-such-file.txt"), None);
+    assert_eq!((BUILT_UI.policy)("no-such-file.txt"), None);
+    assert!((BUILT_UI.file)("no-such-file.txt").is_none());
+}

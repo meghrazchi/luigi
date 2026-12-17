@@ -39,7 +39,7 @@ use luigi_api::{
     security::LocalOrigins,
     server::{RouterParts, router},
     state::{ApiState, Timing},
-    ui::AssetLookup,
+    ui::UiAssets,
 };
 use luigi_app::{
     abort_run::AbortStore,
@@ -241,10 +241,21 @@ fn token_text() -> String {
     "ab".repeat(32)
 }
 
-/// A UI with no files.
-const fn no_ui(_path: &str) -> Option<std::borrow::Cow<'static, [u8]>> {
+/// No UI file.
+const fn no_file(_path: &str) -> Option<std::borrow::Cow<'static, [u8]>> {
     None
 }
+
+/// No UI policy.
+const fn no_policy(_path: &str) -> Option<&'static str> {
+    None
+}
+
+/// A UI with no files.
+const NO_UI: UiAssets = UiAssets {
+    file: no_file,
+    policy: no_policy,
+};
 
 /// The state of a test server on `stores`, acting for the local user.
 fn state(stores: FakeStores) -> ApiState<FakeStores> {
@@ -252,7 +263,7 @@ fn state(stores: FakeStores) -> ApiState<FakeStores> {
 }
 
 /// The router of `state`, with the UI of `ui`.
-fn app_with_ui(state: ApiState<FakeStores>, ui: AssetLookup) -> Router {
+fn app_with_ui(state: ApiState<FakeStores>, ui: UiAssets) -> Router {
     router(
         Arc::new(state),
         RouterParts {
@@ -265,7 +276,7 @@ fn app_with_ui(state: ApiState<FakeStores>, ui: AssetLookup) -> Router {
 
 /// The router of `state`, without UI files.
 fn app(state: ApiState<FakeStores>) -> Router {
-    app_with_ui(state, no_ui)
+    app_with_ui(state, NO_UI)
 }
 
 /// A request with the test host and token.

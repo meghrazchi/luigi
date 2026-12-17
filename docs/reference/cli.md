@@ -511,8 +511,9 @@ luigi serve [--port N] [--scenario-dir DIR] [--catalog-dir DIR]
 - It listens on `127.0.0.1` only, on `--port` (default `7878`; `0` picks a free port). It writes a new 256-bit token to
   `$XDG_STATE_HOME/luigi/api-token` (or `~/.local/state/luigi/api-token`) with mode `0600` and prints the URL and the
   file's path to standard error, never the token. API requests without `Authorization: Bearer <token>` get 401.
-- The web UI is the static export in `ui/out`, built into the binary when Luigi is built. Without it the pages show a
-  short "UI not built" page; the API works either way.
+- The web UI is the static export in `ui/out`, built into the binary when Luigi is built, with each page's
+  Content-Security-Policy from `ui/out/csp-manifest.json` ([API reference](api.md#web-ui-and-headers)). Without it the
+  pages show a short "UI not built" page; the API works either way.
 - Every run it starts is a sandbox run on the loopback fixtures. With `[api] allow_live = true` in the configuration
   file, the API also plans (dry-runs) live runs, checks targets and writes target configurations. It never confirms or
   starts a live run: confirm the plan in the CLI with `luigi run --mode live --confirm-live <PLAN-HASH>`.
