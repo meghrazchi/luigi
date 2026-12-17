@@ -3,12 +3,10 @@ import type { ComponentType } from "react";
 
 import CatalogPage from "./catalog/page";
 import FindingsPage from "./findings/page";
-import HelpPage from "./help/page";
 import NotFoundPage from "./not-found";
 import OverviewPage from "./page";
 import ReportsPage from "./reports/page";
 import RunsPage from "./runs/page";
-import SettingsPage from "./settings/page";
 import StatsPage from "./stats/page";
 import TargetsPage from "./targets/page";
 
@@ -21,8 +19,6 @@ describe("shell pages", () => {
     ["Catalog", CatalogPage],
     ["Targets", TargetsPage],
     ["Reports", ReportsPage],
-    ["Help and glossary", HelpPage],
-    ["Settings", SettingsPage],
   ])("page_%s_is_a_titled_placeholder_without_data", (title, Page) => {
     render(<Page />);
     expect(screen.getByRole("heading", { level: 1, name: title })).toBeInTheDocument();

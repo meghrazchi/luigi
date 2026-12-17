@@ -32,6 +32,8 @@ plans (02, 08, 11, 15, 16) with seeding and verified rollback.
 - **ui:** A typed API client: every path, parameter, body, answer and RFC 9457 problem is checked against the OpenAPI document; TanStack Query reads through it and retries only network and server errors
 - **ui:** The web UI asks for the API token once per browser tab, explains where the token file is, keeps it in session storage only and asks again after a 401
 - **ui:** Run events are read with the token in an `Authorization` header (never in a URL) and resume with `Last-Event-ID` after a dropped connection
+- **ui:** Settings, audit log, keys/MCP/retention, help and setup pages: session, roles and version from the API, a display time zone kept in the browser, sign-out that forgets the token, the hash-chained audit log with filters and details, read-only key and MCP guidance, a searchable glossary with the statistical guide, and a first-run setup wizard linked to the real actions
+- **ui:** The command palette lists running runs and every settings and help page, the mobile drawer has "New sandbox run", and reusable empty and safety states (no runs yet, safety refusal, not enough data, sandbox default, live off, server unreachable)
 
 ### Changed
 
