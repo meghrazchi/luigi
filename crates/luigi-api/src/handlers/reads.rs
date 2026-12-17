@@ -1,4 +1,4 @@
-//! Statistics, coverage, comparisons, findings and the audit log.
+//! Statistics, coverage, comparisons, findings with their triage, and the audit log.
 //!
 //! Every statistic carries its sample size and confidence interval (ADR-0013); a window reads
 //! sandbox attempts unless a mode is asked for (ADR-0061 k).
@@ -17,13 +17,16 @@ use luigi_app::{
     reading::now,
     stats::GetStats,
     stores::Stores,
+    triage::{GetFindingTriage, TriageFinding, TriagePorts},
 };
+use luigi_sandbox::host::instance_ids::SystemIdSource;
 
 use super::{Answer, Shared, connect, ok};
 use crate::{
-    extract::{ApiPath, ApiQuery},
+    extract::{ApiJson, ApiPath, ApiQuery},
     parameters::{
         AggregateQuery, AuditQuery, CompareQuery, FindingsQuery, StatsQuery, TopTechniquesQuery,
+        TriageQuery, TriageRequest,
     },
     problem::Problem,
 };
@@ -99,7 +102,7 @@ pub async fn list_findings<S: Stores>(
 ) -> Answer {
     let input = query.list_input(now())?;
     let connected = connect(&state).await?;
-    ListFindings::run(connected.stats, input)
+    ListFindings::run(connected.stats, connected.triage, input)
         .await
         .map_err(Problem::from)
         .and_then(|findings| ok(&findings))
@@ -113,10 +116,44 @@ pub async fn get_finding<S: Stores>(
 ) -> Answer {
     let input = query.detail_input(&finding_key, now())?;
     let connected = connect(&state).await?;
-    GetFinding::run(connected.stats, input)
+    GetFinding::run(connected.stats, connected.triage, input)
         .await
         .map_err(Problem::from)
         .and_then(|finding| ok(&finding))
+}
+
+/// `GET /findings/{finding_key}/triage`.
+pub async fn get_finding_triage<S: Stores>(
+    State(state): State<Shared<S>>,
+    ApiPath(finding_key): ApiPath<String>,
+    ApiQuery(query): ApiQuery<TriageQuery>,
+) -> Answer {
+    let input = query.input(&finding_key)?;
+    let connected = connect(&state).await?;
+    GetFindingTriage::run(connected.stats, connected.triage, input)
+        .await
+        .map_err(Problem::from)
+        .and_then(|triage| ok(&triage))
+}
+
+/// `POST /findings/{finding_key}/triage`: the change is stored and audited under the
+/// server's local user.
+pub async fn triage_finding<S: Stores>(
+    State(state): State<Shared<S>>,
+    ApiPath(finding_key): ApiPath<String>,
+    ApiJson(request): ApiJson<TriageRequest>,
+) -> Answer {
+    let input = request.input(&finding_key)?;
+    let connected = connect(&state).await?;
+    let ports = TriagePorts {
+        stats: connected.stats,
+        triage: connected.triage,
+        audit: connected.audit,
+    };
+    TriageFinding::run(&ports, input, state.actor(), now(), &SystemIdSource)
+        .await
+        .map_err(Problem::from)
+        .and_then(|change| ok(&change))
 }
 
 /// `GET /audit`.

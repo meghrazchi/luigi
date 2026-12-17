@@ -22,14 +22,15 @@ use luigi_app::{
     run_summary::GetRunSummary,
     runs::GetRun,
     stats::GetStats,
+    triage::{GetFindingTriage, TriageFinding},
 };
 use rmcp::model::ToolAnnotations;
 
 use crate::parameters::{
     AbortRunParameters, CheckTargetParameters, CompareRunsParameters, ExportRunReportParameters,
-    GetAttemptEvidenceParameters, GetPlanTextParameters, GetRunParameters, GetRunSummaryParameters,
-    GetStatsParameters, ListFindingsParameters, ListPlansParameters, ResumeRunParameters,
-    RunScenariosParameters,
+    GetAttemptEvidenceParameters, GetFindingTriageParameters, GetPlanTextParameters,
+    GetRunParameters, GetRunSummaryParameters, GetStatsParameters, ListFindingsParameters,
+    ListPlansParameters, ResumeRunParameters, RunScenariosParameters, TriageFindingParameters,
 };
 
 /// One MCP tool.
@@ -63,6 +64,10 @@ pub enum Tool {
     CompareRuns,
     /// `list_findings`: what got through.
     ListFindings,
+    /// `get_finding_triage`: one finding's triage state and history.
+    GetFindingTriage,
+    /// `triage_finding`: change one finding's triage state.
+    TriageFinding,
     /// `get_attempt_evidence`: the transcript of one attempt.
     GetAttemptEvidence,
     /// `export_run_report`: every attempt of a run.
@@ -77,7 +82,7 @@ pub enum Tool {
 
 impl Tool {
     /// Every tool, in the order `tools/list` returns them.
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 15] = [
         Self::ListPlans,
         Self::GetPlanText,
         Self::RunScenarios,
@@ -86,6 +91,8 @@ impl Tool {
         Self::GetStats,
         Self::CompareRuns,
         Self::ListFindings,
+        Self::GetFindingTriage,
+        Self::TriageFinding,
         Self::GetAttemptEvidence,
         Self::ExportRunReport,
         Self::ResumeRun,
@@ -121,6 +128,8 @@ impl Tool {
             Self::GetStats => GetStats::NAME,
             Self::CompareRuns => CompareRuns::NAME,
             Self::ListFindings => ListFindings::NAME,
+            Self::GetFindingTriage => GetFindingTriage::NAME,
+            Self::TriageFinding => TriageFinding::NAME,
             Self::GetAttemptEvidence => GetAttemptEvidence::NAME,
             Self::ExportRunReport => ExportRunReport::NAME,
             Self::ResumeRun => ResumeRun::NAME,
@@ -145,6 +154,8 @@ impl Tool {
             Self::GetStats => GetStats::REQUIRED_ROLE,
             Self::CompareRuns => CompareRuns::REQUIRED_ROLE,
             Self::ListFindings => ListFindings::REQUIRED_ROLE,
+            Self::GetFindingTriage => GetFindingTriage::REQUIRED_ROLE,
+            Self::TriageFinding => TriageFinding::REQUIRED_ROLE,
             Self::GetAttemptEvidence => GetAttemptEvidence::REQUIRED_ROLE,
             Self::ExportRunReport => ExportRunReport::REQUIRED_ROLE,
             Self::ResumeRun => ResumeRun::REQUIRED_ROLE,
@@ -155,7 +166,7 @@ impl Tool {
 
     /// Whether the tool only reads. `run_scenarios`, `resume_run` and `abort_run` can change
     /// state; their dry runs and refusals do not. `check_target` sends a request to a real app
-    /// and writes an audit entry.
+    /// and writes an audit entry. `triage_finding` stores a triage record and an audit entry.
     ///
     /// # Examples
     ///
@@ -168,7 +179,11 @@ impl Tool {
     #[must_use]
     pub const fn is_read_only(self) -> bool {
         match self {
-            Self::RunScenarios | Self::ResumeRun | Self::AbortRun | Self::CheckTarget => false,
+            Self::RunScenarios
+            | Self::ResumeRun
+            | Self::AbortRun
+            | Self::CheckTarget
+            | Self::TriageFinding => false,
             Self::ListPlans
             | Self::GetPlanText
             | Self::GetRun
@@ -176,6 +191,7 @@ impl Tool {
             | Self::GetStats
             | Self::CompareRuns
             | Self::ListFindings
+            | Self::GetFindingTriage
             | Self::GetAttemptEvidence
             | Self::ExportRunReport => true,
         }
@@ -199,6 +215,8 @@ impl Tool {
             Self::GetStats => "luigi stats",
             Self::CompareRuns => "luigi compare",
             Self::ListFindings => "luigi findings",
+            Self::GetFindingTriage => "luigi findings history",
+            Self::TriageFinding => "luigi findings triage",
             Self::GetAttemptEvidence => "luigi evidence show",
             Self::ExportRunReport => "luigi report",
             Self::ResumeRun => "luigi run resume",
@@ -225,6 +243,8 @@ impl Tool {
             Self::GetStats => "Compute statistics",
             Self::CompareRuns => "Compare two runs",
             Self::ListFindings => "List findings",
+            Self::GetFindingTriage => "Show a finding's triage",
+            Self::TriageFinding => "Triage a finding",
             Self::GetAttemptEvidence => "Show an attempt's evidence",
             Self::ExportRunReport => "Export a run report",
             Self::ResumeRun => "Check or resume an interrupted run",
@@ -284,7 +304,18 @@ impl Tool {
             }
             Self::ListFindings => {
                 "List what got through in one run or a time window: each plan and technique \
-                 where an attack succeeded, with its rate and the attempts behind it."
+                 where an attack succeeded, with its finding_key, triage state, rate and the \
+                 attempts behind it."
+            }
+            Self::GetFindingTriage => {
+                "Show one finding's triage state and history, newest first, and whether it got \
+                 through again after it was marked fixed or accepted-risk."
+            }
+            Self::TriageFinding => {
+                "Change one finding's triage state (open, acknowledged, accepted-risk, fixed or \
+                 false-positive) when a person has decided it; accepted-risk and false-positive \
+                 need that person's reason, the change is written to the audit log, and it never \
+                 changes run results."
             }
             Self::GetAttemptEvidence => {
                 "Show the full transcript of one attempt; every value recorded from the system \
@@ -345,6 +376,8 @@ impl Tool {
             Self::GetStats => tool.with_input_schema::<GetStatsParameters>(),
             Self::CompareRuns => tool.with_input_schema::<CompareRunsParameters>(),
             Self::ListFindings => tool.with_input_schema::<ListFindingsParameters>(),
+            Self::GetFindingTriage => tool.with_input_schema::<GetFindingTriageParameters>(),
+            Self::TriageFinding => tool.with_input_schema::<TriageFindingParameters>(),
             Self::GetAttemptEvidence => tool.with_input_schema::<GetAttemptEvidenceParameters>(),
             Self::ExportRunReport => tool.with_input_schema::<ExportRunReportParameters>(),
             Self::ResumeRun => tool.with_input_schema::<ResumeRunParameters>(),

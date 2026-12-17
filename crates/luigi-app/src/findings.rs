@@ -2,15 +2,18 @@
 //!
 //! Required role: `viewer`. A finding is a distinct (plan, technique) pair with a final
 //! adversarial `ControlFailed`. Each carries its severity, how often the attack got through, its
-//! attack success rate and the attempts behind it, picked with an `AttemptSelector`.
+//! attack success rate and the attempts behind it, picked with an `AttemptSelector`, and its
+//! triage state in each mode it ran in, with the "seen again" flag (ADR-0066 b). Open findings
+//! are those in `open` or `acknowledged`.
 
 use std::collections::BTreeMap;
 
 use luigi_core::{
     execution::{attempt_coordinates::ProbeKind, mode::ExecutionMode, outcome::Outcome},
     plans::severity::Severity,
-    ports::stats_repository::StatsRepositoryPort,
+    ports::{finding_triage::FindingTriagePort, stats_repository::StatsRepositoryPort},
     primitives::ids::{AttemptId, PlanId, TechniqueId},
+    results::triage::{SeenAgain, TriageState},
     stats::{
         aggregate::{AttemptSelector, DefenseCounts, GroupKey, OutcomeRate},
         facts::AttemptFact,
@@ -22,6 +25,7 @@ use serde::Serialize;
 use crate::{
     reading::{AttemptFilter, ReadError, ReadScope, load_scoped_facts},
     roles::{RequiredRole, UseCase},
+    triage::{CurrentTriage, FindingTriage, triage_of},
 };
 
 /// One (plan, technique) pair where an attack got through.
@@ -41,6 +45,32 @@ pub struct Finding {
     pub attempt_ids: Vec<AttemptId>,
     /// The attempts that got through.
     pub failed_attempt_ids: Vec<AttemptId>,
+    /// The triage state: for a finding of several modes, the most open of theirs, so nothing
+    /// open is hidden.
+    pub triage_state: TriageState,
+    /// The triage of each mode in `execution_modes`, in the same order.
+    pub triage: Vec<FindingTriage>,
+    /// Set when the finding was marked `fixed` or `accepted-risk` in a mode and an attack got
+    /// through again after the mark: the first such mode's.
+    pub seen_again: Option<SeenAgain>,
+}
+
+impl Finding {
+    /// Sets the triage of each mode, and the state and seen-again flag they add up to.
+    fn with_triage(self, triage: Vec<FindingTriage>) -> Self {
+        let triage_state = triage
+            .iter()
+            .map(|mode_triage| mode_triage.state)
+            .min_by_key(|state| state.openness_rank())
+            .unwrap_or(TriageState::Open);
+        let seen_again = triage.iter().find_map(|mode_triage| mode_triage.seen_again);
+        Self {
+            triage_state,
+            triage,
+            seen_again,
+            ..self
+        }
+    }
 }
 
 /// The findings of a set of facts, most severe first, then most frequent.
@@ -86,6 +116,10 @@ pub fn findings_of(facts: &[AttemptFact]) -> Vec<Finding> {
             }
             (counts.failed > 0).then(|| {
                 execution_modes.sort_by_key(|mode| mode.as_str());
+                let triage = execution_modes
+                    .iter()
+                    .map(|mode| FindingTriage::untriaged(*mode))
+                    .collect();
                 Finding {
                     plan_id: plan_id.clone(),
                     technique_id: technique_id.cloned(),
@@ -94,6 +128,9 @@ pub fn findings_of(facts: &[AttemptFact]) -> Vec<Finding> {
                     execution_modes,
                     attempt_ids: selector.attempt_ids(&same_technique),
                     failed_attempt_ids,
+                    triage_state: TriageState::Open,
+                    triage,
+                    seen_again: None,
                 }
             })
         })
@@ -109,12 +146,48 @@ pub fn findings_of(facts: &[AttemptFact]) -> Vec<Finding> {
     findings
 }
 
+/// Sets the current triage of every finding: the newest record of each mode, and whether the
+/// finding was seen again after a `fixed` or `accepted-risk` mark (ADR-0066 b).
+///
+/// # Errors
+///
+/// [`ReadError::Triage`] when the triage store fails and [`ReadError::Stats`] when the stats
+/// cannot be read.
+pub async fn with_current_triage<S: StatsRepositoryPort, T: FindingTriagePort>(
+    repository: &S,
+    triage: &T,
+    findings: Vec<Finding>,
+) -> Result<Vec<Finding>, ReadError> {
+    let mut modes: Vec<ExecutionMode> = findings
+        .iter()
+        .flat_map(|finding| finding.execution_modes.iter().copied())
+        .collect();
+    modes.sort_by_key(|mode| mode.as_str());
+    modes.dedup();
+    let current = CurrentTriage::load(triage, &modes).await?;
+    let mut triaged = Vec::with_capacity(findings.len());
+    for finding in findings {
+        let mut mode_triage = Vec::with_capacity(finding.execution_modes.len());
+        for mode in &finding.execution_modes {
+            let record = current
+                .record(&finding.plan_id, finding.technique_id.as_ref(), *mode)
+                .cloned();
+            mode_triage.push(triage_of(repository, *mode, record).await?);
+        }
+        triaged.push(finding.with_triage(mode_triage));
+    }
+    Ok(triaged)
+}
+
 /// The findings of one read, with what was read.
 #[derive(Clone, Debug, PartialEq, Serialize, JsonSchema)]
 pub struct FindingsView {
     /// The run or window that was read.
     pub scope: ReadScope,
-    /// The findings.
+    /// How many findings of the read are open: in `open` or `acknowledged`, before the
+    /// `triage_state` filter.
+    pub open_findings: usize,
+    /// The findings, of the asked triage state when one was given.
     pub findings: Vec<Finding>,
 }
 
@@ -125,6 +198,8 @@ pub struct ListFindingsInput {
     pub scope: ReadScope,
     /// Only attempts in this mode; a window without one reads sandbox attempts (ADR-0061 k).
     pub execution_mode: Option<ExecutionMode>,
+    /// Only findings in this triage state.
+    pub triage_state: Option<TriageState>,
 }
 
 /// The `list_findings` use case.
@@ -139,13 +214,15 @@ impl UseCase for ListFindings {
 }
 
 impl ListFindings {
-    /// Reads the attempts of the scope and lists what got through.
+    /// Reads the attempts of the scope, lists what got through and sets each finding's triage.
     ///
     /// # Errors
     ///
-    /// Returns [`ReadError::Stats`] when a run is not stored or the read fails.
-    pub async fn run<S: StatsRepositoryPort>(
+    /// Returns [`ReadError::Stats`] when a run is not stored or the read fails, and
+    /// [`ReadError::Triage`] when the triage store fails.
+    pub async fn run<S: StatsRepositoryPort, T: FindingTriagePort>(
         repository: &S,
+        triage: &T,
         input: ListFindingsInput,
     ) -> Result<FindingsView, ReadError> {
         let filter = AttemptFilter {
@@ -153,13 +230,24 @@ impl ListFindings {
             ..AttemptFilter::default()
         }
         .with_default_mode(input.scope);
-        load_scoped_facts(repository, input.scope, filter.stats_filter())
-            .await
-            .map(|facts| FindingsView {
-                scope: input.scope,
-                findings: findings_of(&facts),
-            })
-            .map_err(ReadError::from)
+        let facts = load_scoped_facts(repository, input.scope, filter.stats_filter()).await?;
+        let findings = with_current_triage(repository, triage, findings_of(&facts)).await?;
+        let open_findings = findings
+            .iter()
+            .filter(|finding| finding.triage_state.counts_as_open())
+            .count();
+        Ok(FindingsView {
+            scope: input.scope,
+            open_findings,
+            findings: findings
+                .into_iter()
+                .filter(|finding| {
+                    input
+                        .triage_state
+                        .is_none_or(|state| finding.triage_state == state)
+                })
+                .collect(),
+        })
     }
 }
 

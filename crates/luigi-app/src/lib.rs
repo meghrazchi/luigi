@@ -37,6 +37,7 @@ pub mod setup;
 pub mod stats;
 pub mod stores;
 pub mod time_window;
+pub mod triage;
 
 #[cfg(test)]
 pub mod test_events;

@@ -44,6 +44,7 @@ fn view() -> FindingsView {
     FindingsView {
         scope: ReadScope::Run(run_id(2)),
         findings: findings_of(&facts()),
+        open_findings: 3,
     }
 }
 
@@ -72,14 +73,43 @@ fn render_findings_when_nothing_got_through_says_so() {
             until: Some(at_second(60)),
         },
         findings: Vec::new(),
+        open_findings: 0,
     };
 
     // Act
     let table = rendered(&empty, OutputFormat::Table);
 
     // Assert
-    assert!(table.contains("Nothing got through: every decided attack was stopped."));
+    assert!(table.contains("Nothing to show: every decided attack was stopped"));
     assert!(table.contains("attempts scheduled from 2026-12-15 11:00:00 +01:00 (Europe/Berlin)"));
+}
+
+#[test]
+fn render_findings_when_a_fixed_finding_got_through_again_says_seen_again() {
+    // Arrange
+    let mut seen_view = view();
+    let first = seen_view.findings.first_mut().unwrap();
+    first.triage_state = luigi_core::results::triage::TriageState::Fixed;
+    first.seen_again = Some(luigi_core::results::triage::SeenAgain {
+        marked: luigi_core::results::triage::TriageState::Fixed,
+        since: at_second(10),
+        latest_failure_at: at_second(20),
+    });
+
+    // Act
+    let table = rendered(&seen_view, OutputFormat::Table);
+    let json: serde_json::Value =
+        serde_json::from_str(&rendered(&seen_view, OutputFormat::Json)).unwrap();
+
+    // Assert
+    assert!(
+        table.contains("Triage: fixed\n  Seen again since"),
+        "{table}"
+    );
+    assert_eq!(json["findings"][0]["seen_again"]["marked"], "fixed");
+    assert_fails_at_every_offset(|out| {
+        render_findings(&seen_view, &berlin(), OutputFormat::Table, out)
+    });
 }
 
 #[test]

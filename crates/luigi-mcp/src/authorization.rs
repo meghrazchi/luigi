@@ -73,6 +73,7 @@ mod tests {
             refusals,
             [
                 Tool::RunScenarios,
+                Tool::TriageFinding,
                 Tool::GetAttemptEvidence,
                 Tool::ResumeRun,
                 Tool::AbortRun,

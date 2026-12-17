@@ -12,6 +12,7 @@ use luigi_core::{
         ids::{AttemptId, CategoryId, PlanId, RunId, ScenarioId, TargetId},
         shuffle::ShuffleSeed,
     },
+    results::triage::TriageState,
 };
 
 use crate::{time_window::TimeBound, time_zone::DisplayZone};
@@ -63,9 +64,10 @@ pub enum Command {
     Stats(StatsArguments),
     /// Compare two runs technique by technique: did run B get better or worse than run A?
     Compare(CompareArguments),
-    /// List what got through: each plan and technique where an attack succeeded, with the
-    /// attempts behind it.
-    Findings(FindingsArguments),
+    /// List what got through: each plan and technique where an attack succeeded, with its
+    /// triage state and the attempts behind it. `luigi findings triage <KEY>` changes the triage
+    /// of one finding; `luigi findings history <KEY>` shows it.
+    Findings(FindingsCommand),
     /// Show the stored evidence of attempts.
     Evidence(EvidenceArguments),
     /// Export every attempt of a run, one row each, as JSON (with the run summary) or CSV.
@@ -759,6 +761,109 @@ pub struct CompareArguments {
     pub display: DisplayArguments,
 }
 
+/// `luigi findings`: the list, or `luigi findings triage` and `luigi findings history`.
+#[derive(Debug, Clone, clap::Args)]
+#[command(args_conflicts_with_subcommands = true)]
+pub struct FindingsCommand {
+    /// `triage` or `history`, or nothing for the list.
+    #[command(subcommand)]
+    pub action: Option<FindingsAction>,
+    /// The arguments of the list.
+    #[command(flatten)]
+    pub arguments: FindingsArguments,
+}
+
+/// What `luigi findings` can do besides listing.
+#[derive(Debug, Clone, Subcommand)]
+pub enum FindingsAction {
+    /// Change the triage state of one finding: open, acknowledged, accepted-risk, fixed or
+    /// false-positive. accepted-risk and false-positive need --reason. The change is stored for
+    /// good and written to the audit log; it never changes run results or statistics.
+    Triage(FindingsTriageArguments),
+    /// Show the triage history of one finding, newest first, and whether it was seen again
+    /// after it was marked fixed or accepted-risk.
+    History(FindingsHistoryArguments),
+}
+
+/// The finding and mode of `luigi findings triage` and `luigi findings history`.
+#[derive(Debug, Clone, clap::Args)]
+pub struct FindingArguments {
+    /// The finding key, as `luigi findings --format json` lists it, such as
+    /// `21-ai-ml-llm~01-direct-prompt-injection~instruction-override`.
+    #[arg(value_name = "FINDING-KEY")]
+    pub key: String,
+    /// The mode the finding ran in. Sandbox and live findings are triaged apart.
+    #[arg(long, value_enum, value_name = "MODE", default_value = "sandbox")]
+    pub mode: ModeFilter,
+}
+
+/// Arguments of `luigi findings triage`.
+#[derive(Debug, Clone, clap::Args)]
+pub struct FindingsTriageArguments {
+    /// The finding and its mode.
+    #[command(flatten)]
+    pub finding: FindingArguments,
+    /// The new triage state.
+    #[arg(long, value_enum, value_name = "STATE")]
+    pub state: TriageStateArgument,
+    /// Why, as plain text (at most 2000 characters). Required for accepted-risk and
+    /// false-positive.
+    #[arg(long, value_name = "TEXT")]
+    pub reason: Option<String>,
+    /// How the result is shown.
+    #[command(flatten)]
+    pub display: DisplayArguments,
+}
+
+/// Arguments of `luigi findings history`.
+#[derive(Debug, Clone, clap::Args)]
+pub struct FindingsHistoryArguments {
+    /// The finding and its mode.
+    #[command(flatten)]
+    pub finding: FindingArguments,
+    /// How the result is shown.
+    #[command(flatten)]
+    pub display: DisplayArguments,
+}
+
+/// A triage state, as the CLI names it (ADR-0066 b).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum TriageStateArgument {
+    /// Nobody has decided anything yet.
+    Open,
+    /// Seen, and being worked on.
+    Acknowledged,
+    /// The risk is accepted; needs --reason.
+    AcceptedRisk,
+    /// Fixed.
+    Fixed,
+    /// Not a real problem; needs --reason.
+    FalsePositive,
+}
+
+impl TriageStateArgument {
+    /// The triage state.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use luigi_cli::arguments::TriageStateArgument;
+    /// use luigi_core::results::triage::TriageState;
+    ///
+    /// assert_eq!(TriageStateArgument::AcceptedRisk.state(), TriageState::AcceptedRisk);
+    /// ```
+    #[must_use]
+    pub const fn state(self) -> TriageState {
+        match self {
+            Self::Open => TriageState::Open,
+            Self::Acknowledged => TriageState::Acknowledged,
+            Self::AcceptedRisk => TriageState::AcceptedRisk,
+            Self::Fixed => TriageState::Fixed,
+            Self::FalsePositive => TriageState::FalsePositive,
+        }
+    }
+}
+
 /// Arguments of `luigi findings`.
 #[derive(Debug, Clone, clap::Args)]
 pub struct FindingsArguments {
@@ -769,6 +874,9 @@ pub struct FindingsArguments {
     /// read in its own mode.
     #[arg(long, value_enum, value_name = "MODE")]
     pub mode: Option<ModeFilter>,
+    /// Only findings in this triage state.
+    #[arg(long, value_enum, value_name = "STATE")]
+    pub state: Option<TriageStateArgument>,
     /// How the result is shown.
     #[command(flatten)]
     pub display: DisplayArguments,
@@ -1152,5 +1260,13 @@ mod tests {
                 })
             })
         ));
+    }
+
+    #[test]
+    fn triage_state_argument_when_mapped_names_the_same_state() {
+        for argument in TriageStateArgument::value_variants() {
+            let name = argument.to_possible_value().unwrap().get_name().to_owned();
+            assert_eq!(argument.state().as_str(), name);
+        }
     }
 }

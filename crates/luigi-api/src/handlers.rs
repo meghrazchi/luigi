@@ -86,6 +86,8 @@ pub fn method_router<S: Stores>(route: Route) -> MethodRouter<Shared<S>> {
         Route::CompareRuns => get(reads::compare_runs::<S>),
         Route::ListFindings => get(reads::list_findings::<S>),
         Route::GetFinding => get(reads::get_finding::<S>),
+        Route::GetFindingTriage => get(reads::get_finding_triage::<S>),
+        Route::TriageFinding => post(reads::triage_finding::<S>),
         Route::ListTargets => get(targets::list_targets::<S>),
         Route::GetTarget => get(targets::get_target::<S>),
         Route::AddTarget => post(targets::add_target::<S>),

@@ -1,6 +1,7 @@
 //! The read commands against a real PostgreSQL 17 in Docker (ADR-0057 e, h): two real runs on
 //! the loopback fixtures, then `runs`, `stats`, `compare`, `findings`, `evidence show` and
-//! `report`, which must all agree with each other and with the run summary.
+//! `report`, which must all agree with each other and with the run summary, and a finding's
+//! triage through `findings triage` and `findings history`.
 //!
 //! Every test starts its own container through `testcontainers`, so tests share nothing and run
 //! in parallel (ADR-0047). The nextest test group `postgres` limits how many run at once.
@@ -286,7 +287,6 @@ fn read_commands_after_two_runs_agree_with_each_other_and_the_summary() {
     );
     let failed_attempt = text(&findings["findings"][0]["failed_attempt_ids"][0]).to_owned();
     let transcript = json(&runtime, &server, &["evidence", "show", &failed_attempt]);
-
     // Assert
     assert!(first["run_summary"]["previous_run_id"].is_null());
     assert_eq!(summary["previous_run_id"], first["run_id"]);
@@ -357,6 +357,81 @@ fn read_commands_after_two_runs_agree_with_each_other_and_the_summary() {
             .any(|event| event["kind"] == "verdict-recorded")
     );
     assert_eq!(transcript["run_id"], second["run_id"]);
+}
+
+#[test]
+fn findings_triage_after_a_run_is_stored_listed_and_refused_without_a_reason() {
+    // Arrange
+    let runtime = runtime();
+    let server = Server::start(&runtime);
+    let unmigrated = luigi(
+        &runtime,
+        &server.owner_url(),
+        &[
+            "findings",
+            "triage",
+            "21-ai-ml-llm~01-direct-prompt-injection~-",
+            "--state",
+            "fixed",
+        ],
+    );
+    server.migrate(&runtime);
+    let run = category_run(&runtime, &server);
+    let run_id = text(&run["run_id"]);
+    let findings = json(&runtime, &server, &["findings", "--run", run_id]);
+
+    // Act
+    let finding_key = text(&findings["findings"][0]["finding_key"]).to_owned();
+    let triaged = json(
+        &runtime,
+        &server,
+        &[
+            "findings",
+            "triage",
+            &finding_key,
+            "--state",
+            "accepted-risk",
+            "--reason",
+            "Known; fixed next sprint.",
+        ],
+    );
+    let history = json(&runtime, &server, &["findings", "history", &finding_key]);
+    let accepted = json(
+        &runtime,
+        &server,
+        &["findings", "--run", run_id, "--state", "accepted-risk"],
+    );
+    let refused = luigi(
+        &runtime,
+        &server.owner_url(),
+        &[
+            "findings",
+            "triage",
+            &finding_key,
+            "--state",
+            "false-positive",
+        ],
+    );
+
+    // Assert
+    assert_eq!(triaged["record"]["state"], "accepted-risk");
+    assert_eq!(history["history"][0]["reason"], "Known; fixed next sprint.");
+    assert_eq!(history["triage"]["state"], "accepted-risk");
+    assert_eq!(accepted["findings"].as_array().map(Vec::len), Some(1));
+    assert_eq!(
+        accepted["findings"][0]["finding_key"].as_str(),
+        Some(finding_key.as_str())
+    );
+    assert_eq!(
+        findings["open_findings"].as_u64(),
+        findings["findings"]
+            .as_array()
+            .map(|list| u64::try_from(list.len()).unwrap())
+    );
+    assert_eq!(refused.0, 1);
+    assert!(refused.2.contains("needs a reason"), "{}", refused.2);
+    assert_eq!(unmigrated.0, 1);
+    assert!(unmigrated.2.starts_with("error: "), "{}", unmigrated.2);
 }
 
 #[test]

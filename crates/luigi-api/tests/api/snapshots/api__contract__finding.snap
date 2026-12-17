@@ -26,11 +26,22 @@ expression: finding
         "status": "not-enough-data"
       }
     },
+    "seen_again": null,
     "severity": "high",
-    "technique_id": "instruction-override"
+    "technique_id": "instruction-override",
+    "triage": [
+      {
+        "current": null,
+        "execution_mode": "sandbox",
+        "seen_again": null,
+        "state": "open"
+      }
+    ],
+    "triage_state": "open"
   },
   "finding_key": "21-ai-ml-llm~01-direct-prompt-injection~instruction-override",
   "scope": {
     "run": "01KCGQ7Q8Z000000000000000Z"
-  }
+  },
+  "triage_history": []
 }

@@ -1,17 +1,18 @@
 use luigi_app::{
     abort_run::AbortError, audit_trail::AuditTrailError, live::error::LiveError,
-    planning::PlanBuildError, reading::ReadError, running::RunError,
+    planning::PlanBuildError, reading::ReadError, running::RunError, triage::TriageChangeError,
 };
 use luigi_core::{
     execution::{mode::ExecutionMode, run::RunStatus},
     ports::{
-        audit_log::AuditLogError, run_lock::RunLockError, run_repository::RunRepositoryError,
-        stats_repository::StatsRepositoryError,
+        audit_log::AuditLogError, finding_triage::FindingTriageError, run_lock::RunLockError,
+        run_repository::RunRepositoryError, stats_repository::StatsRepositoryError,
     },
     primitives::{
         ids::{AttemptId, CategoryId, PlanId, RunId},
         time::TimeError,
     },
+    results::triage::{TriageError, TriageState},
 };
 use luigi_store::error::StoreError;
 use ulid::Ulid;
@@ -81,6 +82,12 @@ fn from_read_when_each_error_is_mapped_picks_its_status() {
         ),
         (
             ReadError::Stats(StatsRepositoryError::Unavailable {
+                reason: "down".to_owned(),
+            }),
+            503,
+        ),
+        (
+            ReadError::Triage(FindingTriageError::Unavailable {
                 reason: "down".to_owned(),
             }),
             503,
@@ -204,6 +211,47 @@ fn from_audit_when_each_error_is_mapped_picks_its_status() {
     });
     assert_eq!(status(&Problem::from_audit(&too_large)), 400);
     assert_eq!(status(&Problem::from_audit(&unavailable)), 503);
+}
+
+#[test]
+fn from_triage_when_each_error_is_mapped_picks_its_status() {
+    let cases = [
+        (
+            TriageChangeError::Rule(TriageError::MissingReason {
+                state: TriageState::AcceptedRisk,
+            }),
+            422,
+        ),
+        (
+            TriageChangeError::FindingNotSeen {
+                key: "21-ai-ml-llm~01-direct-prompt-injection~-".to_owned(),
+                execution_mode: ExecutionMode::Sandbox,
+            },
+            422,
+        ),
+        (
+            TriageChangeError::Read(ReadError::AttemptNotFound {
+                attempt_id: attempt_id(),
+            }),
+            404,
+        ),
+        (
+            TriageChangeError::Store(FindingTriageError::Unavailable {
+                reason: "down".to_owned(),
+            }),
+            503,
+        ),
+        (
+            TriageChangeError::Audit(AuditLogError::Unavailable {
+                reason: "down".to_owned(),
+            }),
+            503,
+        ),
+    ];
+    for (error, expected) in cases {
+        assert_eq!(status(&Problem::from_triage(&error)), expected, "{error}");
+        assert_eq!(status(&Problem::from(error)), expected);
+    }
 }
 
 #[test]

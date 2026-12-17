@@ -1,7 +1,8 @@
 //! Where a long-lived server reads and writes: the database of `LUIGI_DATABASE_URL` in
 //! production, fakes in tests (ADR-0012). The MCP server and the HTTP API share it.
 //!
-//! The reads, aborts, resume checks and audit reads of a server go through [`Stores`]. The
+//! The reads, aborts, resume checks, audit reads and triage changes of a server go through
+//! [`Stores`]. The
 //! server connects on the first request that needs the database and keeps the pool, so a
 //! database that starts later is picked up on the next request. Runs and resumes connect on
 //! their own, as `luigi run` does, because they drive the run for as long as it lasts.
@@ -9,11 +10,12 @@
 use std::{future::Future, sync::Arc};
 
 use luigi_core::ports::{
-    audit_log::AuditLogPort, run_lock::RunLockPort, run_repository::RunRepositoryPort,
-    stats_repository::StatsRepositoryPort,
+    audit_log::AuditLogPort, finding_triage::FindingTriagePort, run_lock::RunLockPort,
+    run_repository::RunRepositoryPort, stats_repository::StatsRepositoryPort,
 };
 use luigi_store::{
     audit::PgAuditLog, repository::PgRunRepository, run_lock::PgRunLocks, stats::PgStatsRepository,
+    triage::PgFindingTriage,
 };
 use tokio::sync::OnceCell;
 
@@ -36,8 +38,10 @@ pub struct Connected<'stores, S: Stores + ?Sized> {
     pub locks: &'stores S::Locks,
     /// The abort requests and the audit log, for `abort_run`.
     pub abort: &'stores S::Abort,
-    /// The audit log, for audit reads.
+    /// The audit log, for audit reads and triage changes.
     pub audit: &'stores S::Audit,
+    /// The triage records of findings.
+    pub triage: &'stores S::Triage,
 }
 
 /// Where the tools read and write.
@@ -52,6 +56,8 @@ pub trait Stores: Send + Sync + 'static {
     type Abort: AbortStore + 'static;
     /// The audit log.
     type Audit: AuditLogPort + 'static;
+    /// The triage records.
+    type Triage: FindingTriagePort + 'static;
 
     /// Connects, or returns the connection already made.
     ///
@@ -68,6 +74,7 @@ struct DatabaseHandles {
     locks: PgRunLocks,
     abort: PgAbortStore,
     audit: PgAuditLog,
+    triage: PgFindingTriage,
 }
 
 /// The production [`Stores`]: the database of `LUIGI_DATABASE_URL`, connected on first use and
@@ -104,7 +111,8 @@ impl DatabaseStores {
             runs: PgRunRepository::new(pool.clone()),
             locks: PgRunLocks::new(pool.clone()),
             abort: PgAbortStore::from_pool(pool.clone()),
-            audit: PgAuditLog::new(pool),
+            audit: PgAuditLog::new(pool.clone()),
+            triage: PgFindingTriage::new(pool),
         })
     }
 }
@@ -115,6 +123,7 @@ impl Stores for DatabaseStores {
     type Locks = PgRunLocks;
     type Abort = PgAbortStore;
     type Audit = PgAuditLog;
+    type Triage = PgFindingTriage;
 
     async fn connect(&self) -> Result<Connected<'_, Self>, RunError> {
         let handles = self.handles.get_or_try_init(|| self.open()).await?;
@@ -124,6 +133,7 @@ impl Stores for DatabaseStores {
             locks: &handles.locks,
             abort: &handles.abort,
             audit: &handles.audit,
+            triage: &handles.triage,
         })
     }
 }

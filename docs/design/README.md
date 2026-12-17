@@ -99,8 +99,6 @@ the same page, not separate pages.
 - **Overview change chip and trend** (Overview): "▼ 6.1 pp vs previous" and the ASR trend need an overall
   comparison with the previous period, which the API does not report (`/compare` compares techniques of two runs),
   so neither is shown. The live cost tile waits for live cost in `/stats`.
-- **Open findings** (Overview): the API has no triage state, so the tile counts every finding in the window and is
-  labelled "Findings".
 - **Stats explorer sections** (Stats): the ASR vs false refusal trade-off scatter draws only points whose two
   rates both have the minimum n and lists the others with their n; the ranges are in its table, not drawn. Trend
   over time, cost and speed, first turn vs multi-turn, the Run scope and the Category, Plan and Target filters are
@@ -115,14 +113,15 @@ the same page, not separate pages.
   attempts and rates count under the codes each probe recorded at run time. The ATLAS rates stay a second table, and
   the API's three statuses (Verified, Action needed, Untested) replace "Monitor" and "Critical gap". There is no
   "Export evidence bundle" yet; evidence is exported per run.
-- **Findings: no triage states** (findings): the designs show states (open, acknowledged, resolved, false positive),
-  a State filter, a Triage card and the mobile "Accept Risk" / "Mark Fixed" bar. The API lists findings per run or
-  window without states, so the UI shows "State: not tracked yet" and a dashed Triage card that says so, and no
-  triage actions (brief 4.15 Q5; ADR-0063 rule 6).
+- **Findings triage states** (findings): the designs show "resolved"; ADR-0066 has `accepted-risk` and `fixed`
+  instead, so the State filter offers "Open, acknowledged" (the default), "Accepted risk", "Fixed", "False positive"
+  and "All states" as one select. The finding's Triage card shows its history and, for analysts, a change form; the
+  mobile "Accept Risk" / "Mark Fixed" bar is shown to analysts only.
 - **Findings: no first/last seen, age or finding IDs** (findings): the list design has "Last seen" and the mobile
   cards `FND-…` IDs and OWASP labels. `GET /findings` has none of these, so the list shows severity, plan title and
   technique, mode, got-through count and ASR with its range and n; links use the finding key (plan and technique).
-- **Findings: "Inspect" instead of "Triage"** (findings): the row action opens the finding; triage is not available.
+- **Findings: "Inspect" instead of "Triage"** (findings): the row action opens the finding, whose Triage card
+  changes the state; there is no triage from the list itself.
 - **Finding detail on desktop** (findings): there is no desktop design. It follows the `findings_transcript` header
   and two-column layout with "What happened", the attempts that got through (first 10, "See all") with links to the
   transcript, evidence and attempt, and "How to fix" (catalog title, category, scenario count and a link to the plan,

@@ -27,7 +27,7 @@ use luigi_sandbox::preflight::host_probe::{HostProbe, SystemHostProbe};
 use tokio::runtime::Runtime;
 
 use crate::{
-    arguments::{CliArguments, Command, DbCommand, EvidenceCommand, TargetCommand},
+    arguments::{CliArguments, Command, DbCommand, EvidenceCommand, FindingsAction, TargetCommand},
     commands::{
         CliContext, ExitStatusCode, SUCCESS, USAGE_ERROR,
         abort::run_abort,
@@ -47,6 +47,7 @@ use crate::{
         serve::run_serve,
         stats::run_stats,
         target::{run_target_add, run_target_canary, run_target_check},
+        triage::{run_findings_history, run_findings_triage},
     },
     output::OutputError,
     progress::ProgressSink,
@@ -145,7 +146,13 @@ fn run_command(
         Command::Runs(arguments) => run_runs(arguments, context, out, err),
         Command::Stats(arguments) => run_stats(arguments, context, out, err),
         Command::Compare(arguments) => run_compare(arguments, context, out, err),
-        Command::Findings(arguments) => run_findings(arguments, context, out, err),
+        Command::Findings(command) => match &command.action {
+            None => run_findings(&command.arguments, context, out, err),
+            Some(FindingsAction::Triage(triage)) => run_findings_triage(triage, context, out, err),
+            Some(FindingsAction::History(history)) => {
+                run_findings_history(history, context, out, err)
+            }
+        },
         Command::Evidence(arguments) => match &arguments.command {
             EvidenceCommand::Show(show) => run_evidence_show(show, context, out, err),
         },

@@ -64,7 +64,7 @@ use luigi_core::{
 };
 use luigi_store::{abort::RunPhase, error::StoreError};
 use luigi_test_support::fakes::{
-    audit_log::InMemoryAuditLog, run_lock::InMemoryRunLocks,
+    audit_log::InMemoryAuditLog, finding_triage::InMemoryFindingTriage, run_lock::InMemoryRunLocks,
     stats_repository::InMemoryStatsRepository,
 };
 use serde_json::{Value, json};
@@ -167,6 +167,7 @@ struct FakeStores {
     locks: InMemoryRunLocks,
     abort: FakeAbortStore,
     audit: InMemoryAuditLog,
+    triage: InMemoryFindingTriage,
     is_down: Arc<AtomicBool>,
     delay: Option<Duration>,
 }
@@ -182,6 +183,7 @@ impl FakeStores {
                 ..FakeAbortStore::default()
             },
             audit: InMemoryAuditLog::new(),
+            triage: InMemoryFindingTriage::new(),
             is_down: Arc::new(AtomicBool::new(false)),
             delay: None,
         }
@@ -202,6 +204,7 @@ impl Stores for FakeStores {
     type Locks = InMemoryRunLocks;
     type Abort = FakeAbortStore;
     type Audit = InMemoryAuditLog;
+    type Triage = InMemoryFindingTriage;
 
     async fn connect(&self) -> Result<Connected<'_, Self>, RunError> {
         if let Some(delay) = self.delay {
@@ -218,6 +221,7 @@ impl Stores for FakeStores {
             locks: &self.locks,
             abort: &self.abort,
             audit: &self.audit,
+            triage: &self.triage,
         })
     }
 }

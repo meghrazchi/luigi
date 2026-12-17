@@ -53,6 +53,11 @@ plans (02, 08, 11, 15, 16) with seeding and verified rollback.
 - **ui:** Runs pages: the runs list with status and mode filters, New run with a dry run and the CLI command, the run summary with ASR, FRR, engine health and exports, and the attempts list with filters and paging
 - **ui:** A running run shows live parallel progress, in-flight attempts, throughput, provisional rates and recent attempts, and can be aborted after a confirmation; interrupted sandbox runs can be resumed
 - **ui:** Attempt detail with the transcript as untrusted content, the retry chain and the verdicts, and Compare runs with per-technique differences marked significant or not
+- **cli:** `luigi findings triage <key> --state … --reason …` (role `analyst`) and `luigi findings history <key>` (role `viewer`): findings triage with the states `open`, `acknowledged`, `accepted-risk`, `fixed` and `false-positive`, stored append-only with the user, UTC time and reason, and audited (`finding.triage`); `luigi findings` shows each finding's key and state, takes `--state` and counts the open findings
+- **cli:** A finding marked `fixed` or `accepted-risk` whose attack gets through again later is shown as "seen again since …" in every view
+- **mcp:** `triage_finding` and `get_finding_triage` tools; `list_findings` takes `triage_state` and its findings carry their state
+- **api:** `GET` and `POST /findings/{finding_key}/triage`; `GET /findings` takes `state` and answers `open_findings`, and the finding detail carries the triage history
+- **ui:** Findings list State filter and column with a "Seen again" badge, the finding's Triage card with its history and, for analysts, a change form and the mobile "Accept risk" / "Mark fixed" bar; the Overview's "Open findings" counts open and acknowledged findings
 
 ### Changed
 

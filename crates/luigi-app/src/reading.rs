@@ -7,7 +7,10 @@
 
 use luigi_core::{
     execution::mode::ExecutionMode,
-    ports::stats_repository::{StatsRepositoryError, StatsRepositoryPort},
+    ports::{
+        finding_triage::FindingTriageError,
+        stats_repository::{StatsRepositoryError, StatsRepositoryPort},
+    },
     primitives::{
         ids::{AttemptId, CategoryId, PlanId, RunId, TargetId},
         time::{TimeError, UtcTimestamp},
@@ -73,6 +76,9 @@ pub enum ReadError {
         /// The key.
         key: String,
     },
+    /// The triage store failed (ADR-0066 b).
+    #[error(transparent)]
+    Triage(FindingTriageError),
     /// The compared runs ran in different modes (ADR-0061 k).
     #[error(
         "run {baseline} is a {baseline_mode} run and run {candidate} is a {candidate_mode} run; \

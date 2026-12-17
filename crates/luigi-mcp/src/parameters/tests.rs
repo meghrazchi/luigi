@@ -220,6 +220,7 @@ fn read_parameters_when_the_scope_is_wrong_name_the_parameters_not_flags() {
         since: Some("1d".into()),
         until: None,
         execution_mode: None,
+        triage_state: None,
     };
     let both_until = GetStatsParameters {
         run_id: Some(run_id),

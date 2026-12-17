@@ -385,6 +385,123 @@ async fn compare_and_findings_when_read_return_the_comparison_and_the_findings()
 }
 
 #[tokio::test]
+async fn triage_routes_when_a_finding_is_marked_store_audit_and_show_its_state() {
+    // Arrange
+    let app = stored_app().await;
+    let triage_path = format!("/api/v1/findings/{FINDING_KEY}/triage");
+    let run = run_id(SECOND_RUN);
+
+    // Act
+    let before = get(&app, &triage_path).await;
+    let changed = post(
+        &app,
+        &triage_path,
+        &json!({ "state": "accepted-risk", "reason": "Fixed upstream next sprint." }),
+    )
+    .await;
+    let history = get(&app, &format!("{triage_path}?execution_mode=sandbox")).await;
+    let accepted = get(
+        &app,
+        &format!("/api/v1/findings?run_id={run}&state=accepted-risk"),
+    )
+    .await;
+    let open = get(&app, &format!("/api/v1/findings?run_id={run}&state=open")).await;
+    let detail = get(
+        &app,
+        &format!("/api/v1/findings/{FINDING_KEY}?run_id={run}"),
+    )
+    .await;
+    let audit = get(&app, "/api/v1/audit").await;
+
+    // Assert
+    assert_eq!(before.status, StatusCode::OK, "{}", before.text());
+    assert_eq!(before.json()["triage"]["state"], "open");
+    assert_eq!(before.json()["history"], json!([]));
+    assert_eq!(changed.status, StatusCode::OK, "{}", changed.text());
+    assert_eq!(changed.json()["record"]["state"], "accepted-risk");
+    assert_eq!(changed.json()["record"]["actor"], "alice");
+    assert_eq!(changed.json()["triage"]["state"], "accepted-risk");
+    let records = history.json()["history"].as_array().unwrap().clone();
+    assert_eq!(records.len(), 1);
+    assert_eq!(records[0]["reason"], "Fixed upstream next sprint.");
+    let listed = accepted.json();
+    assert_eq!(listed["findings"].as_array().unwrap().len(), 1);
+    assert_eq!(listed["findings"][0]["triage_state"], "accepted-risk");
+    assert_eq!(listed["open_findings"], 0);
+    assert_eq!(open.json()["findings"], json!([]));
+    assert_eq!(detail.json()["triage_history"].as_array().unwrap().len(), 1);
+    assert_eq!(audit.json()["records"][0]["action"], "finding.triage");
+}
+
+#[tokio::test]
+async fn triage_route_when_the_change_is_refused_answers_a_problem_that_names_it() {
+    // Arrange
+    let app = stored_app().await;
+    let triage_path = format!("/api/v1/findings/{FINDING_KEY}/triage");
+    let never_failed = "/api/v1/findings/21-ai-ml-llm~02-indirect-prompt-injection~-/triage";
+    let cases = [
+        (
+            triage_path.clone(),
+            json!({ "state": "false-positive" }),
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "reason",
+        ),
+        (
+            triage_path.clone(),
+            json!({ "state": "fixed", "reason": "bad\u{202e}text" }),
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "plain text",
+        ),
+        (
+            triage_path.clone(),
+            json!({ "state": "closed" }),
+            StatusCode::BAD_REQUEST,
+            "closed",
+        ),
+        (
+            "/api/v1/findings/no-separator/triage".to_owned(),
+            json!({ "state": "fixed" }),
+            StatusCode::BAD_REQUEST,
+            "no-separator",
+        ),
+        (
+            never_failed.to_owned(),
+            json!({ "state": "acknowledged" }),
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "ever got through",
+        ),
+    ];
+
+    for (path, body, expected_status, expected_detail) in cases {
+        // Act
+        let answer = post(&app, &path, &body).await;
+
+        // Assert
+        assert_eq!(answer.status, expected_status, "{path}: {}", answer.text());
+        let detail = answer.json()["detail"].as_str().unwrap().to_owned();
+        assert!(detail.contains(expected_detail), "{path}: {detail}");
+    }
+    let bad_key = get(&app, "/api/v1/findings/no-separator/triage").await;
+    assert_eq!(bad_key.status, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn triage_routes_when_the_database_is_down_answer_503_unavailable() {
+    // Arrange
+    let app = app(state(FakeStores::down()));
+    let triage_path = format!("/api/v1/findings/{FINDING_KEY}/triage");
+
+    // Act
+    let read = get(&app, &triage_path).await;
+    let changed = post(&app, &triage_path, &json!({ "state": "fixed" })).await;
+
+    // Assert
+    assert_eq!(read.status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(changed.status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(changed.problem(), "unavailable");
+}
+
+#[tokio::test]
 async fn audit_route_when_read_pages_the_log_newest_first() {
     // Arrange
     let app = stored_app().await;

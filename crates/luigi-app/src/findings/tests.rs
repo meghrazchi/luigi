@@ -1,6 +1,8 @@
 //! Tests of `list_findings` on fixed facts and the in-memory stats repository.
 
-use luigi_test_support::attempt_facts::AttemptFactBuilder;
+use luigi_test_support::{
+    attempt_facts::AttemptFactBuilder, fakes::finding_triage::InMemoryFindingTriage,
+};
 
 use super::*;
 use crate::{
@@ -94,17 +96,21 @@ fn run_when_a_stored_run_is_read_names_the_failing_attempt() {
     // Act
     let view = block_on(ListFindings::run(
         &stored_runs(),
+        &InMemoryFindingTriage::new(),
         ListFindingsInput {
             scope: ReadScope::Run(run_id(SECOND_RUN)),
             execution_mode: None,
+            triage_state: None,
         },
     ))
     .unwrap();
     let failed = block_on(ListFindings::run(
         &FailingCall::new(1),
+        &InMemoryFindingTriage::new(),
         ListFindingsInput {
             scope: ReadScope::Run(run_id(SECOND_RUN)),
             execution_mode: None,
+            triage_state: None,
         },
     ));
 
@@ -130,9 +136,11 @@ fn run_when_a_window_has_no_mode_lists_sandbox_findings_only() {
     let read = |execution_mode| {
         block_on(ListFindings::run(
             &repository,
+            &InMemoryFindingTriage::new(),
             ListFindingsInput {
                 scope: window,
                 execution_mode,
+                triage_state: None,
             },
         ))
         .unwrap()
@@ -152,6 +160,7 @@ fn findings_view_when_serialized_has_a_schema_and_the_viewer_role() {
     // Arrange
     let view = FindingsView {
         scope: ReadScope::Run(run_id(2)),
+        open_findings: 0,
         findings: findings_of(&sample_facts(2, 10)),
     };
 

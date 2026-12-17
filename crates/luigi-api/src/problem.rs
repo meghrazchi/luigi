@@ -11,7 +11,7 @@ use axum::{
 };
 use luigi_app::{
     abort_run::AbortError, audit_trail::AuditTrailError, live::error::LiveError,
-    reading::ReadError, running::RunError,
+    reading::ReadError, running::RunError, triage::TriageChangeError,
 };
 use luigi_core::ports::stats_repository::StatsRepositoryError;
 use schemars::JsonSchema;
@@ -212,7 +212,7 @@ impl Problem {
             | ReadError::InvalidFindingKey { .. }
             | ReadError::Stats(StatsRepositoryError::InvalidFilter { .. }) => INVALID_REQUEST,
             ReadError::MixedModes { .. } => UNPROCESSABLE,
-            ReadError::Stats(_) => UNAVAILABLE,
+            ReadError::Stats(_) | ReadError::Triage(_) => UNAVAILABLE,
         };
         Self::new(kind, error.to_string())
     }
@@ -278,6 +278,17 @@ impl Problem {
         Self::new(kind, error.to_string())
     }
 
+    /// The problem of a triage change.
+    #[must_use]
+    pub fn from_triage(error: &TriageChangeError) -> Self {
+        let kind = match error {
+            TriageChangeError::Read(source) => return Self::from_read(source),
+            TriageChangeError::Rule(_) | TriageChangeError::FindingNotSeen { .. } => UNPROCESSABLE,
+            TriageChangeError::Store(_) | TriageChangeError::Audit(_) => UNAVAILABLE,
+        };
+        Self::new(kind, error.to_string())
+    }
+
     /// A live action the server's `[api] allow_live` setting refuses.
     #[must_use]
     pub fn live_off() -> Self {
@@ -318,6 +329,12 @@ impl From<LiveError> for Problem {
 impl From<AuditTrailError> for Problem {
     fn from(error: AuditTrailError) -> Self {
         Self::from_audit(&error)
+    }
+}
+
+impl From<TriageChangeError> for Problem {
+    fn from(error: TriageChangeError) -> Self {
+        Self::from_triage(&error)
     }
 }
 

@@ -1,0 +1,11 @@
+---
+source: crates/luigi-cli/src/commands/triage/tests.rs
+expression: "rendered_history(&history(), OutputFormat::Table)"
+---
+Finding 21-ai-ml-llm~01-direct-prompt-injection~instruction-override (sandbox): fixed.
+Seen again since 2026-12-15 10:30:00 +01:00 (Europe/Berlin): it was marked fixed then, and an attack got through again at 2026-12-15 11:00:00 +01:00 (Europe/Berlin).
+History, newest first:
+  2026-12-15 10:30:00 +01:00 (Europe/Berlin)  fixed by alice
+    Reason: Filter rule 12.
+      See ticket SEC-7.\tDone.
+  2026-12-15 10:00:00 +01:00 (Europe/Berlin)  acknowledged by alice

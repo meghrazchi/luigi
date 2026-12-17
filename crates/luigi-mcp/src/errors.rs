@@ -15,8 +15,12 @@ use luigi_app::{
     },
     reading::ReadError,
     running::{RunError, run_status_name},
+    triage::TriageChangeError,
 };
-use luigi_core::{ports::stats_repository::StatsRepositoryError, scenarios::ai_probe::MAX_TRIALS};
+use luigi_core::{
+    ports::stats_repository::StatsRepositoryError, results::triage::TriageError,
+    scenarios::ai_probe::MAX_TRIALS,
+};
 
 /// The MCP text of a run, resume or planning error.
 ///
@@ -150,7 +154,8 @@ pub fn read_error_message(error: &ReadError) -> String {
         ReadError::Stats(other) => other.to_string(),
         other @ (ReadError::PageTooLarge { .. }
         | ReadError::InvalidFindingKey { .. }
-        | ReadError::FindingNotFound { .. }) => other.to_string(),
+        | ReadError::FindingNotFound { .. }
+        | ReadError::Triage(_)) => other.to_string(),
         ReadError::MixedModes {
             baseline,
             baseline_mode,
@@ -161,6 +166,29 @@ pub fn read_error_message(error: &ReadError) -> String {
              run; live and sandbox results are not comparable as they are, so set across_modes \
              to compare them anyway with the result labelled"
         ),
+    }
+}
+
+/// The MCP text of a triage change error.
+///
+/// # Examples
+///
+/// ```
+/// use luigi_app::triage::TriageChangeError;
+/// use luigi_core::results::triage::{TriageError, TriageState};
+///
+/// let error = TriageChangeError::Rule(TriageError::MissingReason { state: TriageState::FalsePositive });
+/// assert!(luigi_mcp::errors::triage_change_error_message(&error).contains("as reason"));
+/// ```
+#[must_use]
+pub fn triage_change_error_message(error: &TriageChangeError) -> String {
+    match error {
+        TriageChangeError::Read(source) => read_error_message(source),
+        TriageChangeError::Rule(TriageError::MissingReason { state }) => format!(
+            "a change to {state} needs a reason; ask the person who decided it why, and pass \
+             their words as reason"
+        ),
+        other => other.to_string(),
     }
 }
 

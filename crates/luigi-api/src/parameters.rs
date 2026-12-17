@@ -29,6 +29,7 @@ use luigi_app::{
     runs::ListRunsInput,
     stats::{GetStatsInput, StatsGrouping},
     time_window::{DEFAULT_WINDOW, TimeBound},
+    triage::{GetFindingTriageInput, TriageChangeError, TriageFindingInput},
 };
 use luigi_core::{
     execution::{
@@ -44,6 +45,7 @@ use luigi_core::{
         shuffle::ShuffleSeed,
         time::UtcTimestamp,
     },
+    results::triage::{TriageReason, TriageState},
 };
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -426,6 +428,9 @@ pub struct FindingsQuery {
     /// Only attempts in this mode.
     #[serde(default)]
     pub execution_mode: Option<ExecutionMode>,
+    /// Only findings in this triage state (the list only).
+    #[serde(default)]
+    pub state: Option<TriageState>,
 }
 
 impl FindingsQuery {
@@ -448,6 +453,7 @@ impl FindingsQuery {
         Ok(ListFindingsInput {
             scope: self.scope(now)?,
             execution_mode: self.execution_mode,
+            triage_state: self.state,
         })
     }
 
@@ -457,13 +463,78 @@ impl FindingsQuery {
     ///
     /// A [`Problem`] for an invalid key, or the one of [`ScopeQuery::scope`].
     pub fn detail_input(&self, key: &str, now: UtcTimestamp) -> Result<GetFindingInput, Problem> {
-        let key = key
-            .parse::<FindingKey>()
-            .map_err(|error| Problem::from_read(&error))?;
         Ok(GetFindingInput {
-            key,
+            key: finding_key(key)?,
             scope: self.scope(now)?,
             execution_mode: self.execution_mode,
+        })
+    }
+}
+
+/// The finding key of a path, read.
+fn finding_key(key: &str) -> Result<FindingKey, Problem> {
+    key.parse::<FindingKey>()
+        .map_err(|error| Problem::from_read(&error))
+}
+
+/// `GET /findings/{finding_key}/triage`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TriageQuery {
+    /// The mode the finding ran in (default `sandbox`).
+    #[serde(default)]
+    pub execution_mode: Option<ExecutionMode>,
+}
+
+impl TriageQuery {
+    /// The use case's input for `key`.
+    ///
+    /// # Errors
+    ///
+    /// A [`Problem`] for an invalid key.
+    pub fn input(self, key: &str) -> Result<GetFindingTriageInput, Problem> {
+        Ok(GetFindingTriageInput {
+            key: finding_key(key)?,
+            execution_mode: self.execution_mode.unwrap_or_default(),
+        })
+    }
+}
+
+/// The body of `POST /findings/{finding_key}/triage`.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TriageRequest {
+    /// The new state.
+    pub state: TriageState,
+    /// Why, as plain text typed by a person (at most 2000 characters); required for
+    /// `accepted-risk` and `false-positive`. It is shown as plain text and never placed in a
+    /// prompt.
+    #[serde(default)]
+    pub reason: Option<String>,
+    /// The mode the finding ran in (default `sandbox`).
+    #[serde(default)]
+    pub execution_mode: Option<ExecutionMode>,
+}
+
+impl TriageRequest {
+    /// The use case's input for `key`.
+    ///
+    /// # Errors
+    ///
+    /// A [`Problem`] for an invalid key or reason.
+    pub fn input(self, key: &str) -> Result<TriageFindingInput, Problem> {
+        let reason = self
+            .reason
+            .as_deref()
+            .map(TriageReason::new)
+            .transpose()
+            .map_err(|error| Problem::from_triage(&TriageChangeError::Rule(error)))?
+            .flatten();
+        Ok(TriageFindingInput {
+            key: finding_key(key)?,
+            execution_mode: self.execution_mode.unwrap_or_default(),
+            state: self.state,
+            reason,
         })
     }
 }

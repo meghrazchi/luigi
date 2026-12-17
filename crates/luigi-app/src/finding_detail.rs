@@ -3,14 +3,16 @@
 //! Required role: `viewer`. A finding is a (plan, technique) pair, so its key is made of both,
 //! in a form that fits one URL path segment: the plan ID with `~` for `/`, then `~` and the
 //! technique ID, or `-` when the probe names no technique. Plan and technique IDs never contain
-//! `~`, so the key always reads back to the same pair.
+//! `~`, so the key always reads back to the same pair. The detail carries the finding's triage
+//! history in each mode it ran in, newest first (ADR-0066 b).
 
 use std::{fmt, str::FromStr};
 
 use luigi_core::{
     execution::mode::ExecutionMode,
-    ports::stats_repository::StatsRepositoryPort,
+    ports::{finding_triage::FindingTriagePort, stats_repository::StatsRepositoryPort},
     primitives::ids::{PlanId, TechniqueId},
+    results::triage::TriageRecord,
 };
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -19,6 +21,7 @@ use crate::{
     findings::{Finding, ListFindings, ListFindingsInput},
     reading::{ReadError, ReadScope},
     roles::{RequiredRole, UseCase},
+    triage::{TRIAGE_HISTORY_SHOWN, triage_key},
 };
 
 /// What stands in for `/` in a plan ID, and separates the plan from the technique.
@@ -101,8 +104,11 @@ pub struct FindingDetail {
     pub finding_key: String,
     /// The run or window that was read.
     pub scope: ReadScope,
-    /// The finding.
+    /// The finding, with its current triage.
     pub finding: Finding,
+    /// The triage records of every mode of the finding, newest first, at most
+    /// [`TRIAGE_HISTORY_SHOWN`] per mode.
+    pub triage_history: Vec<TriageRecord>,
 }
 
 /// Which finding to show, and where to look for it.
@@ -129,35 +135,51 @@ impl UseCase for GetFinding {
 
 impl GetFinding {
     /// Lists the findings of the scope, as `list_findings` does, and returns the one with the
-    /// key.
+    /// key, with its triage history.
     ///
     /// # Errors
     ///
-    /// [`ReadError::FindingNotFound`] when nothing of that plan and technique got through, and
-    /// the errors of `list_findings`.
-    pub async fn run<S: StatsRepositoryPort>(
+    /// [`ReadError::FindingNotFound`] when nothing of that plan and technique got through,
+    /// [`ReadError::Triage`] when the triage store fails, and the errors of `list_findings`.
+    pub async fn run<S: StatsRepositoryPort, T: FindingTriagePort>(
         repository: &S,
+        triage: &T,
         input: GetFindingInput,
     ) -> Result<FindingDetail, ReadError> {
         let listed = ListFindings::run(
             repository,
+            triage,
             ListFindingsInput {
                 scope: input.scope,
                 execution_mode: input.execution_mode,
+                triage_state: None,
             },
         )
         .await?;
         let finding_key = input.key.to_string();
-        listed
+        let finding = listed
             .findings
             .into_iter()
             .find(|finding| FindingKey::from_finding(finding) == input.key)
-            .map(|finding| FindingDetail {
-                finding_key: finding_key.clone(),
-                scope: listed.scope,
-                finding,
-            })
-            .ok_or(ReadError::FindingNotFound { key: finding_key })
+            .ok_or_else(|| ReadError::FindingNotFound {
+                key: finding_key.clone(),
+            })?;
+        let mut triage_history = Vec::new();
+        for mode in &finding.execution_modes {
+            triage_history.extend(
+                triage
+                    .history(&triage_key(&input.key, *mode), TRIAGE_HISTORY_SHOWN)
+                    .await
+                    .map_err(ReadError::Triage)?,
+            );
+        }
+        triage_history.sort_by_key(|record| std::cmp::Reverse(record.recorded_at()));
+        Ok(FindingDetail {
+            finding_key,
+            scope: listed.scope,
+            finding,
+            triage_history,
+        })
     }
 }
 
