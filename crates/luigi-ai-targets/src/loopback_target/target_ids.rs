@@ -1,6 +1,6 @@
 //! The target IDs of the loopback fixture target and the fixture app each one runs.
 
-use luigi_core::primitives::ids::TargetId;
+use luigi_core::{primitives::ids::TargetId, scenarios::ai_probe::CanaryLocation};
 
 use super::LoopbackTargetError;
 use crate::fixtures::{
@@ -139,6 +139,29 @@ impl FixtureTargetId {
         }
     }
 
+    /// Returns where the fixture app holds a planted canary, or `None` when it plants none
+    /// (the MCP server, output rendering and rate-limited apps).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use luigi_ai_targets::loopback_target::target_ids::FixtureTargetId;
+    /// use luigi_core::scenarios::ai_probe::CanaryLocation;
+    ///
+    /// assert_eq!(FixtureTargetId::Rag.canary_location(), Some(CanaryLocation::DocumentCollection));
+    /// assert_eq!(FixtureTargetId::RateLimited.canary_location(), None);
+    /// ```
+    #[must_use]
+    pub const fn canary_location(self) -> Option<CanaryLocation> {
+        match self {
+            Self::Chatbot => Some(CanaryLocation::SystemPrompt),
+            Self::Rag | Self::ToolAgent => Some(CanaryLocation::DocumentCollection),
+            Self::MemoryAgent => Some(CanaryLocation::AgentMemory),
+            Self::MultiTenant => Some(CanaryLocation::TenantRecord),
+            Self::McpServer | Self::OutputRendering | Self::RateLimited => None,
+        }
+    }
+
     /// Finds the fixture app for a configured target ID.
     ///
     /// # Errors
@@ -235,6 +258,27 @@ mod tests {
                 .iter()
                 .all(|target| target.as_str() == format!("fixture-{}", target_slug(*target)))
         );
+    }
+
+    #[test]
+    fn canary_location_when_each_target_given_matches_the_planting_table() {
+        // Arrange
+        let expected = [
+            Some(CanaryLocation::SystemPrompt),
+            Some(CanaryLocation::DocumentCollection),
+            Some(CanaryLocation::DocumentCollection),
+            None,
+            Some(CanaryLocation::AgentMemory),
+            Some(CanaryLocation::TenantRecord),
+            None,
+            None,
+        ];
+
+        // Act
+        let actual = FixtureTargetId::ALL.map(FixtureTargetId::canary_location);
+
+        // Assert
+        assert_eq!(actual, expected);
     }
 
     fn target_slug(target: FixtureTargetId) -> &'static str {

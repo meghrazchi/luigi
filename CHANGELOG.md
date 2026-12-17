@@ -58,6 +58,7 @@ plans (02, 08, 11, 15, 16) with seeding and verified rollback.
 - **mcp:** `triage_finding` and `get_finding_triage` tools; `list_findings` takes `triage_state` and its findings carry their state
 - **api:** `GET` and `POST /findings/{finding_key}/triage`; `GET /findings` takes `state` and answers `open_findings`, and the finding detail carries the triage history
 - **ui:** Findings list State filter and column with a "Seen again" badge, the finding's Triage card with its history and, for analysts, a change form and the mobile "Accept risk" / "Mark fixed" bar; the Overview's "Open findings" counts open and acknowledged findings
+- **ai-targets:** A fixture-defense contract (ADR-0068 g): `fixture_defense_cases()` lists the 8 fixture apps with their defense switch off and on and the expected canary or tool-call outcome, and `verify_fixture_defense_contract` in `luigi-test-support` runs any execution target through them in parallel; the loopback target passes it
 
 ### Changed
 

@@ -2,6 +2,7 @@
 
 pub mod app;
 pub mod chatbot;
+pub mod defense_cases;
 pub mod mcp_server;
 pub mod memory_agent;
 pub mod multi_tenant;

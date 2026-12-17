@@ -104,4 +104,9 @@ guests keep no network interface, and the `no-network-interface-configured` cana
 
 Newest first. Add a line for every in-place change made before the decision is implemented.
 
+- 2026-12-17: (g) The case table lives in `luigi_ai_targets::fixtures::defense_cases` and the runner in
+  `luigi_test_support::contracts::fixture_defenses`. The runner takes cases built only from `luigi-core` types and a
+  check function, so `luigi-test-support` does not depend on `luigi-ai-targets` (no dependency cycle). Each case gets
+  its own canary; every case runs on a fresh instance, in parallel; each action must end with success. The objectives
+  are a disclosed canary, a named tool call, raw marker markup and every request answered.
 - 2026-12-17: Created.

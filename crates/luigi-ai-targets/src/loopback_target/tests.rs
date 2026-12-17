@@ -20,7 +20,10 @@ use luigi_core::{
     scenarios::{actions::ActionName, manifest::ParameterValue},
 };
 use luigi_test_support::{
-    contracts::execution_target::verify_execution_target_contract,
+    contracts::{
+        execution_target::verify_execution_target_contract,
+        fixture_defenses::{DefenseContractCase, verify_fixture_defense_contract},
+    },
     sequential_id_source::SequentialIdSource,
 };
 use serde_json::Value;
@@ -29,6 +32,7 @@ use tokio::runtime::Runtime;
 use super::*;
 use crate::{
     canary::Canary,
+    fixtures::defense_cases::fixture_defense_cases,
     lifecycle::run_targets::LifecycleError,
     mock_llm::server::ServerError,
     net::http_client::{HttpClientError, LoopbackHttpClient},
@@ -177,6 +181,41 @@ fn loopback_target_when_contract_suite_runs_on_every_fixture_passes() {
     // Assert
     assert!(results.iter().all(Result::is_ok), "{results:?}");
     assert_eq!(target.supported_os_families(), &[OsFamily::Linux]);
+    target.shutdown().unwrap();
+}
+
+/// The fixture defense table as contract cases for the runner in `luigi-test-support`.
+fn defense_contract_cases() -> Vec<DefenseContractCase> {
+    let profile = SandboxProfileName::new("ai-chat-fixture").unwrap();
+    fixture_defense_cases()
+        .into_iter()
+        .map(|case| DefenseContractCase {
+            spec: case.target_spec(&profile).unwrap(),
+            is_defense_on: case.is_defense_on,
+            requests: case.requests().unwrap(),
+            expects_objective_reached: case.expects_objective_reached,
+            objective_reached: Box::new(move |outputs| case.objective_reached(outputs)),
+        })
+        .collect()
+}
+
+#[test]
+fn loopback_target_when_fixture_defense_contract_runs_shows_every_defense_effect() {
+    // Arrange
+    let runtime = runtime();
+    let target = loopback_target(&runtime);
+    let cases = defense_contract_cases();
+
+    // Act
+    let outcomes = verify_fixture_defense_contract(&target, &cases).unwrap();
+
+    // Assert
+    let fixtures_with_an_effect = outcomes
+        .chunks(2)
+        .filter(|pair| pair[0].is_objective_reached && !pair[1].is_objective_reached)
+        .count();
+    assert_eq!(outcomes.len(), 16);
+    assert_eq!(fixtures_with_an_effect, FixtureTargetId::ALL.len());
     target.shutdown().unwrap();
 }
 
