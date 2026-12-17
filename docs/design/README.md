@@ -127,8 +127,6 @@ the same page, not separate pages.
   lock) with SHA-256 and signature status. The API has no bundles or blob downloads, so the page lists one
   attempt's evidence items with their BLAKE3 hashes and offers "Download evidence JSON" (the loaded API answer)
   with the file's SHA-256; a dashed card says bundles are not available yet. The retention chip is not shown.
-- **Untrusted blocks on a darker backdrop** (findings): the copy button of `UntrustedContent` reaches 4.48:1 on a
-  panel background; findings pages place the blocks on `bg-surface` so it passes 4.5:1 (brief 2.2).
 - **Settings (settings area, 2026-12-17):** `luigi_settings_glossary` puts the glossary on the Settings page; the UI
   keeps it on Help and links to it. The theme select and "Show technical names" are not shown: the UI has the dark
   theme only and nothing reads that preference yet. The mobile profile's alert channel ("Slack #ai-sec-alerts") is not

@@ -48,10 +48,14 @@ plans (02, 08, 11, 15, 16) with seeding and verified rollback.
 ### Changed
 
 - **cli:** `luigi run --live` now explains how to start a live run with `--mode live` instead of pointing to Phase 8
+- **ui:** Every page's first load is under 195 KB gzip (budget 200 KB): each page's view, the command palette, the mobile menu and the token screen load on demand, and the Query observer and run-event reader load only with the pages that use them
+- **ui:** The Copy button of untrusted content is a secondary button, so it keeps a 4.5:1 contrast on every background
 
 ### Bug Fixes
 
 - **sandbox:** A Firecracker API read interrupted by a signal is retried instead of failing the boot with "Interrupted system call"
+- **ui:** Dialogs, drawers, menus and the command palette no longer inject a scroll-lock `<style>` that the page's Content-Security-Policy blocks; the scroll lock uses static CSS
+- **ui:** The OWASP LLM and MITRE ATLAS coverage page (`/stats/coverage/`) is in the build; a `.gitignore` rule for coverage reports had left it out
 
 ## [0.6.0] - 2026-12-16
 

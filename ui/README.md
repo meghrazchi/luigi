@@ -20,9 +20,9 @@ pnpm storybook        # http://localhost:6006, every component in every state
 pnpm build            # static export to out/ plus out/csp-manifest.json
 ```
 
-Pages are still placeholders around the app shell; design sample data appears only in stories and tests. The pages
-talk to the API of `luigi serve` on the same origin. In `pnpm dev` there is no API: the token screen appears, and a
-token cannot be checked.
+The pages read the API of `luigi serve` on the same origin; Reports is a placeholder until Phase 11. Design sample
+data appears only in stories and tests. In `pnpm dev` there is no API: the token screen appears, and a token cannot
+be checked.
 
 ## Check it
 
@@ -38,7 +38,9 @@ pnpm e2e                        # Playwright smoke tests on desktop and mobile, 
 pnpm build-storybook
 ```
 
-Playwright needs its Chromium once: `pnpm exec playwright install chromium`.
+Playwright needs its Chromium once: `pnpm exec playwright install chromium`. The tests answer `/api/v1` themselves
+with `fakeApi` from `e2e/support.ts` and fail on any console error, CSP violation, axe violation or missing page
+(only the "Failed to load resource" lines of API answers a test chose to fail are ignored).
 
 ## Layout
 
@@ -79,13 +81,43 @@ fetching lives in hooks under `src/data/`.
 - **Calls.** `createApiClient` in `src/data/api-client/` is a small `fetch` wrapper typed by those paths:
   `client.get("/runs/{run_id}", { path: { run_id } })` only compiles with the right parameters and returns the
   documented answer. Errors are `ApiError` with the API's RFC 9457 `problem` (`detail`, `hint`, `kind`).
-- **Hooks.** Pages read with `useApiQuery(path, request)` (TanStack Query; the key is the path and its parameters) and
-  follow a run with `useRunEvents({ runId, onBatch })`. Both live in `src/data/api-session/`.
+- **Hooks.** Pages read with `useApiQuery(path, request)` (TanStack Query; the key is the path and its parameters) from
+  `src/data/api-session/use-api-query.ts` and follow a run with `useRunEvents({ runId, onBatch })` from
+  `use-run-events.ts`. Only pages import these two modules; the app shell imports `ApiSessionProvider` only, so the
+  Query observer and the event-stream reader stay out of the shared first load.
 - **Token.** Every call sends `Authorization: Bearer <token>`. `ApiSessionGate` asks for the token once per browser
   tab (`TokenEntry`), checks it with `GET /session` and keeps it in `sessionStorage` only, never in `localStorage`,
   a URL or a log. A 401 forgets it and asks again.
 - **Run events.** `EventSource` cannot send headers, so `createFetchEventSource` reads the stream with `fetch`,
   reconnects with `Last-Event-ID` and stops after `completed` or `stream-error`.
+
+## Pages load lazily
+
+Every page is a small wrapper, so its first load is the app shell plus well under 1 KB (budget: 200 KB gzip, ADR-0014):
+
+```tsx
+"use client";
+
+import { Skeleton } from "@/design-system/skeleton/Skeleton";
+
+import { lazyPage } from "../_shell/lazy-page";
+
+const RunsListContent = lazyPage(
+  () => import("./RunsListContent").then((module) => module.RunsListContent),
+  <Skeleton label="Loading the runs" className="h-96" />,
+);
+
+export default function RunsPage() {
+  return <RunsListContent />;
+}
+```
+
+`lazyPage` is `React.lazy` with `Suspense`; do not use `next/dynamic`, which adds about 2 KB to every page. The
+view renders in the browser only: the static prerender stops at the token gate. Keep heavy parts of a view (charts,
+long tables) behind their own `lazy`, and keep the shell (`src/app/_shell/`, `src/components/app-shell/`) free of data
+hooks. Tests import the lazily loaded modules at the top (`import "./RunsListContent";`) so they wait on data, not
+on module loading, and fill text fields with `enterText` from `src/test-support/enter-text.ts` unless they test
+typing itself.
 
 ## Design tokens
 
@@ -106,3 +138,8 @@ needs one.
 scripts and style attributes that Next.js emits, so no policy needs `'unsafe-inline'`. `luigi serve` must send the
 policy of each file as its `Content-Security-Policy` header. `scripts/serve-static.mjs` does the same for the
 Playwright tests, which fail on any CSP error.
+
+Code that injects `<style>` elements at run time is blocked. Radix dialogs and menus lock scrolling with
+`react-remove-scroll`; its injected style is patched out (`patches/react-remove-scroll-bar@2.3.9.patch`, listed in
+`pnpm-workspace.yaml`) and `src/app/globals.css` has the same rules. After a Renovate update of that package, check
+that the patch still applies (`pnpm install` fails if it does not).

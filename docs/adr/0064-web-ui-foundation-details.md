@@ -89,6 +89,14 @@ static export.
 
 Newest first. Add a line for every in-place change made before the decision is implemented.
 
+- 2026-12-17: Lazy pages and the scroll-lock style. Every page is a small wrapper made with `lazyPage`
+  (`ui/src/app/_shell/lazy-page.tsx`: `React.lazy` and `Suspense`, not `next/dynamic`, which adds about 2 KB per
+  page) around a view that loads on demand. The app shell imports only the session context, navigation and token
+  gate; `useApiQuery` and `useRunEvents` live in their own modules that only pages import, and the command palette,
+  mobile drawer and token screen load when first needed. First loads went from about 203 KB to 193–194 KB gzip.
+  Radix dialogs and menus lock scrolling with `react-remove-scroll`, whose scroll-bar part injected a `<style>`
+  that the CSP blocks; a pnpm patch (`ui/patches/`) drops the injection and `globals.css` holds the same rules
+  statically, with `scrollbar-gutter: stable` instead of the measured padding. No policy gains `'unsafe-inline'`.
 - 2026-12-17: Routing convention for detail pages: they are static routes (such as `/runs/run/?id=RUN`) that read
   their IDs from the query string with `useSearchParams`, never `[id]` dynamic segments, because the static export
   cannot pre-render a page per ID and the server falls back to `index.html`.
