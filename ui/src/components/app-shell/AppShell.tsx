@@ -1,14 +1,31 @@
 "use client";
 
-import { useCallback, useMemo, useState, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useMemo, useState, type ReactNode } from "react";
 
-import { CommandPalette, type CommandGroup } from "../command-palette/CommandPalette";
+import type { CommandGroup } from "../command-palette/CommandPalette";
+import {
+  paletteCommands,
+  palettePages,
+  type PaletteDestination,
+} from "../command-palette/palette-destinations";
 import { useCommandPaletteShortcut } from "../command-palette/use-command-palette-shortcut";
 import { LiveBar, type LiveBarProps } from "../live-bar/LiveBar";
-import { MobileNavigationDrawer } from "../mobile-navigation-drawer/MobileNavigationDrawer";
 import { TopNavigation } from "../top-navigation/TopNavigation";
 import type { UserMenuProps } from "../user-menu/UserMenu";
 import { navigationSections, type SectionId } from "./navigation";
+
+// The palette and the drawer load on their first opening: they are dialogs, and keeping them out
+// of the shared first load leaves room for the pages (ADR-0064 budget).
+const CommandPalette = lazy(() =>
+  import("../command-palette/CommandPalette").then((module) => ({
+    default: module.CommandPalette,
+  })),
+);
+const MobileNavigationDrawer = lazy(() =>
+  import("../mobile-navigation-drawer/MobileNavigationDrawer").then((module) => ({
+    default: module.MobileNavigationDrawer,
+  })),
+);
 
 /** Props of {@link AppShell}. */
 export interface AppShellProps {
@@ -20,8 +37,10 @@ export interface AppShellProps {
   live?: LiveBarProps;
   /** Moves to a URL; the app passes the router so the shell stays presentational. */
   onNavigate: (href: string) => void;
-  /** Extra palette groups, such as search results from the API. */
+  /** Extra palette groups, such as active runs from the API. */
   extraCommandGroups?: CommandGroup[];
+  /** Told when the command palette opens or closes, so the app loads its data only when open. */
+  onCommandPaletteOpenChange?: (open: boolean) => void;
   children: ReactNode;
 }
 
@@ -36,32 +55,50 @@ export function AppShell({
   live,
   onNavigate,
   extraCommandGroups = [],
+  onCommandPaletteOpenChange,
   children,
 }: AppShellProps) {
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [drawerLoaded, setDrawerLoaded] = useState(false);
+  const [paletteOpen, setPaletteOpenState] = useState(false);
+  const [paletteLoaded, setPaletteLoaded] = useState(false);
+  const setPaletteOpen = useCallback(
+    (open: boolean) => {
+      setPaletteLoaded(true);
+      setPaletteOpenState(open);
+      onCommandPaletteOpenChange?.(open);
+    },
+    [onCommandPaletteOpenChange],
+  );
   const openPalette = useCallback(() => {
     setPaletteOpen(true);
-  }, []);
+  }, [setPaletteOpen]);
   useCommandPaletteShortcut(openPalette);
 
-  const commandGroups = useMemo<CommandGroup[]>(
-    () => [
+  const commandGroups = useMemo<CommandGroup[]>(() => {
+    const toItem = (destination: PaletteDestination, labelPrefix = "") => ({
+      id: destination.id,
+      label: `${labelPrefix}${destination.label}`,
+      icon: destination.icon,
+      keywords: destination.keywords,
+      onSelect: () => {
+        onNavigate(destination.href);
+      },
+    });
+    return [
+      ...extraCommandGroups,
+      { label: "Commands", items: paletteCommands.map((command) => toItem(command)) },
       {
         label: "Go to",
-        items: navigationSections.map((section) => ({
-          id: `go-${section.id}`,
-          label: `Go to ${section.label}`,
-          icon: section.icon,
-          onSelect: () => {
-            onNavigate(section.href);
-          },
-        })),
+        items: [
+          ...navigationSections.map((section) =>
+            toItem({ ...section, id: `go-${section.id}` }, "Go to "),
+          ),
+          ...palettePages.map((page) => toItem({ ...page, id: `go-${page.id}` }, "Go to ")),
+        ],
       },
-      ...extraCommandGroups,
-    ],
-    [extraCommandGroups, onNavigate],
-  );
+    ];
+  }, [extraCommandGroups, onNavigate]);
 
   return (
     <div className="flex min-h-screen flex-col bg-surface font-body text-on-surface antialiased">
@@ -79,19 +116,27 @@ export function AppShell({
           user={user}
           onOpenSearch={openPalette}
           onOpenNavigation={() => {
+            setDrawerLoaded(true);
             setDrawerOpen(true);
           }}
         />
         {live !== undefined && <LiveBar {...live} />}
       </div>
-      <MobileNavigationDrawer
-        open={drawerOpen}
-        onOpenChange={setDrawerOpen}
-        currentSection={currentSection}
-        displayName={user.displayName}
-        modeLabel={modeLabel}
-      />
-      <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} groups={commandGroups} />
+      <Suspense fallback={null}>
+        {drawerLoaded && (
+          <MobileNavigationDrawer
+            open={drawerOpen}
+            onOpenChange={setDrawerOpen}
+            currentSection={currentSection}
+            displayName={user.displayName}
+            modeLabel={modeLabel}
+            newRun={{ label: "New sandbox run", href: "/runs/new/" }}
+          />
+        )}
+        {paletteLoaded && (
+          <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} groups={commandGroups} />
+        )}
+      </Suspense>
       <main
         id="main-content"
         tabIndex={-1}

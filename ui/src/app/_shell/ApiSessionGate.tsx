@@ -1,9 +1,13 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { lazy, Suspense, useState, type ReactNode } from "react";
 
-import { TokenEntry } from "@/components/token-entry/TokenEntry";
 import { useApiSession } from "@/data/api-session/ApiSessionProvider";
+
+// The token screen shows once per browser tab, so it loads only when needed (ADR-0064 budget).
+const TokenEntry = lazy(() =>
+  import("@/components/token-entry/TokenEntry").then((module) => ({ default: module.TokenEntry })),
+);
 
 /**
  * Shows the page only once this browser session has an API token (ADR-0065); until then, and
@@ -30,11 +34,13 @@ export function ApiSessionGate({ children }: { children: ReactNode }) {
     });
   };
   return (
-    <TokenEntry
-      onConnect={connect}
-      checking={checking}
-      error={error}
-      wasRejected={session.status === "rejected"}
-    />
+    <Suspense fallback={null}>
+      <TokenEntry
+        onConnect={connect}
+        checking={checking}
+        error={error}
+        wasRejected={session.status === "rejected"}
+      />
+    </Suspense>
   );
 }

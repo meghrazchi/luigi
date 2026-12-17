@@ -232,7 +232,8 @@ Wave 1 ships the six `read-only` plans live; wave 2 adds the `reversible` plans 
 - [x] `luigi-api` (axum, OpenAPI, SSE) and generated TypeScript client; local single-user mode for the MVP.
   - `luigi-api` and `luigi serve` are in place ([ADR-0065](../adr/0065-luigi-api-local-mode.md); [API reference](../reference/api.md)); the generated TypeScript client is done: `openapi-typescript` types checked in under `ui/` (CI fails when stale), a typed fetch client, the token asked once per browser session and run events read with the token in a header.
 - [ ] `ui/` on Next.js (static export), React and Apache ECharts with a reusable, tested component library (Storybook) and the performance budgets of [ADR-0014](../adr/0014-web-ui-stack.md). Screens follow the [design brief](../design/web-ui-design-brief.md) and the [owner's screen designs](../design/README.md) ([ADR-0063](../adr/0063-web-ui-follows-the-owner-screen-designs.md)); screens for later features are built in the phase that adds them.
-- [ ] Screens:
+- [x] Screens:
+  - Built (2026-12-17). Where the API does not report the data yet (the ASR vs false-refusal trade-off, cost and latency, the canary highlighted inside the text), the page says so; each difference is listed under [Gaps and differences](../design/README.md#gaps-and-differences).
   - **Overview:** headline ASR with CI, open findings, last run summary
   - **Run:** live parallel progress, in-flight count, throughput, abort
   - **AI stats:**

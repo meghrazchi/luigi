@@ -1,6 +1,6 @@
 .next/
 out/
-coverage/
+/coverage/
 storybook-static/
 playwright-report/
 test-results/

@@ -1,6 +1,6 @@
 "use client";
 
-import { useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   createContext,
   useCallback,
@@ -11,26 +11,13 @@ import {
   type ReactNode,
 } from "react";
 
-import {
-  ApiError,
-  apiBaseUrl,
-  createApiClient,
-  fillPath,
-  type ApiClient,
-  type ApiOperation,
-  type ApiPath,
-  type ApiRequestArguments,
-  type ApiResponse,
-} from "../api-client/api-client";
-import { useEventStream, type EventStreamState } from "../event-stream/use-event-stream";
-import { createFetchEventSource } from "../event-stream/fetch-event-source";
+import { ApiError, createApiClient, type ApiClient } from "../api-client/api-client";
 import {
   clearSessionToken,
   readSessionToken,
   storeSessionToken,
   subscribeSessionToken,
 } from "./session-token";
-import { parseRunEvent, runEventNames, terminalRunEventNames, type RunEvent } from "./run-events";
 
 /**
  * Whether the UI can call the API: `unknown` before the browser has read session storage (the
@@ -162,70 +149,4 @@ export function useApiSession(): ApiSession {
     throw new Error("useApiSession needs an ApiSessionProvider above it.");
   }
   return session;
-}
-
-/**
- * Reads one API path into the TanStack Query cache, typed by the OpenAPI document. The query key
- * is the path and its parameters, so the same call shares one cache entry.
- */
-export function useApiQuery<Path extends ApiPath<"get">>(
-  path: Path,
-  ...request: ApiRequestArguments<ApiOperation<Path, "get">>
-): UseQueryResult<ApiResponse<ApiOperation<Path, "get">>, ApiError> {
-  const { client, status } = useApiSession();
-  const [parameters] = request;
-  return useQuery({
-    queryKey: ["api", path, parameters ?? {}],
-    queryFn: ({ signal }) =>
-      client.get(
-        path,
-        ...([{ ...parameters, signal }] as ApiRequestArguments<ApiOperation<Path, "get">>),
-      ),
-    enabled: status === "ready",
-  });
-}
-
-/** Options of {@link useRunEvents}. */
-export interface UseRunEventsOptions {
-  /** The run to follow; `null` keeps the stream closed. */
-  runId: string | null;
-  /** Receives events in batches, at most once per frame; usually updates the Query cache. */
-  onBatch: (events: RunEvent[]) => void;
-  /** Minimum time between batches; 250 for chart data. */
-  minIntervalMs?: number;
-}
-
-/**
- * Follows a run's server-sent events with the session's token in a header (ADR-0065): the
- * stream is read with `fetch`, because `EventSource` cannot send headers and the token never
- * goes in a URL. A 401 forgets the token; the stream ends after `completed` or `stream-error`.
- */
-export function useRunEvents({
-  runId,
-  onBatch,
-  minIntervalMs,
-}: UseRunEventsOptions): EventStreamState {
-  const { status, handleUnauthorized, fetchImplementation } = useApiSession();
-  const url =
-    runId === null || status !== "ready"
-      ? null
-      : `${apiBaseUrl}${fillPath("/runs/{run_id}/events", { run_id: runId })}`;
-  const createEventSource = useCallback(
-    (streamUrl: string) =>
-      createFetchEventSource(streamUrl, {
-        getToken: readSessionToken,
-        onUnauthorized: handleUnauthorized,
-        terminalEvents: terminalRunEventNames,
-        fetchImplementation,
-      }),
-    [handleUnauthorized, fetchImplementation],
-  );
-  return useEventStream<RunEvent>({
-    url,
-    parse: parseRunEvent,
-    onBatch,
-    eventNames: runEventNames,
-    minIntervalMs,
-    createEventSource,
-  });
 }

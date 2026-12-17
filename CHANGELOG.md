@@ -33,14 +33,29 @@ plans (02, 08, 11, 15, 16) with seeding and verified rollback.
 - **ui:** A typed API client: every path, parameter, body, answer and RFC 9457 problem is checked against the OpenAPI document; TanStack Query reads through it and retries only network and server errors
 - **ui:** The web UI asks for the API token once per browser tab, explains where the token file is, keeps it in session storage only and asks again after a 401
 - **ui:** Run events are read with the token in an `Authorization` header (never in a URL) and resume with `Last-Event-ID` after a dropped connection
+- **ui:** Catalog, plan detail and scenario detail pages: the plans of each category (AI and LLM security first) with severity, scenarios, search and a sandbox Run link
+- **ui:** Targets pages: built-in fixture apps and the scope file's live apps, Add app target with a TOML preview, the target check, canary setup and the budget and limits of a target
+- **ui:** Live run planning: the audited dry run with scope, tests, skips, estimated usage against the budget, seeding and rollback requests and the plan hash, under the `LIVE` bar; the web UI never starts a live run and names the CLI command that confirms it
+- **ui:** Overview: attack success and false refusal rates with their 95% range and n, findings by severity, engine health, top failing techniques, ASR by OWASP LLM category and target, coverage, recent and running runs, for one mode and window
+- **ui:** Stats explorer, canary and false refusal monitor, and OWASP LLM Top 10 and MITRE ATLAS coverage pages; every rate shows its range and n, or "Not enough data (n = …)", and every chart has a table
+- **ui:** Findings pages: the findings list with severity, category and mode filters and CSV/JSON export, finding detail, the transcript with a turn-by-turn replay where target text is shown only as untrusted content, and an attempt's evidence with content hashes
+- **ui:** Settings, audit log, keys/MCP/retention, help and setup pages: session, roles and version from the API, a display time zone kept in the browser, sign-out that forgets the token, the hash-chained audit log with filters and details, read-only key and MCP guidance, a searchable glossary with the statistical guide, and a first-run setup wizard linked to the real actions
+- **ui:** The command palette lists running runs and every settings and help page, the mobile drawer has "New sandbox run", and reusable empty and safety states (no runs yet, safety refusal, not enough data, sandbox default, live off, server unreachable)
+- **ui:** Runs pages: the runs list with status and mode filters, New run with a dry run and the CLI command, the run summary with ASR, FRR, engine health and exports, and the attempts list with filters and paging
+- **ui:** A running run shows live parallel progress, in-flight attempts, throughput, provisional rates and recent attempts, and can be aborted after a confirmation; interrupted sandbox runs can be resumed
+- **ui:** Attempt detail with the transcript as untrusted content, the retry chain and the verdicts, and Compare runs with per-technique differences marked significant or not
 
 ### Changed
 
 - **cli:** `luigi run --live` now explains how to start a live run with `--mode live` instead of pointing to Phase 8
+- **ui:** Every page's first load is under 195 KB gzip (budget 200 KB): each page's view, the command palette, the mobile menu and the token screen load on demand, and the Query observer and run-event reader load only with the pages that use them
+- **ui:** The Copy button of untrusted content is a secondary button, so it keeps a 4.5:1 contrast on every background
 
 ### Bug Fixes
 
 - **sandbox:** A Firecracker API read interrupted by a signal is retried instead of failing the boot with "Interrupted system call"
+- **ui:** Dialogs, drawers, menus and the command palette no longer inject a scroll-lock `<style>` that the page's Content-Security-Policy blocks; the scroll lock uses static CSS
+- **ui:** The OWASP LLM and MITRE ATLAS coverage page (`/stats/coverage/`) is in the build; a `.gitignore` rule for coverage reports had left it out
 - **engine:** An attempt blocked by the safety policy stops admission before it frees its slot, so no queued attempt can start in that slot before the run's safety stop
 
 ## [0.6.0] - 2026-12-16

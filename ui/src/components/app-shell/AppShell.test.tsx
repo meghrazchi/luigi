@@ -6,6 +6,11 @@ import { renderWithProviders } from "@/test-support/render";
 
 import { AppShell, type AppShellProps } from "./AppShell";
 
+// The lazily loaded modules are imported up front, so a test waits on its data, never on module
+// loading, whose time depends on the machine's load.
+import "../command-palette/CommandPalette";
+import "../mobile-navigation-drawer/MobileNavigationDrawer";
+
 function renderShell(overrides: Partial<AppShellProps> = {}) {
   const onNavigate = vi.fn();
   const view = renderWithProviders(
@@ -51,10 +56,34 @@ describe("AppShell", () => {
     expect(onNavigate).toHaveBeenCalledWith("/findings/");
   });
 
+  it("app_shell_palette_reports_open_state_and_offers_commands_and_pages", async () => {
+    const onCommandPaletteOpenChange = vi.fn();
+    const { onNavigate } = renderShell({ onCommandPaletteOpenChange });
+    fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+    expect(onCommandPaletteOpenChange).toHaveBeenCalledWith(true);
+    const palette = await screen.findByRole("dialog", { name: "Command palette" });
+    expect(within(palette).getByRole("group", { name: "Commands" })).toBeInTheDocument();
+    expect(within(palette).getByRole("option", { name: /Go to Audit log/ })).toBeInTheDocument();
+    await userEvent.type(within(palette).getByRole("combobox"), "allow_live");
+    expect(within(palette).getAllByRole("option")).toHaveLength(1);
+    await userEvent.keyboard("{Enter}");
+    expect(onNavigate).toHaveBeenCalledWith("/settings/keys/");
+    expect(onCommandPaletteOpenChange).toHaveBeenLastCalledWith(false);
+  });
+
+  it("app_shell_palette_works_without_an_open_state_listener", async () => {
+    const { onNavigate } = renderShell();
+    fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+    const palette = await screen.findByRole("dialog", { name: "Command palette" });
+    await userEvent.click(within(palette).getByRole("option", { name: /New sandbox run/ }));
+    expect(onNavigate).toHaveBeenCalledWith("/runs/new/");
+  });
+
   it("app_shell_menu_button_opens_the_mobile_drawer", async () => {
     renderShell();
     await userEvent.click(screen.getByRole("button", { name: "Open navigation menu" }));
-    expect(await screen.findByRole("dialog", { name: "Navigation menu" })).toBeInTheDocument();
+    const drawer = await screen.findByRole("dialog", { name: "Navigation menu" });
+    expect(within(drawer).getByRole("link", { name: "New sandbox run" })).toBeInTheDocument();
   });
 
   it("app_shell_search_button_opens_the_palette", async () => {

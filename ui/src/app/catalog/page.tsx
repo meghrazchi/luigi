@@ -1,8 +1,15 @@
-import { PlaceholderPage } from "../_shell/PlaceholderPage";
+"use client";
 
-/** Catalog (design brief 4.4). */
+import { Skeleton } from "@/design-system/skeleton/Skeleton";
+
+import { lazyPage } from "../_shell/lazy-page";
+
+const CatalogView = lazyPage(
+  () => import("./CatalogView").then((module) => module.CatalogView),
+  <Skeleton label="Loading the catalog" className="h-64 w-full" />,
+);
+
+/** Catalog (design `luigi_catalog_targets`, brief 4.4). */
 export default function CatalogPage() {
-  return (
-    <PlaceholderPage title="Catalog" job="What can Luigi test, and how do you fix what it finds?" />
-  );
+  return <CatalogView />;
 }

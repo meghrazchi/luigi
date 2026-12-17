@@ -10,6 +10,10 @@ import { createLuigiQueryClient } from "@/data/query-provider/QueryProvider";
 
 import { ApiSessionGate } from "./ApiSessionGate";
 
+// The lazily loaded modules are imported up front, so a test waits on its data, never on module
+// loading, whose time depends on the machine's load.
+import "@/components/token-entry/TokenEntry";
+
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
     status,
@@ -56,7 +60,9 @@ describe("ApiSessionGate", () => {
         </ApiSessionGate>
       </Session>,
     );
-    expect(screen.getByRole("heading", { level: 1, name: "Connect to Luigi" })).toBeInTheDocument();
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Connect to Luigi" }),
+    ).toBeInTheDocument();
     const field = screen.getByLabelText("API token");
     await userEvent.type(field, "wrong-token{Enter}");
     expect(await screen.findByText(/Luigi did not accept this token/)).toBeInTheDocument();
@@ -66,7 +72,9 @@ describe("ApiSessionGate", () => {
     expect(await screen.findByRole("heading", { level: 1, name: "Runs" })).toBeInTheDocument();
     expect(readSessionToken()).toBe("right-token");
     await userEvent.click(screen.getByRole("button", { name: "Simulate 401" }));
-    expect(screen.getByRole("status")).toHaveTextContent("Luigi no longer accepts the token");
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "Luigi no longer accepts the token",
+    );
   });
 
   it("api_session_gate_with_a_stored_token_shows_the_page", () => {

@@ -1,12 +1,17 @@
 "use client";
 
 import { usePathname, useRouter } from "next/navigation";
-import { useCallback, type ReactNode } from "react";
+import { useCallback, useState, type ReactNode } from "react";
 
 import { AppShell } from "@/components/app-shell/AppShell";
 import { sectionForPath } from "@/components/app-shell/navigation";
+import {
+  browserTimeZone,
+  useTimeZonePreference,
+} from "@/components/local-time/time-zone-preference";
 
 import { ApiSessionGate } from "./ApiSessionGate";
+import { useActiveRunsGroup } from "./use-active-runs-group";
 
 /** Local mode, the only mode until the team server (design brief 3.5). */
 const localModeLabel = "Sandbox · Local";
@@ -22,12 +27,17 @@ export function ShellFrame({ children }: { children: ReactNode }) {
     },
     [router],
   );
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const activeRunsGroups = useActiveRunsGroup(paletteOpen, navigate);
+  const timeZone = useTimeZonePreference() ?? browserTimeZone();
   return (
     <AppShell
       currentSection={sectionForPath(pathname)}
       modeLabel={localModeLabel}
-      user={{ ...localUser, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }}
+      user={{ ...localUser, timeZone }}
       onNavigate={navigate}
+      extraCommandGroups={activeRunsGroups}
+      onCommandPaletteOpenChange={setPaletteOpen}
     >
       <ApiSessionGate>{children}</ApiSessionGate>
     </AppShell>

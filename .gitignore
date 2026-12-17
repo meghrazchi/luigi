@@ -11,7 +11,8 @@
 # UI
 node_modules/
 ui/dist/
-coverage/
+/coverage/
+ui/coverage/
 playwright-report/
 test-results/
 
