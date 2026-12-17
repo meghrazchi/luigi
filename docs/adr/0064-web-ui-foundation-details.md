@@ -2,9 +2,9 @@
 
 [← ADR index](README.md)
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-16
-- **Decider:** Project owner (engineering proposal: needs owner approval)
+- **Decider:** Project owner (engineering proposal, accepted as proposed)
 
 ## Context
 
@@ -77,16 +77,16 @@ static export.
 - The first load of an empty shell page is about 188 KB of the 200 KB budget (React, Next.js runtime, Radix, TanStack
   Query); page code must stay small or load lazily.
 - `luigi serve` (Phase 6 API work) must read `csp-manifest.json` and send its headers.
-- Open questions for the owner:
-  - The designs use 11 px (`mono-sm`) text; the brief's minimum is 12 px. Keep 11 px for IDs, or raise it?
-  - Undecided (Inconclusive) is amber in the designs, the same family as engine errors; the brief uses purple.
-    Keep amber (icons and text tell them apart) or switch to `flow-rag` purple?
-  - Material Symbols ships as one 325 KB font; subsetting it to the ~30 icons in use would save about 300 KB per
-    first visit. Worth a build step?
-  - Approve Tailwind 3.4 now with a later move to 4.
+- Owner decisions on the open questions (2026-12-17, "accept all as proposed"):
+  - 11 px (`mono-sm`) text stays, for IDs and other monospace metadata only; body text keeps the brief's 12 px
+    minimum.
+  - Undecided (Inconclusive) stays amber, as in the designs; icon and text tell it apart from engine errors.
+  - Material Symbols ships unsubsetted for now; subsetting is a later build step if the first-load budget needs it.
+  - Tailwind 3.4 is approved now; a move to Tailwind 4 is a later, separate decision.
 
 ## History
 
 Newest first. Add a line for every in-place change made before the decision is implemented.
 
+- 2026-12-17: Accepted by the project owner, with the open questions answered as proposed.
 - 2026-12-16: Created.

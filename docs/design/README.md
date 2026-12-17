@@ -43,10 +43,10 @@ the same page, not separate pages.
   Interrupted) and outcome chips are coloured spans. The UI adds an icon to every outcome and status chip
   ([ADR-0015](../adr/0015-ux-principles.md), brief 2.2).
 - **Undecided in amber** (UI foundation): the designs colour `Inconclusive` amber, the family the brief gives to
-  engine errors (brief 6.2 uses purple). The UI follows the designs and tells them apart by icon and text; open
-  question in [ADR-0064](../adr/0064-web-ui-foundation-details.md).
+  engine errors (brief 6.2 uses purple). The UI follows the designs and tells them apart by icon and text; the owner
+  kept amber ([ADR-0064](../adr/0064-web-ui-foundation-details.md)).
 - **11 px text** (UI foundation): the `mono-sm` token is 11 px, below the brief's 12 px minimum (brief 6.3). Kept
-  as designed for IDs; open question in ADR-0064.
+  as designed for IDs; the owner approved it (ADR-0064).
 - **LIVE bar** (UI foundation): the design tints the bar `crimson-alert` at 25% with no Abort; the brief asks for a
   solid red bar with Abort while running. The UI keeps the design's look and adds the word LIVE, an icon, the
   Production badge and the Abort or "Cancel to sandbox" action ([ADR-0004](../adr/0004-execution-modes.md),
