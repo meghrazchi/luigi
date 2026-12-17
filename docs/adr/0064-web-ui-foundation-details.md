@@ -76,7 +76,8 @@ static export.
   Playwright.
 - The first load of an empty shell page is about 188 KB of the 200 KB budget (React, Next.js runtime, Radix, TanStack
   Query); page code must stay small or load lazily.
-- `luigi serve` (Phase 6 API work) must read `csp-manifest.json` and send its headers.
+- `luigi serve` (Phase 6 API work) must read `csp-manifest.json` and send its headers. Done: `luigi-api` builds the
+  manifest into a table and sends each HTML file's policy (ADR-0065 (i)).
 - Owner decisions on the open questions (2026-12-17, "accept all as proposed"):
   - 11 px (`mono-sm`) text stays, for IDs and other monospace metadata only; body text keeps the brief's 12 px
     minimum.

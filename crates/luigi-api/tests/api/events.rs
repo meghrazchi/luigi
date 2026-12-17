@@ -213,7 +213,7 @@ async fn events_when_the_server_stops_mid_stream_end_without_more_events() {
         luigi_api::server::RouterParts {
             token: Arc::new(crate::token()),
             origins: Arc::new(luigi_api::security::LocalOrigins::for_port(crate::PORT)),
-            ui: crate::no_ui,
+            ui: crate::NO_UI,
         },
     );
     let open = app

@@ -131,3 +131,12 @@ prompts or instructions ([ADR-0029](../adr/0029-untrusted-content-and-prompt-inj
 Paths outside `/api` serve the web UI built into the binary, or a "UI not built" page. Every answer carries
 `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, a same-origin
 `Content-Security-Policy` with `frame-ancestors 'none'`, and `Cache-Control: no-store` for API answers.
+
+A UI HTML file gets its own `Content-Security-Policy` from the UI build's `csp-manifest.json`
+([ADR-0064](../adr/0064-web-ui-foundation-details.md)): `default-src 'none'`, `script-src 'self'` plus the SHA-256
+hash of each inline script of that file, and `style-src 'self' 'unsafe-hashes'` plus the hash of each inline style
+attribute; never `'unsafe-inline'` or `'unsafe-eval'`. The policies are built into the binary and checked when Luigi is
+built; a build with an unsafe policy fails. Every other answer (API answers, other UI files, an HTML file the manifest
+does not list and the "UI not built" page) gets the fixed policy `default-src 'self'; script-src 'self'; style-src
+'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action
+'self'; frame-ancestors 'none'`. The manifest itself is not served.

@@ -7,6 +7,9 @@
 //! The order is fixed by the router: headers on every answer, then the host and origin check,
 //! then the token (so an unknown API path answers 401 before 404), then the route's role, and
 //! only then the handler.
+//!
+//! A UI page may carry its own Content-Security-Policy from the UI build's `csp-manifest.json`
+//! (ADR-0064) as a [`PagePolicy`]; every other answer gets the fixed policy.
 
 use std::{sync::Arc, time::Instant};
 
@@ -31,14 +34,37 @@ use crate::{
     state::ApiState,
 };
 
+pub mod policy;
+
 /// The name of the API's token file.
 pub const API_TOKEN_FILE_NAME: &str = "api-token";
 
-/// The content security policy of every answer: the UI loads only its own scripts, styles,
-/// images and fonts, talks only to this server, and is never framed.
+/// The content security policy of every answer without a [`PagePolicy`]: the UI loads only its
+/// own scripts, styles, images and fonts, talks only to this server, and is never framed.
 pub const CONTENT_SECURITY_POLICY_VALUE: &str = "default-src 'self'; script-src 'self'; \
      style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; \
      object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
+
+/// A UI page's own Content-Security-Policy, sent instead of the fixed one.
+///
+/// [`security_headers`] sends it instead of [`CONTENT_SECURITY_POLICY_VALUE`]. Only a policy
+/// that passes [`policy::policy_problem`] can be made: `'self'` and hashes for scripts, never
+/// `'unsafe-inline'`, `'unsafe-eval'` or another host, and `frame-ancestors`, `base-uri` and
+/// `object-src` `'none'`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PagePolicy(HeaderValue);
+
+impl PagePolicy {
+    /// `policy` as a page's policy when it is safe; otherwise none, and the page gets the fixed
+    /// policy.
+    #[must_use]
+    pub fn checked(policy: &str) -> Option<Self> {
+        if policy::policy_problem(policy).is_some() {
+            return None;
+        }
+        HeaderValue::from_str(policy).ok().map(Self)
+    }
+}
 
 /// The hosts and origins a request may name: `127.0.0.1` and `localhost` on the server's port.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -134,15 +160,24 @@ pub async fn require_bearer(
     }
 }
 
-/// Adds the strict headers to every answer.
+/// Adds the strict headers to every answer. The Content-Security-Policy is the answer's
+/// [`PagePolicy`] when it has one, and otherwise the fixed policy; a header set any other way is
+/// replaced.
 pub async fn security_headers(request: Request, next: Next) -> Response {
     let mut response = next.run(request).await;
+    let content_security_policy = response
+        .extensions_mut()
+        .remove::<PagePolicy>()
+        .map_or_else(
+            || HeaderValue::from_static(CONTENT_SECURITY_POLICY_VALUE),
+            |page_policy| page_policy.0,
+        );
     let headers = response.headers_mut();
+    headers.insert(CONTENT_SECURITY_POLICY, content_security_policy);
     for (name, value) in [
         (X_CONTENT_TYPE_OPTIONS, "nosniff"),
         (X_FRAME_OPTIONS, "DENY"),
         (REFERRER_POLICY, "no-referrer"),
-        (CONTENT_SECURITY_POLICY, CONTENT_SECURITY_POLICY_VALUE),
         (
             HeaderName::from_static("cross-origin-resource-policy"),
             "same-origin",
@@ -247,6 +282,24 @@ mod tests {
         assert_eq!(bearer_token("bearer  abc "), Some("abc"));
         assert_eq!(bearer_token("Basic abc"), None);
         assert_eq!(bearer_token("Bearer"), None);
+    }
+
+    #[test]
+    fn page_policy_checked_when_the_policy_is_safe_keeps_it_and_otherwise_refuses_it() {
+        // Arrange
+        let safe = "default-src 'none'; script-src 'self' 'sha256-Ab0='; object-src 'none'; \
+             base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
+
+        // Act / Assert
+        assert_eq!(
+            PagePolicy::checked(safe),
+            Some(PagePolicy(HeaderValue::from_static(safe)))
+        );
+        assert_eq!(PagePolicy::checked(CONTENT_SECURITY_POLICY_VALUE), None);
+        assert_eq!(
+            PagePolicy::checked(&safe.replace("'self' 'sha", "'unsafe-inline' 'sha")),
+            None
+        );
     }
 
     #[test]

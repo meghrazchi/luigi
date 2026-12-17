@@ -16,7 +16,7 @@ use luigi_api::{
     security::API_TOKEN_FILE_NAME,
     server::{LocalApiServer, ServeError},
     state::{ApiLive, ApiState},
-    ui::built_ui_file,
+    ui::BUILT_UI,
 };
 use luigi_app::{
     live::{
@@ -112,7 +112,7 @@ fn serve(
     let (sender, stopped) = std::sync::mpsc::channel();
     context
         .runtime
-        .block_on(server.serve(state, token, built_ui_file, async move {
+        .block_on(server.serve(state, token, BUILT_UI, async move {
             sender.send(interrupt.await).ok();
         }));
     // The server returns only after its shutdown future sent how Ctrl-C ended.

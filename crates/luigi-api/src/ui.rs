@@ -6,8 +6,10 @@
 //! A path is served as the file, then as `<path>.html`, then as `<path>/index.html`; any other
 //! page path gets `index.html`, so the UI's own router can show it. The pages carry the strict
 //! headers of every answer: scripts, styles and connections only from this server, and never
-//! in a frame. They need no token; the UI asks the person for it and sends it as a bearer
-//! header on API requests.
+//! in a frame. An HTML file with an entry in the UI build's `csp-manifest.json` gets that
+//! policy, which also allows the file's inline scripts and style attributes by their hashes
+//! (ADR-0064); any other page, and the "UI not built" page, gets the fixed policy. The pages need
+//! no token; the UI asks the person for it and sends it as a bearer header on API requests.
 
 use std::borrow::Cow;
 
@@ -16,7 +18,10 @@ use axum::{
     http::{HeaderValue, Method, StatusCode, header::CONTENT_TYPE},
     response::{IntoResponse, Response},
 };
-/// The table `build.rs` writes from `ui/out`.
+
+use crate::security::PagePolicy;
+
+/// The tables `build.rs` writes from `ui/out`.
 mod built {
     include!(concat!(env!("OUT_DIR"), "/ui_files.rs"));
 }
@@ -24,8 +29,29 @@ mod built {
 /// How the server finds a UI file by its path.
 pub type AssetLookup = fn(&str) -> Option<Cow<'static, [u8]>>;
 
+/// How the server finds the Content-Security-Policy of a UI file by its path.
+pub type PolicyLookup = fn(&str) -> Option<&'static str>;
+
+/// The files of a UI and their policies.
+#[derive(Clone, Copy, Debug)]
+pub struct UiAssets {
+    /// The file at a path.
+    pub file: AssetLookup,
+    /// The policy of the file at a path, from the UI build's `csp-manifest.json`.
+    pub policy: PolicyLookup,
+}
+
+/// The UI built into this binary.
+pub const BUILT_UI: UiAssets = UiAssets {
+    file: built_ui_file,
+    policy: built_ui_policy,
+};
+
 /// A table of files: (path, bytes), sorted by path.
 pub type FileTable = &'static [(&'static str, &'static [u8])];
+
+/// A table of policies: (path of an HTML file, Content-Security-Policy), sorted by path.
+pub type PolicyTable = &'static [(&'static str, &'static str)];
 
 /// The file at `path` in `files`.
 #[must_use]
@@ -41,6 +67,23 @@ pub fn find_file(files: FileTable, path: &str) -> Option<Cow<'static, [u8]>> {
 #[must_use]
 pub fn built_ui_file(path: &str) -> Option<Cow<'static, [u8]>> {
     find_file(built::UI_FILES, path)
+}
+
+/// The policy of the file at `path` in `policies`.
+#[must_use]
+pub fn find_policy(policies: PolicyTable, path: &str) -> Option<&'static str> {
+    policies
+        .binary_search_by_key(&path, |&(name, _)| name)
+        .ok()
+        .and_then(|index| policies.get(index))
+        .map(|&(_, policy)| policy)
+}
+
+/// The policy of a file of the UI built into this binary; with no UI built, or for a file the
+/// manifest does not list, none.
+#[must_use]
+pub fn built_ui_policy(path: &str) -> Option<&'static str> {
+    find_policy(built::UI_POLICIES, path)
 }
 
 /// The page shown when the UI was not built into this binary.
@@ -71,18 +114,21 @@ pub fn content_type(path: &str) -> &'static str {
     }
 }
 
-/// A file with its media type.
-fn file_response(name: &str, bytes: Cow<'static, [u8]>) -> Response {
+/// A file with its media type and, when `assets` has a safe one for it, its own policy.
+fn file_response(assets: UiAssets, name: &str, bytes: Cow<'static, [u8]>) -> Response {
     let mut response = bytes.into_owned().into_response();
     response
         .headers_mut()
         .insert(CONTENT_TYPE, HeaderValue::from_static(content_type(name)));
+    if let Some(page_policy) = (assets.policy)(name).and_then(PagePolicy::checked) {
+        response.extensions_mut().insert(page_policy);
+    }
     response
 }
 
-/// The answer to `method` on `path`, from the files of `lookup`.
+/// The answer to `method` on `path`, from the files of `assets`.
 #[must_use]
-pub fn ui_response(lookup: AssetLookup, method: &Method, path: &str) -> Response {
+pub fn ui_response(assets: UiAssets, method: &Method, path: &str) -> Response {
     if method != Method::GET && method != Method::HEAD {
         return StatusCode::METHOD_NOT_ALLOWED.into_response();
     }
@@ -95,21 +141,28 @@ pub fn ui_response(lookup: AssetLookup, method: &Method, path: &str) -> Response
     if let Some((name, bytes)) = candidates
         .iter()
         .filter(|name| !name.is_empty() && !name.starts_with('/'))
-        .find_map(|name| lookup(name).map(|bytes| (name, bytes)))
+        .find_map(|name| (assets.file)(name).map(|bytes| (name, bytes)))
     {
-        return file_response(name, bytes);
+        return file_response(assets, name, bytes);
     }
     let is_page = !path.rsplit('/').next().unwrap_or_default().contains('.');
-    match lookup("index.html") {
-        Some(index) if is_page => file_response("index.html", index),
+    match (assets.file)("index.html") {
+        Some(index) if is_page => file_response(assets, "index.html", index),
         Some(_) => StatusCode::NOT_FOUND.into_response(),
-        None => file_response("index.html", Cow::Borrowed(UI_NOT_BUILT_PAGE.as_bytes())),
+        None => {
+            let mut response = UI_NOT_BUILT_PAGE.into_response();
+            response.headers_mut().insert(
+                CONTENT_TYPE,
+                HeaderValue::from_static(content_type("index.html")),
+            );
+            response
+        }
     }
 }
 
-/// The fallback handler of every path outside `/api`, with the files of `lookup`.
-pub async fn serve_ui(lookup: AssetLookup, request: Request) -> Response {
-    ui_response(lookup, request.method(), request.uri().path())
+/// The fallback handler of every path outside `/api`, with the files of `assets`.
+pub async fn serve_ui(assets: UiAssets, request: Request) -> Response {
+    ui_response(assets, request.method(), request.uri().path())
 }
 
 #[cfg(test)]
