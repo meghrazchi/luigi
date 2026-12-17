@@ -1,0 +1,107 @@
+# ADR-0068: Phase 2c is split in four, and AI targets run in guests
+
+[← ADR index](README.md)
+
+- **Status:** Accepted
+- **Date:** 2026-12-17
+- **Decider:** Project owner (the split and deferring bridges); the design rules are the engineering details of that
+  decision.
+
+## Context
+
+The MVP gate needs a full AI category run with the mock LLM and a local model. Today `luigi run` runs the fixture apps
+and the mock LLM on host loopback with no VM isolation (Phase 2b note in the roadmap). Phase 2c moves them into
+guests, and it also holds gVisor, Lima, seccomp and multi-guest bridges. None of these exists in code yet. Planning
+estimated four to five weeks, against the roadmap's "M".
+
+The design is constrained by four earlier decisions:
+
+- [ADR-0052](0052-phase-2-split-and-ai-target-crate.md) (d) keeps tokio and axum out of the guest-agent binary.
+- [ADR-0054](0054-firecracker-sandbox-guest-image-and-kvm-ci.md) (d) says guests have no network interface and one
+  agent session.
+- [ADR-0006](0006-network-isolation-model.md) rejects a network shared across attempts.
+- [ADR-0047](0047-parallel-execution.md) requires every attempt to be independent.
+
+## Decision
+
+**(a) Four sub-phases.**
+
+| Sub-phase | Content | Needed for the MVP |
+|---|---|---|
+| 2c-1 | Fixture apps and the mock LLM in Firecracker guests, as the default `luigi run` target on Linux with KVM | yes |
+| 2c-2 | Local model image and `--model local` ([ADR-0069](0069-local-model-qwen2-5-and-llama-cpp.md)) | yes |
+| 2c-3 | gVisor fallback ([ADR-0070](0070-gvisor-fallback-policy.md)) and the Lima path on macOS | no |
+| 2c-4 | Supervisor seccomp | no |
+
+**(b) Multi-guest bridge networking moves to Phase 10**, when the first client/server scenarios arrive. Until then
+guests keep no network interface, and the `no-network-interface-configured` canary stays.
+
+**(c) AI guest.**
+
+- An out-of-workspace binary `sandbox-images/ai-guest/` (static, PID 1) serves the guest agent. It also serves the
+  AI action handlers (`send_chat_turns`, `check_canary_planted`, `inspect_tool_call_log`) from a workspace module
+  `luigi_ai_targets::guest`.
+- The fixture apps and the mock LLM run inside that guest on its own `127.0.0.1`.
+- Every attempt gets a fresh guest restored from a snapshot, so no state crosses attempts.
+- The fixture logic used by the loopback target and by the guest handlers is one shared core.
+
+**(d) Model calls are brokered over the agent protocol, never over a network.**
+
+- Protocol v2 adds size-capped guest-to-host `ModelCall` and host-to-guest `ModelReply` frames. Guests still have no
+  network interface.
+- In 2c-2, the host passes each call to a per-run model guest as a new `SandboxOnly` action,
+  `serve_model_completion`. That guest has N sessions, prompt caching off and no slot persistence.
+- Model bytes are untrusted data ([ADR-0029](0029-untrusted-content-and-prompt-injection.md)).
+- Version 1 agents are refused by version. All images are rebuilt together.
+
+**(e) Routing and profiles.**
+
+- A target ID maps to a guest image and a limits profile. The profiles are `ai-fixture`, `ai-fixture-local` and
+  `model-server`, alongside the existing `default` and `canary`.
+- A read-only data drive (for the weights) is the only new drive kind. A writable drive still cannot be expressed.
+
+**(f) Backend selection.**
+
+- `LUIGI_SANDBOX_BACKEND` is `auto`, `firecracker`, `gvisor` or `loopback`.
+- The backend a run used is recorded in its target profile and shown in every output. Loopback is always labelled
+  "no VM isolation".
+- A backend the person asked for never silently changes.
+
+**(g) Tests.**
+
+- A shared fixture-defense contract (8 fixtures, defense on and off) runs against every backend:
+  - on macOS, against the loopback target and an in-memory agent-session target, at 100% coverage;
+  - in CI, against Firecracker (and gVisor in 2c-3) inside guests.
+- Linux-only modules are covered by the Linux coverage job. No new coverage exclusions.
+- Each PR runs the `sandbox-safety-review` checklist.
+- Every new guest protocol message gets a fuzz target.
+
+**(h) Seccomp (2c-4) uses `seccompiler`.**
+
+- `seccompiler` is pure Rust, Apache-2.0 or BSD-3-Clause; `libseccomp` is rejected because the C library is LGPL.
+- The filter is scoped to the dedicated threads that read guest frames, not to the whole process, because
+  `no_new_privs` would break the sudo-started jailer.
+- A canary checks that Firecracker's own seccomp filter is on.
+
+## Alternatives considered
+
+- **One Phase 2c.** The owner chose the split, so the MVP can move once 2c-1 and 2c-2 are done.
+- **A bridge or TAP link from fixture guests to the model guest.** This needs a network shared across attempts
+  (rejected by ADR-0006) and NIC hot-plug that Firecracker lacks.
+- **Fixtures in the guest-agent binary.** This would bring tokio and axum into it, which ADR-0052 (d) rules out.
+- **Building bridges now.** The owner deferred them: no MVP scenario needs one, and bridges add sudo rules for `ip`
+  and `nft` and the virtio-net attack surface.
+
+## Consequences
+
+- The roadmap shows 2c-1 to 2c-4, and bridges are listed under Phase 10.
+- ADR-0054 (d) gets a History line for the multi-session model guest and protocol v2.
+- CI gains a guest-fixture suite in `sandbox (kvm)`, a nightly local-model run (2c-2) and a `sandbox (gvisor)` job
+  (2c-3).
+- `luigi-app`, the CLI, MCP and the API stop naming the loopback target type. They take a run-target enum.
+
+## History
+
+Newest first. Add a line for every in-place change made before the decision is implemented.
+
+- 2026-12-17: Created.

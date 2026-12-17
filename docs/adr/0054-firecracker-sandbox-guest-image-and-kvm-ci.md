@@ -239,6 +239,8 @@ Other:
 
 Newest first. Add a line for every in-place change made before the decision is implemented.
 
+- 2026-12-17: [ADR-0068](0068-phase-2c-split-and-ai-targets-in-guests.md) adds guest protocol v2 (brokered model
+  calls) and a multi-session model guest in Phase 2c-2; fixture guests keep no network interface and one session.
 - 2026-12-12: The pinned kernel creates empty `loop0`… devices at boot. `no-host-filesystem` now accepts them
   only while unattached (size 0); an attached or unreadable loop device still fails.
 - 2026-12-12: The pinned kernel mounts devtmpfs on `/dev` before init runs, so init's own mount is busy.

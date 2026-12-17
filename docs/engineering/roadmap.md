@@ -125,14 +125,34 @@ on macOS and in a Linux container. Items that need real KVM stay unchecked until
 >
 > **Owner action:** the `sandbox (kvm)` check becomes a merge gate only after it is added to the required checks for `main` and `develop` in GitHub branch protection. It appears in the picker after it has run once.
 
-## Phase 2c: gVisor fallback, Lima, model image and targets in guests (M) · `v0.3.x`
+## Phase 2c: targets in guests, local model, gVisor, Lima and seccomp (L) · `v0.3.x`
 
-- [ ] gVisor fallback.
-- [ ] Lima path on macOS.
-- [ ] Local model image: `llama.cpp` server, small permissively licensed model pinned by hash, read-only weights, CPU only.
-- [ ] Fixture apps and the mock LLM running inside guests.
-- [ ] Multi-guest bridge networking ([ADR-0006](../adr/0006-network-isolation-model.md)).
-- [ ] Supervisor seccomp filter.
+Split in four ([ADR-0068](../adr/0068-phase-2c-split-and-ai-targets-in-guests.md)); 2c-1 and 2c-2 are needed for the MVP gate.
+
+### 2c-1: fixture apps and the mock LLM in Firecracker guests (MVP)
+
+- [ ] Shared fixture-defense contract (8 fixtures, defense on and off) for every backend; one fixture core shared by the loopback target and the guest handlers.
+- [ ] Guest agent protocol v2 (model upcalls), with a fuzz target.
+- [ ] AI guest image (`sandbox-images/ai-guest/`), target routing and limits profiles, backend-neutral guest session code in `luigi-sandbox`.
+- [ ] `luigi run` uses guests by default on Linux with KVM; the backend is recorded and shown; loopback is labelled "no VM isolation" (CLI, MCP, API, UI).
+- [ ] `sandbox (kvm)` runs the fixture contract and a small `luigi run` inside guests with PostgreSQL.
+
+### 2c-2: local model (MVP)
+
+- [ ] Model image: `llama.cpp` server, Qwen2.5-0.5B-Instruct GGUF pinned by hash, read-only weights, CPU only ([ADR-0069](../adr/0069-local-model-qwen2-5-and-llama-cpp.md)).
+- [ ] Model broker and per-run model guest (`serve_model_completion`), `luigi run --model local`.
+- [ ] Nightly CI run with the local model.
+
+### 2c-3: gVisor fallback and Lima on macOS
+
+- [ ] gVisor adapter, rootless, automatic and labelled ([ADR-0070](../adr/0070-gvisor-fallback-policy.md)); `sandbox (gvisor)` CI job.
+- [ ] Lima path on macOS (decision recorded when the work starts).
+
+### 2c-4: supervisor seccomp
+
+- [ ] Thread-scoped `seccompiler` filter on the guest-I/O threads; canary that Firecracker's own seccomp is on.
+
+Multi-guest bridge networking moved to Phase 10 (ADR-0068 b).
 
 **Exit:** the canaries pass on both adapters; the fixture apps and the mock LLM pass their defense-on/defense-off tests inside guests.
 
@@ -319,6 +339,7 @@ The rest of the gaps the MVP screens show as "not available yet" ([ADR-0066](../
 - [ ] Follow [platform-coverage.md](platform-coverage.md). Suggested order: 19 API, 08 web, 09 authentication, 32 Kubernetes, 23 supply chain, 14 cloud, then the rest.
 - [ ] Critical plans first in each category; accuracy review before each first scenario; new actions go through the safety review.
 - [ ] Stand-in images as each category needs them.
+- [ ] Multi-guest bridge networking for client/server scenarios ([ADR-0006](../adr/0006-network-isolation-model.md); moved from Phase 2c by [ADR-0068](../adr/0068-phase-2c-split-and-ai-targets-in-guests.md)).
 - [ ] Stats generalize: the AI ASR view becomes a per-category "control failure rate" with the same statistical rules.
 
 **Exit for v1.0:** 100% of Critical plans and ≥ 50% of High plans have a passing scenario.
