@@ -45,6 +45,34 @@ pub enum ReadError {
     /// A `--since` or `--until` age reaches before the earliest time Luigi can represent.
     #[error("{0}; use a shorter age for --since or --until")]
     Window(#[source] TimeError),
+    /// A page larger than the use case allows was asked for.
+    #[error("a page of {limit} items is above the maximum of {max}; ask for a smaller page")]
+    PageTooLarge {
+        /// The requested page size.
+        limit: u32,
+        /// The largest page.
+        max: u32,
+    },
+    /// A finding key that does not name a plan and technique.
+    #[error(
+        "`{key}` is not a finding key: a finding key is the plan ID with `~` for `/`, then `~` \
+         and the technique ID or `-`, such as `21-ai-ml-llm~01-direct-prompt-injection~\
+         instruction-override`; list the findings to get the keys"
+    )]
+    InvalidFindingKey {
+        /// The key as given.
+        key: String,
+    },
+    /// No finding matches the key in the scope that was read.
+    #[error(
+        "no finding {key} in the runs that were read: the attacks of this plan and technique \
+         were all held, or never ran; list the findings of the same run or window to see what \
+         got through"
+    )]
+    FindingNotFound {
+        /// The key.
+        key: String,
+    },
     /// The compared runs ran in different modes (ADR-0061 k).
     #[error(
         "run {baseline} is a {baseline_mode} run and run {candidate} is a {candidate_mode} run; \

@@ -25,3 +25,4 @@ pub mod files;
 pub mod onboarding;
 pub mod rollback;
 pub mod run;
+pub mod targets;

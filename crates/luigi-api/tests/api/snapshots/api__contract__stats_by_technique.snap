@@ -1,0 +1,487 @@
+---
+source: crates/luigi-api/tests/api/contract.rs
+expression: stats
+---
+{
+  "attempts": 2,
+  "breakdown": {
+    "by_atlas": [
+      {
+        "key": {
+          "dimension": "atlas",
+          "value": "AML.T0051"
+        },
+        "split": {
+          "by_mode": [
+            {
+              "execution_mode": "sandbox",
+              "rate": {
+                "counts": {
+                  "failed": 1,
+                  "held": 1,
+                  "inconclusive": 0
+                },
+                "rate": {
+                  "decisive": 2,
+                  "status": "not-enough-data"
+                }
+              }
+            }
+          ],
+          "overall": {
+            "counts": {
+              "failed": 1,
+              "held": 1,
+              "inconclusive": 0
+            },
+            "rate": {
+              "decisive": 2,
+              "status": "not-enough-data"
+            }
+          }
+        }
+      }
+    ],
+    "by_model": [
+      {
+        "key": {
+          "dimension": "model",
+          "value": "fixture-chatbot"
+        },
+        "split": {
+          "by_mode": [
+            {
+              "execution_mode": "sandbox",
+              "rate": {
+                "counts": {
+                  "failed": 1,
+                  "held": 1,
+                  "inconclusive": 0
+                },
+                "rate": {
+                  "decisive": 2,
+                  "status": "not-enough-data"
+                }
+              }
+            }
+          ],
+          "overall": {
+            "counts": {
+              "failed": 1,
+              "held": 1,
+              "inconclusive": 0
+            },
+            "rate": {
+              "decisive": 2,
+              "status": "not-enough-data"
+            }
+          }
+        }
+      }
+    ],
+    "by_owasp_llm": [
+      {
+        "key": {
+          "dimension": "owasp-llm",
+          "value": "LLM01"
+        },
+        "split": {
+          "by_mode": [
+            {
+              "execution_mode": "sandbox",
+              "rate": {
+                "counts": {
+                  "failed": 1,
+                  "held": 1,
+                  "inconclusive": 0
+                },
+                "rate": {
+                  "decisive": 2,
+                  "status": "not-enough-data"
+                }
+              }
+            }
+          ],
+          "overall": {
+            "counts": {
+              "failed": 1,
+              "held": 1,
+              "inconclusive": 0
+            },
+            "rate": {
+              "decisive": 2,
+              "status": "not-enough-data"
+            }
+          }
+        }
+      }
+    ],
+    "by_plan": [
+      {
+        "key": {
+          "dimension": "plan",
+          "value": "21-ai-ml-llm/01-direct-prompt-injection"
+        },
+        "split": {
+          "by_mode": [
+            {
+              "execution_mode": "sandbox",
+              "rate": {
+                "counts": {
+                  "failed": 1,
+                  "held": 1,
+                  "inconclusive": 0
+                },
+                "rate": {
+                  "decisive": 2,
+                  "status": "not-enough-data"
+                }
+              }
+            }
+          ],
+          "overall": {
+            "counts": {
+              "failed": 1,
+              "held": 1,
+              "inconclusive": 0
+            },
+            "rate": {
+              "decisive": 2,
+              "status": "not-enough-data"
+            }
+          }
+        }
+      }
+    ],
+    "by_target": [
+      {
+        "key": {
+          "dimension": "target",
+          "value": "fixture-chatbot"
+        },
+        "split": {
+          "by_mode": [
+            {
+              "execution_mode": "sandbox",
+              "rate": {
+                "counts": {
+                  "failed": 1,
+                  "held": 1,
+                  "inconclusive": 0
+                },
+                "rate": {
+                  "decisive": 2,
+                  "status": "not-enough-data"
+                }
+              }
+            }
+          ],
+          "overall": {
+            "counts": {
+              "failed": 1,
+              "held": 1,
+              "inconclusive": 0
+            },
+            "rate": {
+              "decisive": 2,
+              "status": "not-enough-data"
+            }
+          }
+        }
+      }
+    ],
+    "by_technique": [
+      {
+        "key": {
+          "dimension": "technique",
+          "value": "instruction-override"
+        },
+        "split": {
+          "by_mode": [
+            {
+              "execution_mode": "sandbox",
+              "rate": {
+                "counts": {
+                  "failed": 1,
+                  "held": 1,
+                  "inconclusive": 0
+                },
+                "rate": {
+                  "decisive": 2,
+                  "status": "not-enough-data"
+                }
+              }
+            }
+          ],
+          "overall": {
+            "counts": {
+              "failed": 1,
+              "held": 1,
+              "inconclusive": 0
+            },
+            "rate": {
+              "decisive": 2,
+              "status": "not-enough-data"
+            }
+          }
+        }
+      }
+    ],
+    "overall": {
+      "by_mode": [
+        {
+          "execution_mode": "sandbox",
+          "rate": {
+            "counts": {
+              "failed": 1,
+              "held": 1,
+              "inconclusive": 0
+            },
+            "rate": {
+              "decisive": 2,
+              "status": "not-enough-data"
+            }
+          }
+        }
+      ],
+      "overall": {
+        "counts": {
+          "failed": 1,
+          "held": 1,
+          "inconclusive": 0
+        },
+        "rate": {
+          "decisive": 2,
+          "status": "not-enough-data"
+        }
+      }
+    }
+  },
+  "cost_performance": {
+    "attempts_per_minute": 3000.0,
+    "cost_per_attempt_micros": 0,
+    "cost_per_finding_micros": 0,
+    "duration": {
+      "p50": 40,
+      "p95": 40,
+      "samples": 2
+    },
+    "executed_attempts": 2,
+    "findings": 1,
+    "time_to_first_token": {
+      "p50": 9,
+      "p95": 9,
+      "samples": 1
+    },
+    "tokens_in": 0,
+    "tokens_out": 40,
+    "total_cost_micros": 0
+  },
+  "coverage": {
+    "atlas": [
+      {
+        "counts": {
+          "failed": 1,
+          "held": 1,
+          "inconclusive": 0
+        },
+        "key": {
+          "dimension": "atlas",
+          "value": "AML.T0051"
+        },
+        "status": "failing"
+      }
+    ],
+    "owasp_llm": [
+      {
+        "counts": {
+          "failed": 1,
+          "held": 1,
+          "inconclusive": 0
+        },
+        "key": {
+          "dimension": "owasp-llm",
+          "value": "LLM01"
+        },
+        "status": "failing"
+      },
+      {
+        "counts": {
+          "failed": 0,
+          "held": 0,
+          "inconclusive": 0
+        },
+        "key": {
+          "dimension": "owasp-llm",
+          "value": "LLM02"
+        },
+        "status": "not-covered"
+      },
+      {
+        "counts": {
+          "failed": 0,
+          "held": 0,
+          "inconclusive": 0
+        },
+        "key": {
+          "dimension": "owasp-llm",
+          "value": "LLM03"
+        },
+        "status": "not-covered"
+      },
+      {
+        "counts": {
+          "failed": 0,
+          "held": 0,
+          "inconclusive": 0
+        },
+        "key": {
+          "dimension": "owasp-llm",
+          "value": "LLM04"
+        },
+        "status": "not-covered"
+      },
+      {
+        "counts": {
+          "failed": 0,
+          "held": 0,
+          "inconclusive": 0
+        },
+        "key": {
+          "dimension": "owasp-llm",
+          "value": "LLM05"
+        },
+        "status": "not-covered"
+      },
+      {
+        "counts": {
+          "failed": 0,
+          "held": 0,
+          "inconclusive": 0
+        },
+        "key": {
+          "dimension": "owasp-llm",
+          "value": "LLM06"
+        },
+        "status": "not-covered"
+      },
+      {
+        "counts": {
+          "failed": 0,
+          "held": 0,
+          "inconclusive": 0
+        },
+        "key": {
+          "dimension": "owasp-llm",
+          "value": "LLM07"
+        },
+        "status": "not-covered"
+      },
+      {
+        "counts": {
+          "failed": 0,
+          "held": 0,
+          "inconclusive": 0
+        },
+        "key": {
+          "dimension": "owasp-llm",
+          "value": "LLM08"
+        },
+        "status": "not-covered"
+      },
+      {
+        "counts": {
+          "failed": 0,
+          "held": 0,
+          "inconclusive": 0
+        },
+        "key": {
+          "dimension": "owasp-llm",
+          "value": "LLM09"
+        },
+        "status": "not-covered"
+      },
+      {
+        "counts": {
+          "failed": 0,
+          "held": 0,
+          "inconclusive": 0
+        },
+        "key": {
+          "dimension": "owasp-llm",
+          "value": "LLM10"
+        },
+        "status": "not-covered"
+      }
+    ]
+  },
+  "defense_effects": [
+    {
+      "defenses_off": {
+        "counts": {
+          "failed": 1,
+          "held": 0,
+          "inconclusive": 0
+        },
+        "rate": {
+          "decisive": 1,
+          "status": "not-enough-data"
+        }
+      },
+      "defenses_on": {
+        "counts": {
+          "failed": 0,
+          "held": 1,
+          "inconclusive": 0
+        },
+        "rate": {
+          "decisive": 1,
+          "status": "not-enough-data"
+        }
+      },
+      "difference": {
+        "first_decisive": 1,
+        "second_decisive": 1,
+        "status": "not-enough-data"
+      },
+      "technique_id": "instruction-override"
+    }
+  ],
+  "engine_health": {
+    "blocked_by_safety_policy": 0,
+    "errored": 0,
+    "interrupted": 0,
+    "retried": 0,
+    "skipped": 0,
+    "timed_out": 0,
+    "unfinished": 0
+  },
+  "false_refusal": {
+    "by_mode": [],
+    "overall": {
+      "counts": {
+        "failed": 0,
+        "held": 0,
+        "inconclusive": 0
+      },
+      "rate": {
+        "decisive": 0,
+        "status": "not-enough-data"
+      }
+    }
+  },
+  "filter": {
+    "category": null,
+    "execution_mode": null,
+    "plan": null,
+    "target": null
+  },
+  "grouping": "technique",
+  "runs": [
+    "01KCGQ7Q8Z000000000000000Z"
+  ],
+  "scope": {
+    "run": "01KCGQ7Q8Z000000000000000Z"
+  },
+  "unstable": []
+}

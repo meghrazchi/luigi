@@ -17,12 +17,10 @@ luigi-live = { workspace = true }
 luigi-sandbox = { workspace = true }
 luigi-store = { workspace = true }
 axum = { workspace = true }
-getrandom = { workspace = true }
 rmcp = { workspace = true }
 schemars = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
-subtle = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true, features = ["io-std"] }
 tokio-util = { workspace = true, features = ["rt"] }

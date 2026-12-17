@@ -58,6 +58,121 @@ impl RequiredRole {
     }
 }
 
+/// Whether holding `held` lets a caller do what `needed` allows (ADR-0027).
+///
+/// The run path is a ladder: `viewer`, `analyst`, `runner`, `live-requester`, each with
+/// everything below it. `live-approver` and `admin` are separate duties that grant only
+/// themselves.
+///
+/// # Examples
+///
+/// ```
+/// use luigi_app::roles::{RequiredRole, grants};
+///
+/// assert!(grants(RequiredRole::Runner, RequiredRole::Analyst));
+/// assert!(!grants(RequiredRole::Admin, RequiredRole::Viewer));
+/// ```
+#[must_use]
+pub const fn grants(held: RequiredRole, needed: RequiredRole) -> bool {
+    match (ladder_step(held), ladder_step(needed)) {
+        (Some(held_step), Some(needed_step)) => held_step >= needed_step,
+        _ => matches!(
+            (held, needed),
+            (RequiredRole::LiveApprover, RequiredRole::LiveApprover)
+                | (RequiredRole::Admin, RequiredRole::Admin)
+        ),
+    }
+}
+
+/// The step of a role on the run-path ladder, or `None` for a separate duty.
+const fn ladder_step(role: RequiredRole) -> Option<u8> {
+    match role {
+        RequiredRole::Viewer => Some(0),
+        RequiredRole::Analyst => Some(1),
+        RequiredRole::Runner => Some(2),
+        RequiredRole::LiveRequester => Some(3),
+        RequiredRole::LiveApprover | RequiredRole::Admin => None,
+    }
+}
+
+impl RequiredRole {
+    /// Every role of ADR-0027, from the least privileged in the run path to the separate duties.
+    pub const ALL: [Self; 6] = [
+        Self::Viewer,
+        Self::Analyst,
+        Self::Runner,
+        Self::LiveRequester,
+        Self::LiveApprover,
+        Self::Admin,
+    ];
+}
+
+/// Who calls an adapter (a CLI command, an MCP tool, an HTTP endpoint), and the roles they hold.
+///
+/// Every adapter checks a use case's role against its caller with [`Caller::holds`] before
+/// anything is read or written (ADR-0027).
+///
+/// # Examples
+///
+/// ```
+/// use luigi_app::roles::{Caller, RequiredRole};
+///
+/// assert!(Caller::local_user().holds(RequiredRole::Admin));
+/// assert!(!Caller::with_roles(&[RequiredRole::Viewer]).holds(RequiredRole::Analyst));
+/// ```
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Caller {
+    roles: Vec<RequiredRole>,
+}
+
+impl Caller {
+    /// The local user of local mode, who holds every role, as with the CLI (ADR-0027).
+    ///
+    /// # Examples
+    ///
+    /// See [`Caller`].
+    #[must_use]
+    pub fn local_user() -> Self {
+        Self::with_roles(&RequiredRole::ALL)
+    }
+
+    /// A caller holding exactly these roles, as team mode will build it from a signed-in user.
+    ///
+    /// # Examples
+    ///
+    /// See [`Caller`].
+    #[must_use]
+    pub fn with_roles(roles: &[RequiredRole]) -> Self {
+        Self {
+            roles: roles.to_vec(),
+        }
+    }
+
+    /// Whether one of the caller's roles grants `needed`.
+    ///
+    /// # Examples
+    ///
+    /// See [`Caller`].
+    #[must_use]
+    pub fn holds(&self, needed: RequiredRole) -> bool {
+        self.roles.iter().any(|held| grants(*held, needed))
+    }
+
+    /// The roles the caller holds, as given.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use luigi_app::roles::{Caller, RequiredRole};
+    ///
+    /// assert_eq!(Caller::local_user().roles().len(), 6);
+    /// ```
+    #[must_use]
+    pub fn roles(&self) -> &[RequiredRole] {
+        &self.roles
+    }
+}
+
 /// One use case: its name in the shared vocabulary, its role, its typed input and its typed
 /// output (ADR-0060 a).
 ///
@@ -86,6 +201,51 @@ pub trait UseCase {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn grants_when_each_pair_of_roles_is_checked_follows_adr_0027() {
+        // Arrange
+        let expected = |held: RequiredRole, needed: RequiredRole| match (held, needed) {
+            (RequiredRole::LiveApprover | RequiredRole::Admin, _)
+            | (_, RequiredRole::LiveApprover | RequiredRole::Admin) => held == needed,
+            _ => {
+                RequiredRole::ALL.iter().position(|role| *role == held)
+                    >= RequiredRole::ALL.iter().position(|role| *role == needed)
+            }
+        };
+
+        // Act and assert
+        for held in RequiredRole::ALL {
+            for needed in RequiredRole::ALL {
+                assert_eq!(
+                    grants(held, needed),
+                    expected(held, needed),
+                    "{held:?} {needed:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn caller_when_built_from_roles_holds_what_they_grant() {
+        // Arrange
+        let analyst = Caller::with_roles(&[RequiredRole::Analyst]);
+
+        // Act
+        let held: Vec<RequiredRole> = RequiredRole::ALL
+            .into_iter()
+            .filter(|role| analyst.holds(*role))
+            .collect();
+
+        // Assert
+        assert_eq!(held, [RequiredRole::Viewer, RequiredRole::Analyst]);
+        assert_eq!(analyst.roles(), [RequiredRole::Analyst]);
+        assert!(
+            RequiredRole::ALL
+                .iter()
+                .all(|role| Caller::local_user().holds(*role))
+        );
+    }
 
     #[test]
     fn slug_when_each_role_is_named_follows_adr_0027() {

@@ -195,15 +195,28 @@ impl InMemoryStatsRepository {
     ) -> Result<Vec<RunListing>, StatsRepositoryError> {
         self.take_failure()?;
         check_run_list_filter(&filter)?;
-        let mut listings: Vec<RunListing> = self
+        let every_listing: Vec<RunListing> = self
             .sketches()
             .into_iter()
             .map(|sketch| sketch.listing)
+            .collect();
+        // The cursor's own sort key; an unknown cursor run lets nothing through, as in SQL.
+        let cursor = filter.after_run.map(|run_id| {
+            every_listing
+                .iter()
+                .find(|listing| listing.run_id == run_id)
+                .map(|listing| (listing.started_at, listing.run_id))
+        });
+        let mut listings: Vec<RunListing> = every_listing
+            .into_iter()
             .filter(|listing| {
                 filter
                     .execution_mode
                     .is_none_or(|mode| mode == listing.execution_mode)
                     && filter.status.is_none_or(|status| status == listing.status)
+                    && cursor.is_none_or(|key| {
+                        key.is_some_and(|key| (listing.started_at, listing.run_id) < key)
+                    })
             })
             .collect();
         listings.sort_by(|left, right| {

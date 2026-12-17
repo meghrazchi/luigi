@@ -28,9 +28,9 @@ is in progress. The design brief for the screens is [docs/design/web-ui-design-b
   chart types and components used (tree-shaken). Canvas renderer by default; SVG only for small charts that are
   printed or exported. ECharts `aria` is on for every chart, with `decal` patterns so no chart depends on colour alone
   (WCAG 2.2 AA, [ADR-0015](0015-ux-principles.md)). Every chart also has a table view of the same numbers.
-- API types are generated from the Rust OpenAPI spec (utoipa → openapi-typescript), so the UI cannot drift from the
+- API types are generated from the Rust OpenAPI spec (openapi-typescript; the spec comes from `schemars`, not utoipa, per [ADR-0065](0065-luigi-api-local-mode.md)), so the UI cannot drift from the
   backend.
-- The built UI is embedded in the `luigi` binary (`rust-embed`) and served by `luigi serve`; one binary to install.
+- The built UI is embedded in the `luigi` binary (a `build.rs` file table, not `rust-embed`, per ADR-0065) and served by `luigi serve`; one binary to install.
 - Optional later: wrap it with Tauri for a desktop app.
 - **App logo:** the eagle logo in `docs/assets/brand/` is the app icon, favicon and UI logo. Platform icon files are
   generated from the 1024 px master at build time ([brand assets](../assets/brand/README.md)).
@@ -101,6 +101,8 @@ Two languages in the repo. Mitigated by generated types and separate lint/test g
 
 ## History
 
+- 2026-12-17: The OpenAPI spec comes from `schemars` and the UI is embedded by a `build.rs` file table
+  (ADR-0065, accepted by the owner).
 - 2026-12-16: The owner chose Next.js (static export), React and Apache ECharts, with reusable and testable
   components, real-time updates and performance budgets. Vite and the unnamed chart library are replaced.
 - 2026-12-11: Added the app logo and brand assets.

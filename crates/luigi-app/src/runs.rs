@@ -42,6 +42,8 @@ pub struct ListRunsInput {
     pub execution_mode: Option<ExecutionMode>,
     /// Only runs with this status.
     pub status: Option<RunStatus>,
+    /// Only runs listed after this one (the cursor of the previous page).
+    pub after_run: Option<RunId>,
 }
 
 impl Default for ListRunsInput {
@@ -50,6 +52,7 @@ impl Default for ListRunsInput {
             limit: DEFAULT_RUN_LIST_LIMIT,
             execution_mode: None,
             status: None,
+            after_run: None,
         }
     }
 }
@@ -86,6 +89,7 @@ impl ListRuns {
             limit: input.limit,
             execution_mode: input.execution_mode,
             status: input.status,
+            after_run: input.after_run,
         };
         Ok(RunList {
             runs: repository.list_runs(&filter).await?,

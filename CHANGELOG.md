@@ -26,6 +26,8 @@ plans (02, 08, 11, 15, 16) with seeding and verified rollback.
 - **mcp:** With `[mcp] allow_live = true`, `run_scenarios` with `mode = "live"` returns an audited live dry run and the CLI command a person confirms it with; no tool confirms or starts a live run
 - **mcp:** `check_target` tool; `compare_runs` takes `across_modes` and `list_findings` takes `execution_mode`
 - **app:** Every live action (dry run, refusal, approval, target check) is written to the audit log before its result is shown
+- **api:** `luigi-api`, the local HTTP API under `/api/v1` with an OpenAPI 3.1 document, problem details, keyset paging, run events as server-sent events with `Last-Event-ID`, and a role on every route
+- **cli:** `luigi serve` serves the API and the web UI on 127.0.0.1 with a bearer token in a `0600` file; with `[api] allow_live = true` the API plans live runs and sets up targets, and it never confirms or starts a live run
 
 ### Changed
 

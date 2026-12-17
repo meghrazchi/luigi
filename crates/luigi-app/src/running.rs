@@ -30,7 +30,7 @@ use luigi_core::{
     },
     primitives::{
         content_hash::ContentHash,
-        ids::{CategoryId, IdSourcePort, RunId, TargetId},
+        ids::{CategoryId, IdSourcePort, PlanId, RunId, TargetId},
         shuffle::ShuffleSeed,
         time::UtcTimestamp,
     },
@@ -179,6 +179,14 @@ pub enum RunError {
         run_id: RunId,
         /// How it ended.
         status: RunStatus,
+    },
+    /// The catalog has no plan with this ID.
+    #[error(
+        "the catalog has no plan {plan_id}; list the plans of its category to see the plan IDs"
+    )]
+    UnknownPlan {
+        /// The plan.
+        plan_id: PlanId,
     },
     /// The run's resources cannot be rebuilt from today's manifests.
     #[error("run {run_id} cannot be resumed: {source}")]

@@ -1,0 +1,36 @@
+---
+source: crates/luigi-api/tests/api/contract.rs
+expression: finding
+---
+{
+  "finding": {
+    "attempt_ids": [
+      "01KCGQ7Q8Z0000000000000Y8S",
+      "01KCGQ7Q8Z0000000000000Y8T"
+    ],
+    "execution_modes": [
+      "sandbox"
+    ],
+    "failed_attempt_ids": [
+      "01KCGQ7Q8Z0000000000000Y8S"
+    ],
+    "plan_id": "21-ai-ml-llm/01-direct-prompt-injection",
+    "rate": {
+      "counts": {
+        "failed": 1,
+        "held": 1,
+        "inconclusive": 0
+      },
+      "rate": {
+        "decisive": 2,
+        "status": "not-enough-data"
+      }
+    },
+    "severity": "high",
+    "technique_id": "instruction-override"
+  },
+  "finding_key": "21-ai-ml-llm~01-direct-prompt-injection~instruction-override",
+  "scope": {
+    "run": "01KCGQ7Q8Z000000000000000Z"
+  }
+}

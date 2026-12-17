@@ -111,10 +111,25 @@ pub async fn ready_pool(config: &StoreConfig) -> Result<StorePool, RunError> {
 #[must_use]
 pub fn local_actor(environment: Environment<'_>) -> AuditActor {
     AuditActor::CliUser {
-        user: environment("USER")
-            .filter(|user| !user.trim().is_empty())
-            .unwrap_or_else(|| UNKNOWN_USER.to_owned()),
+        user: local_user(environment),
     }
+}
+
+/// The host account's name in local mode: `USER`, or [`UNKNOWN_USER`] when it is not set.
+///
+/// # Examples
+///
+/// ```
+/// use luigi_app::setup::local_user;
+///
+/// assert_eq!(local_user(&|name| (name == "USER").then(|| "alice".to_owned())), "alice");
+/// assert_eq!(local_user(&|_| None), "unknown-local-user");
+/// ```
+#[must_use]
+pub fn local_user(environment: Environment<'_>) -> String {
+    environment("USER")
+        .filter(|user| !user.trim().is_empty())
+        .unwrap_or_else(|| UNKNOWN_USER.to_owned())
 }
 
 #[cfg(test)]

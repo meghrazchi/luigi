@@ -73,6 +73,9 @@ pub enum Command {
     /// Serve Luigi's tools to an MCP client such as Claude Code: on standard input and output,
     /// or with `--http` on 127.0.0.1 with a bearer token. Every run it starts is a sandbox run.
     Mcp(McpArguments),
+    /// Serve the HTTP API and the web UI on 127.0.0.1 with a bearer token. Every run it starts
+    /// is a sandbox run; live runs are planned there and confirmed in the CLI.
+    Serve(ServeArguments),
     /// Get a team's LLM app ready for live runs: write its configuration, check it with one
     /// benign request, and make the canaries to plant in it.
     Target(TargetArguments),
@@ -658,6 +661,22 @@ pub struct McpArguments {
     /// The port on 127.0.0.1 to listen on; a free port when not given.
     #[arg(long, value_name = "PORT", requires = "http")]
     pub port: Option<u16>,
+    /// Where the scenarios and the catalog are read from.
+    #[command(flatten)]
+    pub sources: SourceArguments,
+}
+
+/// The default port of `luigi serve`.
+pub const DEFAULT_SERVE_PORT: u16 = 7878;
+
+/// Arguments of `luigi serve`.
+#[derive(Debug, Clone, clap::Args)]
+pub struct ServeArguments {
+    /// The port on 127.0.0.1 to listen on; 0 picks a free port. A new bearer token is written
+    /// to `$XDG_STATE_HOME/luigi/api-token` (or `~/.local/state/luigi/api-token`) at every
+    /// start; the path is printed, the token never.
+    #[arg(long, value_name = "PORT", default_value_t = DEFAULT_SERVE_PORT)]
+    pub port: u16,
     /// Where the scenarios and the catalog are read from.
     #[command(flatten)]
     pub sources: SourceArguments,

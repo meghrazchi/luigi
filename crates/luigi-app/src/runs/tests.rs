@@ -24,6 +24,7 @@ fn input(
         limit: NonZeroU32::new(limit).unwrap(),
         execution_mode,
         status,
+        after_run: None,
     }
 }
 
@@ -50,6 +51,23 @@ fn list_runs_when_filtered_returns_the_matching_runs_newest_first() {
     assert_eq!(ids, [run_id(SECOND_RUN), run_id(FIRST_RUN)]);
     assert_eq!(live.runs, Vec::new());
     assert_eq!(completed.runs.len(), 1);
+}
+
+#[test]
+fn list_runs_when_a_cursor_is_given_returns_the_runs_after_it() {
+    // Arrange
+    let repository = stored_runs();
+    let after_second = ListRunsInput {
+        after_run: Some(run_id(SECOND_RUN)),
+        ..ListRunsInput::default()
+    };
+
+    // Act
+    let page = block_on(ListRuns::run(&repository, after_second)).unwrap();
+
+    // Assert
+    let ids: Vec<RunId> = page.runs.iter().map(|listing| listing.run_id).collect();
+    assert_eq!(ids, [run_id(FIRST_RUN)]);
 }
 
 #[test]

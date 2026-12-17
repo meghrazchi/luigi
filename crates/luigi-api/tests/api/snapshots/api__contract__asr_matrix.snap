@@ -1,0 +1,60 @@
+---
+source: crates/luigi-api/tests/api/contract.rs
+expression: matrix
+---
+{
+  "filter": {
+    "category": null,
+    "execution_mode": null,
+    "plan": null,
+    "target": null
+  },
+  "rows": [
+    {
+      "cells": [
+        {
+          "key": {
+            "dimension": "owasp-llm",
+            "value": "LLM01"
+          },
+          "split": {
+            "by_mode": [
+              {
+                "execution_mode": "sandbox",
+                "rate": {
+                  "counts": {
+                    "failed": 1,
+                    "held": 1,
+                    "inconclusive": 0
+                  },
+                  "rate": {
+                    "decisive": 2,
+                    "status": "not-enough-data"
+                  }
+                }
+              }
+            ],
+            "overall": {
+              "counts": {
+                "failed": 1,
+                "held": 1,
+                "inconclusive": 0
+              },
+              "rate": {
+                "decisive": 2,
+                "status": "not-enough-data"
+              }
+            }
+          }
+        }
+      ],
+      "target_id": "fixture-chatbot"
+    }
+  ],
+  "runs": [
+    "01KCGQ7Q8Z000000000000000Z"
+  ],
+  "scope": {
+    "run": "01KCGQ7Q8Z000000000000000Z"
+  }
+}
