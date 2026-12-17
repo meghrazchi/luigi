@@ -253,6 +253,12 @@ Wave 1 ships the six `read-only` plans live; wave 2 adds the `reversible` plans 
 - [ ] Vitest (100%), Playwright E2E in parallel, axe with 0 violations, usability test of the main journeys.
   - Automated parts done (2026-12-17): Vitest at 100%, Playwright in parallel on desktop and mobile, and axe with 0 violations on every page with fixture data. Open: the usability test of the main journeys, which needs real people.
 
+- [ ] API data for the MVP screens ([ADR-0066](../adr/0066-phase-6-api-data-for-the-mvp-screens.md)), each on the CLI, MCP, the API and the UI:
+  - [ ] Findings triage (`open`, `acknowledged`, `accepted-risk`, `fixed`, `false-positive`): append-only records, `analyst` to change, audited, "seen again since …" when a later run gets through.
+  - [ ] OWASP LLM and MITRE ATLAS codes on plans, used by the coverage matrix and the Overview heatmap.
+  - [ ] Plan text on the plan page, as structured plain text (never HTML).
+  - [ ] ASR vs false-refusal trade-off per defense setting and target, with n and intervals.
+
 **Exit:** from Overview, a user reaches "which technique fails most, and show me one transcript" in ≤ 3 clicks; WCAG 2.2 AA.
 
 - Checked by `ui/e2e/exit-check.spec.ts` on desktop and mobile (2026-12-17): Overview, technique link under "Top failing techniques", Inspect, See the transcript (3 clicks). WCAG 2.2 AA is checked with axe on every page; the usability test is still open.
@@ -270,6 +276,16 @@ All of these must hold before Track B starts:
 ---
 
 # Track B: after the MVP
+
+## After the MVP: API data for the screens
+
+The rest of the gaps the MVP screens show as "not available yet" ([ADR-0066](../adr/0066-phase-6-api-data-for-the-mvp-screens.md); full list in the [design notes](../design/README.md#gaps-and-differences)), to schedule into the phases below:
+
+- **Runs:** ASR, seed, plan hash and "started by" in run listings; trigger, date and category filters; scenario, technique and defense setting in run events; re-run one attempt; overall difference with CI and flipped attempts in Compare; export of filtered attempts.
+- **Findings:** first and last seen; per-turn verdicts and turn names; signed evidence bundles, retention and blob downloads.
+- **Stats:** trends over time; cost and latency; false refusal per target and the canary trend; OWASP to ATLAS mapping per coverage row and scenario counts.
+- **Catalog and targets:** scenario manifest data (canary objective, probes, variants); fixture list and readiness; budget spend history and saving caps; latency and cost of a target check; more fields when adding a target.
+- **Settings:** a `luigi doctor` route; evidence key status, `[mcp] allow_live` and retention in the API; recording terms acceptance; audit filters and chain verification on the server.
 
 ## Phase 7: AI judge (M) · `v0.8.0`
 
