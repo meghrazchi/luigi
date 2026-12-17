@@ -37,6 +37,9 @@ describe("OverviewScreen", () => {
     expect(screen.getByText("All clean")).toBeInTheDocument();
     expect(await screen.findByText("1 Critical")).toBeInTheDocument();
     expect(screen.getByText("2 High")).toBeInTheDocument();
+    // The fixed medium finding is not open, so the tile counts three.
+    expect(screen.getByText("0 Medium")).toBeInTheDocument();
+    expect(screen.getByText("Open findings")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Triage →" })).toHaveAttribute(
       "href",
       expect.stringMatching(/^\/findings\/?$/),

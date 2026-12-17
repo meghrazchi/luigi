@@ -16,6 +16,8 @@ function renderFilters(overrides: Partial<FindingsFiltersProps> = {}) {
     onCategoryChange: vi.fn(),
     mode: "sandbox",
     onModeChange: vi.fn(),
+    triage: "open",
+    onTriageChange: vi.fn(),
     locale: "en-GB",
     ...overrides,
   };
@@ -42,7 +44,9 @@ describe("FindingsFilters", () => {
     expect(props.onCategoryChange).toHaveBeenLastCalledWith("22-other");
     await user.click(screen.getByRole("button", { name: "Live" }));
     expect(props.onModeChange).toHaveBeenCalledWith("live");
-    expect(screen.getByText("State: not tracked yet")).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "State" })).toHaveValue("open");
+    await user.selectOptions(screen.getByRole("combobox", { name: "State" }), "fixed");
+    expect(props.onTriageChange).toHaveBeenLastCalledWith("fixed");
     await expectNoAxeViolations(container);
   });
 

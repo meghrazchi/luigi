@@ -99,7 +99,14 @@ export function OverviewScreen() {
           errorTitle="The findings could not be loaded"
         >
           {(view) => (
-            <SeverityCountsTile severities={view.findings.map((finding) => finding.severity)} />
+            <SeverityCountsTile
+              severities={view.findings
+                .filter(
+                  (finding) =>
+                    finding.triage_state === "open" || finding.triage_state === "acknowledged",
+                )
+                .map((finding) => finding.severity)}
+            />
           )}
         </QueryState>
       </section>

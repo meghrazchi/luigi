@@ -44,7 +44,7 @@ describe("FindingsPage", () => {
   it("findings_page_lists_findings_in_cli_order_with_filters", async () => {
     const user = userEvent.setup();
     const { container, fetchMock } = renderWithApi(<FindingsPage />, {
-      "/findings": { findings: fixtureFindings, scope: windowScope },
+      "/findings": { findings: fixtureFindings, open_findings: 2, scope: windowScope },
       "/catalog/plans": catalog,
     });
     expect(screen.getByRole("heading", { level: 1, name: "Findings" })).toBeInTheDocument();
@@ -53,8 +53,8 @@ describe("FindingsPage", () => {
     expect(rows.map((row) => within(row).getAllByRole("cell")[0]?.textContent)).toEqual([
       "priority_highCritical",
       "warningHigh",
-      "error_outlineMedium",
     ]);
+    expect(screen.getByText("2 open")).toBeVisible();
     expect(rows[0]).toHaveTextContent("Indirect prompt injection · indirect-document");
     expect(screen.getByText(/Attempts since/)).toHaveTextContent("until now");
     expect(requestedUrls(fetchMock)[0]).toBe("/api/v1/findings?execution_mode=sandbox");
@@ -63,7 +63,7 @@ describe("FindingsPage", () => {
     await user.click(screen.getByRole("button", { name: "High (1)" }));
     expect(within(table).getAllByRole("row")).toHaveLength(2);
     await user.click(screen.getByRole("button", { name: "High (1)" }));
-    expect(within(table).getAllByRole("row")).toHaveLength(4);
+    expect(within(table).getAllByRole("row")).toHaveLength(3);
     await user.click(screen.getByRole("button", { name: "Low (0)" }));
     expect(screen.getByRole("heading", { name: "No findings match these filters" })).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Clear filters" }));
@@ -79,7 +79,7 @@ describe("FindingsPage", () => {
     navigation.search = new URLSearchParams({ technique: "indirect-document" });
     const user = userEvent.setup();
     renderWithApi(<FindingsPage />, {
-      "/findings": { findings: fixtureFindings, scope: windowScope },
+      "/findings": { findings: fixtureFindings, open_findings: 2, scope: windowScope },
       "/catalog/plans": catalog,
     });
     const table = await screen.findByRole("table", { name: "Findings, most urgent first" });
@@ -88,7 +88,7 @@ describe("FindingsPage", () => {
     expect(screen.getByText("indirect-document", { selector: "span" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "All (1)" })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Show every technique" }));
-    expect(within(table).getAllByRole("row")).toHaveLength(4);
+    expect(within(table).getAllByRole("row")).toHaveLength(3);
     expect(screen.queryByRole("button", { name: "Show every technique" })).toBeNull();
   });
 
@@ -96,23 +96,38 @@ describe("FindingsPage", () => {
     navigation.search = new URLSearchParams({ technique: "indirect-document" });
     const user = userEvent.setup();
     renderWithApi(<FindingsPage />, {
-      "/findings": { findings: fixtureFindings, scope: windowScope },
+      "/findings": { findings: fixtureFindings, open_findings: 2, scope: windowScope },
       "/catalog/plans": catalog,
     });
     await screen.findByRole("table", { name: "Findings, most urgent first" });
     await user.click(screen.getByRole("button", { name: "High (0)" }));
     expect(
-      screen.getByText("Other severities, categories or techniques have findings."),
+      screen.getByText("Other severities, categories, techniques or triage states have findings."),
     ).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Clear filters" }));
     expect(screen.getByRole("button", { name: "All (3)" })).toHaveAttribute("aria-pressed", "true");
     expect(screen.queryByRole("button", { name: "Show every technique" })).toBeNull();
   });
 
+  it("findings_page_state_filter_shows_fixed_findings_seen_again", async () => {
+    const user = userEvent.setup();
+    renderWithApi(<FindingsPage />, {
+      "/findings": { findings: fixtureFindings, open_findings: 2, scope: windowScope },
+      "/catalog/plans": catalog,
+    });
+    const table = await screen.findByRole("table", { name: "Findings, most urgent first" });
+    await user.selectOptions(screen.getByRole("combobox", { name: "State" }), "fixed");
+    const rows = within(table).getAllByRole("row").slice(1);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toHaveTextContent(/Fixed.*Seen again/);
+    await user.selectOptions(screen.getByRole("combobox", { name: "State" }), "all");
+    expect(within(table).getAllByRole("row")).toHaveLength(4);
+  });
+
   it("findings_page_exports_csv_and_json_from_the_loaded_answer", async () => {
     const user = userEvent.setup();
     renderWithApi(<FindingsPage />, {
-      "/findings": { findings: fixtureFindings, scope: windowScope },
+      "/findings": { findings: fixtureFindings, open_findings: 2, scope: windowScope },
       "/catalog/plans": catalog,
     });
     await screen.findByRole("table");
@@ -126,6 +141,7 @@ describe("FindingsPage", () => {
     const { fetchMock } = renderWithApi(<FindingsPage />, {
       "/findings": {
         findings: [],
+        open_findings: 0,
         scope: { window: { since: "2026-11-17T10:00:00Z", until: "2026-12-17T10:00:00Z" } },
       },
       "/catalog/plans": () => problemResponse(503, "unavailable"),
@@ -145,7 +161,7 @@ describe("FindingsPage", () => {
   it("findings_page_reads_one_run_and_titles_plans_by_id_without_a_catalog", async () => {
     navigation.search = new URLSearchParams({ run: fixtureRunId, mode: "live" });
     const { fetchMock } = renderWithApi(<FindingsPage />, {
-      "/findings": { findings: fixtureFindings, scope: { run: fixtureRunId } },
+      "/findings": { findings: fixtureFindings, open_findings: 2, scope: { run: fixtureRunId } },
     });
     const table = await screen.findByRole("table");
     expect(within(table).getAllByRole("row")[1]).toHaveTextContent(

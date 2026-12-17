@@ -15,6 +15,11 @@ import {
   sortFindingRows,
   splitPlanId,
   toFindingRows,
+  triageFilters,
+  triageNeedsReason,
+  triageStateLabel,
+  triageStates,
+  type TriageFilter,
 } from "./finding-model";
 
 describe("finding model", () => {
@@ -96,6 +101,28 @@ describe("finding model", () => {
     ).toHaveLength(3);
   });
 
+  it("triage_filter_keeps_open_and_acknowledged_or_one_state_or_all", () => {
+    const rows = sortFindingRows(toFindingRows(fixtureFindings, fixturePlanTitles));
+    const kept = (triage: TriageFilter) =>
+      filterFindingRows(rows, { severities: new Set(), category: null, triage }).map(
+        (row) => row.triageState,
+      );
+    expect(kept("open")).toEqual(["open", "acknowledged"]);
+    expect(kept("fixed")).toEqual(["fixed"]);
+    expect(kept("accepted-risk")).toEqual([]);
+    expect(kept("all")).toHaveLength(3);
+    expect(rows[2]?.seenAgain?.marked).toBe("fixed");
+    expect(triageFilters.map((choice) => choice.value)).toContain("false-positive");
+    expect(triageStates.map(triageStateLabel)).toEqual([
+      "Open",
+      "Acknowledged",
+      "Accepted risk",
+      "Fixed",
+      "False positive",
+    ]);
+    expect(triageStates.filter(triageNeedsReason)).toEqual(["accepted-risk", "false-positive"]);
+  });
+
   it("titles_and_labels_read_plainly", () => {
     expect(severityLabel("critical")).toBe("Critical");
     expect(findingTitle({ planTitle: null, planId: "p/q", techniqueId: null })).toBe(
@@ -111,7 +138,8 @@ describe("finding model", () => {
     const csv = findingRowsToCsv([...rows, { ...rows[0]!, planId: '=HYPERLINK("x")' }]);
     const lines = csv.split("\r\n");
     expect(lines[0]).toContain('"finding_key","severity"');
-    expect(lines[1]).toContain('"0.542","0.351","0.721","sandbox"');
+    expect(lines[1]).toContain('"0.542","0.351","0.721","sandbox","open",""');
+    expect(lines[3]).toContain('"fixed","2026-12-14T08:00:00Z"');
     expect(lines[3]).toContain('"not enough data","",""');
     expect(lines[4]).toContain(`"'=HYPERLINK(""x"")"`);
   });

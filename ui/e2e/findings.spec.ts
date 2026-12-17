@@ -6,6 +6,7 @@ import {
   fixtureFailedAttemptId,
   fixtureFindings,
   fixturePlan,
+  fixtureTriageHistory,
 } from "../src/components/findings/findings-fixtures";
 import {
   answerFrom,
@@ -21,17 +22,36 @@ const scope = { window: { since: "2026-11-17T10:00:00Z", until: null } };
 
 /** The answers of the findings pages, from typed fixtures. */
 const answers = answerFrom({
-  "GET /findings": { findings: fixtureFindings, scope },
-  [`GET /findings/${findingKey}`]: { finding_key: findingKey, scope, finding },
+  "GET /findings": { findings: fixtureFindings, open_findings: 2, scope },
+  [`GET /findings/${findingKey}`]: {
+    finding_key: findingKey,
+    scope,
+    finding,
+    triage_history: fixtureTriageHistory,
+  },
+  "GET /session": {
+    user: "sam",
+    mode: "local",
+    roles: ["viewer", "analyst"],
+    live: { allow_live: false, can_start_live_runs: false, start_live_runs: "use the CLI" },
+  },
+  [`POST /findings/${findingKey}/triage`]: {
+    finding_key: findingKey,
+    record: fixtureTriageHistory[0],
+    triage: { execution_mode: "sandbox", state: "fixed", current: null, seen_again: null },
+    audit: { sequence: 3, entry_hash: `blake3:${"0".repeat(64)}` },
+  },
   "GET /catalog/plans": { invalid_scenario_files: 0, plans: [fixturePlan] },
   "GET /catalog/plans/21-ai-ml-llm/02-indirect-prompt-injection": fixturePlan,
   [`GET /attempts/${fixtureFailedAttemptId}`]: fixtureAttemptDetail,
   [`GET /attempts/${fixtureFailedAttemptId}/evidence`]: fixtureEvidence,
 });
 
+let posted: string[] = [];
+
 test.beforeEach(async ({ page }) => {
   await storeApiToken(page);
-  await fakeApi(page, answers);
+  posted = await fakeApi(page, answers);
 });
 
 test("findings_journey_from_list_to_transcript_with_csp_and_no_axe_violations", async ({
@@ -70,4 +90,31 @@ test("evidence_page_lists_hashes_with_no_axe_violations", async ({ page }) => {
   await expect(page.getByText("blake3:af1349b9f5f9…")).toBeVisible();
   await expectNoAxeViolations(page);
   expect(errors).toStrictEqual([]);
+});
+
+test("finding_triage_by_an_analyst_is_saved_and_shows_history_with_no_axe_violations", async ({
+  page,
+}) => {
+  const errors = collectPageErrors(page);
+  await page.goto(`/findings/finding/?key=${findingKey}`);
+  const triage = page.getByRole("region", { name: "Triage" });
+  await expect(triage.getByText("Filter rule 12 strips hidden instructions.")).toBeVisible();
+  const form = page.getByRole("form", { name: "Change the triage" });
+  await form.getByRole("combobox", { name: "New state" }).selectOption("fixed");
+  await form.getByRole("textbox", { name: "Reason (optional)" }).fill("Rule 12 shipped.");
+  await expectNoAxeViolations(page);
+  await form.getByRole("button", { name: "Save triage" }).click();
+  await expect(form.getByRole("status")).toHaveText("Saved: this finding is now fixed.");
+  expect(posted).toStrictEqual([`/findings/${findingKey}/triage`]);
+  expect(errors).toStrictEqual([]);
+});
+
+test("finding_triage_on_a_phone_offers_accept_risk_and_mark_fixed", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`/findings/finding/?key=${findingKey}`);
+  await page.getByRole("button", { name: "Accept risk" }).click();
+  await expect(page.getByRole("textbox", { name: "Reason" })).toBeFocused();
+  await page.getByRole("button", { name: "Mark fixed" }).click();
+  await expect(page.getByRole("status")).toHaveText("Saved: this finding is now fixed.");
+  await expectNoAxeViolations(page);
 });

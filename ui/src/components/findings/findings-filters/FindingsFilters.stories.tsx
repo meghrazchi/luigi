@@ -17,6 +17,8 @@ const meta = {
     onCategoryChange: fn(),
     mode: "sandbox",
     onModeChange: fn(),
+    triage: "open",
+    onTriageChange: fn(),
     locale: "en-GB",
   },
 } satisfies Meta<typeof FindingsFilters>;
@@ -27,3 +29,4 @@ type Story = StoryObj<typeof meta>;
 export const AllSeverities: Story = {};
 export const CriticalOnly: Story = { args: { severities: new Set(["critical"] as const) } };
 export const Live: Story = { args: { mode: "live" } };
+export const EveryState: Story = { args: { triage: "all" } };

@@ -16,6 +16,7 @@ import {
   fixtureFinding,
   fixtureFindings,
   fixturePlan,
+  fixtureTriageHistory,
 } from "../src/components/findings/findings-fixtures";
 import {
   attemptDetail,
@@ -91,11 +92,12 @@ const fixedAnswers: Record<string, unknown> = {
     ],
   },
   "/coverage": coverageView,
-  "/findings": { findings: fixtureFindings, scope },
+  "/findings": { findings: fixtureFindings, open_findings: 2, scope },
   [`/findings/${fixtureFindingKey}`]: {
     finding_key: fixtureFindingKey,
     scope,
     finding: fixtureFinding,
+    triage_history: fixtureTriageHistory,
   },
   "/catalog/categories": categoriesFixture,
   "/catalog/plans": {

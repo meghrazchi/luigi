@@ -10,6 +10,68 @@ export type Severity = ApiSchema<"Severity">;
 export type ApiRate = ApiSchema<"Rate">;
 /** Sandbox or live. */
 export type ExecutionMode = ApiSchema<"ExecutionMode">;
+/** What a person decided about a finding (ADR-0066 b). */
+export type TriageState = ApiSchema<"TriageState">;
+/** One stored triage change. */
+export type TriageRecord = ApiSchema<"TriageRecord">;
+/** A finding marked fixed or accepted-risk that got through again after the mark. */
+export type SeenAgain = ApiSchema<"SeenAgain">;
+
+/** Every triage state, in the order a finding usually moves through them. */
+export const triageStates: readonly TriageState[] = [
+  "open",
+  "acknowledged",
+  "accepted-risk",
+  "fixed",
+  "false-positive",
+];
+
+const triageLabels: Record<TriageState, string> = {
+  open: "Open",
+  acknowledged: "Acknowledged",
+  "accepted-risk": "Accepted risk",
+  fixed: "Fixed",
+  "false-positive": "False positive",
+};
+
+/** A triage state as people read it. */
+export function triageStateLabel(state: TriageState): string {
+  return triageLabels[state];
+}
+
+/** Whether a change to `state` needs a reason (accepted risk and false positive do). */
+export function triageNeedsReason(state: TriageState): boolean {
+  return state === "accepted-risk" || state === "false-positive";
+}
+
+/** The most characters a triage reason may have (`luigi_core::results::triage`). */
+export const maxTriageReasonCharacters = 2000;
+
+/**
+ * The State filter of the list: `open` keeps open and acknowledged findings (what "Open findings"
+ * counts), `all` keeps every finding, and the other values keep one state.
+ */
+export type TriageFilter = "open" | "all" | Exclude<TriageState, "open" | "acknowledged">;
+
+/** The State filter's choices, in the order the list offers them. */
+export const triageFilters: readonly { value: TriageFilter; label: string }[] = [
+  { value: "open", label: "Open, acknowledged" },
+  { value: "accepted-risk", label: "Accepted risk" },
+  { value: "fixed", label: "Fixed" },
+  { value: "false-positive", label: "False positive" },
+  { value: "all", label: "All states" },
+];
+
+/** Whether a finding in `state` passes the State filter. */
+export function matchesTriageFilter(state: TriageState, filter: TriageFilter): boolean {
+  if (filter === "all") {
+    return true;
+  }
+  if (filter === "open") {
+    return state === "open" || state === "acknowledged";
+  }
+  return state === filter;
+}
 
 /** Severities from the most to the least urgent: the order of the strip and of the list. */
 export const severityOrder: readonly Severity[] = ["critical", "high", "medium", "low"];
@@ -98,6 +160,9 @@ export interface FindingRow {
   gotThrough: number;
   rate: ApiRate;
   modes: ExecutionMode[];
+  triageState: TriageState;
+  /** Set when an attack got through again after the finding was marked fixed or accepted-risk. */
+  seenAgain: SeenAgain | null;
 }
 
 /** Builds the rows of the list from the API's findings and the catalog's plan titles. */
@@ -115,6 +180,8 @@ export function toFindingRows(
     gotThrough: finding.rate.counts.failed,
     rate: finding.rate.rate,
     modes: finding.execution_modes,
+    triageState: finding.triage_state,
+    seenAgain: finding.seen_again,
   }));
 }
 
@@ -144,6 +211,8 @@ export interface FindingFilters {
   category: string | null;
   /** A technique ID, or `null` (or left out) for every technique. */
   technique?: string | null;
+  /** The State filter; left out for every state. */
+  triage?: TriageFilter;
 }
 
 /** The rows the filters keep. */
@@ -152,11 +221,13 @@ export function filterFindingRows(
   filters: FindingFilters,
 ): FindingRow[] {
   const technique = filters.technique ?? null;
+  const triage = filters.triage ?? "all";
   return rows.filter(
     (row) =>
       (filters.severities.size === 0 || filters.severities.has(row.severity)) &&
       (filters.category === null || row.category === filters.category) &&
-      (technique === null || row.techniqueId === technique),
+      (technique === null || row.techniqueId === technique) &&
+      matchesTriageFilter(row.triageState, triage),
   );
 }
 
@@ -190,6 +261,8 @@ export function findingRowsToCsv(rows: readonly FindingRow[]): string {
     "asr_lower",
     "asr_upper",
     "modes",
+    "triage_state",
+    "seen_again_since",
   ];
   const lines = rows.map((row) => {
     const estimate = "status" in row.rate ? null : row.rate;
@@ -204,6 +277,8 @@ export function findingRowsToCsv(rows: readonly FindingRow[]): string {
       estimate === null ? "" : estimate.interval.lower,
       estimate === null ? "" : estimate.interval.upper,
       row.modes.join(" "),
+      row.triageState,
+      row.seenAgain?.since ?? "",
     ]
       .map(csvField)
       .join(",");
