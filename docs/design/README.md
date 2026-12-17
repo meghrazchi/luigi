@@ -155,3 +155,19 @@ the same page, not separate pages.
   abort stays on the run page with its confirmation (brief 2.1). Rates next to catalog results are not shown: the
   palette has no search API yet. The mobile drawer now shows "New sandbox run" (to `/runs/new/`); the Findings badge
   still waits for a findings count.
+- **Runs list without rates in the listing** (Runs): `RunListing` has no attack success rate, seed, plan hash or
+  "started by", so each row reads its run summary for the rate and the other columns are left out. The trigger,
+  date and category filters of `luigi_runs_list` are not offered because `GET /runs` filters only by status and
+  mode.
+- **New run** (Runs): plans are chosen per plan, not per scenario, and the plan rows show no OWASP codes or fixture
+  app (`PlanEntry` has neither). The Live segment opens Targets, where live runs are prepared and confirmed
+  ([ADR-0004](../adr/0004-execution-modes.md)).
+- **Run in progress** (Runs): the recent-attempts feed shows attempt, outcome and duration only, because run events
+  carry no scenario, technique or defense setting. The provisional rate is reread every 5 seconds instead of per
+  event, to keep the page fast.
+- **Run summary** (Runs): the outcome distribution is a stacked bar with a text legend, not an ECharts donut, and
+  the Stats tab opens the Stats page; there is no "Plan and settings" tab and no export of filtered attempts
+  (`/report` exports the whole run as JSON or CSV).
+- **Attempt detail** (Runs): there is no "Re-run single attempt" action, because the API has no such endpoint.
+- **Compare runs** (Runs): `GET /compare` gives per-technique rows only, so the page shows the verdict counts
+  instead of an overall difference with its CI, and no list of attempts that flipped.

@@ -3,20 +3,19 @@ import type { ComponentType } from "react";
 
 import NotFoundPage from "./not-found";
 import ReportsPage from "./reports/page";
-import RunsPage from "./runs/page";
 
 describe("shell pages", () => {
-  it.each<[string, ComponentType]>([
-    ["Runs", RunsPage],
-    ["Reports", ReportsPage],
-  ])("page_%s_is_a_titled_placeholder_without_data", (title, Page) => {
-    render(<Page />);
-    expect(screen.getByRole("heading", { level: 1, name: title })).toBeInTheDocument();
-    expect(
-      screen.getByRole("heading", { level: 2, name: "This page is not built yet" }),
-    ).toBeInTheDocument();
-    expect(screen.queryByRole("table")).toBeNull();
-  });
+  it.each<[string, ComponentType]>([["Reports", ReportsPage]])(
+    "page_%s_is_a_titled_placeholder_without_data",
+    (title, Page) => {
+      render(<Page />);
+      expect(screen.getByRole("heading", { level: 1, name: title })).toBeInTheDocument();
+      expect(
+        screen.getByRole("heading", { level: 2, name: "This page is not built yet" }),
+      ).toBeInTheDocument();
+      expect(screen.queryByRole("table")).toBeNull();
+    },
+  );
 
   it("not_found_page_explains_and_links_to_overview", () => {
     render(<NotFoundPage />);
