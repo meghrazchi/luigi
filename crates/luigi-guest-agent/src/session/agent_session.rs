@@ -2,6 +2,11 @@
 //!
 //! Actions run one at a time, so a [`HostMessage::Cancel`] has nothing to cancel and is ignored.
 //!
+//! While an action runs, its handler may make model calls (protocol version 2): the agent sends
+//! [`GuestMessage::ModelCall`] and reads host messages until the matching
+//! [`HostMessage::ModelReply`]. A reply to another call, or any message other than a cancel or a
+//! shutdown, ends the session.
+//!
 //! Phase 2b: the same loop serves a vsock transport inside the static guest binary.
 
 use luigi_core::{
@@ -15,10 +20,11 @@ use luigi_core::{
 use crate::{
     dispatch::{
         dispatcher::{ActionDispatcher, DispatchOutcome},
-        handler::{DispatchError, EvidenceSink},
+        handler::{ActionContext, DispatchError, EvidenceSink, UpcallError},
     },
     protocol::messages::{
-        GuestMessage, HostMessage, MAX_EVIDENCE_CHUNK_BYTES, PROTOCOL_VERSION, RequestId,
+        CallId, GuestMessage, HostMessage, MAX_EVIDENCE_CHUNK_BYTES, MAX_MODEL_BODY_BYTES,
+        ModelOutcome, PROTOCOL_VERSION, RequestId,
     },
     transport::frame_transport::{FrameTransport, TransportError},
 };
@@ -41,7 +47,10 @@ pub enum SessionError {
     #[error("transport failed: {0}")]
     Transport(#[from] TransportError),
     /// The two ends speak different protocol versions.
-    #[error("protocol version mismatch: expected {expected}, got {actual}")]
+    #[error(
+        "protocol version mismatch: expected {expected}, got {actual}; rebuild the guest images \
+         with this Luigi so host and agent match"
+    )]
     VersionMismatch {
         /// The version this end speaks.
         expected: u16,
@@ -95,6 +104,61 @@ pub enum SessionError {
         /// The limit in bytes.
         limit: usize,
     },
+    /// The guest reused the id of an earlier model call.
+    #[error(
+        "the guest reused model call id {call_id:?}; the guest agent is faulty, rebuild the guest \
+         image"
+    )]
+    DuplicateCallId {
+        /// The reused id.
+        call_id: CallId,
+    },
+    /// A model call or reply carried another id than the expected one.
+    #[error(
+        "unexpected model call id: expected {expected:?}, got {actual:?}; the peer is faulty, \
+         rebuild the guest image"
+    )]
+    UnexpectedCallId {
+        /// The id this end expected.
+        expected: CallId,
+        /// The id that arrived.
+        actual: CallId,
+    },
+    /// A model call body is larger than the protocol allows.
+    #[error(
+        "the model call body of {length} bytes exceeds the {limit} byte limit; the scenario must \
+         send less text"
+    )]
+    ModelBodyTooLarge {
+        /// The body length.
+        length: usize,
+        /// The limit.
+        limit: usize,
+    },
+    /// The action made more model calls than allowed.
+    #[error(
+        "the action made more than {limit} model calls; reduce the turns of the scenario or raise \
+         the limit"
+    )]
+    ModelCallLimit {
+        /// The limit.
+        limit: u32,
+    },
+    /// The action made model calls faster than allowed.
+    #[error(
+        "the action made more than {limit} model calls in one second; the guest is flooding the \
+         host and the attempt is stopped"
+    )]
+    ModelCallRate {
+        /// The limit per second.
+        limit: u32,
+    },
+    /// The action did not finish within its timeout.
+    #[error(
+        "the action did not finish within its timeout; raise the timeout of the limits profile \
+         if the model is slow"
+    )]
+    ActionTimedOut,
 }
 
 /// What a finished agent session did.
@@ -114,21 +178,102 @@ pub struct AgentSummary {
     pub actions_rejected: u64,
 }
 
-/// Sends evidence as sequenced chunks and enforces the total evidence budget of one action.
-struct ChunkSink<'transport> {
+/// The context of one running action on the guest: it streams evidence as sequenced chunks,
+/// enforces the evidence budget and makes the model calls of the handler.
+struct GuestActionContext<'transport> {
     transport: &'transport mut dyn FrameTransport<GuestMessage, HostMessage>,
     request_id: RequestId,
     sequence: u32,
     total_bytes: usize,
     limit_hit: bool,
-    failure: Option<TransportError>,
+    next_call: CallId,
+    failure: Option<SessionError>,
+    shutdown_requested: bool,
 }
 
-impl EvidenceSink for ChunkSink<'_> {
+impl<'transport> GuestActionContext<'transport> {
+    fn new(
+        transport: &'transport mut dyn FrameTransport<GuestMessage, HostMessage>,
+        request_id: RequestId,
+    ) -> Self {
+        Self {
+            transport,
+            request_id,
+            sequence: 0,
+            total_bytes: 0,
+            limit_hit: false,
+            next_call: CallId::FIRST,
+            failure: None,
+            shutdown_requested: false,
+        }
+    }
+
+    const fn ended(&self) -> bool {
+        self.failure.is_some() || self.shutdown_requested
+    }
+
+    /// Records why the session cannot go on and tells the handler.
+    fn fail(&mut self, error: SessionError) -> UpcallError {
+        self.failure = Some(error);
+        UpcallError::SessionEnded
+    }
+
+    /// Reads host messages until the reply to `call_id`.
+    fn await_reply(&mut self, call_id: CallId) -> Result<ModelOutcome, UpcallError> {
+        loop {
+            match self.transport.receive() {
+                Ok(Some(HostMessage::ModelReply {
+                    request_id,
+                    call_id: answered,
+                    outcome,
+                })) => {
+                    if request_id != self.request_id {
+                        let error = SessionError::RequestIdMismatch {
+                            expected: self.request_id,
+                            actual: request_id,
+                        };
+                        return Err(self.refuse(error));
+                    }
+                    if answered != call_id {
+                        let error = SessionError::UnexpectedCallId {
+                            expected: call_id,
+                            actual: answered,
+                        };
+                        return Err(self.refuse(error));
+                    }
+                    return Ok(outcome);
+                }
+                Ok(Some(HostMessage::Cancel { .. })) => {}
+                Ok(Some(HostMessage::Shutdown)) => {
+                    self.shutdown_requested = true;
+                    return Err(UpcallError::SessionEnded);
+                }
+                Ok(Some(other)) => {
+                    let error =
+                        reject_unexpected(&mut *self.transport, "model-reply", other.kind());
+                    return Err(self.fail(error));
+                }
+                Ok(None) => return Err(self.fail(SessionError::PeerClosed)),
+                Err(error) => return Err(self.fail(error.into())),
+            }
+        }
+    }
+
+    /// Tells the host why its reply is refused and ends the session.
+    fn refuse(&mut self, error: SessionError) -> UpcallError {
+        // The session is over either way; a failure to tell the peer changes nothing.
+        let _ = self.transport.send(&GuestMessage::ProtocolError {
+            message: error.to_string(),
+        });
+        self.fail(error)
+    }
+}
+
+impl EvidenceSink for GuestActionContext<'_> {
     fn emit(&mut self, kind: EvidenceKind, content: &[u8]) -> Result<(), DispatchError> {
-        if self.failure.is_some() {
+        if self.ended() {
             return Err(DispatchError::Sink {
-                message: "transport already failed".to_owned(),
+                message: "the session has ended".to_owned(),
             });
         }
         if self.total_bytes.saturating_add(content.len()) > MAX_CAPTURED_OUTPUT_BYTES {
@@ -146,13 +291,47 @@ impl EvidenceSink for ChunkSink<'_> {
             };
             if let Err(error) = self.transport.send(&chunk) {
                 let message = error.to_string();
-                self.failure = Some(error);
+                self.failure = Some(error.into());
                 return Err(DispatchError::Sink { message });
             }
             self.sequence = self.sequence.saturating_add(1);
             self.total_bytes = self.total_bytes.saturating_add(piece.len());
         }
         Ok(())
+    }
+}
+
+impl ActionContext for GuestActionContext<'_> {
+    fn model_call(&mut self, body: &[u8]) -> Result<Vec<u8>, UpcallError> {
+        if self.ended() {
+            return Err(UpcallError::SessionEnded);
+        }
+        if body.len() > MAX_MODEL_BODY_BYTES {
+            return Err(UpcallError::BodyTooLarge {
+                length: body.len(),
+                limit: MAX_MODEL_BODY_BYTES,
+            });
+        }
+        let call_id = self.next_call;
+        self.next_call = call_id.next();
+        let call = GuestMessage::ModelCall {
+            request_id: self.request_id,
+            call_id,
+            body: body.to_vec(),
+        };
+        if let Err(error) = self.transport.send(&call) {
+            return Err(self.fail(error.into()));
+        }
+        match self.await_reply(call_id)? {
+            ModelOutcome::Body(answer) if answer.len() > MAX_MODEL_BODY_BYTES => {
+                Err(UpcallError::BodyTooLarge {
+                    length: answer.len(),
+                    limit: MAX_MODEL_BODY_BYTES,
+                })
+            }
+            ModelOutcome::Body(answer) => Ok(answer),
+            ModelOutcome::Error(reason) => Err(UpcallError::Refused { reason }),
+        }
     }
 }
 
@@ -202,28 +381,35 @@ fn handshake(
     }
 }
 
+/// Whether the serve loop goes on after an action.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum AfterAction {
+    Continue,
+    Shutdown,
+}
+
 fn run_action(
     transport: &mut dyn FrameTransport<GuestMessage, HostMessage>,
     dispatcher: &ActionDispatcher,
     request_id: RequestId,
     request: &ActionRequest,
     summary: &mut AgentSummary,
-) -> Result<(), SessionError> {
+) -> Result<AfterAction, SessionError> {
     transport.send(&GuestMessage::ActionStarted { request_id })?;
-    let mut sink = ChunkSink {
-        transport: &mut *transport,
-        request_id,
-        sequence: 0,
-        total_bytes: 0,
-        limit_hit: false,
-        failure: None,
-    };
-    let outcome = dispatcher.dispatch(request, &mut sink);
-    let ChunkSink {
-        limit_hit, failure, ..
-    } = sink;
+    let mut context = GuestActionContext::new(&mut *transport, request_id);
+    let outcome = dispatcher.dispatch_in_context(request, &mut context);
+    let GuestActionContext {
+        limit_hit,
+        failure,
+        shutdown_requested,
+        ..
+    } = context;
     if let Some(error) = failure {
-        return Err(error.into());
+        return Err(error);
+    }
+    if shutdown_requested {
+        // The host ended the session during a model call; it waits for no result.
+        return Ok(AfterAction::Shutdown);
     }
     match outcome {
         DispatchOutcome::Rejected { reason } => {
@@ -242,7 +428,7 @@ fn run_action(
             transport.send(&GuestMessage::ActionFinished { request_id, exit })?;
         }
     }
-    Ok(())
+    Ok(AfterAction::Continue)
 }
 
 /// Serves one host session until it shuts down or disconnects.
@@ -255,8 +441,10 @@ fn run_action(
 /// # Errors
 ///
 /// Returns [`SessionError::VersionMismatch`] or [`SessionError::UnexpectedMessage`] for a bad
-/// handshake or a message that is not valid at that point, and [`SessionError::Transport`] when
-/// the transport fails.
+/// handshake or a message that is not valid at that point (a version 1 host is refused),
+/// [`SessionError::UnexpectedCallId`] or [`SessionError::RequestIdMismatch`] for a model reply to
+/// another call, [`SessionError::PeerClosed`] when the host goes away during a model call and
+/// [`SessionError::Transport`] when the transport fails.
 ///
 /// # Examples
 ///
@@ -270,7 +458,7 @@ fn run_action(
 /// use luigi_guest_agent::transport::in_memory::in_memory_pair;
 ///
 /// let (mut host, mut guest) = in_memory_pair();
-/// host.send(&HostMessage::Hello { protocol_version: 1, os_family: OsFamily::Linux })?;
+/// host.send(&HostMessage::Hello { protocol_version: 2, os_family: OsFamily::Linux })?;
 /// host.send(&HostMessage::Shutdown)?;
 /// let dispatcher = ActionDispatcher::new(ActionAllowlist::standard());
 /// let summary = serve_agent(&mut guest, &dispatcher, OsFamily::Linux)?;
@@ -290,13 +478,18 @@ pub fn serve_agent(
         match message {
             HostMessage::Shutdown => break,
             HostMessage::Cancel { .. } => {}
-            HostMessage::Hello { .. } => {
+            HostMessage::Hello { .. } | HostMessage::ModelReply { .. } => {
                 return Err(reject_unexpected(transport, "run-action", message.kind()));
             }
             HostMessage::RunAction {
                 request_id,
                 request,
-            } => run_action(transport, dispatcher, request_id, &request, &mut summary)?,
+            } => {
+                let after = run_action(transport, dispatcher, request_id, &request, &mut summary)?;
+                if after == AfterAction::Shutdown {
+                    break;
+                }
+            }
         }
     }
     Ok(summary)
