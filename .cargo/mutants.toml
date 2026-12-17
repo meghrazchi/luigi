@@ -22,4 +22,7 @@ exclude_re = [
   # Without the paragraph arm, the catch-all container arm reads the paragraph's inline events
   # into the same single paragraph block and consumes its end tag, so the output is the same.
   'crates/luigi-catalog/src/plans/text\.rs:\d+:\d+: delete match arm Tag::Paragraph in BlockReader<.*>::start$',
+  # When the trimmed fraction has exactly 2 digits it equals the first 2 digits of the padded
+  # fraction, so `< 2` and `<= 2` print the same text.
+  'crates/luigi-core/src/live/budget\.rs:\d+:\d+: replace < with <= in format_usd$',
 ]

@@ -776,6 +776,48 @@ mod tests {
     }
 
     #[test]
+    fn scaled_integer_when_float_is_zero_is_zero() {
+        assert_eq!(
+            scaled_integer(&toml::Value::Float(0.0), USD_DECIMALS),
+            Ok(0)
+        );
+        assert_eq!(
+            scaled_integer(&toml::Value::Float(-0.0), USD_DECIMALS),
+            Ok(0)
+        );
+    }
+
+    #[test]
+    fn total_tokens_when_both_counts_are_set_adds_them() {
+        let usage = TokenUsage {
+            input_tokens: 10,
+            output_tokens: 5,
+        };
+
+        assert_eq!(usage.total_tokens(), 15);
+    }
+
+    #[test]
+    fn to_scheduling_usage_when_priced_counts_tokens_and_cost() {
+        let usage = TokenUsage {
+            input_tokens: 1_000,
+            output_tokens: 500,
+        };
+        let pricing = Pricing {
+            input_per_million_tokens: CostMicros::new(1_000_000),
+            output_per_million_tokens: CostMicros::new(2_000_000),
+        };
+
+        let counted = usage.to_scheduling_usage(Some(&pricing));
+        let unpriced = usage.to_scheduling_usage(None);
+
+        assert_eq!(counted.tokens.get(), 1_500);
+        assert_eq!(counted.cost, CostMicros::new(2_000));
+        assert_eq!(unpriced.tokens.get(), 1_500);
+        assert_eq!(unpriced.cost, CostMicros::ZERO);
+    }
+
+    #[test]
     fn raw_budget_when_empty_gives_the_defaults() {
         assert_eq!(budget_from("").unwrap(), LiveBudget::default());
     }

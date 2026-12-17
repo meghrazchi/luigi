@@ -498,6 +498,46 @@ mod tests {
     }
 
     #[test]
+    fn host_port_parse_when_ipv6_has_no_brackets_returns_unbracketed_ipv6() {
+        let error = "fd00::1:443".parse::<HostPort>().unwrap_err();
+
+        assert_eq!(
+            error,
+            HostParseError::UnbracketedIpv6 {
+                input: "fd00::1:443".to_owned()
+            }
+        );
+    }
+
+    #[test]
+    fn host_parse_when_name_and_label_are_at_their_limits_accepts_them() {
+        let label = "a".repeat(63);
+        let name = format!("{label}.{label}.{label}.{}", "a".repeat(61));
+
+        assert_eq!(name.len(), 253);
+        assert!(Host::parse(&name).is_ok());
+        assert!(Host::parse(&label).is_ok());
+    }
+
+    #[test]
+    fn host_parse_when_name_is_one_over_the_limit_says_it_is_too_long() {
+        let label = "a".repeat(63);
+        let name = format!("{label}.{label}.{label}.{}", "a".repeat(62));
+
+        let error = Host::parse(&name).unwrap_err();
+
+        assert_eq!(name.len(), 254);
+        assert!(
+            matches!(
+                &error,
+                HostParseError::InvalidHostname { reason, .. }
+                    if *reason == "it is longer than 253 characters"
+            ),
+            "{error:?}"
+        );
+    }
+
+    #[test]
     fn host_parse_when_text_is_refused_returns_the_matching_error() {
         assert_eq!(Host::parse(""), Err(HostParseError::Empty));
         assert!(matches!(

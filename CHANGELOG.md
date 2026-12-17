@@ -88,6 +88,15 @@ plans (02, 08, 11, 15, 16) with seeding and verified rollback.
 - **ui:** The Overview and Stats pages no longer jump while they load (layout shift 0.35 and 0.13 down to under 0.03): web fonts load at once and lower sections wait for the ones above
 - **ui:** Catalog links and plan IDs use the API's full `category/plan` ID, so a plan opened from the catalog loads instead of asking for `category/category/plan`
 
+### Build and CI
+
+- **ci:** Nightly workflow: `cargo-mutants` on `luigi-core` (8 shards), `luigi-catalog` (2) and `luigi-judge` (1) fails on any missed mutant, and each fuzz target runs in 5 parallel shards of 5 hours (25 h a night) from a cached, merged corpus, with crashing inputs uploaded (ADR-0067, proposed)
+- **ci:** `.cargo/mutants.toml` and a `mutants` Cargo profile; exclusions are only for equivalent mutants, each with its reason
+
+### Testing
+
+- **core, catalog, judge:** Tests that kill every mutant `cargo-mutants` found missed in the three crates
+
 ## [0.6.0] - 2026-12-16
 
 Engine Phases 2a, 2b, 3, 4 (with `luigi run resume`) and 5 of the roadmap, bundled in one release on top of `v0.2.0`.
