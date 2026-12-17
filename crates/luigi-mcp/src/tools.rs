@@ -273,7 +273,9 @@ impl Tool {
             Self::GetStats => {
                 "Compute statistics over one run or a time window: attack success by plan, \
                  technique, OWASP LLM category, ATLAS technique, target or model, defense \
-                 effects, false refusals, unstable variants, coverage, cost and engine health."
+                 effects, false refusals, the attack success vs false refusal trade-off per \
+                 mode, target and defense setting, unstable variants, coverage, cost and engine \
+                 health."
             }
             Self::CompareRuns => {
                 "Compare a baseline run with a candidate run technique by technique, with \

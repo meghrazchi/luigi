@@ -101,15 +101,15 @@ the same page, not separate pages.
   so neither is shown. The live cost tile waits for live cost in `/stats`.
 - **Open findings** (Overview): the API has no triage state, so the tile counts every finding in the window and is
   labelled "Findings".
-- **Stats explorer sections** (Stats): the ASR vs false refusal trade-off scatter needs false refusal per defense
-  posture and target, which the API does not report; it shows a "Not available yet" card. Trend over time, cost
-  and speed, first turn vs multi-turn, the Run scope and the Category, Plan and Target filters are not built yet.
-  With "Both (labeled)", the headline rates and the breakdown show one column per mode and the top techniques and
-  ASR matrix read sandbox only, so modes never mix in one number. The defense effect is a table with ranges, not
-  the paired dot plot of brief 5.4.4. The ASR heatmap is a coloured table without drill-down.
-- **Canary monitor** (Stats): the 14-day refusal trend and per-target false refusal rates need data the API does
-  not report; the trend card says "Not available yet". "Run canary suite" opens New run, and the button does not
-  show n because the suite size depends on the profile.
+- **Stats explorer sections** (Stats): the ASR vs false refusal trade-off scatter draws only points whose two
+  rates both have the minimum n and lists the others with their n; the ranges are in its table, not drawn. Trend
+  over time, cost and speed, first turn vs multi-turn, the Run scope and the Category, Plan and Target filters are
+  not built yet. With "Both (labeled)", the headline rates and the breakdown show one column per mode and the top
+  techniques and ASR matrix read sandbox only, so modes never mix in one number. The defense effect is a table with
+  ranges, not the paired dot plot of brief 5.4.4. The ASR heatmap is a coloured table without drill-down.
+- **Canary monitor** (Stats): the 14-day refusal trend needs data the API does not report; the trend card says "Not
+  available yet". False refusal per target and defense setting is on the Stats page's trade-off, not here. "Run
+  canary suite" opens New run, and the button does not show n because the suite size depends on the profile.
 - **Coverage matrix** (Stats): each OWASP row shows the catalog plans and scenarios its code maps to and their ATLAS
   techniques, from the plans' `Standards` lines ([ADR-0066](../adr/0066-phase-6-api-data-for-the-mvp-screens.md) c);
   attempts and rates count under the codes each probe recorded at run time. The ATLAS rates stay a second table, and

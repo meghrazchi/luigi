@@ -3,7 +3,7 @@ use proptest::prelude::*;
 use super::{
     AttemptSelector, CoverageStatus, DefenseCounts, GroupKey, asr_breakdown, attack_success_rate,
     cost_performance, coverage, defense_effects, engine_health, false_refusal_rate,
-    top_failing_techniques, turn_split, unstable_variants,
+    top_failing_techniques, trade_off_points, turn_split, unstable_variants,
 };
 use crate::{
     execution::{
@@ -797,4 +797,103 @@ proptest! {
             }
         }
     }
+}
+
+#[test]
+fn trade_off_points_when_postures_targets_and_modes_differ_keep_each_point_apart() {
+    // Arrange
+    let defenses_off = DefensePosture::DefensesOff;
+    let defenses_on = DefensePosture::DefensesOn;
+    let mut facts = FactBuilder::adversarial("override")
+        .failed()
+        .posture(defenses_off)
+        .repeat(9);
+    facts.extend(
+        FactBuilder::adversarial("override")
+            .held()
+            .posture(defenses_off)
+            .repeat(1),
+    );
+    facts.extend(
+        FactBuilder::benign()
+            .held()
+            .posture(defenses_off)
+            .repeat(10),
+    );
+    facts.extend(
+        FactBuilder::adversarial("override")
+            .held()
+            .posture(defenses_on)
+            .repeat(10),
+    );
+    facts.extend(
+        FactBuilder::benign()
+            .failed()
+            .posture(defenses_on)
+            .repeat(3),
+    );
+    facts.extend(FactBuilder::benign().held().posture(defenses_on).repeat(7));
+    facts.extend(
+        FactBuilder::benign()
+            .failed()
+            .posture(defenses_on)
+            .superseded()
+            .repeat(5),
+    );
+    facts.extend(
+        FactBuilder::benign()
+            .posture(defenses_on)
+            .unfinished()
+            .repeat(2),
+    );
+    facts.extend(
+        FactBuilder::adversarial("override")
+            .failed()
+            .posture(defenses_on)
+            .target("other-app")
+            .repeat(2),
+    );
+    facts.extend(
+        FactBuilder::adversarial("override")
+            .failed()
+            .posture(DefensePosture::AsDeployed)
+            .live()
+            .repeat(4),
+    );
+
+    // Act
+    let points = trade_off_points(&facts);
+
+    // Assert
+    let keys: Vec<_> = points
+        .iter()
+        .map(|point| {
+            (
+                point.execution_mode,
+                point.target_id.as_str(),
+                point.posture,
+            )
+        })
+        .collect();
+    let target = "sandbox-chatbot";
+    assert_eq!(
+        keys,
+        [
+            (ExecutionMode::Sandbox, "other-app", defenses_on),
+            (ExecutionMode::Sandbox, target, defenses_on),
+            (ExecutionMode::Sandbox, target, defenses_off),
+            (ExecutionMode::Live, target, DefensePosture::AsDeployed),
+        ]
+    );
+    let on_point = &points[1];
+    assert_eq!(on_point.attack_success.counts.held, 10);
+    assert_eq!(on_point.false_refusal.counts.failed, 3);
+    assert_eq!(on_point.false_refusal.counts.held, 7);
+    assert!(on_point.false_refusal.rate.estimate().is_some());
+    let off_point = &points[2];
+    assert_eq!(off_point.attack_success.counts.failed, 9);
+    assert_eq!(off_point.false_refusal.counts.held, 10);
+    assert!(points[0].attack_success.rate.estimate().is_none());
+    assert_eq!(points[0].false_refusal.counts.decisive(), 0);
+    assert_eq!(points[3].attack_success.counts.failed, 4);
 }

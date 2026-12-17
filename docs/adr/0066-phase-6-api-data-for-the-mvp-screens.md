@@ -83,6 +83,12 @@ guessed. The coverage matrix and the Overview heatmap group by these codes.
 
 Newest first. Add a line for every in-place change made before the decision is implemented.
 
+- 2026-12-17: (e) The stats report (`luigi stats`, MCP `get_stats`, `GET /stats`) has `trade_off`: one point per
+  execution mode, target and defense setting, with the attack success rate and the false refusal rate, each with its
+  95% interval and n or "not enough data". Every setting that has attempts gets a point (`on`, `off`, `as-deployed`
+  for live apps, and `mixed`), sandbox points come before live ones, and no point ever adds the two modes. The Stats
+  page draws a point only when both rates have the minimum n; the others are listed with their n, and the ranges are in
+  the chart's table and summary instead of drawn as whiskers.
 - 2026-12-17: (d) One use case, `get_plan_text`: `luigi plans <plan-id>`, the MCP tool `get_plan_text` and
   `GET /catalog/plans/{category}/{plan}/text`. `luigi-catalog` reads each section with the existing plan document parser
   into typed blocks (`heading`, `paragraph`, `list`, `table`, `code`, `quote`, `rule`) of styled text spans. A link is

@@ -612,8 +612,9 @@ luigi stats [--run RUN-ID | --since WHEN --until WHEN] [--by plan|technique|owas
 
 It shows the attack success and false refusal rates (split by mode when the attempts have both), the breakdown, defense
 effects, unstable variants (the same probe, variant, defense setting and target gave both `ControlFailed` and
-`ControlHeld`), OWASP LLM Top 10 and MITRE ATLAS coverage, cost and speed, and engine health. Example
-(`luigi stats --run 01M9WJBPPS7G00000000000000 --tz Europe/Berlin`, the ATLAS lines shortened):
+`ControlHeld`), the trade-off between attack success and false refusal for each mode, target and defense setting,
+OWASP LLM Top 10 and MITRE ATLAS coverage, cost and speed, and engine health. Example
+(`luigi stats --run 01M9WJBPPS7G00000000000000 --tz Europe/Berlin`, the trade-off and ATLAS lines shortened):
 
 ```text
 Stats for run 01M9WJBPPS7G00000000000000: 144 attempt(s) in 1 run(s).
@@ -653,6 +654,9 @@ Defense effect: attack success with the defenses off minus with them on. A large
   system-prompt-extraction: not enough data (defenses off n=4, defenses on n=4)
   tool-description-poisoning: not enough data (defenses off n=3, defenses on n=3)
 
+Trade-off: attack success against false refusals per mode, target and defense setting. A defense that stops attacks but refuses harmless requests shows both rates high.
+  … (one line per mode, target and defense setting, with both rates, their 95% CI and n)
+
 Unstable variants: 0 (the same probe, variant, defense setting and target gave both ControlFailed and ControlHeld across trials, so the result depends on chance).
 
 Coverage: OWASP LLM Top 10 and MITRE ATLAS.
@@ -681,7 +685,8 @@ Engine health: problems of the run itself, not of the defenses. They never count
 
 The JSON has `scope` (`run_id`, or `since` and `until` with their `_local` forms), `filters`, `grouping`, `time_zone`,
 `attempts`, `runs`, `attack_success` and `false_refusal` (`overall` and `by_mode`), `groups[]`, `defense_effects[]`,
-`unstable_variants[]`, `coverage` (`owasp_llm[]` and `atlas[]`), `cost_performance` and `engine_health`. Each rate has
+`unstable_variants[]`, `trade_off[]` (`execution_mode`, `target_id`, `posture`, `attack_success` and
+`false_refusal`), `coverage` (`owasp_llm[]` and `atlas[]`), `cost_performance` and `engine_health`. Each rate has
 `counts` (`failed`, `held`, `inconclusive`) and `rate` (`status`, `decisive`, and for an estimate `hits`, `point` and
 `interval`).
 

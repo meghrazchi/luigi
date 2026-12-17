@@ -16,6 +16,8 @@ const reviewedPercentFormatters: Record<string, string> = {
   "components/statistics/RateBarsChart.tsx":
     "bar labels and table carry range and n; thin groups listed as not enough data",
   "components/statistics/AsrHeatmap.tsx": "each cell has range and n; small samples show n<10",
+  "components/statistics/TradeOffChart.tsx":
+    "both rates with range and n in table and summary; thin points listed with n, not drawn",
   "components/statistics/OutcomeSplitBar.tsx":
     "shares with range and n; counts only below the minimum",
   "components/findings/finding-summary.ts": "sentence with range and n, or not enough data",

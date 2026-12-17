@@ -25,7 +25,7 @@ use crate::{
         OutputError,
         stat_text::{
             HOW_TO_READ_RATES, aligned, cost_lines, counts_in_words, defense_effect_lines,
-            group_rows, health_line, split_rate_lines,
+            group_rows, health_line, split_rate_lines, trade_off_lines,
         },
     },
     time_zone::DisplayZone,
@@ -261,6 +261,13 @@ fn table_lines(report: &StatsReport, zone: &DisplayZone) -> Vec<String> {
     );
     lines.extend(defense_effect_lines(&report.defense_effects));
     lines.push(String::new());
+    lines.push(
+        "Trade-off: attack success against false refusals per mode, target and defense setting. \
+         A defense that stops attacks but refuses harmless requests shows both rates high."
+            .to_owned(),
+    );
+    lines.extend(trade_off_lines(&report.trade_off));
+    lines.push(String::new());
     lines.push(format!(
         "Unstable variants: {} (the same probe, variant, defense setting and target gave both \
          ControlFailed and ControlHeld across trials, so the result depends on chance).",
@@ -301,6 +308,7 @@ fn report_json(report: &StatsReport, zone: &DisplayZone) -> Value {
         "groups": report.groups(),
         "defense_effects": report.defense_effects,
         "false_refusal": report.false_refusal,
+        "trade_off": report.trade_off,
         "unstable_variants": report.unstable,
         "coverage": report.coverage,
         "cost_performance": report.cost_performance,

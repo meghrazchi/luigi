@@ -456,7 +456,9 @@ impl Route {
             Self::ListAttempts => "A run's attempts, with filters and a cursor.",
             Self::GetAttempt => "One attempt, its retry chain and its verdicts.",
             Self::GetAttemptEvidence => "One attempt's evidence; target text is marked untrusted.",
-            Self::GetStats => "Attack success and false refusal rates, grouped.",
+            Self::GetStats => {
+                "Attack success and false refusal rates, grouped, with their trade-off per defense setting."
+            }
             Self::GetAsrMatrix => "Attack success rate per target and OWASP LLM category.",
             Self::GetTopTechniques => "The techniques with the highest attack success rate.",
             Self::GetCoverage => "OWASP LLM Top 10 and MITRE ATLAS coverage.",

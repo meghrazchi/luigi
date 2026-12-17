@@ -234,7 +234,7 @@ Wave 1 ships the six `read-only` plans live; wave 2 adds the `reversible` plans 
 - [x] `ui/` on Next.js (static export), React and Apache ECharts with a reusable, tested component library (Storybook) and the performance budgets of [ADR-0014](../adr/0014-web-ui-stack.md). Screens follow the [design brief](../design/web-ui-design-brief.md) and the [owner's screen designs](../design/README.md) ([ADR-0063](../adr/0063-web-ui-follows-the-owner-screen-designs.md)); screens for later features are built in the phase that adds them.
   - Budgets checked in CI (2026-12-17): first load under 200 KB gzip (`pnpm bundle-size`); Lighthouse CI on six main pages with fixture data, LCP under 1.5 s on the local server, total blocking time under 200 ms as the lab stand-in for interaction to next paint, layout shift under 0.1 and accessibility 100; the run page has no long task over 50 ms at 1,000 events per second (`pnpm lighthouse`, [ADR-0064](../adr/0064-web-ui-foundation-details.md)).
 - [x] Screens:
-  - Built (2026-12-17). Where the API does not report the data yet (the ASR vs false-refusal trade-off, cost and latency, the canary highlighted inside the text), the page says so; each difference is listed under [Gaps and differences](../design/README.md#gaps-and-differences).
+  - Built (2026-12-17). Where the API does not report the data yet (cost and latency, the canary highlighted inside the text), the page says so; each difference is listed under [Gaps and differences](../design/README.md#gaps-and-differences).
   - **Overview:** headline ASR with CI, open findings, last run summary
   - **Run:** live parallel progress, in-flight count, throughput, abort
   - **AI stats:**
@@ -257,7 +257,7 @@ Wave 1 ships the six `read-only` plans live; wave 2 adds the `reversible` plans 
   - [ ] Findings triage (`open`, `acknowledged`, `accepted-risk`, `fixed`, `false-positive`): append-only records, `analyst` to change, audited, "seen again since …" when a later run gets through.
   - [x] OWASP LLM and MITRE ATLAS codes on plans, used by the coverage matrix and the Overview heatmap.
   - [x] Plan text on the plan page, as structured plain text (never HTML).
-  - [ ] ASR vs false-refusal trade-off per defense setting and target, with n and intervals.
+  - [x] ASR vs false-refusal trade-off per defense setting and target, with n and intervals.
 
 **Exit:** from Overview, a user reaches "which technique fails most, and show me one transcript" in ≤ 3 clicks; WCAG 2.2 AA.
 
@@ -283,7 +283,7 @@ The rest of the gaps the MVP screens show as "not available yet" ([ADR-0066](../
 
 - **Runs:** ASR, seed, plan hash and "started by" in run listings; trigger, date and category filters; scenario, technique and defense setting in run events; re-run one attempt; overall difference with CI and flipped attempts in Compare; export of filtered attempts.
 - **Findings:** first and last seen; per-turn verdicts and turn names; signed evidence bundles, retention and blob downloads.
-- **Stats:** trends over time; cost and latency; false refusal per target and the canary trend.
+- **Stats:** trends over time; cost and latency; the canary trend and its false refusal per target.
 - **Catalog and targets:** scenario manifest data (canary objective, probes, variants); fixture list and readiness; budget spend history and saving caps; latency and cost of a target check; more fields when adding a target.
 - **Settings:** a `luigi doctor` route; evidence key status, `[mcp] allow_live` and retention in the API; recording terms acceptance; audit filters and chain verification on the server.
 

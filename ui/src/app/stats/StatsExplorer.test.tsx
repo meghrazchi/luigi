@@ -47,6 +47,10 @@ describe("StatsExplorer", () => {
     expect(screen.getByRole("region", { name: "Unstable variants" })).toHaveTextContent(
       "5 held · 5 got through",
     );
+    expect(
+      screen.getByRole("region", { name: "Attack success vs false refusal trade-off" }),
+    ).toHaveTextContent("2 of 3 settings have both rates.");
+    expect(screen.queryByText("Not available yet")).toBeNull();
     expect(screen.getByRole("link", { name: "OWASP and ATLAS coverage →" })).toBeInTheDocument();
     expect(requested(fetchMock)).toContain(
       "/api/v1/stats?since=30d&group_by=technique&execution_mode=sandbox",

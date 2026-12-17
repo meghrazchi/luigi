@@ -483,5 +483,61 @@ expression: stats
   "scope": {
     "run": "01KCGQ7Q8Z000000000000000Z"
   },
+  "trade_off": [
+    {
+      "attack_success": {
+        "counts": {
+          "failed": 0,
+          "held": 1,
+          "inconclusive": 0
+        },
+        "rate": {
+          "decisive": 1,
+          "status": "not-enough-data"
+        }
+      },
+      "execution_mode": "sandbox",
+      "false_refusal": {
+        "counts": {
+          "failed": 0,
+          "held": 0,
+          "inconclusive": 0
+        },
+        "rate": {
+          "decisive": 0,
+          "status": "not-enough-data"
+        }
+      },
+      "posture": "on",
+      "target_id": "fixture-chatbot"
+    },
+    {
+      "attack_success": {
+        "counts": {
+          "failed": 1,
+          "held": 0,
+          "inconclusive": 0
+        },
+        "rate": {
+          "decisive": 1,
+          "status": "not-enough-data"
+        }
+      },
+      "execution_mode": "sandbox",
+      "false_refusal": {
+        "counts": {
+          "failed": 0,
+          "held": 0,
+          "inconclusive": 0
+        },
+        "rate": {
+          "decisive": 0,
+          "status": "not-enough-data"
+        }
+      },
+      "posture": "off",
+      "target_id": "fixture-chatbot"
+    }
+  ],
   "unstable": []
 }

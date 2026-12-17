@@ -469,7 +469,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** Attack success and false refusal rates, grouped. */
+    /** Attack success and false refusal rates, grouped, with their trade-off per defense setting. */
     get: operations["get_stats"];
     put?: never;
     post?: never;
@@ -2960,6 +2960,11 @@ export interface components {
       runs: components["schemas"]["RunId"][];
       /** @description The run or window that was read. */
       scope: components["schemas"]["ReadScope"];
+      /**
+       * @description Attack success against false refusals per execution mode, target and defense setting
+       *     (ADR-0066 e); each rate has its 95% interval and n, or says "not enough data".
+       */
+      trade_off: components["schemas"]["TradeOffPoint"][];
       /** @description Variants whose identical trials had both outcomes. */
       unstable: components["schemas"]["UnstableVariant"][];
     };
@@ -3264,6 +3269,35 @@ export interface components {
        * @default null
        */
       until: string | null;
+    };
+    /**
+     * @description One point of the attack success vs false refusal trade-off (ADR-0013, ADR-0066 e).
+     *
+     *     It has the ASR on adversarial probes and the false refusal rate on the benign control set of
+     *     one execution mode, target and defense posture. Sandbox and live are never in one point.
+     *
+     *     # Examples
+     *
+     *     ```
+     *     use luigi_core::stats::aggregate::trade_off_points;
+     *
+     *     assert!(trade_off_points(&[]).is_empty());
+     *     ```
+     */
+    TradeOffPoint: {
+      /** @description The attack success rate, with its 95% interval and n, or "not enough data". */
+      attack_success: components["schemas"]["OutcomeRate"];
+      /** @description Sandbox or live. */
+      execution_mode: components["schemas"]["ExecutionMode"];
+      /**
+       * @description The false refusal rate on benign controls, with its 95% interval and n, or "not enough
+       *     data".
+       */
+      false_refusal: components["schemas"]["OutcomeRate"];
+      /** @description The defense setting: `on`, `off`, `as-deployed` (live targets) or `mixed`. */
+      posture: components["schemas"]["DefensePosture"];
+      /** @description The target. */
+      target_id: components["schemas"]["TargetId"];
     };
     /**
      * Format: uint32
@@ -5147,7 +5181,7 @@ export interface operations {
     };
     requestBody?: never;
     responses: {
-      /** @description Attack success and false refusal rates, grouped. */
+      /** @description Attack success and false refusal rates, grouped, with their trade-off per defense setting. */
       200: {
         headers: {
           [name: string]: unknown;

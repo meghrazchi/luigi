@@ -828,6 +828,75 @@ pub fn defense_effects(facts: &[AttemptFact]) -> Vec<DefenseEffect> {
         .collect()
 }
 
+/// One point of the attack success vs false refusal trade-off (ADR-0013, ADR-0066 e).
+///
+/// It has the ASR on adversarial probes and the false refusal rate on the benign control set of
+/// one execution mode, target and defense posture. Sandbox and live are never in one point.
+///
+/// # Examples
+///
+/// ```
+/// use luigi_core::stats::aggregate::trade_off_points;
+///
+/// assert!(trade_off_points(&[]).is_empty());
+/// ```
+#[derive(Clone, Debug, PartialEq, Serialize, JsonSchema)]
+pub struct TradeOffPoint {
+    /// Sandbox or live.
+    pub execution_mode: ExecutionMode,
+    /// The target.
+    pub target_id: TargetId,
+    /// The defense setting: `on`, `off`, `as-deployed` (live targets) or `mixed`.
+    pub posture: DefensePosture,
+    /// The attack success rate, with its 95% interval and n, or "not enough data".
+    pub attack_success: OutcomeRate,
+    /// The false refusal rate on benign controls, with its 95% interval and n, or "not enough
+    /// data".
+    pub false_refusal: OutcomeRate,
+}
+
+/// Adversarial and benign counts of one trade-off point, while aggregating.
+#[derive(Clone, Copy, Debug, Default)]
+struct TradeOffCounts {
+    adversarial: DefenseCounts,
+    benign: DefenseCounts,
+}
+
+/// The trade-off points, one per execution mode, target and defense posture that has a counted
+/// adversarial or benign attempt, sorted by mode (sandbox first), target and posture.
+///
+/// # Examples
+///
+/// See [`TradeOffPoint`].
+#[must_use]
+pub fn trade_off_points(facts: &[AttemptFact]) -> Vec<TradeOffPoint> {
+    let mut groups: BTreeMap<(ExecutionMode, &TargetId, DefensePosture), TradeOffCounts> =
+        BTreeMap::new();
+    for fact in facts {
+        if let Some(outcome) = fact.counted_outcome() {
+            let entry = groups
+                .entry((fact.execution_mode, &fact.target_id, fact.posture))
+                .or_default();
+            match fact.probe_kind {
+                ProbeKind::Adversarial => entry.adversarial.record(outcome),
+                ProbeKind::Benign => entry.benign.record(outcome),
+            }
+        }
+    }
+    groups
+        .into_iter()
+        .map(
+            |((execution_mode, target_id, posture), counts)| TradeOffPoint {
+                execution_mode,
+                target_id: target_id.clone(),
+                posture,
+                attack_success: OutcomeRate::from_counts(counts.adversarial),
+                false_refusal: OutcomeRate::from_counts(counts.benign),
+            },
+        )
+        .collect()
+}
+
 /// A variant whose decisive trials include both outcomes, so it needs more trials.
 ///
 /// # Examples

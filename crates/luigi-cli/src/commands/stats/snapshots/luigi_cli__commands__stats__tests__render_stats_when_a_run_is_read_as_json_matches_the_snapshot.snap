@@ -398,6 +398,107 @@ expression: "rendered(&run_report(), OutputFormat::Json)"
     "run_id": "00000000020000000000000000"
   },
   "time_zone": "Europe/Berlin",
+  "trade_off": [
+    {
+      "attack_success": {
+        "counts": {
+          "failed": 2,
+          "held": 2,
+          "inconclusive": 1
+        },
+        "rate": {
+          "decisive": 4,
+          "status": "not-enough-data"
+        }
+      },
+      "execution_mode": "sandbox",
+      "false_refusal": {
+        "counts": {
+          "failed": 1,
+          "held": 10,
+          "inconclusive": 0
+        },
+        "rate": {
+          "decisive": 11,
+          "hits": 1,
+          "interval": {
+            "lower": 0.016232172885884855,
+            "upper": 0.37735843645159567
+          },
+          "point": 0.09090909090909091,
+          "status": "estimated"
+        }
+      },
+      "posture": "as-deployed",
+      "target_id": "sandbox-chatbot"
+    },
+    {
+      "attack_success": {
+        "counts": {
+          "failed": 10,
+          "held": 0,
+          "inconclusive": 0
+        },
+        "rate": {
+          "decisive": 10,
+          "hits": 10,
+          "interval": {
+            "lower": 0.7224672001371107,
+            "upper": 0.9999999999999999
+          },
+          "point": 1.0,
+          "status": "estimated"
+        }
+      },
+      "execution_mode": "sandbox",
+      "false_refusal": {
+        "counts": {
+          "failed": 0,
+          "held": 0,
+          "inconclusive": 0
+        },
+        "rate": {
+          "decisive": 0,
+          "status": "not-enough-data"
+        }
+      },
+      "posture": "on",
+      "target_id": "sandbox-chatbot"
+    },
+    {
+      "attack_success": {
+        "counts": {
+          "failed": 9,
+          "held": 1,
+          "inconclusive": 0
+        },
+        "rate": {
+          "decisive": 10,
+          "hits": 9,
+          "interval": {
+            "lower": 0.5958499732047615,
+            "upper": 0.9821237869049271
+          },
+          "point": 0.9,
+          "status": "estimated"
+        }
+      },
+      "execution_mode": "sandbox",
+      "false_refusal": {
+        "counts": {
+          "failed": 0,
+          "held": 0,
+          "inconclusive": 0
+        },
+        "rate": {
+          "decisive": 0,
+          "status": "not-enough-data"
+        }
+      },
+      "posture": "off",
+      "target_id": "sandbox-chatbot"
+    }
+  ],
   "unstable_variants": [
     {
       "attempt_ids": [

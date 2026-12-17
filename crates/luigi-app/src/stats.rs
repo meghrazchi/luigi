@@ -12,8 +12,9 @@ use luigi_core::{
     stats::{
         aggregate::{
             AsrBreakdown, CostPerformance, CoverageReport, DefenseEffect, EngineHealth, GroupRate,
-            SplitRate, UnstableVariant, asr_breakdown, cost_performance, coverage, defense_effects,
-            engine_health, false_refusal_rate, unstable_variants,
+            SplitRate, TradeOffPoint, UnstableVariant, asr_breakdown, cost_performance, coverage,
+            defense_effects, engine_health, false_refusal_rate, trade_off_points,
+            unstable_variants,
         },
         facts::AttemptFact,
     },
@@ -74,6 +75,9 @@ pub struct StatsReport {
     pub defense_effects: Vec<DefenseEffect>,
     /// False refusals on benign controls.
     pub false_refusal: SplitRate,
+    /// Attack success against false refusals per execution mode, target and defense setting
+    /// (ADR-0066 e); each rate has its 95% interval and n, or says "not enough data".
+    pub trade_off: Vec<TradeOffPoint>,
     /// Variants whose identical trials had both outcomes.
     pub unstable: Vec<UnstableVariant>,
     /// OWASP LLM and ATLAS coverage.
@@ -103,6 +107,7 @@ impl StatsReport {
             breakdown: asr_breakdown(facts),
             defense_effects: defense_effects(facts),
             false_refusal: false_refusal_rate(facts),
+            trade_off: trade_off_points(facts),
             unstable: unstable_variants(facts),
             coverage: coverage(facts),
             cost_performance: cost_performance(facts),

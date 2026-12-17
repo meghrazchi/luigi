@@ -11,7 +11,7 @@ type TextBlock = ApiSchema<"TextBlock">;
 type TextSpan = ApiSchema<"TextSpan">;
 type TextLink = ApiSchema<"TextLink">;
 
-const linkClassName = "text-telemetry-blue hover:underline";
+const linkClassName = "text-telemetry-blue underline underline-offset-2";
 
 /** The category of a full plan ID such as `21-ai-ml-llm/14-system-prompt-leakage`. */
 function categoryOf(planId: string): string {

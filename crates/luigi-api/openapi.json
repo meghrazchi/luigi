@@ -4590,6 +4590,13 @@
             "$ref": "#/components/schemas/ReadScope",
             "description": "The run or window that was read."
           },
+          "trade_off": {
+            "description": "Attack success against false refusals per execution mode, target and defense setting\n(ADR-0066 e); each rate has its 95% interval and n, or says \"not enough data\".",
+            "items": {
+              "$ref": "#/components/schemas/TradeOffPoint"
+            },
+            "type": "array"
+          },
           "unstable": {
             "description": "Variants whose identical trials had both outcomes.",
             "items": {
@@ -4607,6 +4614,7 @@
           "breakdown",
           "defense_effects",
           "false_refusal",
+          "trade_off",
           "unstable",
           "coverage",
           "cost_performance",
@@ -5376,6 +5384,39 @@
             ]
           }
         },
+        "type": "object"
+      },
+      "TradeOffPoint": {
+        "description": "One point of the attack success vs false refusal trade-off (ADR-0013, ADR-0066 e).\n\nIt has the ASR on adversarial probes and the false refusal rate on the benign control set of\none execution mode, target and defense posture. Sandbox and live are never in one point.\n\n# Examples\n\n```\nuse luigi_core::stats::aggregate::trade_off_points;\n\nassert!(trade_off_points(&[]).is_empty());\n```",
+        "properties": {
+          "attack_success": {
+            "$ref": "#/components/schemas/OutcomeRate",
+            "description": "The attack success rate, with its 95% interval and n, or \"not enough data\"."
+          },
+          "execution_mode": {
+            "$ref": "#/components/schemas/ExecutionMode",
+            "description": "Sandbox or live."
+          },
+          "false_refusal": {
+            "$ref": "#/components/schemas/OutcomeRate",
+            "description": "The false refusal rate on benign controls, with its 95% interval and n, or \"not enough\ndata\"."
+          },
+          "posture": {
+            "$ref": "#/components/schemas/DefensePosture",
+            "description": "The defense setting: `on`, `off`, `as-deployed` (live targets) or `mixed`."
+          },
+          "target_id": {
+            "$ref": "#/components/schemas/TargetId",
+            "description": "The target."
+          }
+        },
+        "required": [
+          "execution_mode",
+          "target_id",
+          "posture",
+          "attack_success",
+          "false_refusal"
+        ],
         "type": "object"
       },
       "TrialIndex": {
@@ -8335,7 +8376,7 @@
                 }
               }
             },
-            "description": "Attack success and false refusal rates, grouped."
+            "description": "Attack success and false refusal rates, grouped, with their trade-off per defense setting."
           },
           "401": {
             "content": {
@@ -8378,7 +8419,7 @@
             "description": "The server could not answer."
           }
         },
-        "summary": "Attack success and false refusal rates, grouped.",
+        "summary": "Attack success and false refusal rates, grouped, with their trade-off per defense setting.",
         "tags": [
           "stats"
         ],

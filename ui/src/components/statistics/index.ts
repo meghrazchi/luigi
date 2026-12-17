@@ -12,3 +12,4 @@ export * from "./SeverityCountsTile";
 export * from "./UnstableVariantsTable";
 export * from "./stats-model";
 export * from "./ActionLink";
+export * from "./TradeOffChart";

@@ -3,6 +3,7 @@
 import { AsrHeatmap } from "@/components/statistics/AsrHeatmap";
 import { QueryState } from "@/components/statistics/QueryState";
 import { RateBarsChart } from "@/components/statistics/RateBarsChart";
+import { TradeOffChart } from "@/components/statistics/TradeOffChart";
 import { BreakdownTable } from "@/components/statistics/BreakdownTable";
 import { DefenseEffectTable } from "@/components/statistics/DefenseEffectTable";
 import { UnstableVariantsTable } from "@/components/statistics/UnstableVariantsTable";
@@ -32,7 +33,8 @@ export interface StatsSectionsProps {
 
 /**
  * The sections of the stats explorer under the headline rates: top techniques, ASR matrix, breakdown
- * by the chosen grouping, defense effect and unstable variants. Loaded on demand with the table
+ * by the chosen grouping, defense effect, unstable variants and the attack success vs false
+ * refusal trade-off. Loaded on demand with the table
  * library, out of the page's first load.
  */
 export default function StatsSections({
@@ -137,6 +139,12 @@ export default function StatsSections({
             ) : (
               <UnstableVariantsTable variants={report.unstable} />
             )}
+          </Panel>
+          <Panel
+            title="Attack success vs false refusal trade-off"
+            description="Per mode, target and defense setting · lower left is better · sandbox and live are separate points"
+          >
+            <TradeOffChart points={report.trade_off} />
           </Panel>
           {children}
         </>

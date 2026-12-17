@@ -50,7 +50,7 @@ answers 403 `forbidden` naming the role that is missing.
 | `GET /runs/{run_id}/summary` | `viewer` | A run's statistics with sample sizes and intervals. |
 | `GET /compare` | `viewer` | Compares two runs with the same mode rules as the CLI. |
 | `GET /coverage` | `viewer` | OWASP LLM Top 10 and MITRE ATLAS coverage. |
-| `GET /stats` | `viewer` | Attack success and false refusal rates, grouped. |
+| `GET /stats` | `viewer` | Attack success and false refusal rates, grouped, with their trade-off per defense setting. |
 | `GET /stats/asr-matrix` | `viewer` | Attack success rate per target and OWASP LLM category. |
 | `GET /stats/top-techniques` | `viewer` | The techniques with the highest attack success rate. |
 | `GET /findings` | `viewer` | Findings, one per plan and technique. |
