@@ -97,6 +97,38 @@ fn parse_plan_text_when_a_paragraph_has_styles_and_links_keeps_them_as_spans() {
 }
 
 #[test]
+fn parse_plan_text_when_plain_lines_follow_each_other_joins_them_into_one_span() {
+    // Act
+    let blocks = first_section("one\ntwo");
+
+    // Assert
+    assert_eq!(
+        blocks,
+        vec![TextBlock::Paragraph {
+            spans: vec![plain("one two")]
+        }]
+    );
+}
+
+#[test]
+fn parse_plan_text_when_bold_text_ends_keeps_the_rest_plain() {
+    // Act
+    let blocks = first_section("**bold** rest");
+
+    // Assert
+    let strong = TextSpan {
+        strong: true,
+        ..plain("bold")
+    };
+    assert_eq!(
+        blocks,
+        vec![TextBlock::Paragraph {
+            spans: vec![strong, plain(" rest")]
+        }]
+    );
+}
+
+#[test]
 fn parse_plan_text_when_lists_are_tight_loose_ordered_and_nested_reads_their_items() {
     // Act
     let blocks =

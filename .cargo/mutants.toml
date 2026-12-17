@@ -1,0 +1,25 @@
+# cargo-mutants settings (ADR-0016, ADR-0067). The nightly workflow runs it on luigi-core,
+# luigi-catalog and luigi-judge; a missed mutant is a missing test and fails the job.
+# How to run it locally: docs/engineering/mutation-and-fuzz-testing.md.
+
+# Mutants are tested like the coverage gate measures: nextest over the lib, bins and tests.
+test_tool = "nextest"
+# A test build without debug info (the `mutants` profile in the root Cargo.toml).
+profile = "mutants"
+# Every mutant is built from a fresh copy; the copy never needs the UI or the knowledge base
+# outside docs/attacks (the catalog tests read docs/attacks).
+gitignore = true
+
+# Equivalent mutants only (ADR-0067): no test can tell these apart from the original, so they
+# are not missing tests. Every entry names the file and the function and says why.
+exclude_re = [
+  # `(accumulator << 6) | value` with value < 64, and `(high << 4) | low` with low < 16: the
+  # shifted value has zeros where the other operand has bits, so `|` and `^` give the same result.
+  'crates/luigi-judge/src/rules/decoders\.rs:\d+:\d+: replace \| with \^ in (decode_base64|decode_hex_runs|percent_view)$',
+  # Two headings never start at the same byte, and with no section the bound is the end of the
+  # source, past every heading start, so `<` and `<=` accept the same titles.
+  'crates/luigi-catalog/src/plans/document\.rs:\d+:\d+: replace < with <= in parse_plan_document$',
+  # Without the paragraph arm, the catch-all container arm reads the paragraph's inline events
+  # into the same single paragraph block and consumes its end tag, so the output is the same.
+  'crates/luigi-catalog/src/plans/text\.rs:\d+:\d+: delete match arm Tag::Paragraph in BlockReader<.*>::start$',
+]

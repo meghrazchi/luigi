@@ -809,6 +809,19 @@ mod tests {
     }
 
     #[test]
+    fn attempt_matrix_when_deserialized_without_cells_is_empty() {
+        // Arrange
+        let json = r#"{"seed":"0000000000000003","cells":[]}"#;
+
+        // Act
+        let matrix: AttemptMatrix = serde_json::from_str(json).unwrap();
+
+        // Assert
+        assert!(matrix.is_empty());
+        assert_eq!(matrix.len(), 0);
+    }
+
+    #[test]
     fn scenario_axes_when_whole_scenario_has_reserved_ids() {
         let axes = ScenarioAxes::whole_scenario(scenario_id(0), trials(2));
         assert_eq!(axes.probe_variants.len(), 1);

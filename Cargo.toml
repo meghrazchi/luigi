@@ -168,3 +168,9 @@ lto = "fat"
 codegen-units = 1
 panic = "abort"
 strip = true
+
+# cargo-mutants builds every mutant with this profile (.cargo/mutants.toml, ADR-0067): a test
+# build without debug info links faster and needs less disk for each copy of the tree.
+[profile.mutants]
+inherits = "test"
+debug = "none"

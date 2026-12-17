@@ -278,6 +278,19 @@ mod tests {
     }
 
     #[test]
+    fn bounded_text_when_exactly_at_limit_is_whole_and_not_truncated() {
+        // Arrange
+        let bytes = b"abc";
+
+        // Act
+        let (text, is_cut) = bounded_text(bytes, 3);
+
+        // Assert
+        assert_eq!(text, "abc");
+        assert!(!is_cut);
+    }
+
+    #[test]
     fn bounded_text_when_invalid_utf8_replaces_it() {
         // Arrange
         let bytes = [b'o', 0xFF, b'k'];

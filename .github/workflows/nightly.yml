@@ -1,0 +1,226 @@
+# Nightly mutation testing and fuzzing (ADR-0016, ADR-0067; MVP gate in docs/engineering/roadmap.md).
+#
+# Job graph:
+#   mutants (matrix: luigi-core in 8 shards, luigi-catalog in 2, luigi-judge in 1)
+#     cargo-mutants with the settings in .cargo/mutants.toml. A missed mutant is a missing test
+#     and fails the job; timeouts and unviable mutants are reported but do not fail it.
+#   fuzz (matrix: 3 targets x 5 shards, 5 h each) -> fuzz-merge (one job per target)
+#     Every shard starts from the target's cached corpus, so each target gets 25 h of fuzzing a
+#     night across parallel runners (GitHub-hosted jobs stop at 6 h). fuzz-merge minimises the
+#     shards' corpora into one and saves it to the cache for the next night. A crash fails the
+#     shard and uploads the crashing input as an artifact.
+#
+# Set the repository variable FUZZ_RUNNER (and MUTANTS_RUNNER) to a larger or self-hosted runner
+# label to use more cores per job; without them the jobs use `ubuntu-latest`.
+# Run locally: docs/engineering/mutation-and-fuzz-testing.md.
+name: Nightly
+
+on:
+  schedule:
+    - cron: "41 1 * * *"
+  workflow_dispatch:
+    inputs:
+      fuzz_seconds:
+        description: Fuzzing time per shard in seconds (default 18000 = 5 h)
+        required: false
+        default: "18000"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  SQLX_OFFLINE: "true"
+  CARGO_MUTANTS_VERSION: "27.1.0"
+  CARGO_FUZZ_VERSION: "0.13.2"
+
+jobs:
+  mutants:
+    name: mutants (${{ matrix.package }} ${{ matrix.shard }}/${{ matrix.shards }})
+    runs-on: ${{ vars.MUTANTS_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { package: luigi-core, shards: 8, shard: 0 }
+          - { package: luigi-core, shards: 8, shard: 1 }
+          - { package: luigi-core, shards: 8, shard: 2 }
+          - { package: luigi-core, shards: 8, shard: 3 }
+          - { package: luigi-core, shards: 8, shard: 4 }
+          - { package: luigi-core, shards: 8, shard: 5 }
+          - { package: luigi-core, shards: 8, shard: 6 }
+          - { package: luigi-core, shards: 8, shard: 7 }
+          - { package: luigi-catalog, shards: 2, shard: 0 }
+          - { package: luigi-catalog, shards: 2, shard: 1 }
+          - { package: luigi-judge, shards: 1, shard: 0 }
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Install toolchain from rust-toolchain.toml
+        run: rustup show
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: mutants-${{ matrix.package }}
+      - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
+        with:
+          tool: cargo-nextest
+      - name: Install cargo-mutants
+        run: cargo install --locked cargo-mutants --version "${CARGO_MUTANTS_VERSION}"
+      # In place, one mutant at a time: the build reuses the cached target directory, and the
+      # matrix spreads the mutants over runners. Exit code 3 means only timeouts, which are
+      # reported in the summary but are not missing tests.
+      - name: Mutation testing
+        env:
+          PACKAGE: ${{ matrix.package }}
+          SHARD: ${{ matrix.shard }}/${{ matrix.shards }}
+        run: |
+          set -uo pipefail
+          status=0
+          cargo mutants --package "${PACKAGE}" --shard "${SHARD}" --in-place --no-shuffle \
+            --timeout 300 --output "${RUNNER_TEMP}" || status=$?
+          {
+            echo "### Mutants: ${PACKAGE} shard ${SHARD}"
+            echo
+            for outcome in caught missed timeout unviable; do
+              echo "- ${outcome}: $(wc -l < "${RUNNER_TEMP}/mutants.out/${outcome}.txt" 2>/dev/null || echo 0)"
+            done
+            if [ -s "${RUNNER_TEMP}/mutants.out/missed.txt" ]; then
+              echo
+              echo '```text'
+              cat "${RUNNER_TEMP}/mutants.out/missed.txt"
+              echo '```'
+            fi
+          } >> "${GITHUB_STEP_SUMMARY}"
+          if [ "${status}" -eq 3 ]; then
+            echo "::warning::Some mutants timed out; see the mutants.out artifact."
+            exit 0
+          fi
+          exit "${status}"
+      - name: Upload the mutants report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: mutants-${{ matrix.package }}-${{ matrix.shard }}
+          path: ${{ runner.temp }}/mutants.out
+          if-no-files-found: ignore
+          retention-days: 14
+
+  fuzz:
+    name: fuzz (${{ matrix.target }} shard ${{ matrix.shard }})
+    runs-on: ${{ vars.FUZZ_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 340
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [guest_frame, plan_markdown, scenario_manifest]
+        shard: [1, 2, 3, 4, 5]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Install nightly toolchain
+        run: rustup toolchain install nightly --profile minimal
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: fuzz
+          workspaces: fuzz
+      - name: Install cargo-fuzz
+        run: cargo +nightly install --locked cargo-fuzz --version "${CARGO_FUZZ_VERSION}"
+      - name: Restore the corpus
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: fuzz/corpus/${{ matrix.target }}
+          key: fuzz-corpus-${{ matrix.target }}-${{ github.run_id }}
+          restore-keys: fuzz-corpus-${{ matrix.target }}-
+      # cargo-fuzz has no --locked flag: fetching with --locked fails if fuzz/Cargo.lock is stale.
+      - name: Build the target with the committed lockfile
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          cargo +nightly fetch --manifest-path fuzz/Cargo.toml --locked
+          cargo +nightly fuzz build "${TARGET}"
+      # -fork runs one fuzzing process per core. -seed=0 lets libFuzzer pick a random seed per
+      # shard, so the shards explore differently.
+      - name: Fuzz
+        env:
+          TARGET: ${{ matrix.target }}
+          FUZZ_SECONDS: ${{ inputs.fuzz_seconds || '18000' }}
+        run: |
+          set -euo pipefail
+          mkdir -p "fuzz/corpus/${TARGET}"
+          cargo +nightly fuzz run "${TARGET}" -- \
+            -fork="$(nproc)" -max_total_time="${FUZZ_SECONDS}" -seed=0 -timeout=10 \
+            -rss_limit_mb=2048 -print_final_stats=1
+      - name: Upload crashing inputs
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: fuzz-crash-${{ matrix.target }}-${{ matrix.shard }}
+          path: fuzz/artifacts/${{ matrix.target }}
+          if-no-files-found: ignore
+          retention-days: 30
+      - name: Upload the corpus
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: fuzz-corpus-${{ matrix.target }}-${{ matrix.shard }}
+          path: fuzz/corpus/${{ matrix.target }}
+          if-no-files-found: ignore
+          retention-days: 3
+
+  fuzz-merge:
+    name: fuzz corpus merge (${{ matrix.target }})
+    needs: fuzz
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [guest_frame, plan_markdown, scenario_manifest]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Install nightly toolchain
+        run: rustup toolchain install nightly --profile minimal
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: fuzz
+          workspaces: fuzz
+          save-if: false
+      - name: Install cargo-fuzz
+        run: cargo +nightly install --locked cargo-fuzz --version "${CARGO_FUZZ_VERSION}"
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: fuzz-corpus-${{ matrix.target }}-*
+          path: ${{ runner.temp }}/shards
+      # -merge=1 keeps only the inputs that add coverage, so the cached corpus stays small.
+      - name: Merge the shard corpora
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          mkdir -p "fuzz/corpus/${TARGET}" "${RUNNER_TEMP}/shards"
+          cargo +nightly fetch --manifest-path fuzz/Cargo.toml --locked
+          shopt -s nullglob
+          shard_corpora=("${RUNNER_TEMP}"/shards/*)
+          if [ "${#shard_corpora[@]}" -eq 0 ]; then
+            echo "No shard uploaded a corpus." >> "${GITHUB_STEP_SUMMARY}"
+            exit 1
+          fi
+          cargo +nightly fuzz run "${TARGET}" "fuzz/corpus/${TARGET}" "${shard_corpora[@]}" \
+            -- -merge=1
+          echo "Corpus entries: $(find "fuzz/corpus/${TARGET}" -type f | wc -l)" >> "${GITHUB_STEP_SUMMARY}"
+      - name: Save the merged corpus
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: fuzz/corpus/${{ matrix.target }}
+          key: fuzz-corpus-${{ matrix.target }}-${{ github.run_id }}
