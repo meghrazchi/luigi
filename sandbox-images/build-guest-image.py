@@ -946,6 +946,7 @@ def llama_cmake_arguments(arch, commit):
         "-DGGML_BACKEND_DL=OFF",
         "-DGGML_CPU_ALL_VARIANTS=OFF",
         "-DGGML_RPC=OFF",
+        "-DGGML_CCACHE=OFF",
         "-DLLAMA_OPENSSL=OFF",
         "-DLLAMA_BUILD_UI=OFF",
         "-DLLAMA_USE_PREBUILT_UI=OFF",

@@ -59,6 +59,11 @@ plans (02, 08, 11, 15, 16) with seeding and verified rollback.
 - **api:** `GET` and `POST /findings/{finding_key}/triage`; `GET /findings` takes `state` and answers `open_findings`, and the finding detail carries the triage history
 - **ui:** Findings list State filter and column with a "Seen again" badge, the finding's Triage card with its history and, for analysts, a change form and the mobile "Accept risk" / "Mark fixed" bar; the Overview's "Open findings" counts open and acknowledged findings
 
+- **sandbox:** Model image tooling (ADR-0069): `sandbox-images/model-pins.toml` pins `llama.cpp` 1.2.0 by commit and source SHA-256 with its Alpine builder by digest, and Qwen2.5-0.5B-Instruct Q4_K_M by Hugging Face revision, SHA-256, size, Apache-2.0 licence and its own 512 MiB `max_bytes` (every other download keeps the 200 MiB cap)
+- **sandbox:** `build-guest-image.py fetch-model` downloads and verifies the weights into `${LUIGI_SANDBOX_ROOT}/cache/models` and refuses a cache inside the repository; `build-llama-server` compiles a static `llama-server` without network features in the pinned builder, with the container's network off; `build --recipe model-server` builds the model root file system, a read-only weights drive and `model-image.json` with the fixed `llama-server` arguments (127.0.0.1 only, 4 slots, no web UI, no prompt cache, no slot saving)
+- **build:** `*.gguf` is ignored, and a pre-commit check refuses weight files at any size and other files over 5 MB unless allowlisted
+- **ci:** A nightly `Model image` workflow fetches the weights and builds `llama-server`, with caches keyed by the pin hashes; pull requests never download the weights
+
 ### Changed
 
 - **cli:** `luigi run --live` now explains how to start a live run with `--mode live` instead of pointing to Phase 8
