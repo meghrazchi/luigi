@@ -6,7 +6,7 @@ import { useState } from "react";
 import { LocalTime } from "@/components/local-time/LocalTime";
 import { ApiRate } from "@/components/runs/ApiRate";
 import { attemptHref } from "@/components/runs/AttemptsTable";
-import { ButtonLink } from "@/components/runs/ButtonLink";
+import { ButtonLink } from "@/components/button-link/ButtonLink";
 import { OutcomeBar } from "@/components/runs/OutcomeBar";
 import { PairedDotChart } from "@/components/runs/PairedDotChart";
 import { RunHeader } from "@/components/runs/RunHeader";
@@ -20,7 +20,8 @@ import {
   summaryOutcomeCounts,
 } from "@/components/runs/run-format";
 import type { ApiSchema } from "@/data/api-client/api-client";
-import { useApiQuery, useApiSession } from "@/data/api-session/ApiSessionProvider";
+import { useApiSession } from "@/data/api-session/ApiSessionProvider";
+import { useApiQuery } from "@/data/api-session/use-api-query";
 import { Button } from "@/design-system/button/Button";
 import { formatCount } from "@/design-system/format/number-format";
 import { KpiTile } from "@/design-system/kpi-tile/KpiTile";

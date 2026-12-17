@@ -18,7 +18,7 @@ import {
   type SplitRate,
   type WindowAge,
 } from "@/components/statistics/stats-model";
-import { useApiQuery } from "@/data/api-session/ApiSessionProvider";
+import { useApiQuery } from "@/data/api-session/use-api-query";
 import { Panel } from "@/design-system/panel/Panel";
 import { Skeleton } from "@/design-system/skeleton/Skeleton";
 import { EmptyState } from "@/design-system/state-block/StateBlock";

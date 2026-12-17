@@ -4,7 +4,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 
-import { ButtonLink } from "@/components/catalog/button-link/ButtonLink";
+import { ButtonLink } from "@/components/button-link/ButtonLink";
 import { targetHref } from "@/components/catalog/catalog-routes";
 import { PageHeader } from "@/components/page-header/PageHeader";
 import { AddTargetForm } from "@/components/targets/add-target-form/AddTargetForm";

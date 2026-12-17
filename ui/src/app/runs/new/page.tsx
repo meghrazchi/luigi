@@ -1,16 +1,13 @@
 "use client";
 
-import dynamic from "next/dynamic";
-
 import { Skeleton } from "@/design-system/skeleton/Skeleton";
 
+import { lazyPage } from "../../_shell/lazy-page";
+
 // The page body loads on demand, so the first load stays within the budget (ADR-0014).
-const NewRunContent = dynamic(
+const NewRunContent = lazyPage(
   () => import("./NewRunContent").then((module) => module.NewRunContent),
-  {
-    ssr: false,
-    loading: () => <Skeleton label="Loading New run" className="h-96" />,
-  },
+  <Skeleton label="Loading New run" className="h-96" />,
 );
 
 /**

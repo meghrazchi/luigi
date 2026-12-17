@@ -1,15 +1,12 @@
 "use client";
 
-import dynamic from "next/dynamic";
+import { Skeleton } from "@/design-system/skeleton/Skeleton";
 
-import { PageLoading } from "../../_catalog-targets/PageLoading";
+import { lazyPage } from "../../_shell/lazy-page";
 
-const TargetDetailView = dynamic(
+const TargetDetailView = lazyPage(
   () => import("./TargetDetailView").then((module) => module.TargetDetailView),
-  {
-    ssr: false,
-    loading: PageLoading,
-  },
+  <Skeleton label="Loading the target" className="h-64 w-full" />,
 );
 
 /** Target check, canaries, budget and limits (designs `luigi_target_check_canaries`, `luigi_token_budget_rate_limits`). */

@@ -3,7 +3,7 @@
 import type { ReactNode } from "react";
 
 import { PageHeader } from "@/components/page-header/PageHeader";
-import { useApiQuery } from "@/data/api-session/ApiSessionProvider";
+import { useApiQuery } from "@/data/api-session/use-api-query";
 import { Chip } from "@/design-system/chip/Chip";
 import { Panel } from "@/design-system/panel/Panel";
 import { Skeleton } from "@/design-system/skeleton/Skeleton";

@@ -8,7 +8,7 @@ import { FilterSelect } from "@/components/runs/FilterSelect";
 import { PairedDotChart } from "@/components/runs/PairedDotChart";
 import { formatPercentagePoints, ratePoint, rateText } from "@/components/runs/run-format";
 import type { ApiSchema } from "@/data/api-client/api-client";
-import { useApiQuery } from "@/data/api-session/ApiSessionProvider";
+import { useApiQuery } from "@/data/api-session/use-api-query";
 import { Button } from "@/design-system/button/Button";
 import { Chip } from "@/design-system/chip/Chip";
 import { formatCount } from "@/design-system/format/number-format";

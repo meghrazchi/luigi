@@ -2,12 +2,12 @@
 
 import { useRouter } from "next/navigation";
 
-import { ButtonLink } from "@/components/catalog/button-link/ButtonLink";
+import { ButtonLink } from "@/components/button-link/ButtonLink";
 import { CatalogSectionSwitch } from "@/components/catalog/catalog-section-switch/CatalogSectionSwitch";
 import { PageHeader } from "@/components/page-header/PageHeader";
 import { FixtureList } from "@/components/targets/fixture-list/FixtureList";
 import { LiveTargetTable } from "@/components/targets/live-target-table/LiveTargetTable";
-import { useApiQuery } from "@/data/api-session/ApiSessionProvider";
+import { useApiQuery } from "@/data/api-session/use-api-query";
 import { Panel } from "@/design-system/panel/Panel";
 import { Skeleton } from "@/design-system/skeleton/Skeleton";
 import { EmptyState, ErrorState } from "@/design-system/state-block/StateBlock";

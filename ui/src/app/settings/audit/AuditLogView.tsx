@@ -13,7 +13,7 @@ import {
   isAuditFilterActive,
   type AuditRecord,
 } from "@/components/settings/audit-format";
-import { useApiQuery } from "@/data/api-session/ApiSessionProvider";
+import { useApiQuery } from "@/data/api-session/use-api-query";
 import { Button } from "@/design-system/button/Button";
 import { Chip } from "@/design-system/chip/Chip";
 import { Panel } from "@/design-system/panel/Panel";

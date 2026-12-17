@@ -15,6 +15,10 @@ import { expectNoAxeViolations } from "@/test-support/axe";
 
 import FindingTranscriptPage from "./page";
 
+// The lazily loaded modules are imported up front, so a test waits on its data, never on module
+// loading, whose time depends on the machine's load.
+import "./TranscriptView";
+
 const navigation = vi.hoisted(() => ({ search: new URLSearchParams(), replace: vi.fn() }));
 vi.mock("next/navigation", () => ({
   useSearchParams: () => navigation.search,

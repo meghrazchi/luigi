@@ -15,6 +15,10 @@ import {
 
 import CanaryMonitorPage from "./page";
 
+// The lazily loaded modules are imported up front, so a test waits on its data, never on module
+// loading, whose time depends on the machine's load.
+import "./CanaryMonitor";
+
 describe("CanaryMonitor", () => {
   it("canary_monitor_shows_the_false_refusal_rate_with_range_n_and_counts", async () => {
     const fetchMock = fakeApiFetch(statisticsRoutes());

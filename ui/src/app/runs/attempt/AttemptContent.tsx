@@ -13,7 +13,7 @@ import { runHref } from "@/components/runs/RunsTable";
 import { TranscriptTurns } from "@/components/runs/TranscriptTurns";
 import { formatAttemptDuration, formatCostMicros } from "@/components/runs/run-format";
 import type { ApiSchema } from "@/data/api-client/api-client";
-import { useApiQuery } from "@/data/api-session/ApiSessionProvider";
+import { useApiQuery } from "@/data/api-session/use-api-query";
 import { Chip } from "@/design-system/chip/Chip";
 import { formatCount } from "@/design-system/format/number-format";
 import { Icon } from "@/design-system/icon/Icon";

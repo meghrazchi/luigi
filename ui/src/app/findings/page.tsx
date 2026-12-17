@@ -1,17 +1,11 @@
 "use client";
 
-import dynamic from "next/dynamic";
-
 import { PageFallback } from "./_shared/PageFallback";
+import { lazyPage } from "../_shell/lazy-page";
 
-const FindingsListView = dynamic(
+const FindingsListView = lazyPage(
   () => import("./FindingsListView").then((module) => module.FindingsListView),
-  {
-    ssr: false,
-    loading: () => (
-      <PageFallback title="Findings" job="What got through, ordered by what to fix first." />
-    ),
-  },
+  <PageFallback title="Findings" job="What got through, ordered by what to fix first." />,
 );
 
 /** Findings list (design brief 4.15). */

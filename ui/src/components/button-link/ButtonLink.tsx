@@ -7,7 +7,7 @@ import { Icon } from "@/design-system/icon/Icon";
 const variantClassNames = {
   primary: "bg-crisp-off-white text-deep-slate font-medium hover:bg-crisp-off-white/90",
   secondary:
-    "border border-outline bg-surface-container text-on-surface hover:bg-surface-container-high",
+    "bg-surface-container border border-outline text-on-surface hover:bg-surface-container-high",
   ghost: "text-telemetry-blue hover:underline",
 } as const;
 
@@ -19,13 +19,16 @@ export interface ButtonLinkProps {
   children: ReactNode;
 }
 
-/** A link that navigates, drawn like the designs' buttons (navigation is a link, not a button). */
+/**
+ * A link that looks like the designs' pill button, for actions that open another page (such as
+ * "Add app", "New run" or "Run this plan"): navigation stays a link for keyboard and screen reader users.
+ */
 export function ButtonLink({ href, variant = "secondary", icon, children }: ButtonLinkProps) {
   return (
     <Link
       href={href}
       className={joinClassNames(
-        "inline-flex h-9 items-center justify-center gap-sm rounded-full px-lg text-label-lg",
+        "inline-flex h-9 items-center justify-center gap-sm rounded-full px-lg text-label-lg transition-colors duration-state-change ease-state-change",
         variantClassNames[variant],
       )}
     >

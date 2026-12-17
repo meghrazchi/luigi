@@ -6,6 +6,11 @@ import { renderWithProviders } from "@/test-support/render";
 
 import { AppShell, type AppShellProps } from "./AppShell";
 
+// The lazily loaded modules are imported up front, so a test waits on its data, never on module
+// loading, whose time depends on the machine's load.
+import "../command-palette/CommandPalette";
+import "../mobile-navigation-drawer/MobileNavigationDrawer";
+
 function renderShell(overrides: Partial<AppShellProps> = {}) {
   const onNavigate = vi.fn();
   const view = renderWithProviders(

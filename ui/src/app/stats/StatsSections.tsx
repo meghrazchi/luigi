@@ -14,7 +14,7 @@ import {
   type WindowAge,
 } from "@/components/statistics/stats-model";
 import type { components } from "@/data/api-client/schema.gen";
-import { useApiQuery } from "@/data/api-session/ApiSessionProvider";
+import { useApiQuery } from "@/data/api-session/use-api-query";
 import { Panel } from "@/design-system/panel/Panel";
 
 /** Props of {@link StatsSections}. */

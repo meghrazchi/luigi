@@ -1,13 +1,13 @@
 "use client";
 
-import dynamic from "next/dynamic";
+import { Skeleton } from "@/design-system/skeleton/Skeleton";
 
-import { PageLoading } from "../../_catalog-targets/PageLoading";
+import { lazyPage } from "../../_shell/lazy-page";
 
-const LivePlanView = dynamic(() => import("./LivePlanView").then((module) => module.LivePlanView), {
-  ssr: false,
-  loading: PageLoading,
-});
+const LivePlanView = lazyPage(
+  () => import("./LivePlanView").then((module) => module.LivePlanView),
+  <Skeleton label="Loading the live run plan" className="h-64 w-full" />,
+);
 
 /** Live run dry run and confirmation (designs `luigi_live_run_confirm`, `luigi_live_run_confirm_mobile`). */
 export default function LivePlanPage() {

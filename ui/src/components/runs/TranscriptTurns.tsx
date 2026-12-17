@@ -56,9 +56,8 @@ export function TranscriptTurns({ events }: TranscriptTurnsProps) {
       </p>
     );
   }
-  // On the page background, the copy buttons of untrusted content keep a 4.5:1 contrast.
   return (
-    <ol className="flex flex-col gap-md rounded-lg bg-surface p-md">
+    <ol className="flex flex-col gap-md">
       {items.map((item, index) => {
         // Evidence events have no ID of their own; their order is fixed.
         const key = `${String(index)}-${item.event}`;

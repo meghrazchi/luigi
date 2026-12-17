@@ -10,6 +10,10 @@ import {
 
 import { HelpView } from "./HelpView";
 
+// The lazily loaded modules are imported up front, so a test waits on its data, never on module
+// loading, whose time depends on the machine's load.
+import "@/components/help/Glossary";
+
 describe("Help page", () => {
   it("help_shows_guide_glossary_shortcuts_and_version", async () => {
     const { container } = renderWithApi(

@@ -9,7 +9,8 @@ import {
   storeTimeZonePreference,
   useTimeZonePreference,
 } from "@/components/local-time/time-zone-preference";
-import { useApiQuery, useApiSession } from "@/data/api-session/ApiSessionProvider";
+import { useApiSession } from "@/data/api-session/ApiSessionProvider";
+import { useApiQuery } from "@/data/api-session/use-api-query";
 import { Button } from "@/design-system/button/Button";
 import { Chip } from "@/design-system/chip/Chip";
 import { Icon } from "@/design-system/icon/Icon";

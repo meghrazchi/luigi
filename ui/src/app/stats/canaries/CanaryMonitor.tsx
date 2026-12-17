@@ -14,7 +14,7 @@ import {
   type OutcomeRate,
   type WindowAge,
 } from "@/components/statistics/stats-model";
-import { useApiQuery } from "@/data/api-session/ApiSessionProvider";
+import { useApiQuery } from "@/data/api-session/use-api-query";
 import { formatCount } from "@/design-system/format/number-format";
 import { KpiTile } from "@/design-system/kpi-tile/KpiTile";
 import { Panel } from "@/design-system/panel/Panel";

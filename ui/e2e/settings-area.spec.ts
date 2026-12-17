@@ -1,10 +1,9 @@
-import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
+
+import { collectPageErrors, expectNoAxeViolations, fakeApi, storeApiToken } from "./support";
 
 // Settings, audit, keys, help and setup on the built export. The static server has no API, so
 // each test answers `/api/v1` with fixtures (test data only).
-
-const axeTags = ["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"];
 
 const session = {
   mode: "local",
@@ -56,48 +55,13 @@ const answers: Record<string, unknown> = {
   "/audit": auditPage,
 };
 
+/** Answers the API from the fixtures above and returns the page's errors. */
 async function withApi(page: Page, overrides: Record<string, unknown> = {}): Promise<string[]> {
   const routes = { ...answers, ...overrides };
-  const errors: string[] = [];
-  page.on("console", (message) => {
-    if (message.type() === "error") {
-      errors.push(message.text());
-    }
-  });
-  page.on("pageerror", (error) => {
-    errors.push(error.message);
-  });
-  await page.addInitScript(() => {
-    window.sessionStorage.setItem("luigi.api-token", "e2e-token");
-  });
-  await page.route("**/api/v1/**", async (route) => {
-    const path = new URL(route.request().url()).pathname.replace("/api/v1", "");
-    const body = routes[path];
-    await route.fulfill(
-      body === undefined
-        ? { status: 404, contentType: "application/problem+json", body: "{}" }
-        : { status: 200, contentType: "application/json", body: JSON.stringify(body) },
-    );
-  });
+  const errors = collectPageErrors(page);
+  await storeApiToken(page);
+  await fakeApi(page, ({ path }) => routes[path]);
   return errors;
-}
-
-/**
- * Known errors outside this area: Radix dialogs (palette, drawers) inject a scroll-lock style
- * that the strict CSP blocks, reported to the shell owner; and Next prefetches links to pages
- * other areas build (`/runs/new/`, `/targets/new/`), which are 404 until they merge.
- */
-function withoutKnownShellErrors(errors: string[]): string[] {
-  return errors.filter(
-    (error) =>
-      !error.startsWith("Applying inline style violates") &&
-      !error.startsWith("Failed to load resource: the server responded with a status of 404"),
-  );
-}
-
-async function expectNoAxeViolations(page: Page): Promise<void> {
-  const accessibility = await new AxeBuilder({ page }).withTags(axeTags).analyze();
-  expect(accessibility.violations.map((violation) => violation.id)).toStrictEqual([]);
 }
 
 test("settings_shows_the_session_and_signs_out", async ({ page }) => {
@@ -130,7 +94,7 @@ test("audit_log_lists_records_and_opens_details", async ({ page, isMobile }) => 
   const drawer = page.getByRole("dialog", { name: "Audit record 2" });
   await expect(drawer).toBeVisible();
   await expect(drawer.getByText("blake3:111111111111aaaa")).toBeVisible();
-  expect(withoutKnownShellErrors(errors)).toStrictEqual([]);
+  expect(errors).toStrictEqual([]);
 });
 
 test("keys_page_is_read_only_guidance", async ({ page }) => {
@@ -170,11 +134,11 @@ test("setup_walks_to_the_first_run", async ({ page }) => {
     "href",
     "/runs/new/",
   );
-  expect(withoutKnownShellErrors(errors)).toStrictEqual([]);
+  expect(errors).toStrictEqual([]);
 });
 
 test("palette_lists_active_runs_and_settings_pages", async ({ page }) => {
-  await withApi(page, {
+  const errors = await withApi(page, {
     "/runs": {
       next_cursor: null,
       runs: [
@@ -203,4 +167,5 @@ test("palette_lists_active_runs_and_settings_pages", async ({ page }) => {
   await page.keyboard.type("audit");
   await page.keyboard.press("Enter");
   await expect(page.getByRole("heading", { level: 1, name: "Audit log" })).toBeVisible();
+  expect(errors).toStrictEqual([]);
 });

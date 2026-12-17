@@ -3,7 +3,9 @@ import { act, render, renderHook, screen, waitFor } from "@testing-library/react
 import type { ReactNode } from "react";
 
 import { createLuigiQueryClient } from "../query-provider/QueryProvider";
-import { ApiSessionProvider, useApiQuery, useApiSession, useRunEvents } from "./ApiSessionProvider";
+import { ApiSessionProvider, useApiSession } from "./ApiSessionProvider";
+import { useApiQuery } from "./use-api-query";
+import { useRunEvents } from "./use-run-events";
 import { readSessionToken, storeSessionToken } from "./session-token";
 
 const unauthenticated = {

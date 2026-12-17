@@ -3,6 +3,10 @@ import userEvent from "@testing-library/user-event";
 
 import { PairedDotChart, pairedDotOption, type PairedDotRow } from "./PairedDotChart";
 
+// The lazily loaded modules are imported up front, so a test waits on its data, never on module
+// loading, whose time depends on the machine's load.
+import "@/design-system/chart/ChartCanvas";
+
 vi.mock("@/design-system/chart/echarts-setup", () => ({
   initChart: () => ({ setOption: vi.fn(), resize: vi.fn(), dispose: vi.fn() }),
 }));

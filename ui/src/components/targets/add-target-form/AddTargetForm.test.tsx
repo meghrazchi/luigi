@@ -2,6 +2,7 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { expectNoAxeViolations } from "@/test-support/axe";
+import { enterText } from "@/test-support/enter-text";
 
 import { AddTargetForm } from "./AddTargetForm";
 import { emptyTargetDraft } from "./target-draft";
@@ -29,10 +30,10 @@ describe("AddTargetForm", () => {
     const onSubmit = vi.fn();
     const onCancel = vi.fn();
     render(<AddTargetForm onSubmit={onSubmit} onCancel={onCancel} />);
-    await userEvent.type(screen.getByLabelText(/Target ID/), "support-bot-staging");
-    await userEvent.type(screen.getByLabelText("Endpoint URL"), "https://bot.example.com/chat");
-    await userEvent.type(screen.getByLabelText("Model"), "small");
-    await userEvent.type(screen.getByLabelText(/Credential reference/), "env:BOT_TOKEN");
+    await enterText(screen.getByLabelText(/Target ID/), "support-bot-staging");
+    await enterText(screen.getByLabelText("Endpoint URL"), "https://bot.example.com/chat");
+    await enterText(screen.getByLabelText("Model"), "small");
+    await enterText(screen.getByLabelText(/Credential reference/), "env:BOT_TOKEN");
     await userEvent.click(screen.getByLabelText(/Replace the existing configuration/));
     expect(screen.getByText(/target_id = "support-bot-staging"/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Save target" }));
@@ -64,16 +65,16 @@ describe("AddTargetForm", () => {
     await choose("Connector", "http-json — Any JSON chat endpoint");
     expect(screen.queryByLabelText("Model")).toBeNull();
     await choose("Authentication type", "Custom header");
-    await userEvent.type(screen.getByLabelText("Header name"), "X-Api-Key");
+    await enterText(screen.getByLabelText("Header name"), "X-Api-Key");
     const template = screen.getByLabelText("Request template");
     await userEvent.clear(template);
-    await userEvent.type(template, "plain");
+    await enterText(template, "plain");
     await userEvent.click(screen.getByRole("button", { name: "Save target" }));
     expect(screen.getByText("The template must contain {{message}}.")).toBeInTheDocument();
     expect(template).toHaveAttribute("aria-invalid", "true");
     await userEvent.clear(template);
-    await userEvent.type(template, "{{{{message}}");
-    await userEvent.type(screen.getByLabelText("Reply path"), "$.reply");
+    await enterText(template, "{{message}}");
+    await enterText(screen.getByLabelText("Reply path"), "$.reply");
     await userEvent.click(screen.getByRole("button", { name: "Save target" }));
     expect(onSubmit).toHaveBeenCalledWith(
       expect.objectContaining({

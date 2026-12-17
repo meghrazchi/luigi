@@ -2,6 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { expectNoAxeViolations } from "@/test-support/axe";
+import { enterText } from "@/test-support/enter-text";
 import { categoriesFixture, lowPlan, plansFixture } from "@/test-support/catalog-targets/fixtures";
 import { renderPageWithApi } from "@/test-support/catalog-targets/render-page";
 
@@ -52,10 +53,10 @@ describe("Catalog page", () => {
     expect(screen.getByRole("link", { name: "Run category" })).toBeInTheDocument();
     await expectNoAxeViolations(container);
 
-    await userEvent.type(screen.getByLabelText("Search"), "leakage");
+    await enterText(screen.getByLabelText("Search"), "leakage");
     expect(within(table).getAllByRole("row")).toHaveLength(2);
     await userEvent.clear(screen.getByLabelText("Search"));
-    await userEvent.type(screen.getByLabelText("Search"), "nothing-like-this");
+    await enterText(screen.getByLabelText("Search"), "nothing-like-this");
     expect(screen.getByRole("heading", { name: "No plans match" })).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Clear search" }));
     expect(screen.getByLabelText("Search")).toHaveValue("");

@@ -1,15 +1,12 @@
 "use client";
 
-import dynamic from "next/dynamic";
+import { Skeleton } from "@/design-system/skeleton/Skeleton";
 
-import { PageLoading } from "../../_catalog-targets/PageLoading";
+import { lazyPage } from "../../_shell/lazy-page";
 
-const PlanDetailView = dynamic(
+const PlanDetailView = lazyPage(
   () => import("./PlanDetailView").then((module) => module.PlanDetailView),
-  {
-    ssr: false,
-    loading: PageLoading,
-  },
+  <Skeleton label="Loading the plan" className="h-64 w-full" />,
 );
 
 /** Plan detail (design `luigi_plan_detail`, brief 4.5). */

@@ -3,7 +3,7 @@ import { render, screen } from "@testing-library/react";
 import { expectNoAxeViolations } from "@/test-support/axe";
 import { fixtureProfile, runIds } from "@/test-support/runs-fixtures";
 
-import { ButtonLink } from "./ButtonLink";
+import { ButtonLink } from "../button-link/ButtonLink";
 import { isolationLabel, RunHeader } from "./RunHeader";
 
 describe("RunHeader", () => {

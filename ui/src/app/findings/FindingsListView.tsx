@@ -19,7 +19,7 @@ import { FindingsList } from "@/components/findings/findings-list/FindingsList";
 import { LocalTime } from "@/components/local-time/LocalTime";
 import { PageHeader } from "@/components/page-header/PageHeader";
 import type { ApiSchema } from "@/data/api-client/api-client";
-import { useApiQuery } from "@/data/api-session/ApiSessionProvider";
+import { useApiQuery } from "@/data/api-session/use-api-query";
 import { Button } from "@/design-system/button/Button";
 import { EmptyState } from "@/design-system/state-block/StateBlock";
 import { Skeleton } from "@/design-system/skeleton/Skeleton";

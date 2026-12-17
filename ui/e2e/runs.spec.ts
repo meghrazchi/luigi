@@ -1,5 +1,4 @@
-import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 
 import {
   attemptDetail,
@@ -16,8 +15,7 @@ import {
   runSummary,
   session,
 } from "../src/test-support/runs-fixtures";
-
-const axeTags = ["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"];
+import { collectPageErrors, expectNoAxeViolations, fakeApi, storeApiToken } from "./support";
 
 /** Answers of the mocked API by "METHOD path"; the static test server has no API. */
 const answers: Record<string, unknown> = {
@@ -34,33 +32,19 @@ const answers: Record<string, unknown> = {
   "GET /compare": comparisonView,
 };
 
-async function mockApi(page: Page) {
-  await page.route("**/api/v1/**", async (route) => {
-    const url = new URL(route.request().url());
-    const path = url.pathname.replace("/api/v1", "");
-    const key = `${route.request().method()} ${path}`;
-    const answer = path.endsWith("/summary") ? runSummary() : answers[key];
-    await (answer === undefined
-      ? route.fulfill({
-          status: 404,
-          contentType: "application/problem+json",
-          json: { type: "urn:luigi:problem:not-found", title: "Not found", status: 404 },
-        })
-      : route.fulfill({ status: 200, json: answer }));
-  });
-}
-
-async function expectNoAxeViolations(page: Page) {
-  const accessibility = await new AxeBuilder({ page }).withTags(axeTags).analyze();
-  expect(accessibility.violations.map((violation) => violation.id)).toStrictEqual([]);
-}
-
 test.describe("runs pages with a mocked API", () => {
+  let errors: string[] = [];
+
   test.beforeEach(async ({ page }) => {
-    await page.addInitScript(() => {
-      window.sessionStorage.setItem("luigi.api-token", "e2e-token");
-    });
-    await mockApi(page);
+    errors = collectPageErrors(page);
+    await storeApiToken(page);
+    await fakeApi(page, ({ method, path }) =>
+      path.endsWith("/summary") ? runSummary() : answers[`${method} ${path}`],
+    );
+  });
+
+  test.afterEach(() => {
+    expect(errors).toStrictEqual([]);
   });
 
   test("runs_list_shows_runs_and_opens_one", async ({ page, isMobile }) => {

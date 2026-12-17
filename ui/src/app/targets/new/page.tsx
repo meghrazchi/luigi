@@ -1,15 +1,12 @@
 "use client";
 
-import dynamic from "next/dynamic";
+import { Skeleton } from "@/design-system/skeleton/Skeleton";
 
-import { PageLoading } from "../../_catalog-targets/PageLoading";
+import { lazyPage } from "../../_shell/lazy-page";
 
-const AddTargetView = dynamic(
+const AddTargetView = lazyPage(
   () => import("./AddTargetView").then((module) => module.AddTargetView),
-  {
-    ssr: false,
-    loading: PageLoading,
-  },
+  <Skeleton label="Loading Add app target" className="h-64 w-full" />,
 );
 
 /** Add app target (design `luigi_add_app_target`, brief 4.18). */

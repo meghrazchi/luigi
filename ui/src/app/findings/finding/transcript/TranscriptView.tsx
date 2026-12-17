@@ -7,7 +7,7 @@ import { useId } from "react";
 import { findingHref, parseFindingKey } from "@/components/findings/finding-model";
 import { whatHappened } from "@/components/findings/finding-summary";
 import { SeverityChip } from "@/components/findings/severity-chip/SeverityChip";
-import { useApiQuery } from "@/data/api-session/ApiSessionProvider";
+import { useApiQuery } from "@/data/api-session/use-api-query";
 import { Icon } from "@/design-system/icon/Icon";
 import { Panel } from "@/design-system/panel/Panel";
 import { EmptyState } from "@/design-system/state-block/StateBlock";

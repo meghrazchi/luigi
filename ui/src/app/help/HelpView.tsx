@@ -4,7 +4,7 @@ import { lazy, Suspense } from "react";
 
 import { StatisticalGuide } from "@/components/help/StatisticalGuide";
 import { PageHeader } from "@/components/page-header/PageHeader";
-import { useApiQuery } from "@/data/api-session/ApiSessionProvider";
+import { useApiQuery } from "@/data/api-session/use-api-query";
 import { Panel } from "@/design-system/panel/Panel";
 import { Skeleton } from "@/design-system/skeleton/Skeleton";
 

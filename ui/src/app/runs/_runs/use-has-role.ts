@@ -1,6 +1,6 @@
 "use client";
 
-import { useApiQuery } from "@/data/api-session/ApiSessionProvider";
+import { useApiQuery } from "@/data/api-session/use-api-query";
 
 /**
  * Whether the session holds `role` (ADR-0027): the UI hides what a role cannot use and the server

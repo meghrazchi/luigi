@@ -1,18 +1,15 @@
 "use client";
 
-import dynamic from "next/dynamic";
-
 import { PageFallback } from "../_shared/PageFallback";
+import { lazyPage } from "../../_shell/lazy-page";
 
-const EvidenceView = dynamic(() => import("./EvidenceView").then((module) => module.EvidenceView), {
-  ssr: false,
-  loading: () => (
-    <PageFallback
-      title="Evidence"
-      job="What one attempt captured, with content hashes to check it was not changed."
-    />
-  ),
-});
+const EvidenceView = lazyPage(
+  () => import("./EvidenceView").then((module) => module.EvidenceView),
+  <PageFallback
+    title="Evidence"
+    job="What one attempt captured, with content hashes to check it was not changed."
+  />,
+);
 
 /** Evidence of one attempt: `/findings/evidence/?attempt=ID`. */
 export default function EvidencePage() {

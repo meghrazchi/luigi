@@ -39,7 +39,8 @@ export function UntrustedContent({ text, source }: UntrustedContentProps) {
         </span>
         <span className="flex items-center gap-sm">
           <span aria-live="polite">{copied ? "Copied (untrusted text)" : ""}</span>
-          <Button variant="ghost" icon="content_copy" onClick={() => void copyText()}>
+          {/* Secondary, not ghost: blue text on the block's tint stays under 4.5:1 on panels. */}
+          <Button variant="secondary" icon="content_copy" onClick={() => void copyText()}>
             Copy
           </Button>
         </span>

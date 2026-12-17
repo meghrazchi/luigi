@@ -11,7 +11,7 @@ import { evidenceItemsOf } from "@/components/findings/transcript-model";
 import { OutcomeChip } from "@/components/outcome-chip/OutcomeChip";
 import { PageHeader } from "@/components/page-header/PageHeader";
 import type { ApiSchema } from "@/data/api-client/api-client";
-import { useApiQuery } from "@/data/api-session/ApiSessionProvider";
+import { useApiQuery } from "@/data/api-session/use-api-query";
 import { Button } from "@/design-system/button/Button";
 import { formatCount } from "@/design-system/format/number-format";
 import { Panel } from "@/design-system/panel/Panel";

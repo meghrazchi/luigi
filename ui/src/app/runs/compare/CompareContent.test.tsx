@@ -8,6 +8,10 @@ import { comparisonView, runIds, runPage, runSummary, session } from "@/test-sup
 import { CompareContent, compareHref, verdictCounts } from "./CompareContent";
 import ComparePage from "./page";
 
+// The lazily loaded modules are imported up front, so a test waits on its data, never on module
+// loading, whose time depends on the machine's load.
+import "@/design-system/chart/ChartCanvas";
+
 const navigation = vi.hoisted(() => ({
   push: vi.fn(),
   replace: vi.fn(),

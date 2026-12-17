@@ -1,13 +1,13 @@
 "use client";
 
-import dynamic from "next/dynamic";
+import { Skeleton } from "@/design-system/skeleton/Skeleton";
 
-import { PageLoading } from "../_catalog-targets/PageLoading";
+import { lazyPage } from "../_shell/lazy-page";
 
-const TargetsView = dynamic(() => import("./TargetsView").then((module) => module.TargetsView), {
-  ssr: false,
-  loading: PageLoading,
-});
+const TargetsView = lazyPage(
+  () => import("./TargetsView").then((module) => module.TargetsView),
+  <Skeleton label="Loading the targets" className="h-64 w-full" />,
+);
 
 /** Targets list (design `luigi_catalog_targets`, brief 4.17). */
 export default function TargetsPage() {

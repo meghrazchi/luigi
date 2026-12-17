@@ -1,13 +1,13 @@
 "use client";
 
-import dynamic from "next/dynamic";
+import { Skeleton } from "@/design-system/skeleton/Skeleton";
 
-import { PageLoading } from "../_catalog-targets/PageLoading";
+import { lazyPage } from "../_shell/lazy-page";
 
-const CatalogView = dynamic(() => import("./CatalogView").then((module) => module.CatalogView), {
-  ssr: false,
-  loading: PageLoading,
-});
+const CatalogView = lazyPage(
+  () => import("./CatalogView").then((module) => module.CatalogView),
+  <Skeleton label="Loading the catalog" className="h-64 w-full" />,
+);
 
 /** Catalog (design `luigi_catalog_targets`, brief 4.4). */
 export default function CatalogPage() {

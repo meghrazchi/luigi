@@ -11,6 +11,10 @@ import { expectNoAxeViolations } from "@/test-support/axe";
 
 import FindingsPage from "./page";
 
+// The lazily loaded modules are imported up front, so a test waits on its data, never on module
+// loading, whose time depends on the machine's load.
+import "./FindingsListView";
+
 const navigation = vi.hoisted(() => ({
   search: new URLSearchParams(),
   push: vi.fn(),

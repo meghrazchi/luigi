@@ -3,12 +3,12 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 
-import { ButtonLink } from "@/components/catalog/button-link/ButtonLink";
+import { ButtonLink } from "@/components/button-link/ButtonLink";
 import { newRunHref, scenarioHref } from "@/components/catalog/catalog-routes";
 import { PlanList, type PlanEntry } from "@/components/catalog/plan-list/PlanList";
 import { SeverityChip } from "@/components/catalog/severity-chip/SeverityChip";
 import { PageHeader } from "@/components/page-header/PageHeader";
-import { useApiQuery } from "@/data/api-session/ApiSessionProvider";
+import { useApiQuery } from "@/data/api-session/use-api-query";
 import { Panel } from "@/design-system/panel/Panel";
 import { Skeleton } from "@/design-system/skeleton/Skeleton";
 import { EmptyState, ErrorState } from "@/design-system/state-block/StateBlock";

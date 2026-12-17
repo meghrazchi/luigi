@@ -1,20 +1,11 @@
-import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 
-import { collectPageErrors, fakeStatisticsApi } from "./statistics-api";
-
-const axeTags = ["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"];
-
-async function expectNoAxeViolations(page: Page): Promise<void> {
-  const accessibility = await new AxeBuilder({ page }).withTags(axeTags).analyze();
-  expect(accessibility.violations.map((violation) => violation.id)).toStrictEqual([]);
-}
+import { fakeStatisticsApi } from "./statistics-api";
+import { collectPageErrors, expectNoAxeViolations, storeApiToken } from "./support";
 
 test.describe("statistics pages with an API token", () => {
   test.beforeEach(async ({ page }) => {
-    await page.addInitScript(() => {
-      window.sessionStorage.setItem("luigi.api-token", "e2e-token");
-    });
+    await storeApiToken(page);
     await fakeStatisticsApi(page);
   });
 

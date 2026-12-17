@@ -11,7 +11,7 @@ import { FilterSelect } from "@/components/runs/FilterSelect";
 import { runHref } from "@/components/runs/RunsTable";
 import { SegmentedControl } from "@/components/runs/SegmentedControl";
 import { outcomeOrder, shortId } from "@/components/runs/run-format";
-import { useApiQuery } from "@/data/api-session/ApiSessionProvider";
+import { useApiQuery } from "@/data/api-session/use-api-query";
 import { Button } from "@/design-system/button/Button";
 import { Icon } from "@/design-system/icon/Icon";
 import { formatCount } from "@/design-system/format/number-format";

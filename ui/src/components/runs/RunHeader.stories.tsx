@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 
 import { fixtureProfile, runIds } from "@/test-support/runs-fixtures";
 
-import { ButtonLink } from "./ButtonLink";
+import { ButtonLink } from "../button-link/ButtonLink";
 import { RunHeader } from "./RunHeader";
 
 const meta = {

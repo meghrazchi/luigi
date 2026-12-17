@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useId, useState } from "react";
 
-import { ButtonLink } from "@/components/catalog/button-link/ButtonLink";
+import { ButtonLink } from "@/components/button-link/ButtonLink";
 import { livePlanHref, mvpCategory } from "@/components/catalog/catalog-routes";
 import { LiveBar } from "@/components/live-bar/LiveBar";
 import { PageHeader } from "@/components/page-header/PageHeader";
@@ -14,7 +14,8 @@ import type { TargetView } from "@/components/targets/live-target-table/LiveTarg
 import { TargetCheckResults } from "@/components/targets/target-check-results/TargetCheckResults";
 import { TargetBudget, TargetFacts } from "@/components/targets/target-facts/TargetFacts";
 import type { ApiError, ApiSchema } from "@/data/api-client/api-client";
-import { useApiQuery, useApiSession } from "@/data/api-session/ApiSessionProvider";
+import { useApiSession } from "@/data/api-session/ApiSessionProvider";
+import { useApiQuery } from "@/data/api-session/use-api-query";
 import { Button } from "@/design-system/button/Button";
 import { Panel } from "@/design-system/panel/Panel";
 import { Skeleton } from "@/design-system/skeleton/Skeleton";

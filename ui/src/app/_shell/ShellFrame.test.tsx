@@ -13,6 +13,12 @@ import {
 import { Providers } from "./Providers";
 import { ShellFrame } from "./ShellFrame";
 
+// The lazily loaded modules are imported up front, so a test waits on its data, never on module
+// loading, whose time depends on the machine's load.
+import "@/components/command-palette/CommandPalette";
+import "@/components/mobile-navigation-drawer/MobileNavigationDrawer";
+import "@/components/token-entry/TokenEntry";
+
 const push = vi.hoisted(() => vi.fn());
 vi.mock("next/navigation", () => ({
   usePathname: () => "/findings/",
@@ -41,7 +47,7 @@ describe("ShellFrame", () => {
     expect(push).toHaveBeenCalledWith("/catalog/");
   });
 
-  it("shell_frame_without_a_token_asks_for_it_inside_the_shell", () => {
+  it("shell_frame_without_a_token_asks_for_it_inside_the_shell", async () => {
     renderWithProviders(
       <Providers>
         <ShellFrame>
@@ -50,7 +56,9 @@ describe("ShellFrame", () => {
       </Providers>,
     );
     expect(screen.getByRole("navigation", { name: "Primary navigation" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { level: 1, name: "Connect to Luigi" })).toBeInTheDocument();
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Connect to Luigi" }),
+    ).toBeInTheDocument();
     expect(screen.queryByRole("heading", { level: 1, name: "Findings" })).toBeNull();
   });
 

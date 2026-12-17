@@ -15,7 +15,7 @@ import {
   type ExecutionMode,
   type WindowAge,
 } from "@/components/statistics/stats-model";
-import { useApiQuery } from "@/data/api-session/ApiSessionProvider";
+import { useApiQuery } from "@/data/api-session/use-api-query";
 import { Skeleton } from "@/design-system/skeleton/Skeleton";
 
 const OverviewSections = lazy(() => import("./OverviewSections"));

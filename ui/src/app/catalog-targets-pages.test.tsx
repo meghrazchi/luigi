@@ -11,6 +11,16 @@ import LivePlanPage from "./targets/live/page";
 import AddTargetPage from "./targets/new/page";
 import TargetDetailPage from "./targets/target/page";
 
+// The lazily loaded modules are imported up front, so a test waits on its data, never on module
+// loading, whose time depends on the machine's load.
+import "./catalog/CatalogView";
+import "./catalog/plan/PlanDetailView";
+import "./catalog/scenario/ScenarioDetailView";
+import "./targets/TargetsView";
+import "./targets/live/LivePlanView";
+import "./targets/new/AddTargetView";
+import "./targets/target/TargetDetailView";
+
 vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(""),
   useRouter: () => ({ push: vi.fn() }),

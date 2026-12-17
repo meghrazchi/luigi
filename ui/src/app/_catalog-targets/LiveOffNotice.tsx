@@ -1,6 +1,6 @@
 "use client";
 
-import { useApiQuery } from "@/data/api-session/ApiSessionProvider";
+import { useApiQuery } from "@/data/api-session/use-api-query";
 import { Icon } from "@/design-system/icon/Icon";
 
 /**

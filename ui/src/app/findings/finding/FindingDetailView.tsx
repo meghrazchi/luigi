@@ -15,7 +15,7 @@ import {
 import { whatHappened } from "@/components/findings/finding-summary";
 import { SeverityChip } from "@/components/findings/severity-chip/SeverityChip";
 import { LocalTime } from "@/components/local-time/LocalTime";
-import { useApiQuery } from "@/data/api-session/ApiSessionProvider";
+import { useApiQuery } from "@/data/api-session/use-api-query";
 import type { ApiSchema } from "@/data/api-client/api-client";
 import { Chip } from "@/design-system/chip/Chip";
 import { formatCount } from "@/design-system/format/number-format";

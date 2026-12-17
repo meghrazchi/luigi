@@ -2,6 +2,7 @@ import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { expectNoAxeViolations } from "@/test-support/axe";
+import { enterText } from "@/test-support/enter-text";
 import { conflictProblem, sessionLiveAllowed } from "@/test-support/catalog-targets/fixtures";
 import { renderPageWithApi } from "@/test-support/catalog-targets/render-page";
 
@@ -13,10 +14,10 @@ vi.mock("next/navigation", () => ({
 }));
 
 async function fillForm() {
-  await userEvent.type(screen.getByLabelText(/Target ID/), "support-bot-staging");
-  await userEvent.type(screen.getByLabelText("Endpoint URL"), "https://bot.example.com/chat");
-  await userEvent.type(screen.getByLabelText("Model"), "small");
-  await userEvent.type(screen.getByLabelText(/Credential reference/), "env:BOT_TOKEN");
+  await enterText(screen.getByLabelText(/Target ID/), "support-bot-staging");
+  await enterText(screen.getByLabelText("Endpoint URL"), "https://bot.example.com/chat");
+  await enterText(screen.getByLabelText("Model"), "small");
+  await enterText(screen.getByLabelText(/Credential reference/), "env:BOT_TOKEN");
 }
 
 describe("Add app target page", () => {

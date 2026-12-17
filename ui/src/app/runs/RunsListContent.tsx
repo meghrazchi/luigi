@@ -5,12 +5,12 @@ import { useState } from "react";
 
 import { PageHeader } from "@/components/page-header/PageHeader";
 import { ApiRate } from "@/components/runs/ApiRate";
-import { ButtonLink } from "@/components/runs/ButtonLink";
+import { ButtonLink } from "@/components/button-link/ButtonLink";
 import { FilterSelect } from "@/components/runs/FilterSelect";
 import { RunsTable } from "@/components/runs/RunsTable";
 import { SegmentedControl } from "@/components/runs/SegmentedControl";
 import type { ApiSchema } from "@/data/api-client/api-client";
-import { useApiQuery } from "@/data/api-session/ApiSessionProvider";
+import { useApiQuery } from "@/data/api-session/use-api-query";
 import { Button } from "@/design-system/button/Button";
 import { EmptyState } from "@/design-system/state-block/StateBlock";
 

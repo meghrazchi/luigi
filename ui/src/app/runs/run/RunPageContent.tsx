@@ -2,7 +2,7 @@
 
 import { useSearchParams } from "next/navigation";
 
-import { useApiQuery } from "@/data/api-session/ApiSessionProvider";
+import { useApiQuery } from "@/data/api-session/use-api-query";
 
 import { MissingId } from "../_runs/MissingId";
 import { QueryView } from "../_runs/query-view";

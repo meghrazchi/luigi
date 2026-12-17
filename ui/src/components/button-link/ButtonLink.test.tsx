@@ -12,10 +12,14 @@ describe("ButtonLink", () => {
           Add app
         </ButtonLink>
         <ButtonLink href="/targets/">Targets</ButtonLink>
+        <ButtonLink href="/runs/" variant="ghost">
+          Runs
+        </ButtonLink>
       </>,
     );
     expect(screen.getByRole("link", { name: "Add app" }).className).toContain("bg-crisp-off-white");
     expect(screen.getByRole("link", { name: "Targets" }).className).toContain("border-outline");
+    expect(screen.getByRole("link", { name: "Runs" }).className).toContain("text-telemetry-blue");
     await expectNoAxeViolations(container);
   });
 });

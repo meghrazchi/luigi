@@ -1,8 +1,8 @@
 "use client";
 
-import { useCallback, useMemo, useState, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useMemo, useState, type ReactNode } from "react";
 
-import { CommandPalette, type CommandGroup } from "../command-palette/CommandPalette";
+import type { CommandGroup } from "../command-palette/CommandPalette";
 import {
   paletteCommands,
   palettePages,
@@ -10,10 +10,22 @@ import {
 } from "../command-palette/palette-destinations";
 import { useCommandPaletteShortcut } from "../command-palette/use-command-palette-shortcut";
 import { LiveBar, type LiveBarProps } from "../live-bar/LiveBar";
-import { MobileNavigationDrawer } from "../mobile-navigation-drawer/MobileNavigationDrawer";
 import { TopNavigation } from "../top-navigation/TopNavigation";
 import type { UserMenuProps } from "../user-menu/UserMenu";
 import { navigationSections, type SectionId } from "./navigation";
+
+// The palette and the drawer load on their first opening: they are dialogs, and keeping them out
+// of the shared first load leaves room for the pages (ADR-0064 budget).
+const CommandPalette = lazy(() =>
+  import("../command-palette/CommandPalette").then((module) => ({
+    default: module.CommandPalette,
+  })),
+);
+const MobileNavigationDrawer = lazy(() =>
+  import("../mobile-navigation-drawer/MobileNavigationDrawer").then((module) => ({
+    default: module.MobileNavigationDrawer,
+  })),
+);
 
 /** Props of {@link AppShell}. */
 export interface AppShellProps {
@@ -47,9 +59,12 @@ export function AppShell({
   children,
 }: AppShellProps) {
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [drawerLoaded, setDrawerLoaded] = useState(false);
   const [paletteOpen, setPaletteOpenState] = useState(false);
+  const [paletteLoaded, setPaletteLoaded] = useState(false);
   const setPaletteOpen = useCallback(
     (open: boolean) => {
+      setPaletteLoaded(true);
       setPaletteOpenState(open);
       onCommandPaletteOpenChange?.(open);
     },
@@ -101,20 +116,27 @@ export function AppShell({
           user={user}
           onOpenSearch={openPalette}
           onOpenNavigation={() => {
+            setDrawerLoaded(true);
             setDrawerOpen(true);
           }}
         />
         {live !== undefined && <LiveBar {...live} />}
       </div>
-      <MobileNavigationDrawer
-        open={drawerOpen}
-        onOpenChange={setDrawerOpen}
-        currentSection={currentSection}
-        displayName={user.displayName}
-        modeLabel={modeLabel}
-        newRun={{ label: "New sandbox run", href: "/runs/new/" }}
-      />
-      <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} groups={commandGroups} />
+      <Suspense fallback={null}>
+        {drawerLoaded && (
+          <MobileNavigationDrawer
+            open={drawerOpen}
+            onOpenChange={setDrawerOpen}
+            currentSection={currentSection}
+            displayName={user.displayName}
+            modeLabel={modeLabel}
+            newRun={{ label: "New sandbox run", href: "/runs/new/" }}
+          />
+        )}
+        {paletteLoaded && (
+          <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} groups={commandGroups} />
+        )}
+      </Suspense>
       <main
         id="main-content"
         tabIndex={-1}

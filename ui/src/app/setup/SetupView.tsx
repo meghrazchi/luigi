@@ -19,7 +19,7 @@ import {
   type SetupStepStatus,
 } from "@/components/setup/SetupStepList";
 import type { ApiError } from "@/data/api-client/api-client";
-import { useApiQuery } from "@/data/api-session/ApiSessionProvider";
+import { useApiQuery } from "@/data/api-session/use-api-query";
 import { Button } from "@/design-system/button/Button";
 import { Chip } from "@/design-system/chip/Chip";
 import { Skeleton } from "@/design-system/skeleton/Skeleton";

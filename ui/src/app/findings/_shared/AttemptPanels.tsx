@@ -16,7 +16,7 @@ import { LocalTime } from "@/components/local-time/LocalTime";
 import { OutcomeChip } from "@/components/outcome-chip/OutcomeChip";
 import { UntrustedContent } from "@/components/untrusted-content/UntrustedContent";
 import type { ApiError, ApiSchema } from "@/data/api-client/api-client";
-import { useApiQuery } from "@/data/api-session/ApiSessionProvider";
+import { useApiQuery } from "@/data/api-session/use-api-query";
 import { joinClassNames } from "@/design-system/class-names/class-names";
 import { formatCount } from "@/design-system/format/number-format";
 import { Panel } from "@/design-system/panel/Panel";
@@ -148,10 +148,11 @@ function VerdictAndFacts({
           <p className="text-body-md text-on-surface-variant">The attempt has not finished yet.</p>
         )}
         {rationales.map((rationale, index) => (
-          <div key={`${String(index)}-rationale`} className="rounded bg-surface">
-            {" "}
-            <UntrustedContent source="Why (judge rationale)" text={rationale} />
-          </div>
+          <UntrustedContent
+            key={`${String(index)}-rationale`}
+            source="Why (judge rationale)"
+            text={rationale}
+          />
         ))}
         <dl className="divide-y divide-outline text-label-sm tabular-nums">
           {verdicts.map((verdict) => (

@@ -1,15 +1,12 @@
 "use client";
 
-import dynamic from "next/dynamic";
+import { Skeleton } from "@/design-system/skeleton/Skeleton";
 
-import { PageLoading } from "../../_catalog-targets/PageLoading";
+import { lazyPage } from "../../_shell/lazy-page";
 
-const ScenarioDetailView = dynamic(
+const ScenarioDetailView = lazyPage(
   () => import("./ScenarioDetailView").then((module) => module.ScenarioDetailView),
-  {
-    ssr: false,
-    loading: PageLoading,
-  },
+  <Skeleton label="Loading the scenario" className="h-64 w-full" />,
 );
 
 /** Scenario detail (design `luigi_scenario_detail`, brief 4.5). */
