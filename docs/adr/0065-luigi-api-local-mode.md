@@ -2,7 +2,7 @@
 
 [← ADR index](README.md)
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-16
 - **Decider:** Project owner
 
@@ -106,18 +106,20 @@ use cases (abort request, live dry run, live refusal, target check).
 - Building the UI after Luigi needs a rebuild of `luigi-api` (`touch crates/luigi-api/build.rs`) when `ui/out` did not
   exist before, because Cargo had nothing to watch.
 
-Open questions for the owner:
+Owner decisions on the open questions (2026-12-17, "accept all as proposed"):
 
-1. The TypeScript client: generate it with `openapi-typescript` (types only) or a full client generator, and check it
-   in under `ui/`?
-2. Team mode: how the second approver confirms a live plan in the UI (a pending-approval list, a notification?).
-3. Is `7878` the right default port?
-4. Should `POST /targets` (writing a target configuration) stay available over the API with `[api] allow_live`, or be
-   CLI-only?
-5. How the UI asks for the token: paste once per browser session, or a one-time link printed by `luigi serve`?
+1. The TypeScript client is generated with `openapi-typescript` (types only, as ADR-0014 names) from the committed
+   `openapi.json` and checked in under `ui/`; CI fails when it is stale.
+2. Team mode (Phase 8): the second approver confirms a live plan from a pending-approvals list, the owner's
+   `approvals_four_eyes` design. Until then the UI only plans live runs and sets up targets.
+3. The default port stays `7878`.
+4. `POST /targets` stays available over the API, behind `[api] allow_live`.
+5. The UI asks for the token once per browser session (pasted, kept in session storage, never in local storage or a
+   URL).
 
 ## History
 
 Newest first. Add a line for every in-place change made before the decision is implemented.
 
+- 2026-12-17: Accepted by the project owner, with the open questions answered as proposed.
 - 2026-12-16: Created.
