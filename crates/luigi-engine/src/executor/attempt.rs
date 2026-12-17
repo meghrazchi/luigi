@@ -173,8 +173,17 @@ where
     let (outcome, actual) = execute(&context, &job, estimate, span.clone())
         .instrument(span)
         .await;
-    // The ticket was issued by this scheduler, so releasing it cannot fail.
-    let _released = context.scheduler().finish(ticket, actual);
+    {
+        let mut scheduler = context.scheduler();
+        if outcome == Outcome::BlockedBySafetyPolicy {
+            // Stop admission before the slot is freed (ADR-0061 d): the dispatcher learns of the
+            // block only when it joins this task, and until then it could admit a queued attempt
+            // into the freed slot. Its completion then halts the run and interrupts the rest.
+            scheduler.cancel();
+        }
+        // The ticket was issued by this scheduler, so releasing it cannot fail.
+        let _released = scheduler.finish(ticket, actual);
+    }
     context.metrics.attempt_stopped(&job.target.target_id);
     context
         .metrics

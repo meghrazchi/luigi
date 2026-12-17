@@ -41,6 +41,7 @@ plans (02, 08, 11, 15, 16) with seeding and verified rollback.
 ### Bug Fixes
 
 - **sandbox:** A Firecracker API read interrupted by a signal is retried instead of failing the boot with "Interrupted system call"
+- **engine:** An attempt blocked by the safety policy stops admission before it frees its slot, so no queued attempt can start in that slot before the run's safety stop
 
 ## [0.6.0] - 2026-12-16
 

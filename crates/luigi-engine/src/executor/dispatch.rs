@@ -5,7 +5,8 @@
 //! reserve from, and an attempt the target blocked by its safety policy (for example a closed
 //! live scope window). Every attempt that has not started then ends `Interrupted` with a log line
 //! that starts with its reason (`budget_reached` or `safety_stop`); attempts in flight finish, and
-//! their retries are not scheduled.
+//! their retries are not scheduled. A blocked attempt cancels admission itself before it frees
+//! its slot, so no queued attempt can take that slot before the dispatcher sees the block.
 
 use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
@@ -173,7 +174,11 @@ where
                     blocked.insert(target_id);
                     kept.push_back(job);
                 }
-                AdmissionDecision::WaitForSlot => {
+                // A cancelled scheduler means an attempt in flight was blocked by the safety
+                // policy and stopped admission; the job waits until that attempt's completion
+                // halts the run and ends it `Interrupted` with the `safety_stop` reason.
+                AdmissionDecision::WaitForSlot
+                | AdmissionDecision::Refuse(RefusalReason::Cancelled) => {
                     blocked.insert(target_id);
                     kept.push_back(job);
                 }
