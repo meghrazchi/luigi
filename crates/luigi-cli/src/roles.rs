@@ -111,7 +111,7 @@ mod tests {
     use crate::arguments::CliArguments;
 
     /// The documented authorization matrix: command path and role.
-    const MATRIX: [(&str, &str); 19] = [
+    const MATRIX: [(&str, &str); 20] = [
         ("abort", "runner"),
         ("compare", "viewer"),
         ("db migrate", "admin"),

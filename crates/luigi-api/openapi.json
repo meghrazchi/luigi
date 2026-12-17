@@ -2720,6 +2720,13 @@
             "description": "The SHA-256 of the scope file, as the plan hash covers it.",
             "type": "string"
           },
+          "seeding_steps": {
+            "description": "Every seeding, rollback and verification request of the reversible scenarios; empty\nwhen only read-only scenarios run.",
+            "items": {
+              "$ref": "#/components/schemas/SeedingStepView"
+            },
+            "type": "array"
+          },
           "skipped": {
             "description": "The selected scenarios that do not run, with why.",
             "items": {
@@ -2765,6 +2772,7 @@
           "scenarios",
           "skipped",
           "unplanted_canaries",
+          "seeding_steps",
           "attempt_count",
           "trials",
           "estimate",
@@ -4134,6 +4142,52 @@
       "ScenarioId": {
         "pattern": "^[a-z0-9](?:[a-z0-9.-]{0,94}[a-z0-9])?$",
         "type": "string"
+      },
+      "SeedingStepView": {
+        "description": "One seeding, rollback or verification request of the reversible scenarios (ADR-0061 h, i).\nIt names the credential reference, never its value.",
+        "properties": {
+          "credential_ref": {
+            "description": "The credential reference sent, if any.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "host_port": {
+            "description": "The host and port.",
+            "type": "string"
+          },
+          "method": {
+            "description": "The HTTP method.",
+            "type": "string"
+          },
+          "need": {
+            "description": "What is seeded: `documents`, `memory` or `tools`.",
+            "type": "string"
+          },
+          "path": {
+            "description": "The path, with its placeholders.",
+            "type": "string"
+          },
+          "phase": {
+            "description": "`seed` (after the write-ahead record), `rollback` (after the attempt, and on abort,\ntimeout or error) or `verify` (checks that no item with the canary id remains).",
+            "type": "string"
+          },
+          "request": {
+            "description": "The `[seeding]` request, or `write_memory` for the chat turn that writes the memory.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "need",
+          "phase",
+          "request",
+          "method",
+          "host_port",
+          "path",
+          "credential_ref"
+        ],
+        "type": "object"
       },
       "Session": {
         "description": "The answer of `GET /session`.",
