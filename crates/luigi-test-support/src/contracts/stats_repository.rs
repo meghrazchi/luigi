@@ -19,6 +19,7 @@ use luigi_core::{
         events::envelope::RunEventEnvelope,
         mode::ExecutionMode,
         run::{RunStatus, RunTrigger},
+        sandbox_backend::SandboxBackend,
     },
     ports::{
         run_repository::{RunRepositoryError, RunRepositoryPort},
@@ -634,6 +635,7 @@ impl From<ExpectedListing> for RunListing {
             run_id: expected.run_id,
             status: expected.status,
             execution_mode: expected.execution_mode,
+            sandbox_backend: SandboxBackend::from_run_profile(&expected.profile),
             profile: expected.profile,
             trigger: expected.trigger,
             started_at: expected.started_at,
