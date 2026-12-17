@@ -17,17 +17,21 @@ export type EventStreamStatus = "idle" | "connecting" | "open" | "reconnecting" 
 
 /** Options of {@link useEventStream}. */
 export interface UseEventStreamOptions<TEvent> {
-  /** The SSE endpoint, such as `/api/runs/<id>/events`; `null` keeps the stream closed. */
+  /** The SSE endpoint, such as `/api/v1/runs/<id>/events`; `null` keeps the stream closed. */
   url: string | null;
-  /** Turns one event's data into a typed event; return `undefined` (or throw) to drop it. */
-  parse: (data: string) => TEvent | undefined;
+  /** Turns one event into a typed event; return `undefined` (or throw) to drop it. */
+  parse: (data: string, eventName: string) => TEvent | undefined;
   /** Receives events in batches, at most once per frame; usually updates the Query cache. */
   onBatch: (events: TEvent[]) => void;
-  /** The SSE event name; `message` by default. */
-  eventName?: string;
+  /** The SSE event names to listen to; `["message"]` by default. */
+  eventNames?: readonly string[];
   /** Minimum time between batches; 250 for chart data (at most 4 updates a second). */
   minIntervalMs?: number;
-  createEventSource?: (url: string) => EventSourceLike;
+  /**
+   * Opens the stream. The API needs a bearer token, which the browser's `EventSource` cannot
+   * send, so API streams use `createFetchEventSource` (`useRunEvents` wires it).
+   */
+  createEventSource: (url: string) => EventSourceLike;
   scheduler?: FrameScheduler;
 }
 
@@ -39,23 +43,20 @@ export interface EventStreamState {
 }
 
 const eventSourceClosed = 2;
-
-function createBrowserEventSource(url: string): EventSourceLike {
-  return new EventSource(url, { withCredentials: false });
-}
+const defaultEventNames = ["message"] as const;
 
 /**
  * Subscribes to a Server-Sent Events stream and hands parsed events to `onBatch` in batches,
- * applied at most once per animation frame (ADR-0014). The browser reconnects by itself; the
+ * applied at most once per animation frame (ADR-0014). The source reconnects by itself; the
  * hook reports `reconnecting` meanwhile and closes the stream on unmount.
  */
 export function useEventStream<TEvent>({
   url,
   parse,
   onBatch,
-  eventName = "message",
+  eventNames = defaultEventNames,
   minIntervalMs = 0,
-  createEventSource = createBrowserEventSource,
+  createEventSource,
   scheduler,
 }: UseEventStreamOptions<TEvent>): EventStreamState {
   // The status belongs to one URL; a new URL starts as "connecting" without a state reset.
@@ -74,6 +75,9 @@ export function useEventStream<TEvent>({
     createRef.current = createEventSource;
     schedulerRef.current = scheduler;
   });
+
+  // A stable key, so a new array with the same names does not reopen the stream.
+  const eventNamesKey = eventNames.join("\n");
 
   useEffect(() => {
     if (url === null) {
@@ -99,7 +103,7 @@ export function useEventStream<TEvent>({
     const onMessage = (event: MessageEvent<string>) => {
       let parsed: TEvent | undefined;
       try {
-        parsed = parseRef.current(event.data);
+        parsed = parseRef.current(event.data, event.type);
       } catch {
         parsed = undefined;
       }
@@ -109,15 +113,20 @@ export function useEventStream<TEvent>({
     };
     source.addEventListener("open", onOpen);
     source.addEventListener("error", onError);
-    source.addEventListener(eventName, onMessage);
+    const names = eventNamesKey.split("\n");
+    names.forEach((name) => {
+      source.addEventListener(name, onMessage);
+    });
     return () => {
       source.removeEventListener("open", onOpen);
       source.removeEventListener("error", onError);
-      source.removeEventListener(eventName, onMessage);
+      names.forEach((name) => {
+        source.removeEventListener(name, onMessage);
+      });
       source.close();
       batcher.dispose();
     };
-  }, [url, eventName, minIntervalMs]);
+  }, [url, eventNamesKey, minIntervalMs]);
 
   let status: EventStreamStatus = "connecting";
   if (url === null) {

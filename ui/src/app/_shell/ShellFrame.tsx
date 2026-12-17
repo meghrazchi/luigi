@@ -6,6 +6,8 @@ import { useCallback, type ReactNode } from "react";
 import { AppShell } from "@/components/app-shell/AppShell";
 import { sectionForPath } from "@/components/app-shell/navigation";
 
+import { ApiSessionGate } from "./ApiSessionGate";
+
 /** Local mode, the only mode until the team server (design brief 3.5). */
 const localModeLabel = "Sandbox · Local";
 const localUser = { displayName: "Local user", roles: ["all roles"] };
@@ -27,7 +29,7 @@ export function ShellFrame({ children }: { children: ReactNode }) {
       user={{ ...localUser, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }}
       onNavigate={navigate}
     >
-      {children}
+      <ApiSessionGate>{children}</ApiSessionGate>
     </AppShell>
   );
 }
