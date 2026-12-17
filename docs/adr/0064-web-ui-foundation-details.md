@@ -88,5 +88,8 @@ static export.
 
 Newest first. Add a line for every in-place change made before the decision is implemented.
 
+- 2026-12-17: Routing convention for detail pages: they are static routes (such as `/runs/run/?id=RUN`) that read
+  their IDs from the query string with `useSearchParams`, never `[id]` dynamic segments, because the static export
+  cannot pre-render a page per ID and the server falls back to `index.html`.
 - 2026-12-17: Accepted by the project owner, with the open questions answered as proposed.
 - 2026-12-16: Created.
