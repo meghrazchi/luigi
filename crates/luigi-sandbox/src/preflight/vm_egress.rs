@@ -538,7 +538,7 @@ mod tests {
                 rootfs: file("rootfs.ext4"),
                 agent: ManifestAgent {
                     sha256: sha256_bytes(b"agent"),
-                    protocol_version: 1,
+                    protocol_version: luigi_guest_agent::protocol::messages::PROTOCOL_VERSION,
                 },
             },
         };
