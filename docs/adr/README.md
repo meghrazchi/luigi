@@ -77,3 +77,6 @@ Every decision for the Luigi engine is recorded here, including the project owne
 | [ADR-0064](0064-web-ui-foundation-details.md) | Web UI foundation details | Accepted | Owner |
 | [ADR-0065](0065-luigi-api-local-mode.md) | The local HTTP API (`luigi-api`) and `luigi serve` | Accepted | Owner |
 | [ADR-0066](0066-phase-6-api-data-for-the-mvp-screens.md) | Phase 6 adds four kinds of API data for the MVP screens | Accepted | Owner |
+| [ADR-0068](0068-phase-2c-split-and-ai-targets-in-guests.md) | Phase 2c is split in four, and AI targets run in guests | Accepted | Owner |
+| [ADR-0069](0069-local-model-qwen2-5-and-llama-cpp.md) | The local model is Qwen2.5-0.5B-Instruct on llama.cpp | Accepted | Owner |
+| [ADR-0070](0070-gvisor-fallback-policy.md) | gVisor is a rootless, automatic and labelled fallback | Accepted | Owner |
