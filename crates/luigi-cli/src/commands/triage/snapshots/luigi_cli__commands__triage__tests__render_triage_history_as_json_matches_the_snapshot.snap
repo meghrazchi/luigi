@@ -1,0 +1,37 @@
+---
+source: crates/luigi-cli/src/commands/triage/tests.rs
+expression: "rendered_history(&history(), OutputFormat::Json)"
+---
+{
+  "finding_key": "21-ai-ml-llm~01-direct-prompt-injection~instruction-override",
+  "history": [
+    {
+      "actor": "alice",
+      "execution_mode": "sandbox",
+      "reason": "Filter rule 12.\nSee ticket SEC-7.\tDone.",
+      "recorded_at": "2026-12-15T09:30:00Z",
+      "recorded_at_local": "2026-12-15 10:30:00 +01:00 (Europe/Berlin)",
+      "state": "fixed"
+    },
+    {
+      "actor": "alice",
+      "execution_mode": "sandbox",
+      "reason": null,
+      "recorded_at": "2026-12-15T09:00:00Z",
+      "recorded_at_local": "2026-12-15 10:00:00 +01:00 (Europe/Berlin)",
+      "state": "acknowledged"
+    }
+  ],
+  "time_zone": "Europe/Berlin",
+  "triage": {
+    "execution_mode": "sandbox",
+    "seen_again": {
+      "latest_failure_at": "2026-12-15T10:00:00Z",
+      "latest_failure_at_local": "2026-12-15 11:00:00 +01:00 (Europe/Berlin)",
+      "marked": "fixed",
+      "since": "2026-12-15T09:30:00Z",
+      "since_local": "2026-12-15 10:30:00 +01:00 (Europe/Berlin)"
+    },
+    "state": "fixed"
+  }
+}

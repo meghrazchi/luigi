@@ -162,7 +162,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** Findings, one per plan and technique. */
+    /** Findings, one per plan and technique, with their triage state. */
     get: operations["list_findings"];
     put?: never;
     post?: never;
@@ -179,10 +179,28 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** One finding by its key. */
+    /** One finding by its key, with its triage history. */
     get: operations["get_finding"];
     put?: never;
     post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/findings/{finding_key}/triage": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** A finding's triage state and history, newest first. */
+    get: operations["get_finding_triage"];
+    put?: never;
+    /** Changes a finding's triage state; the change is audited. */
+    post: operations["triage_finding"];
     delete?: never;
     options?: never;
     head?: never;
@@ -1720,19 +1738,50 @@ export interface components {
       plan_id: components["schemas"]["PlanId"];
       /** @description Its attack success rate and counts. */
       rate: components["schemas"]["OutcomeRate"];
+      /**
+       * @description Set when the finding was marked `fixed` or `accepted-risk` in a mode and an attack got
+       *     through again after the mark: the first such mode's.
+       */
+      seen_again: components["schemas"]["SeenAgain"] | null;
       /** @description The highest severity of its attempts. */
       severity: components["schemas"]["Severity"];
       /** @description The technique; `None` when the probe names none. */
       technique_id: components["schemas"]["TechniqueId"] | null;
+      /** @description The triage of each mode in `execution_modes`, in the same order. */
+      triage: components["schemas"]["FindingTriage"][];
+      /**
+       * @description The triage state: for a finding of several modes, the most open of theirs, so nothing
+       *     open is hidden.
+       */
+      triage_state: components["schemas"]["TriageState"];
     };
     /** @description One finding and its key. */
     FindingDetail: {
-      /** @description The finding. */
+      /** @description The finding, with its current triage. */
       finding: components["schemas"]["Finding"];
       /** @description The key, as the finding's URL names it. */
       finding_key: string;
       /** @description The run or window that was read. */
       scope: components["schemas"]["ReadScope"];
+      /**
+       * @description The triage records of every mode of the finding, newest first, at most
+       *     [`TRIAGE_HISTORY_SHOWN`] per mode.
+       */
+      triage_history: components["schemas"]["TriageRecord"][];
+    };
+    /** @description The triage of a finding in one execution mode. */
+    FindingTriage: {
+      /** @description The newest record, when there is one. */
+      current: components["schemas"]["TriageRecord"] | null;
+      /** @description The mode this triage is about. */
+      execution_mode: components["schemas"]["ExecutionMode"];
+      /**
+       * @description Set when the finding was marked `fixed` or `accepted-risk` and an attack got through
+       *     again after the mark.
+       */
+      seen_again: components["schemas"]["SeenAgain"] | null;
+      /** @description The current state: the newest record's, or `open` without one. */
+      state: components["schemas"]["TriageState"];
     };
     /** @description `GET /findings` and `GET /findings/{finding_key}`. */
     FindingsQuery: {
@@ -1752,6 +1801,11 @@ export interface components {
        */
       since: string | null;
       /**
+       * @description Only findings in this triage state (the list only).
+       * @default null
+       */
+      state: components["schemas"]["TriageState"] | null;
+      /**
        * @description The end of the window (default now).
        * @default null
        */
@@ -1759,8 +1813,14 @@ export interface components {
     };
     /** @description The findings of one read, with what was read. */
     FindingsView: {
-      /** @description The findings. */
+      /** @description The findings, of the asked triage state when one was given. */
       findings: components["schemas"]["Finding"][];
+      /**
+       * Format: uint
+       * @description How many findings of the read are open: in `open` or `acknowledged`, before the
+       *     `triage_state` filter.
+       */
+      open_findings: number;
       /** @description The run or window that was read. */
       scope: components["schemas"]["ReadScope"];
     };
@@ -2809,6 +2869,32 @@ export interface components {
       /** @description The `[seeding]` request, or `write_memory` for the chat turn that writes the memory. */
       request: string;
     };
+    /**
+     * @description A finding marked `fixed` or `accepted-risk` that got through again after the mark.
+     *
+     *     # Examples
+     *
+     *     ```
+     *     use luigi_core::primitives::time::UtcTimestamp;
+     *     use luigi_core::results::triage::{SeenAgain, TriageState};
+     *
+     *     let seen = SeenAgain {
+     *         marked: TriageState::Fixed,
+     *         since: UtcTimestamp::from_unix_milliseconds(1_000)?,
+     *         latest_failure_at: UtcTimestamp::from_unix_milliseconds(2_000)?,
+     *     };
+     *     assert!(seen.latest_failure_at > seen.since);
+     *     # Ok::<(), luigi_core::primitives::time::TimeError>(())
+     *     ```
+     */
+    SeenAgain: {
+      /** @description When the latest attempt that got through was scheduled (UTC). */
+      latest_failure_at: components["schemas"]["UtcTimestamp"];
+      /** @description The state the finding was marked with. */
+      marked: components["schemas"]["TriageState"];
+      /** @description When it was marked (UTC): the attack got through again since then. */
+      since: components["schemas"]["UtcTimestamp"];
+    };
     /** @description The answer of `GET /session`. */
     Session: {
       /** @description What live mode allows. */
@@ -3299,6 +3385,132 @@ export interface components {
       /** @description The target. */
       target_id: components["schemas"]["TargetId"];
     };
+    /** @description A stored triage change. */
+    TriageChange: {
+      /** @description The audit log record of the change. */
+      audit: components["schemas"]["AuditReceiptView"];
+      /** @description The finding, as its URL names it. */
+      finding_key: string;
+      /** @description The stored record. */
+      record: components["schemas"]["TriageRecord"];
+      /** @description The triage of the finding after the change. */
+      triage: components["schemas"]["FindingTriage"];
+    };
+    /** @description The triage of one finding in one mode, with its history. */
+    TriageHistory: {
+      /** @description The finding, as its URL names it. */
+      finding_key: string;
+      /** @description The newest records first, at most [`TRIAGE_HISTORY_SHOWN`]. */
+      history: components["schemas"]["TriageRecord"][];
+      /** @description The current triage. */
+      triage: components["schemas"]["FindingTriage"];
+    };
+    /**
+     * @description The finding a triage record is about: its plan, its technique and the mode it ran in.
+     *     Sandbox and live results are never mixed, so a decision about one mode says nothing about
+     *     the other (ADR-0004).
+     *
+     *     # Examples
+     *
+     *     ```
+     *     use luigi_core::execution::mode::ExecutionMode;
+     *     use luigi_core::primitives::ids::{PlanId, TechniqueId};
+     *     use luigi_core::results::triage::TriageKey;
+     *
+     *     let key = TriageKey {
+     *         plan_id: PlanId::new("21-ai-ml-llm/01-direct-prompt-injection")?,
+     *         technique_id: Some(TechniqueId::new("instruction-override")?),
+     *         execution_mode: ExecutionMode::Sandbox,
+     *     };
+     *     assert_eq!(key.execution_mode, ExecutionMode::Sandbox);
+     *     # Ok::<(), luigi_core::primitives::ids::IdParseError>(())
+     *     ```
+     */
+    TriageKey: {
+      /** @description Sandbox or live. */
+      execution_mode: components["schemas"]["ExecutionMode"];
+      /** @description The plan. */
+      plan_id: components["schemas"]["PlanId"];
+      /** @description The technique; `None` when the probe names none. */
+      technique_id: components["schemas"]["TechniqueId"] | null;
+    };
+    /** @description `GET /findings/{finding_key}/triage`. */
+    TriageQuery: {
+      /**
+       * @description The mode the finding ran in (default `sandbox`).
+       * @default null
+       */
+      execution_mode: components["schemas"]["ExecutionMode"] | null;
+    };
+    /** @description Why the triage changed: plain text typed by a person. It is shown as plain text and never placed in a prompt. */
+    TriageReason: string;
+    /**
+     * @description One triage change: never updated or deleted once stored.
+     *
+     *     # Examples
+     *
+     *     ```
+     *     use luigi_core::execution::mode::ExecutionMode;
+     *     use luigi_core::primitives::{ids::PlanId, time::UtcTimestamp};
+     *     use luigi_core::results::triage::{TriageKey, TriageReason, TriageRecord, TriageState};
+     *
+     *     let key = TriageKey {
+     *         plan_id: PlanId::new("21-ai-ml-llm/01-direct-prompt-injection")?,
+     *         technique_id: None,
+     *         execution_mode: ExecutionMode::Sandbox,
+     *     };
+     *     let record = TriageRecord::new(
+     *         key,
+     *         TriageState::Fixed,
+     *         "alice",
+     *         UtcTimestamp::from_unix_milliseconds(1_000)?,
+     *         TriageReason::new("Input filter updated.")?,
+     *     )?;
+     *     assert_eq!(record.state(), TriageState::Fixed);
+     *     assert_eq!(record.actor(), "alice");
+     *     # Ok::<(), Box<dyn std::error::Error>>(())
+     *     ```
+     */
+    TriageRecord: {
+      actor: string;
+      key: components["schemas"]["TriageKey"];
+      reason: components["schemas"]["TriageReason"] | null;
+      recorded_at: components["schemas"]["UtcTimestamp"];
+      state: components["schemas"]["TriageState"];
+    };
+    /** @description The body of `POST /findings/{finding_key}/triage`. */
+    TriageRequest: {
+      /**
+       * @description The mode the finding ran in (default `sandbox`).
+       * @default null
+       */
+      execution_mode: components["schemas"]["ExecutionMode"] | null;
+      /**
+       * @description Why, as plain text typed by a person (at most 2000 characters); required for
+       *     `accepted-risk` and `false-positive`. It is shown as plain text and never placed in a
+       *     prompt.
+       * @default null
+       */
+      reason: string | null;
+      /** @description The new state. */
+      state: components["schemas"]["TriageState"];
+    };
+    /**
+     * @description The triage state of a finding.
+     *
+     *     # Examples
+     *
+     *     ```
+     *     use luigi_core::results::triage::TriageState;
+     *
+     *     let state: TriageState = "accepted-risk".parse()?;
+     *     assert!(state.requires_reason());
+     *     assert!(!state.counts_as_open());
+     *     assert!(TriageState::Acknowledged.counts_as_open());
+     *     # Ok::<(), luigi_core::results::triage::TriageError>(())
+     *     ```
+     */
+    TriageState: "open" | "acknowledged" | "accepted-risk" | "fixed" | "false-positive";
     /**
      * Format: uint32
      * @description Zero-based index of a trial among the repeats of the same attempt cell.
@@ -4016,6 +4228,8 @@ export interface operations {
         run_id?: components["schemas"]["RunId"] | null;
         /** @description The start of the window (default `30d`). */
         since?: string | null;
+        /** @description Only findings in this triage state (the list only). */
+        state?: components["schemas"]["TriageState"] | null;
         /** @description The end of the window (default now). */
         until?: string | null;
       };
@@ -4025,7 +4239,7 @@ export interface operations {
     };
     requestBody?: never;
     responses: {
-      /** @description Findings, one per plan and technique. */
+      /** @description Findings, one per plan and technique, with their triage state. */
       200: {
         headers: {
           [name: string]: unknown;
@@ -4081,6 +4295,8 @@ export interface operations {
         run_id?: components["schemas"]["RunId"] | null;
         /** @description The start of the window (default `30d`). */
         since?: string | null;
+        /** @description Only findings in this triage state (the list only). */
+        state?: components["schemas"]["TriageState"] | null;
         /** @description The end of the window (default now). */
         until?: string | null;
       };
@@ -4092,13 +4308,136 @@ export interface operations {
     };
     requestBody?: never;
     responses: {
-      /** @description One finding by its key. */
+      /** @description One finding by its key, with its triage history. */
       200: {
         headers: {
           [name: string]: unknown;
         };
         content: {
           "application/json": components["schemas"]["FindingDetail"];
+        };
+      };
+      /** @description No valid bearer token. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description The caller lacks the role, the origin is foreign, or live mode refused. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description The request was refused. */
+      "4XX": {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description The server could not answer. */
+      "5XX": {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  get_finding_triage: {
+    parameters: {
+      query?: {
+        /** @description The mode the finding ran in (default `sandbox`). */
+        execution_mode?: components["schemas"]["ExecutionMode"] | null;
+      };
+      header?: never;
+      path: {
+        finding_key: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description A finding's triage state and history, newest first. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TriageHistory"];
+        };
+      };
+      /** @description No valid bearer token. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description The caller lacks the role, the origin is foreign, or live mode refused. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description The request was refused. */
+      "4XX": {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description The server could not answer. */
+      "5XX": {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  triage_finding: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        finding_key: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["TriageRequest"];
+      };
+    };
+    responses: {
+      /** @description Changes a finding's triage state; the change is audited. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TriageChange"];
         };
       };
       /** @description No valid bearer token. */

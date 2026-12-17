@@ -7,14 +7,15 @@ import { severitiesBySeriousness, severityLabels, type Severity } from "./stats-
 
 /** Props of {@link SeverityCountsTile}. */
 export interface SeverityCountsTileProps {
-  /** The severity of every finding in the window. */
+  /** The severity of every open finding in the window (triage state open or acknowledged). */
   severities: Severity[];
   locale?: string;
 }
 
 /**
- * The findings count tile (design brief 5.4.1 "count tile"): the total, then the four severity
- * counts in a row with Critical first, and a link to triage them.
+ * The open findings tile (design brief 5.4.1 "count tile", design `overview_mobile`): how many
+ * findings are open or acknowledged, then the four severity counts in a row with Critical first,
+ * and a link to triage them (ADR-0066 b).
  */
 export function SeverityCountsTile({ severities, locale }: SeverityCountsTileProps) {
   const countOf = (severity: Severity) =>
@@ -23,7 +24,7 @@ export function SeverityCountsTile({ severities, locale }: SeverityCountsTilePro
     <KpiTile
       label={
         <span className="flex items-center justify-between gap-sm">
-          Findings
+          Open findings
           <Link href="/findings/" className="text-telemetry-blue hover:underline">
             Triage →
           </Link>

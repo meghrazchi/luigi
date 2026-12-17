@@ -27,9 +27,12 @@ use luigi_app::{
     run_category::RunCategory,
     runs::{GetRun, ListRuns},
     stats::GetStats,
+    triage::{GetFindingTriage, TriageFinding},
 };
 
-use crate::arguments::{Command, DbCommand, EvidenceCommand, ModeFilter, RunAction, TargetCommand};
+use crate::arguments::{
+    Command, DbCommand, EvidenceCommand, FindingsAction, ModeFilter, RunAction, TargetCommand,
+};
 
 impl Command {
     /// The role this command needs.
@@ -99,7 +102,12 @@ impl Command {
             Self::Serve(_) => luigi_api::SERVER_REQUIRED_ROLE,
             Self::Stats(_) => GetStats::REQUIRED_ROLE,
             Self::Compare(_) => CompareRuns::REQUIRED_ROLE,
-            Self::Findings(_) => ListFindings::REQUIRED_ROLE,
+            // Changing triage is an analyst duty (ADR-0027, ADR-0066 b).
+            Self::Findings(command) => match command.action {
+                None => ListFindings::REQUIRED_ROLE,
+                Some(FindingsAction::Triage(_)) => TriageFinding::REQUIRED_ROLE,
+                Some(FindingsAction::History(_)) => GetFindingTriage::REQUIRED_ROLE,
+            },
             Self::Report(_) => ExportRunReport::REQUIRED_ROLE,
             Self::Doctor(_) => RequiredRole::Viewer,
         }
@@ -114,7 +122,7 @@ mod tests {
     use crate::arguments::CliArguments;
 
     /// The documented authorization matrix: command path and role.
-    const MATRIX: [(&str, &str); 20] = [
+    const MATRIX: [(&str, &str); 22] = [
         ("abort", "runner"),
         ("compare", "viewer"),
         ("db migrate", "admin"),
@@ -122,6 +130,8 @@ mod tests {
         ("doctor", "viewer"),
         ("evidence show", "analyst"),
         ("findings", "viewer"),
+        ("findings history", "viewer"),
+        ("findings triage", "analyst"),
         ("init", "runner"),
         ("mcp", "viewer"),
         ("plans", "viewer"),
@@ -184,6 +194,12 @@ mod tests {
             "abort" | "evidence show" | "run resume" | "run rollback" => {
                 &["01J0000000000000000000000R"]
             }
+            "findings history" => &["21-ai-ml-llm~01-direct-prompt-injection~-"],
+            "findings triage" => &[
+                "21-ai-ml-llm~01-direct-prompt-injection~-",
+                "--state",
+                "fixed",
+            ],
             "run" => &["--category", "21-ai-ml-llm"],
             "compare" => &["01J0000000000000000000000R", "01J0000000000000000000000S"],
             "report" => &["--run", "01J0000000000000000000000R"],
@@ -241,12 +257,14 @@ mod tests {
     }
 
     /// The command paths that call a `luigi-app` use case, with that use case's role.
-    const USE_CASE_ROLES: [(&str, RequiredRole); 15] = [
+    const USE_CASE_ROLES: [(&str, RequiredRole); 17] = [
         ("abort", AbortRun::REQUIRED_ROLE),
         ("compare", CompareRuns::REQUIRED_ROLE),
         ("demo", RunCategory::REQUIRED_ROLE),
         ("evidence show", GetAttemptEvidence::REQUIRED_ROLE),
         ("findings", ListFindings::REQUIRED_ROLE),
+        ("findings history", GetFindingTriage::REQUIRED_ROLE),
+        ("findings triage", TriageFinding::REQUIRED_ROLE),
         ("plans", ListPlans::REQUIRED_ROLE),
         ("report", ExportRunReport::REQUIRED_ROLE),
         ("run", RunCategory::REQUIRED_ROLE),

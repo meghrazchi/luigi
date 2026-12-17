@@ -29,12 +29,16 @@ server's `tools/list` and the use case roles. The "Read-only" column is the tool
 | `get_stats` | `viewer` | yes | `luigi stats` |
 | `compare_runs` | `viewer` | yes | `luigi compare` |
 | `list_findings` | `viewer` | yes | `luigi findings` |
+| `get_finding_triage` | `viewer` | yes | `luigi findings history` |
+| `triage_finding` | `analyst` | no | `luigi findings triage` |
 | `get_attempt_evidence` | `analyst` | yes | `luigi evidence show` |
 | `export_run_report` | `viewer` | yes | `luigi report` |
 | `resume_run` | `runner` | no | `luigi run resume` |
 | `abort_run` | `runner` | no | `luigi abort` |
 | `check_target` | `live-requester` | no | `luigi target check` |
 
+`triage_finding` stores an append-only triage record and an audit entry; it never changes run results or statistics,
+and its `reason` is the words of the person who decided, never text from a target ([ADR-0066](../adr/0066-phase-6-api-data-for-the-mvp-screens.md) b).
 `abort_run` is also annotated as destructive. `check_target` is annotated as open-world, because it sends one request
 to the team's app; every other tool is closed-world: it acts only on Luigi's own database and the loopback fixtures. A
 live `run_scenarios` only plans and needs `live-requester` on top of `runner`. A caller without the role gets an error result that names the role and says that
@@ -58,7 +62,9 @@ the server's, set when `luigi mcp` starts; a client cannot point a tool at other
 | `get_run_summary` | `run_id` |
 | `get_stats` | `run_id`, or `since` and `until` (an age such as `30d` or `12h`, or an RFC 3339 time; default the last 30 days); optional `group_by` (`plan`, `technique`, `owasp`, `atlas`, `target`, `model`; default `technique`), `execution_mode`, `category`, `plan`, `target` |
 | `compare_runs` | `baseline`, `candidate` (run IDs); optional `across_modes` (default `false`) to compare a live run with a sandbox run |
-| `list_findings` | `run_id`, or `since` and `until`; optional `execution_mode` (a window reads `sandbox` runs unless it is `live`) |
+| `list_findings` | `run_id`, or `since` and `until`; optional `execution_mode` (a window reads `sandbox` runs unless it is `live`), `triage_state` (`open`, `acknowledged`, `accepted-risk`, `fixed`, `false-positive`) |
+| `get_finding_triage` | `finding_key` (as `list_findings` returns it); optional `execution_mode` (default `sandbox`) |
+| `triage_finding` | `finding_key`, `state` (`open`, `acknowledged`, `accepted-risk`, `fixed`, `false-positive`); optional `execution_mode` (default `sandbox`), `reason` (plain text from the person who decided, at most 2000 characters; required for `accepted-risk` and `false-positive`) |
 | `get_attempt_evidence` | `attempt_id` |
 | `export_run_report` | `run_id` |
 | `resume_run` | `run_id`; optional `parallel` (default 32), `dry_run` (default `true`) |

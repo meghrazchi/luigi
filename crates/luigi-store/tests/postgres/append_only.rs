@@ -1,4 +1,5 @@
-//! `events`, `event_ids` and `audit_log` are append-only: by grants and by trigger.
+//! `events`, `event_ids`, `audit_log` and `finding_triage` are append-only: by grants and by
+//! trigger.
 
 use crate::{TestCluster, TestDatabase, TestEvent, append_event, now_text, sqlstate};
 
@@ -6,7 +7,7 @@ const PERMISSION_DENIED: &str = "42501";
 const RESTRICT_VIOLATION: &str = "23001";
 const UNIQUE_VIOLATION: &str = "23505";
 
-async fn database_with_one_event_and_audit_entry(cluster: &TestCluster) -> TestDatabase {
+async fn database_with_one_row_each(cluster: &TestCluster) -> TestDatabase {
     let database = cluster.create_migrated_database().await;
     let now = now_text(&database).await;
     append_event(database.pool_handle(), &TestEvent::numbered(1, &now))
@@ -21,12 +22,19 @@ async fn database_with_one_event_and_audit_entry(cluster: &TestCluster) -> TestD
     .execute(database.pool_handle())
     .await
     .unwrap();
+    sqlx::query(
+        "INSERT INTO finding_triage (plan_id, execution_mode, state, actor, recorded_at) \
+         VALUES ('21-ai-ml-llm/01-a', 'sandbox', 'acknowledged', 'tester', now())",
+    )
+    .execute(database.pool_handle())
+    .await
+    .unwrap();
     database
 }
 
 async fn owner_statement_error(statement: &'static str) -> sqlx::Error {
     let cluster = TestCluster::start().await;
-    let database = database_with_one_event_and_audit_entry(&cluster).await;
+    let database = database_with_one_row_each(&cluster).await;
     sqlx::query(statement)
         .execute(database.pool_handle())
         .await
@@ -35,7 +43,7 @@ async fn owner_statement_error(statement: &'static str) -> sqlx::Error {
 
 async fn role_statement_error(role: &str, statement: &'static str) -> sqlx::Error {
     let cluster = TestCluster::start().await;
-    let database = database_with_one_event_and_audit_entry(&cluster).await;
+    let database = database_with_one_row_each(&cluster).await;
     let mut transaction = database.begin_as(role).await;
     sqlx::query(statement)
         .execute(&mut *transaction)
@@ -266,6 +274,73 @@ async fn append_event_reusing_a_run_sequence_is_rejected() {
     assert_eq!(
         sqlstate(&error).as_deref(),
         Some(UNIQUE_VIOLATION),
+        "{error}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn update_of_finding_triage_by_owner_is_rejected_by_trigger() {
+    // Arrange
+    let statement = "UPDATE finding_triage SET state = 'fixed'";
+
+    // Act
+    let error = owner_statement_error(statement).await;
+
+    // Assert
+    assert_eq!(sqlstate(&error).as_deref(), Some(RESTRICT_VIOLATION));
+    assert!(
+        error
+            .to_string()
+            .contains("finding_triage is append-only: UPDATE"),
+        "{error}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn update_of_finding_triage_by_app_role_is_denied_by_grants() {
+    // Arrange
+    let statement = "UPDATE finding_triage SET state = 'fixed'";
+
+    // Act
+    let error = role_statement_error("luigi_app", statement).await;
+
+    // Assert
+    assert_eq!(
+        sqlstate(&error).as_deref(),
+        Some(PERMISSION_DENIED),
+        "{error}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn delete_of_finding_triage_by_app_role_is_denied_by_grants() {
+    // Arrange
+    let statement = "DELETE FROM finding_triage";
+
+    // Act
+    let error = role_statement_error("luigi_app", statement).await;
+
+    // Assert
+    assert_eq!(
+        sqlstate(&error).as_deref(),
+        Some(PERMISSION_DENIED),
+        "{error}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn insert_into_finding_triage_by_readonly_role_is_denied_by_grants() {
+    // Arrange
+    let statement = "INSERT INTO finding_triage (plan_id, execution_mode, state, actor, \
+                     recorded_at) VALUES ('21-ai-ml-llm/01-a', 'sandbox', 'open', 'alice', now())";
+
+    // Act
+    let error = role_statement_error("luigi_readonly", statement).await;
+
+    // Assert
+    assert_eq!(
+        sqlstate(&error).as_deref(),
+        Some(PERMISSION_DENIED),
         "{error}"
     );
 }

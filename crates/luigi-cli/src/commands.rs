@@ -17,6 +17,7 @@ pub mod runs;
 pub mod serve;
 pub mod stats;
 pub mod target;
+pub mod triage;
 
 use luigi_sandbox::preflight::host_probe::HostProbe;
 use tokio::runtime::Runtime;

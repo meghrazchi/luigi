@@ -29,6 +29,7 @@ use luigi_app::{
     run_summary::GetRunSummary,
     runs::{GetRun, ListRuns},
     stats::GetStats,
+    triage::{GetFindingTriage, TriageFinding},
 };
 
 /// The prefix of every API path.
@@ -95,6 +96,10 @@ pub enum Route {
     ListFindings,
     /// `GET /findings/{finding_key}`.
     GetFinding,
+    /// `GET /findings/{finding_key}/triage`.
+    GetFindingTriage,
+    /// `POST /findings/{finding_key}/triage`.
+    TriageFinding,
     /// `GET /targets`.
     ListTargets,
     /// `GET /targets/{target_id}`.
@@ -170,7 +175,7 @@ impl Tag {
             Self::Catalog => "The attack plans and scenarios the server reads.",
             Self::Runs => "Sandbox runs, their attempts and their event stream.",
             Self::Stats => "Statistics with sample sizes and confidence intervals.",
-            Self::Findings => "Findings grouped by plan and technique.",
+            Self::Findings => "Findings grouped by plan and technique, and their triage.",
             Self::Targets => "Live targets of the scope file (no secrets).",
             Self::Live => "Live dry runs; the API never confirms or starts a live run.",
             Self::Audit => "The tamper-evident audit log.",
@@ -180,7 +185,7 @@ impl Tag {
 
 impl Route {
     /// Every route, in document order.
-    pub const ALL: [Self; 37] = [
+    pub const ALL: [Self; 39] = [
         Self::Health,
         Self::Version,
         Self::Session,
@@ -210,6 +215,8 @@ impl Route {
         Self::CompareRuns,
         Self::ListFindings,
         Self::GetFinding,
+        Self::GetFindingTriage,
+        Self::TriageFinding,
         Self::ListTargets,
         Self::GetTarget,
         Self::AddTarget,
@@ -235,6 +242,7 @@ impl Route {
                 | Self::CreateCanaries
                 | Self::PlanLiveRun
                 | Self::StartLiveRun
+                | Self::TriageFinding
         )
     }
 
@@ -280,6 +288,7 @@ impl Route {
             Self::CompareRuns => "/compare",
             Self::ListFindings => "/findings",
             Self::GetFinding => "/findings/{finding_key}",
+            Self::GetFindingTriage | Self::TriageFinding => "/findings/{finding_key}/triage",
             Self::ListTargets | Self::AddTarget => "/targets",
             Self::GetTarget => "/targets/{target_id}",
             Self::CheckTarget => "/targets/{target_id}/check",
@@ -339,6 +348,8 @@ impl Route {
             Self::CompareRuns => CompareRuns::NAME,
             Self::ListFindings => ListFindings::NAME,
             Self::GetFinding => GetFinding::NAME,
+            Self::GetFindingTriage => GetFindingTriage::NAME,
+            Self::TriageFinding => TriageFinding::NAME,
             Self::ListTargets => ListTargets::NAME,
             Self::GetTarget => GetTarget::NAME,
             Self::AddTarget => AddTarget::NAME,
@@ -380,6 +391,8 @@ impl Route {
             Self::CompareRuns => CompareRuns::REQUIRED_ROLE,
             Self::ListFindings => ListFindings::REQUIRED_ROLE,
             Self::GetFinding => GetFinding::REQUIRED_ROLE,
+            Self::GetFindingTriage => GetFindingTriage::REQUIRED_ROLE,
+            Self::TriageFinding => TriageFinding::REQUIRED_ROLE,
             Self::ListTargets => ListTargets::REQUIRED_ROLE,
             Self::GetTarget => GetTarget::REQUIRED_ROLE,
             Self::AddTarget => AddTarget::REQUIRED_ROLE,
@@ -419,7 +432,10 @@ impl Route {
             | Self::GetTopTechniques
             | Self::GetCoverage
             | Self::CompareRuns => Tag::Stats,
-            Self::ListFindings | Self::GetFinding => Tag::Findings,
+            Self::ListFindings
+            | Self::GetFinding
+            | Self::GetFindingTriage
+            | Self::TriageFinding => Tag::Findings,
             Self::ListTargets
             | Self::GetTarget
             | Self::AddTarget
@@ -463,8 +479,10 @@ impl Route {
             Self::GetTopTechniques => "The techniques with the highest attack success rate.",
             Self::GetCoverage => "OWASP LLM Top 10 and MITRE ATLAS coverage.",
             Self::CompareRuns => "Compares two runs with the same mode rules as the CLI.",
-            Self::ListFindings => "Findings, one per plan and technique.",
-            Self::GetFinding => "One finding by its key.",
+            Self::ListFindings => "Findings, one per plan and technique, with their triage state.",
+            Self::GetFinding => "One finding by its key, with its triage history.",
+            Self::GetFindingTriage => "A finding's triage state and history, newest first.",
+            Self::TriageFinding => "Changes a finding's triage state; the change is audited.",
             Self::ListTargets => "The live targets of the scope file, without secrets.",
             Self::GetTarget => "One live target, without secrets.",
             Self::AddTarget => "Writes a target configuration, as `luigi target add`.",

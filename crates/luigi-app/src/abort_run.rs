@@ -244,7 +244,7 @@ pub async fn request_run_abort<S: AbortStore>(
 
 /// How an audit receipt is serialized: its sequence and its chain hash.
 #[derive(Serialize, JsonSchema)]
-struct AuditReceiptView {
+pub(crate) struct AuditReceiptView {
     /// The audit record's position in the chain.
     sequence: u64,
     /// The hash of the record, which chains it to the one before.
@@ -252,7 +252,7 @@ struct AuditReceiptView {
 }
 
 /// Writes an [`AuditReceipt`] as an [`AuditReceiptView`].
-fn serialize_audit_receipt<S: Serializer>(
+pub(crate) fn serialize_audit_receipt<S: Serializer>(
     receipt: &AuditReceipt,
     serializer: S,
 ) -> Result<S::Ok, S::Error> {

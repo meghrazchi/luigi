@@ -18,6 +18,7 @@ mod repository;
 mod run_lock;
 mod stats;
 mod stats_load;
+mod triage;
 
 // Shared helpers. They are private items of the crate root, so every test module can use them.
 

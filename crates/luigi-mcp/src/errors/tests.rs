@@ -248,3 +248,39 @@ fn live_error_message_when_a_live_refusal_is_worded_names_parameters_and_server_
     assert!(messages[3].contains("LUIGI_SCOPE_FILE where `luigi mcp` starts"));
     assert!(messages[4].contains("abort_run"));
 }
+
+#[test]
+fn triage_change_error_message_when_any_error_is_worded_names_parameters_not_cli_flags() {
+    use luigi_app::triage::TriageChangeError;
+    use luigi_core::{
+        ports::{audit_log::AuditLogError, finding_triage::FindingTriageError},
+        results::triage::{TriageError, TriageState},
+    };
+
+    let errors = [
+        TriageChangeError::Read(ReadError::InvalidFindingKey {
+            key: "not-a-key".to_owned(),
+        }),
+        TriageChangeError::Rule(TriageError::MissingReason {
+            state: TriageState::AcceptedRisk,
+        }),
+        TriageChangeError::Rule(TriageError::ReasonNotPlainText),
+        TriageChangeError::FindingNotSeen {
+            key: "21-ai-ml-llm~01-direct-prompt-injection~-".to_owned(),
+            execution_mode: ExecutionMode::Live,
+        },
+        TriageChangeError::Store(FindingTriageError::Unavailable {
+            reason: "down".to_owned(),
+        }),
+        TriageChangeError::Audit(AuditLogError::Unavailable {
+            reason: "down".to_owned(),
+        }),
+    ];
+    for error in &errors {
+        let message = triage_change_error_message(error);
+        assert_mcp_wording(&message);
+        assert!(!message.contains("--"), "{message}");
+    }
+    assert!(triage_change_error_message(&errors[0]).contains("not-a-key"));
+    assert!(triage_change_error_message(&errors[1]).contains("as reason"));
+}

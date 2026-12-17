@@ -1,5 +1,7 @@
 //! Tests of finding keys and `get_finding`.
 
+use luigi_core::ports::finding_triage::FindingTriageError as TriageStoreError;
+use luigi_test_support::fakes::finding_triage::InMemoryFindingTriage;
 use proptest::prelude::*;
 
 use super::*;
@@ -95,21 +97,25 @@ fn get_finding_when_the_key_got_through_returns_it_and_otherwise_not_found() {
     // Act
     let found = block_on(GetFinding::run(
         &repository,
+        &InMemoryFindingTriage::new(),
         input("21-ai-ml-llm~01-direct-prompt-injection~instruction-override"),
     ))
     .unwrap();
     let missing = block_on(GetFinding::run(
         &repository,
+        &InMemoryFindingTriage::new(),
         input("21-ai-ml-llm~01-direct-prompt-injection~-"),
     ));
     let failed = block_on(GetFinding::run(
         &FailingCall::new(1),
+        &InMemoryFindingTriage::new(),
         input("21-ai-ml-llm~01-direct-prompt-injection~-"),
     ));
     let failing = stored_runs();
     failing.fail_next_calls(1);
     let failed_in_memory = block_on(GetFinding::run(
         &failing,
+        &InMemoryFindingTriage::new(),
         input("21-ai-ml-llm~01-direct-prompt-injection~-"),
     ));
 
@@ -126,4 +132,111 @@ fn get_finding_when_the_key_got_through_returns_it_and_otherwise_not_found() {
     assert!(matches!(missing, Err(ReadError::FindingNotFound { .. })));
     assert!(failed_in_memory.is_err());
     assert!(failed.unwrap_err().to_string().contains("unavailable"));
+}
+
+/// The in-memory triage store, whose history reads can be made to fail.
+struct HistoryFake {
+    inner: InMemoryFindingTriage,
+    history_fails: bool,
+}
+
+impl FindingTriagePort for HistoryFake {
+    fn append(
+        &self,
+        record: &TriageRecord,
+    ) -> impl Future<Output = Result<(), TriageStoreError>> + Send {
+        self.inner.append(record)
+    }
+
+    async fn history(
+        &self,
+        key: &luigi_core::results::triage::TriageKey,
+        limit: usize,
+    ) -> Result<Vec<TriageRecord>, TriageStoreError> {
+        let fails = self.history_fails;
+        self.inner.history(key, limit).await.and_then(|records| {
+            if fails {
+                Err(TriageStoreError::Unavailable {
+                    reason: "history down".to_owned(),
+                })
+            } else {
+                Ok(records)
+            }
+        })
+    }
+
+    fn current_records(
+        &self,
+        execution_mode: luigi_core::execution::mode::ExecutionMode,
+    ) -> impl Future<Output = Result<Vec<TriageRecord>, TriageStoreError>> + Send {
+        self.inner.current_records(execution_mode)
+    }
+}
+
+#[test]
+fn get_finding_when_triaged_returns_the_history_newest_first_and_a_failed_history_read() {
+    // Arrange
+    use luigi_core::{
+        execution::mode::ExecutionMode,
+        results::triage::{TriageReason, TriageState},
+    };
+    let repository = stored_runs();
+    let key: FindingKey = "21-ai-ml-llm~01-direct-prompt-injection~instruction-override"
+        .parse()
+        .unwrap();
+    let record = |state, recorded_at: &str, reason: Option<&str>| {
+        TriageRecord::new(
+            triage_key(&key, ExecutionMode::Sandbox),
+            state,
+            "alice",
+            recorded_at.parse().unwrap(),
+            reason.and_then(|text| TriageReason::new(text).unwrap()),
+        )
+        .unwrap()
+    };
+    let triage = HistoryFake {
+        inner: InMemoryFindingTriage::new(),
+        history_fails: false,
+    };
+    let older = record(TriageState::Acknowledged, "2026-12-15T09:00:00Z", None);
+    let newer = record(
+        TriageState::AcceptedRisk,
+        "2026-12-15T09:30:00Z",
+        Some("Vendor fix due."),
+    );
+    block_on(triage.append(&older)).unwrap();
+    block_on(triage.append(&newer)).unwrap();
+
+    // Act
+    let found = block_on(GetFinding::run(
+        &repository,
+        &triage,
+        input("21-ai-ml-llm~01-direct-prompt-injection~instruction-override"),
+    ))
+    .unwrap();
+    let failed = block_on(GetFinding::run(
+        &repository,
+        &HistoryFake {
+            inner: InMemoryFindingTriage::new(),
+            history_fails: true,
+        },
+        input("21-ai-ml-llm~01-direct-prompt-injection~instruction-override"),
+    ));
+    let missing = block_on(GetFinding::run(
+        &repository,
+        &triage,
+        input("21-ai-ml-llm~01-direct-prompt-injection~-"),
+    ));
+    repository.fail_next_calls(1);
+    let stats_down = block_on(GetFinding::run(
+        &repository,
+        &triage,
+        input("21-ai-ml-llm~01-direct-prompt-injection~instruction-override"),
+    ));
+
+    // Assert
+    assert_eq!(found.triage_history, vec![newer, older]);
+    assert!(matches!(failed, Err(ReadError::Triage(_))));
+    assert!(matches!(missing, Err(ReadError::FindingNotFound { .. })));
+    assert!(matches!(stats_down, Err(ReadError::Stats(_))));
 }

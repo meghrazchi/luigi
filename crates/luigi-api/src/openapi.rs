@@ -32,6 +32,7 @@ use luigi_app::{
     run_summary::GetRunSummary,
     runs::GetRun,
     stats::GetStats,
+    triage::{GetFindingTriage, TriageFinding},
 };
 use luigi_core::primitives::ids::{AttemptId, RunId, TargetId};
 use schemars::{JsonSchema, SchemaGenerator, generate::SchemaSettings};
@@ -46,7 +47,8 @@ use crate::{
     parameters::{
         AddTargetRequest, AggregateQuery, AttemptsQuery, AuditQuery, CanariesRequest,
         CheckTargetRequest, CompareQuery, FindingsQuery, LiveRunRequestBody, PlansQuery,
-        ResumeRequest, RunRequest, RunsQuery, StatsQuery, TopTechniquesQuery,
+        ResumeRequest, RunRequest, RunsQuery, StatsQuery, TopTechniquesQuery, TriageQuery,
+        TriageRequest,
     },
     problem::{PROBLEM_CONTENT_TYPE, Problem},
     routes::{API_PREFIX, Route, Tag},
@@ -154,6 +156,7 @@ fn query_parameters(schemas: &mut Schemas, route: Route) -> Vec<Value> {
         Route::GetTopTechniques => schemas.query::<TopTechniquesQuery>(),
         Route::CompareRuns => schemas.query::<CompareQuery>(),
         Route::ListFindings | Route::GetFinding => schemas.query::<FindingsQuery>(),
+        Route::GetFindingTriage => schemas.query::<TriageQuery>(),
         Route::ListAuditRecords => schemas.query::<AuditQuery>(),
         Route::WatchRunEvents => vec![json!({
             "name": "Last-Event-ID",
@@ -175,6 +178,7 @@ fn request_body(schemas: &mut Schemas, route: Route) -> Option<Value> {
         Route::CheckTarget => schemas.body::<CheckTargetRequest>(),
         Route::CreateCanaries => schemas.body::<CanariesRequest>(),
         Route::PlanLiveRun | Route::StartLiveRun => schemas.body::<LiveRunRequestBody>(),
+        Route::TriageFinding => schemas.body::<TriageRequest>(),
         _ => return None,
     };
     Some(json!({
@@ -220,6 +224,8 @@ fn answer(schemas: &mut Schemas, route: Route) -> Option<(&'static str, Value)> 
         Route::CompareRuns => schemas.answer::<<CompareRuns as UseCase>::Output>(),
         Route::ListFindings => schemas.answer::<<ListFindings as UseCase>::Output>(),
         Route::GetFinding => schemas.answer::<<GetFinding as UseCase>::Output>(),
+        Route::GetFindingTriage => schemas.answer::<<GetFindingTriage as UseCase>::Output>(),
+        Route::TriageFinding => schemas.answer::<<TriageFinding as UseCase>::Output>(),
         Route::ListTargets => schemas.answer::<<ListTargets as UseCase>::Output>(),
         Route::GetTarget => schemas.answer::<<GetTarget as UseCase>::Output>(),
         Route::AddTarget => schemas.answer::<<AddTarget as UseCase>::Output>(),

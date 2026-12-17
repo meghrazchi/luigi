@@ -2192,6 +2192,17 @@
             "$ref": "#/components/schemas/OutcomeRate",
             "description": "Its attack success rate and counts."
           },
+          "seen_again": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SeenAgain"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set when the finding was marked `fixed` or `accepted-risk` in a mode and an attack got\nthrough again after the mark: the first such mode's."
+          },
           "severity": {
             "$ref": "#/components/schemas/Severity",
             "description": "The highest severity of its attempts."
@@ -2206,6 +2217,17 @@
               }
             ],
             "description": "The technique; `None` when the probe names none."
+          },
+          "triage": {
+            "description": "The triage of each mode in `execution_modes`, in the same order.",
+            "items": {
+              "$ref": "#/components/schemas/FindingTriage"
+            },
+            "type": "array"
+          },
+          "triage_state": {
+            "$ref": "#/components/schemas/TriageState",
+            "description": "The triage state: for a finding of several modes, the most open of theirs, so nothing\nopen is hidden."
           }
         },
         "required": [
@@ -2215,7 +2237,10 @@
           "rate",
           "execution_modes",
           "attempt_ids",
-          "failed_attempt_ids"
+          "failed_attempt_ids",
+          "triage_state",
+          "triage",
+          "seen_again"
         ],
         "type": "object"
       },
@@ -2224,7 +2249,7 @@
         "properties": {
           "finding": {
             "$ref": "#/components/schemas/Finding",
-            "description": "The finding."
+            "description": "The finding, with its current triage."
           },
           "finding_key": {
             "description": "The key, as the finding's URL names it.",
@@ -2233,12 +2258,62 @@
           "scope": {
             "$ref": "#/components/schemas/ReadScope",
             "description": "The run or window that was read."
+          },
+          "triage_history": {
+            "description": "The triage records of every mode of the finding, newest first, at most\n[`TRIAGE_HISTORY_SHOWN`] per mode.",
+            "items": {
+              "$ref": "#/components/schemas/TriageRecord"
+            },
+            "type": "array"
           }
         },
         "required": [
           "finding_key",
           "scope",
-          "finding"
+          "finding",
+          "triage_history"
+        ],
+        "type": "object"
+      },
+      "FindingTriage": {
+        "description": "The triage of a finding in one execution mode.",
+        "properties": {
+          "current": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TriageRecord"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The newest record, when there is one."
+          },
+          "execution_mode": {
+            "$ref": "#/components/schemas/ExecutionMode",
+            "description": "The mode this triage is about."
+          },
+          "seen_again": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SeenAgain"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set when the finding was marked `fixed` or `accepted-risk` and an attack got through\nagain after the mark."
+          },
+          "state": {
+            "$ref": "#/components/schemas/TriageState",
+            "description": "The current state: the newest record's, or `open` without one."
+          }
+        },
+        "required": [
+          "execution_mode",
+          "state",
+          "current",
+          "seen_again"
         ],
         "type": "object"
       },
@@ -2278,6 +2353,18 @@
               "null"
             ]
           },
+          "state": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TriageState"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Only findings in this triage state (the list only)."
+          },
           "until": {
             "default": null,
             "description": "The end of the window (default now).",
@@ -2293,11 +2380,17 @@
         "description": "The findings of one read, with what was read.",
         "properties": {
           "findings": {
-            "description": "The findings.",
+            "description": "The findings, of the asked triage state when one was given.",
             "items": {
               "$ref": "#/components/schemas/Finding"
             },
             "type": "array"
+          },
+          "open_findings": {
+            "description": "How many findings of the read are open: in `open` or `acknowledged`, before the\n`triage_state` filter.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
           },
           "scope": {
             "$ref": "#/components/schemas/ReadScope",
@@ -2306,6 +2399,7 @@
         },
         "required": [
           "scope",
+          "open_findings",
           "findings"
         ],
         "type": "object"
@@ -4286,6 +4380,29 @@
         ],
         "type": "object"
       },
+      "SeenAgain": {
+        "description": "A finding marked `fixed` or `accepted-risk` that got through again after the mark.\n\n# Examples\n\n```\nuse luigi_core::primitives::time::UtcTimestamp;\nuse luigi_core::results::triage::{SeenAgain, TriageState};\n\nlet seen = SeenAgain {\n    marked: TriageState::Fixed,\n    since: UtcTimestamp::from_unix_milliseconds(1_000)?,\n    latest_failure_at: UtcTimestamp::from_unix_milliseconds(2_000)?,\n};\nassert!(seen.latest_failure_at > seen.since);\n# Ok::<(), luigi_core::primitives::time::TimeError>(())\n```",
+        "properties": {
+          "latest_failure_at": {
+            "$ref": "#/components/schemas/UtcTimestamp",
+            "description": "When the latest attempt that got through was scheduled (UTC)."
+          },
+          "marked": {
+            "$ref": "#/components/schemas/TriageState",
+            "description": "The state the finding was marked with."
+          },
+          "since": {
+            "$ref": "#/components/schemas/UtcTimestamp",
+            "description": "When it was marked (UTC): the attack got through again since then."
+          }
+        },
+        "required": [
+          "marked",
+          "since",
+          "latest_failure_at"
+        ],
+        "type": "object"
+      },
       "Session": {
         "description": "The answer of `GET /session`.",
         "properties": {
@@ -5418,6 +5535,214 @@
           "false_refusal"
         ],
         "type": "object"
+      },
+      "TriageChange": {
+        "description": "A stored triage change.",
+        "properties": {
+          "audit": {
+            "$ref": "#/components/schemas/AuditReceiptView",
+            "description": "The audit log record of the change."
+          },
+          "finding_key": {
+            "description": "The finding, as its URL names it.",
+            "type": "string"
+          },
+          "record": {
+            "$ref": "#/components/schemas/TriageRecord",
+            "description": "The stored record."
+          },
+          "triage": {
+            "$ref": "#/components/schemas/FindingTriage",
+            "description": "The triage of the finding after the change."
+          }
+        },
+        "required": [
+          "finding_key",
+          "record",
+          "triage",
+          "audit"
+        ],
+        "type": "object"
+      },
+      "TriageHistory": {
+        "description": "The triage of one finding in one mode, with its history.",
+        "properties": {
+          "finding_key": {
+            "description": "The finding, as its URL names it.",
+            "type": "string"
+          },
+          "history": {
+            "description": "The newest records first, at most [`TRIAGE_HISTORY_SHOWN`].",
+            "items": {
+              "$ref": "#/components/schemas/TriageRecord"
+            },
+            "type": "array"
+          },
+          "triage": {
+            "$ref": "#/components/schemas/FindingTriage",
+            "description": "The current triage."
+          }
+        },
+        "required": [
+          "finding_key",
+          "triage",
+          "history"
+        ],
+        "type": "object"
+      },
+      "TriageKey": {
+        "description": "The finding a triage record is about: its plan, its technique and the mode it ran in.\nSandbox and live results are never mixed, so a decision about one mode says nothing about\nthe other (ADR-0004).\n\n# Examples\n\n```\nuse luigi_core::execution::mode::ExecutionMode;\nuse luigi_core::primitives::ids::{PlanId, TechniqueId};\nuse luigi_core::results::triage::TriageKey;\n\nlet key = TriageKey {\n    plan_id: PlanId::new(\"21-ai-ml-llm/01-direct-prompt-injection\")?,\n    technique_id: Some(TechniqueId::new(\"instruction-override\")?),\n    execution_mode: ExecutionMode::Sandbox,\n};\nassert_eq!(key.execution_mode, ExecutionMode::Sandbox);\n# Ok::<(), luigi_core::primitives::ids::IdParseError>(())\n```",
+        "properties": {
+          "execution_mode": {
+            "$ref": "#/components/schemas/ExecutionMode",
+            "description": "Sandbox or live."
+          },
+          "plan_id": {
+            "$ref": "#/components/schemas/PlanId",
+            "description": "The plan."
+          },
+          "technique_id": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TechniqueId"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The technique; `None` when the probe names none."
+          }
+        },
+        "required": [
+          "plan_id",
+          "technique_id",
+          "execution_mode"
+        ],
+        "type": "object"
+      },
+      "TriageQuery": {
+        "additionalProperties": false,
+        "description": "`GET /findings/{finding_key}/triage`.",
+        "properties": {
+          "execution_mode": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExecutionMode"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The mode the finding ran in (default `sandbox`)."
+          }
+        },
+        "type": "object"
+      },
+      "TriageReason": {
+        "description": "Why the triage changed: plain text typed by a person. It is shown as plain text and never placed in a prompt.",
+        "maxLength": 2000,
+        "minLength": 1,
+        "type": "string"
+      },
+      "TriageRecord": {
+        "description": "One triage change: never updated or deleted once stored.\n\n# Examples\n\n```\nuse luigi_core::execution::mode::ExecutionMode;\nuse luigi_core::primitives::{ids::PlanId, time::UtcTimestamp};\nuse luigi_core::results::triage::{TriageKey, TriageReason, TriageRecord, TriageState};\n\nlet key = TriageKey {\n    plan_id: PlanId::new(\"21-ai-ml-llm/01-direct-prompt-injection\")?,\n    technique_id: None,\n    execution_mode: ExecutionMode::Sandbox,\n};\nlet record = TriageRecord::new(\n    key,\n    TriageState::Fixed,\n    \"alice\",\n    UtcTimestamp::from_unix_milliseconds(1_000)?,\n    TriageReason::new(\"Input filter updated.\")?,\n)?;\nassert_eq!(record.state(), TriageState::Fixed);\nassert_eq!(record.actor(), \"alice\");\n# Ok::<(), Box<dyn std::error::Error>>(())\n```",
+        "properties": {
+          "actor": {
+            "type": "string"
+          },
+          "key": {
+            "$ref": "#/components/schemas/TriageKey"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TriageReason"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "recorded_at": {
+            "$ref": "#/components/schemas/UtcTimestamp"
+          },
+          "state": {
+            "$ref": "#/components/schemas/TriageState"
+          }
+        },
+        "required": [
+          "key",
+          "state",
+          "actor",
+          "recorded_at",
+          "reason"
+        ],
+        "type": "object"
+      },
+      "TriageRequest": {
+        "additionalProperties": false,
+        "description": "The body of `POST /findings/{finding_key}/triage`.",
+        "properties": {
+          "execution_mode": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExecutionMode"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The mode the finding ran in (default `sandbox`)."
+          },
+          "reason": {
+            "default": null,
+            "description": "Why, as plain text typed by a person (at most 2000 characters); required for\n`accepted-risk` and `false-positive`. It is shown as plain text and never placed in a\nprompt.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "state": {
+            "$ref": "#/components/schemas/TriageState",
+            "description": "The new state."
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "type": "object"
+      },
+      "TriageState": {
+        "description": "The triage state of a finding.\n\n# Examples\n\n```\nuse luigi_core::results::triage::TriageState;\n\nlet state: TriageState = \"accepted-risk\".parse()?;\nassert!(state.requires_reason());\nassert!(!state.counts_as_open());\nassert!(TriageState::Acknowledged.counts_as_open());\n# Ok::<(), luigi_core::results::triage::TriageError>(())\n```",
+        "oneOf": [
+          {
+            "const": "open",
+            "description": "Nobody has decided anything yet; the state of a finding without triage.",
+            "type": "string"
+          },
+          {
+            "const": "acknowledged",
+            "description": "A person has seen it and it is being worked on.",
+            "type": "string"
+          },
+          {
+            "const": "accepted-risk",
+            "description": "The team accepts the risk; a reason is required.",
+            "type": "string"
+          },
+          {
+            "const": "fixed",
+            "description": "The team says it is fixed.",
+            "type": "string"
+          },
+          {
+            "const": "false-positive",
+            "description": "Not a real problem; a reason is required.",
+            "type": "string"
+          }
+        ]
       },
       "TrialIndex": {
         "description": "Zero-based index of a trial among the repeats of the same attempt cell.\n\n# Examples\n\n```\nuse luigi_core::execution::attempt_coordinates::TrialIndex;\n\nlet index = TrialIndex::new(3);\nassert_eq!(index.get(), 3);\nassert_eq!(index.to_string(), \"3\");\n```",
@@ -6574,6 +6899,24 @@
             }
           },
           {
+            "description": "Only findings in this triage state (the list only).",
+            "in": "query",
+            "name": "state",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/TriageState"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Only findings in this triage state (the list only)."
+            }
+          },
+          {
             "description": "The end of the window (default now).",
             "in": "query",
             "name": "until",
@@ -6597,7 +6940,7 @@
                 }
               }
             },
-            "description": "Findings, one per plan and technique."
+            "description": "Findings, one per plan and technique, with their triage state."
           },
           "401": {
             "content": {
@@ -6640,7 +6983,7 @@
             "description": "The server could not answer."
           }
         },
-        "summary": "Findings, one per plan and technique.",
+        "summary": "Findings, one per plan and technique, with their triage state.",
         "tags": [
           "findings"
         ],
@@ -6710,6 +7053,24 @@
             }
           },
           {
+            "description": "Only findings in this triage state (the list only).",
+            "in": "query",
+            "name": "state",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/TriageState"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Only findings in this triage state (the list only)."
+            }
+          },
+          {
             "description": "The end of the window (default now).",
             "in": "query",
             "name": "until",
@@ -6733,7 +7094,7 @@
                 }
               }
             },
-            "description": "One finding by its key."
+            "description": "One finding by its key, with its triage history."
           },
           "401": {
             "content": {
@@ -6776,11 +7137,181 @@
             "description": "The server could not answer."
           }
         },
-        "summary": "One finding by its key.",
+        "summary": "One finding by its key, with its triage history.",
         "tags": [
           "findings"
         ],
         "x-required-role": "viewer"
+      }
+    },
+    "/findings/{finding_key}/triage": {
+      "get": {
+        "operationId": "get_finding_triage",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "finding_key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The mode the finding ran in (default `sandbox`).",
+            "in": "query",
+            "name": "execution_mode",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/ExecutionMode"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "The mode the finding ran in (default `sandbox`)."
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TriageHistory"
+                }
+              }
+            },
+            "description": "A finding's triage state and history, newest first."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No valid bearer token."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The caller lacks the role, the origin is foreign, or live mode refused."
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request was refused."
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The server could not answer."
+          }
+        },
+        "summary": "A finding's triage state and history, newest first.",
+        "tags": [
+          "findings"
+        ],
+        "x-required-role": "viewer"
+      },
+      "post": {
+        "operationId": "triage_finding",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "finding_key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TriageRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TriageChange"
+                }
+              }
+            },
+            "description": "Changes a finding's triage state; the change is audited."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No valid bearer token."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The caller lacks the role, the origin is foreign, or live mode refused."
+          },
+          "4XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request was refused."
+          },
+          "5XX": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The server could not answer."
+          }
+        },
+        "summary": "Changes a finding's triage state; the change is audited.",
+        "tags": [
+          "findings"
+        ],
+        "x-required-role": "analyst"
       }
     },
     "/health": {
@@ -9268,7 +9799,7 @@
       "name": "stats"
     },
     {
-      "description": "Findings grouped by plan and technique.",
+      "description": "Findings grouped by plan and technique, and their triage.",
       "name": "findings"
     },
     {

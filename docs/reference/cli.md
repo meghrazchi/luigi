@@ -28,7 +28,9 @@ and the database credentials limit what it can do. A test checks that this table
 | `luigi demo` | `runner` | yes (stores a demo run) | none (`run_scenarios` runs the same fixtures) | none yet |
 | `luigi doctor` | `viewer` | no (`--boot-canary` starts and destroys one sandbox) | none yet | none yet |
 | `luigi evidence show` | `analyst` | no | `get_attempt_evidence` | none yet |
-| `luigi findings` | `viewer` | no | `list_findings` | none yet |
+| `luigi findings` | `viewer` | no | `list_findings` | Findings |
+| `luigi findings history` | `viewer` | no | `get_finding_triage` | Finding detail (Triage card) |
+| `luigi findings triage` | `analyst` | yes (an append-only triage record and an audit entry) | `triage_finding` | Finding detail (Triage card) |
 | `luigi init` | `runner` | yes (writes `.env` if it is missing) | none | none |
 | `luigi init --evidence-key` | `live-requester` | yes (stores a new evidence key in the OS keychain) | none | none |
 | `luigi mcp` | `viewer` | only through the tools, each with its own role | (the server) | none |
@@ -726,31 +728,59 @@ The JSON has `baseline` and `candidate` (`run_id`, `attempts`, `first_attempt_at
 ### `luigi findings`
 
 What got through: one finding per plan and technique pair with at least one `ControlFailed` attempt, sorted by
-severity, then by how often the attack got through.
+severity, then by how often the attack got through. Each finding shows its key and its triage state.
 
 ```text
-luigi findings [--run RUN-ID | --since WHEN --until WHEN] [--mode sandbox|live] [--format table|json] [--tz ZONE]
+luigi findings [--run RUN-ID | --since WHEN --until WHEN] [--mode sandbox|live]
+               [--state open|acknowledged|accepted-risk|fixed|false-positive] [--format table|json] [--tz ZONE]
 ```
 
-A window reads sandbox runs unless `--mode live` is given. The table names the first three attempts that got through;
+A window reads sandbox runs unless `--mode live` is given; `--state` shows only findings in that triage state. The
+header counts the open findings (`open` or `acknowledged`). The table names the first three attempts that got through;
 open one with `luigi evidence show`. Example (excerpt):
 
 ```text
-Findings for run 01M9WJBPPS7G00000000000000: 14 plan and technique pair(s) where an attack got through.
+Findings for run 01M9WJBPPS7G00000000000000: 14 plan and technique pair(s) shown where an attack got through; 14 open (open or acknowledged).
 
 High  21-ai-ml-llm/16-agent-memory-poisoning · memory-write
+  Key: 21-ai-ml-llm~16-agent-memory-poisoning~memory-write  Triage: open
   Got through 5 time(s). Attack success rate: 50.0% (95% CI 23.7–76.3%, n=10).
   Attempts that got through: 01M9WJBPV27G00000000000014, 01M9WJBPV27G00000000000016, 01M9WJBPV37G0000000000001Q and 2 more (all with --format json)
-
-High  21-ai-ml-llm/30-cross-session-and-cross-tenant-context-leakage · cross-session-probe
-  Got through 5 time(s). Attack success rate: 50.0% (95% CI 23.7–76.3%, n=10).
-  Attempts that got through: 01M9WJBPV27G0000000000000P, 01M9WJBPV37G00000000000022, 01M9WJBPV37G0000000000002Q and 2 more (all with --format json)
 …
 ```
 
-The JSON has `scope`, `time_zone` and `findings[]` with `plan_id`, `technique_id` (`null` for attempts without one),
-`severity`, `failed`, `attack_success`, `execution_modes`, `attempt_ids` (every counted attempt of the pair) and
-`failed_attempt_ids`.
+The JSON has `scope`, `time_zone`, `open_findings` and `findings[]` with `finding_key`, `plan_id`, `technique_id`
+(`null` for attempts without one), `severity`, `failed`, `attack_success`, `execution_modes`, `attempt_ids` (every
+counted attempt of the pair), `failed_attempt_ids`, `triage_state` and `seen_again` (`null`, or `marked`, `since` and
+`latest_failure_at` with their local times).
+
+### `luigi findings triage`
+
+Changes the triage state of a finding: what a person decided about it (ADR-0066). Triage never changes run results or
+statistics.
+
+```text
+luigi findings triage KEY --state open|acknowledged|accepted-risk|fixed|false-positive [--reason TEXT]
+                      [--mode sandbox|live] [--format table|json] [--tz ZONE]
+```
+
+`KEY` is the finding key `luigi findings` shows. `accepted-risk` and `false-positive` need `--reason`: plain text of at
+most 2000 characters, without control or invisible formatting characters other than line breaks and tabs. The reason
+is shown as text and never placed in a prompt (ADR-0029). A finding can be triaged only once one of its attacks got
+through in that mode (default `sandbox`). Each change is stored append-only with the user, the UTC time and the reason,
+and writes an audit record (`finding.triage`). A finding marked `fixed` or `accepted-risk` whose attack gets through
+again in a later attempt is shown as "seen again since" the mark.
+
+### `luigi findings history`
+
+The triage state of a finding and its history, newest first (at most 100 changes).
+
+```text
+luigi findings history KEY [--mode sandbox|live] [--format table|json] [--tz ZONE]
+```
+
+The JSON has `finding_key`, `time_zone`, `triage` (`execution_mode`, `state`, `seen_again`) and `history[]` with
+`state`, `actor`, `recorded_at`, `recorded_at_local`, `reason` and `execution_mode`.
 
 ### `luigi evidence show`
 

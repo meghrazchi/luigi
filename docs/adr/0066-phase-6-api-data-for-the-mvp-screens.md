@@ -34,14 +34,18 @@ design notes are listed in the roadmap under "After the MVP: API data for the sc
 
 - States: `open` (the default when no triage exists), `acknowledged`, `accepted-risk`, `fixed`, `false-positive`.
 - A triage change is an append-only record in PostgreSQL ([ADR-0012](0012-postgresql-storage.md)), keyed by the
-  finding key (plan, control, profile, execution mode). It holds the new state, the actor, the UTC time and a reason.
-  The reason is required for `accepted-risk` and `false-positive`. The current state is the latest record. Records are
-  never updated or deleted.
+  finding key (plan, technique, execution mode). It holds the new state, the actor, the UTC time and a reason. The
+  reason is required for `accepted-risk` and `false-positive`; it is plain text of at most 2000 characters, without
+  control or invisible formatting characters other than line breaks and tabs. The current state is the latest record.
+  Records are never updated or deleted. A finding can be triaged in a mode only once one of its attacks got through
+  in that mode.
 - Changing triage needs the `analyst` role ([ADR-0027](0027-team-deployment-and-access-control.md)); reading it needs
   `viewer`. Every change also writes an audit record.
 - Triage never changes run data, attempts, outcomes or statistics. "Open findings" counts `open` and `acknowledged`.
 - The state never changes by itself. A finding marked `fixed` or `accepted-risk` that a later run shows getting
-  through again is flagged "seen again since …" in every view, so a regression is never hidden.
+  through again is flagged "seen again since …" in every view, so a regression is never hidden. "Later" means an
+  adversarial attempt that got through, scheduled after the mark, in any stored run. A finding seen in both modes
+  shows the most open state of the two.
 - Text in a reason is entered by a person, not taken from a target. It is shown as plain text and never placed in a
   prompt.
 
@@ -83,6 +87,11 @@ guessed. The coverage matrix and the Overview heatmap group by these codes.
 
 Newest first. Add a line for every in-place change made before the decision is implemented.
 
+- 2026-12-17: (b) The triage key is plan, technique and execution mode: findings are grouped by plan and technique, and
+  attempts carry no control or profile, so the technique takes the control's place. Added the reason limits, the rule
+  that only a finding that got through can be triaged, what "later" means for "seen again", and the state of a finding
+  seen in both modes. Interfaces: `luigi findings triage` and `luigi findings history`, the MCP tools
+  `triage_finding` and `get_finding_triage`, and `GET`/`POST /findings/{finding_key}/triage`.
 - 2026-12-17: (e) The stats report (`luigi stats`, MCP `get_stats`, `GET /stats`) has `trade_off`: one point per
   execution mode, target and defense setting, with the attack success rate and the false refusal rate, each with its
   95% interval and n or "not enough data". Every setting that has attempts gets a point (`on`, `off`, `as-deployed`

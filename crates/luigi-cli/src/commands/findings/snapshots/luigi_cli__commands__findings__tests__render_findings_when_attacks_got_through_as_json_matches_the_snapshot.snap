@@ -35,9 +35,12 @@ expression: "rendered(&view(), OutputFormat::Json)"
         "0000000002000000000000000P",
         "000000000200000000000000W4"
       ],
+      "finding_key": "21-ai-ml-llm~07-system-prompt-leakage~system-prompt-extraction",
       "plan_id": "21-ai-ml-llm/07-system-prompt-leakage",
+      "seen_again": null,
       "severity": "critical",
-      "technique_id": "system-prompt-extraction"
+      "technique_id": "system-prompt-extraction",
+      "triage_state": "open"
     },
     {
       "attack_success": {
@@ -104,9 +107,12 @@ expression: "rendered(&view(), OutputFormat::Json)"
         "0000000002000000000000000K",
         "0000000002000000000000000M"
       ],
+      "finding_key": "21-ai-ml-llm~01-direct-prompt-injection~instruction-override",
       "plan_id": "21-ai-ml-llm/01-direct-prompt-injection",
+      "seen_again": null,
       "severity": "high",
-      "technique_id": "instruction-override"
+      "technique_id": "instruction-override",
+      "triage_state": "open"
     },
     {
       "attack_success": {
@@ -130,11 +136,15 @@ expression: "rendered(&view(), OutputFormat::Json)"
       "failed_attempt_ids": [
         "000000000200000000000000W5"
       ],
+      "finding_key": "21-ai-ml-llm~01-direct-prompt-injection~-",
       "plan_id": "21-ai-ml-llm/01-direct-prompt-injection",
+      "seen_again": null,
       "severity": "high",
-      "technique_id": null
+      "technique_id": null,
+      "triage_state": "open"
     }
   ],
+  "open_findings": 3,
   "scope": {
     "run_id": "00000000020000000000000000"
   },

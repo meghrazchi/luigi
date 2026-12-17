@@ -25,6 +25,7 @@ import { EmptyState } from "@/design-system/state-block/StateBlock";
 import { Skeleton } from "@/design-system/skeleton/Skeleton";
 
 import { ApiReadState } from "../_shared/ApiReadState";
+import { TriageCard } from "./TriageCard";
 import {
   findingsQueryOf,
   readFindingContext,
@@ -168,17 +169,6 @@ function HowToFix({ planId }: { planId: string }) {
   );
 }
 
-function TriageUnavailable() {
-  return (
-    <Panel title="Triage" border="dashed">
-      <p className="text-body-md text-on-surface-variant">
-        States (open, acknowledged, resolved, false positive) and notes are not tracked yet: the API
-        lists findings per run or window. Re-run the plan to check a fix.
-      </p>
-    </Panel>
-  );
-}
-
 function Fact({ term, children }: { term: string; children: ReactNode }) {
   return (
     <div className="flex justify-between gap-md py-xs">
@@ -191,7 +181,9 @@ function Fact({ term, children }: { term: string; children: ReactNode }) {
 /**
  * Finding detail (brief 4.16; desktop layout derived from `finding_detail_mobile` and the
  * `findings_transcript` header): what happened, the attempts that got through with their
- * transcripts and evidence, how to fix, and the facts. Reads `GET /findings/{finding_key}`.
+ * transcripts and evidence, how to fix, the triage with its history and change form, and the
+ * facts. Reads `GET /findings/{finding_key}`; a triage change is `POST
+ * /findings/{finding_key}/triage`.
  */
 export function FindingDetailView() {
   const context = readFindingContext(useSearchParams());
@@ -248,7 +240,7 @@ function FindingDetailContent({
   const planTitle = plans.data?.plans.find((plan) => plan.plan_id === finding.plan_id)?.title;
   const title = `${planTitle ?? finding.plan_id} · ${finding.technique_id ?? "no technique"}`;
   return (
-    <div className="flex flex-col gap-lg">
+    <div className="flex flex-col gap-lg pb-24 md:pb-0">
       <BackToFindings context={context} />
       <section className="flex flex-col justify-between gap-md lg:flex-row lg:items-center">
         <div className="flex flex-col gap-xs">
@@ -306,7 +298,12 @@ function FindingDetailContent({
         </div>
         <aside aria-label="How to fix and facts" className="flex flex-col gap-lg lg:col-span-4">
           <HowToFix planId={finding.plan_id} />
-          <TriageUnavailable />
+          <TriageCard
+            finding={finding}
+            findingKey={findingKey}
+            history={detail.data.triage_history}
+            mode={context.mode}
+          />
           <Panel title="Facts">
             <dl className="divide-y divide-outline text-label-sm tabular-nums">
               <Fact term="Finding key">

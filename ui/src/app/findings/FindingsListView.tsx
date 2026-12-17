@@ -13,6 +13,7 @@ import {
   toFindingRows,
   type ExecutionMode,
   type Severity,
+  type TriageFilter,
 } from "@/components/findings/finding-model";
 import { FindingsFilters } from "@/components/findings/findings-filters/FindingsFilters";
 import { FindingsList } from "@/components/findings/findings-list/FindingsList";
@@ -21,6 +22,7 @@ import { PageHeader } from "@/components/page-header/PageHeader";
 import type { ApiSchema } from "@/data/api-client/api-client";
 import { useApiQuery } from "@/data/api-session/use-api-query";
 import { Button } from "@/design-system/button/Button";
+import { formatCount } from "@/design-system/format/number-format";
 import { EmptyState } from "@/design-system/state-block/StateBlock";
 import { Skeleton } from "@/design-system/skeleton/Skeleton";
 
@@ -30,16 +32,16 @@ import { findingsQueryOf, readFindingContext } from "./_shared/finding-context";
 const pageTitle = "Findings";
 const pageJob = "What got through, ordered by what to fix first.";
 
-function ScopeLine({ scope }: { scope: ApiSchema<"ReadScope"> }) {
+function ScopeText({ scope }: { scope: ApiSchema<"ReadScope"> }) {
   if ("run" in scope) {
     return (
-      <p className="text-label-sm text-on-surface-variant">
+      <>
         Run <span className="font-mono text-mono-sm text-on-surface">{scope.run}</span>
-      </p>
+      </>
     );
   }
   return (
-    <p className="text-label-sm text-on-surface-variant">
+    <>
       Attempts since <LocalTime utc={scope.window.since} />
       {scope.window.until === null ? (
         " until now"
@@ -49,6 +51,17 @@ function ScopeLine({ scope }: { scope: ApiSchema<"ReadScope"> }) {
           until <LocalTime utc={scope.window.until} />
         </>
       )}
+    </>
+  );
+}
+
+/** What was read, and how many findings are open (open or acknowledged). */
+function ScopeLine({ view }: { view: ApiSchema<"FindingsView"> }) {
+  return (
+    <p className="text-label-sm text-on-surface-variant">
+      <ScopeText scope={view.scope} /> ·{" "}
+      <span className="font-medium text-on-surface">{formatCount(view.open_findings)} open</span>{" "}
+      (open or acknowledged)
     </p>
   );
 }
@@ -69,8 +82,9 @@ function TechniqueFilter({ technique, onClear }: { technique: string; onClear: (
 
 /**
  * The findings list (brief 4.15; designs `findings_list` and `findings_mobile`): one finding per
- * plan and technique where an attack got through, in the CLI's order, with severity, category
- * and mode filters. Reads `GET /findings` and the catalog's plan titles.
+ * plan and technique where an attack got through, in the CLI's order, with severity, category,
+ * mode and State filters (open and acknowledged by default) and each finding's triage state.
+ * Reads `GET /findings` and the catalog's plan titles.
  */
 export function FindingsListView() {
   const context = readFindingContext(useSearchParams());
@@ -79,6 +93,7 @@ export function FindingsListView() {
   const [severities, setSeverities] = useState<ReadonlySet<Severity>>(new Set());
   const [category, setCategory] = useState<string | null>(null);
   const [technique, setTechnique] = useState<string | null>(context.technique);
+  const [triage, setTriage] = useState<TriageFilter>("open");
   const findings = useApiQuery("/findings", {
     query: findingsQueryOf({ mode, run: context.run }),
   });
@@ -88,8 +103,13 @@ export function FindingsListView() {
     const titles = new Map((plans.data?.plans ?? []).map((plan) => [plan.plan_id, plan.title]));
     return sortFindingRows(toFindingRows(findings.data?.findings ?? [], titles));
   }, [findings.data, plans.data]);
-  const categoryRows = filterFindingRows(rows, { severities: new Set(), category, technique });
-  const shownRows = filterFindingRows(rows, { severities, category, technique });
+  const categoryRows = filterFindingRows(rows, {
+    severities: new Set(),
+    category,
+    technique,
+    triage,
+  });
+  const shownRows = filterFindingRows(rows, { severities, category, technique, triage });
 
   const toggleSeverity = (severity: Severity) => {
     const next = new Set(severities);
@@ -102,6 +122,7 @@ export function FindingsListView() {
     setSeverities(new Set());
     setCategory(null);
     setTechnique(null);
+    setTriage("all");
   };
 
   const exportActions = (
@@ -167,7 +188,7 @@ export function FindingsListView() {
       <EmptyState
         icon="filter_alt_off"
         title="No findings match these filters"
-        description="Other severities, categories or techniques have findings."
+        description="Other severities, categories, techniques or triage states have findings."
         action={{ label: "Clear filters", onAction: clearFilters }}
       />
     );
@@ -185,7 +206,7 @@ export function FindingsListView() {
   return (
     <div className="flex flex-col gap-lg">
       <PageHeader title={pageTitle} job={pageJob} actions={exportActions} />
-      {findings.data !== undefined && <ScopeLine scope={findings.data.scope} />}
+      {findings.data !== undefined && <ScopeLine view={findings.data} />}
       <FindingsFilters
         severityCounts={countBySeverity(categoryRows)}
         severities={severities}
@@ -198,6 +219,8 @@ export function FindingsListView() {
         onCategoryChange={setCategory}
         mode={mode}
         onModeChange={setMode}
+        triage={triage}
+        onTriageChange={setTriage}
       />
       {technique !== null && (
         <TechniqueFilter

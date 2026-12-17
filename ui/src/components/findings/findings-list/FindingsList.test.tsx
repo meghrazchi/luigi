@@ -21,6 +21,9 @@ describe("FindingsList", () => {
     expect(bodyRows[0]).toHaveTextContent("54.2% (35.1–72.1%) · n = 24");
     expect(bodyRows[2]).toHaveTextContent("Not enough data (n = 4)");
     expect(bodyRows[2]).toHaveTextContent("21-ai-ml-llm/14-system-prompt-leakage · no technique");
+    expect(bodyRows[0]).toHaveTextContent("Open");
+    expect(bodyRows[1]).toHaveTextContent("Acknowledged");
+    expect(bodyRows[2]).toHaveTextContent(/Fixed.*Seen again/);
     const links = screen
       .getAllByRole("link")
       .filter((link) => link.textContent.includes("Indirect prompt injection"));

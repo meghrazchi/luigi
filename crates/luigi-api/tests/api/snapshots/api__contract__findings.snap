@@ -27,10 +27,21 @@ expression: findings
           "status": "not-enough-data"
         }
       },
+      "seen_again": null,
       "severity": "high",
-      "technique_id": "instruction-override"
+      "technique_id": "instruction-override",
+      "triage": [
+        {
+          "current": null,
+          "execution_mode": "sandbox",
+          "seen_again": null,
+          "state": "open"
+        }
+      ],
+      "triage_state": "open"
     }
   ],
+  "open_findings": 1,
   "scope": {
     "run": "01KCGQ7Q8Z000000000000000Z"
   }

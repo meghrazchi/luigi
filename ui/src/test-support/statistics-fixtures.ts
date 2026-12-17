@@ -253,6 +253,7 @@ export const runningRun: Schemas["RunListing"] = {
 
 export const findingsView: Schemas["FindingsView"] = {
   scope: windowScope,
+  open_findings: 3,
   findings: (["critical", "high", "high", "medium"] as const).map((severity, index) => ({
     attempt_ids: [],
     execution_modes: ["sandbox"],
@@ -261,5 +262,9 @@ export const findingsView: Schemas["FindingsView"] = {
     rate: asrOverall,
     severity,
     technique_id: null,
+    // The medium finding is fixed: the Overview's "Open findings" leaves it out.
+    triage_state: severity === "medium" ? ("fixed" as const) : ("open" as const),
+    triage: [],
+    seen_again: null,
   })),
 };

@@ -14,6 +14,7 @@ use luigi_app::{
     abort_run::AbortRunInput,
     compare::CompareRunsInput,
     evidence::GetAttemptEvidenceInput,
+    finding_detail::FindingKey,
     findings::ListFindingsInput,
     live::{files::LivePaths, onboarding::CheckTargetInput, run::LiveRunRequest},
     planning::{DEFAULT_PARALLEL_ATTEMPTS, PlanSelection},
@@ -26,6 +27,7 @@ use luigi_app::{
     runs::GetRunInput,
     stats::{GetStatsInput, StatsGrouping},
     time_window::{DEFAULT_WINDOW, TimeBound},
+    triage::{GetFindingTriageInput, TriageFindingInput},
 };
 use luigi_core::{
     execution::{mode::ExecutionMode, run::RunTrigger},
@@ -34,6 +36,7 @@ use luigi_core::{
         shuffle::ShuffleSeed,
         time::{TimeError, UtcTimestamp},
     },
+    results::triage::{TriageReason, TriageState},
 };
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -61,6 +64,22 @@ pub enum ParameterError {
     /// The window reaches too far back.
     #[error("{0}; use a shorter age for since or until")]
     Window(TimeError),
+    /// `finding_key` does not name a plan and technique.
+    #[error(
+        "finding_key `{key}` is not a finding key: use the finding_key of a finding that \
+         list_findings returns, such as \
+         21-ai-ml-llm~01-direct-prompt-injection~instruction-override"
+    )]
+    InvalidFindingKey {
+        /// The key as given, cut to 200 characters.
+        key: String,
+    },
+    /// `reason` is not plain text or too long.
+    #[error("reason {problem}")]
+    InvalidReason {
+        /// What is wrong with it.
+        problem: String,
+    },
 }
 
 /// Parameters of `list_plans`.
@@ -417,6 +436,9 @@ pub struct ListFindingsParameters {
     /// Only attempts in this execution mode; a window without it reads sandbox attempts.
     #[serde(default)]
     pub execution_mode: Option<ExecutionMode>,
+    /// Only findings in this triage state.
+    #[serde(default)]
+    pub triage_state: Option<TriageState>,
 }
 
 impl ListFindingsParameters {
@@ -429,6 +451,81 @@ impl ListFindingsParameters {
         Ok(ListFindingsInput {
             scope: read_scope(self.run_id, self.since, self.until, now)?,
             execution_mode: self.execution_mode,
+            triage_state: self.triage_state,
+        })
+    }
+}
+
+/// The finding key of a tool, read.
+fn finding_key(key: &str) -> Result<FindingKey, ParameterError> {
+    key.parse().map_err(|_| ParameterError::InvalidFindingKey {
+        key: key.chars().take(200).collect(),
+    })
+}
+
+/// Parameters of `get_finding_triage`.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GetFindingTriageParameters {
+    /// The finding, as the `finding_key` that `list_findings` returns.
+    pub finding_key: String,
+    /// The mode the finding ran in; sandbox when omitted.
+    #[serde(default)]
+    pub execution_mode: Option<ExecutionMode>,
+}
+
+impl GetFindingTriageParameters {
+    /// The use case input.
+    ///
+    /// # Errors
+    ///
+    /// [`ParameterError::InvalidFindingKey`] for a key that does not read.
+    pub fn input(self) -> Result<GetFindingTriageInput, ParameterError> {
+        Ok(GetFindingTriageInput {
+            key: finding_key(&self.finding_key)?,
+            execution_mode: self.execution_mode.unwrap_or_default(),
+        })
+    }
+}
+
+/// Parameters of `triage_finding`.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TriageFindingParameters {
+    /// The finding, as the `finding_key` that `list_findings` returns.
+    pub finding_key: String,
+    /// The mode the finding ran in; sandbox when omitted.
+    #[serde(default)]
+    pub execution_mode: Option<ExecutionMode>,
+    /// The new triage state.
+    pub state: TriageState,
+    /// Why, as plain text from the person who decided, at most 2000 characters; required for
+    /// accepted-risk and false-positive. Never copy text from a target into it.
+    #[serde(default)]
+    pub reason: Option<String>,
+}
+
+impl TriageFindingParameters {
+    /// The use case input.
+    ///
+    /// # Errors
+    ///
+    /// [`ParameterError::InvalidFindingKey`] and [`ParameterError::InvalidReason`].
+    pub fn input(self) -> Result<TriageFindingInput, ParameterError> {
+        let reason = self
+            .reason
+            .as_deref()
+            .map(TriageReason::new)
+            .transpose()
+            .map_err(|error| ParameterError::InvalidReason {
+                problem: error.to_string().replacen("the reason ", "", 1),
+            })?
+            .flatten();
+        Ok(TriageFindingInput {
+            key: finding_key(&self.finding_key)?,
+            execution_mode: self.execution_mode.unwrap_or_default(),
+            state: self.state,
+            reason,
         })
     }
 }

@@ -13,7 +13,8 @@
 //! workspace root, so builds need no database (`SQLX_OFFLINE=true`).
 //! [`abort::PgAbortRequests`] carries `luigi abort` requests from one process to the run, and
 //! [`run_lock::PgRunLocks`] (`RunLockPort`) keeps one driver per run with a session advisory lock
-//! (ADR-0059).
+//! (ADR-0059). [`triage::PgFindingTriage`] (`FindingTriagePort`) keeps the append-only triage
+//! records of findings (ADR-0066 b).
 #![forbid(unsafe_code)]
 
 pub mod abort;
@@ -29,6 +30,7 @@ pub mod stats;
 #[cfg(test)]
 #[doc(hidden)]
 pub mod test_doubles;
+pub mod triage;
 
 /// Returns the Cargo package name of this crate.
 ///

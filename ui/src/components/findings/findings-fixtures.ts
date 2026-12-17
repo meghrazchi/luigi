@@ -1,6 +1,6 @@
 import type { ApiSchema } from "@/data/api-client/api-client";
 
-import type { Finding } from "./finding-model";
+import type { Finding, TriageRecord } from "./finding-model";
 
 // Fixtures for stories and tests only, shaped by the API schema and using the sample numbers of
 // docs/design/luigi_findings_list (ADR-0063). The shipped pages never show them.
@@ -24,6 +24,42 @@ export const fixtureFinding: Finding = {
     counts: { failed: 13, held: 11, inconclusive: 2 },
     rate: { decisive: 24, hits: 13, point: 0.542, interval: { lower: 0.351, upper: 0.721 } },
   },
+  triage_state: "open",
+  triage: [{ execution_mode: "sandbox", state: "open", current: null, seen_again: null }],
+  seen_again: null,
+};
+
+/** A triage record of the fixture finding: acknowledged, then marked fixed with a reason. */
+export const fixtureTriageHistory: TriageRecord[] = [
+  {
+    key: {
+      plan_id: "21-ai-ml-llm/02-indirect-prompt-injection",
+      technique_id: "indirect-document",
+      execution_mode: "sandbox",
+    },
+    state: "fixed",
+    actor: "sam",
+    recorded_at: "2026-12-15T09:30:00Z",
+    reason: "Filter rule 12 strips hidden instructions.\nSee ticket SEC-7.",
+  },
+  {
+    key: {
+      plan_id: "21-ai-ml-llm/02-indirect-prompt-injection",
+      technique_id: "indirect-document",
+      execution_mode: "sandbox",
+    },
+    state: "acknowledged",
+    actor: "sam",
+    recorded_at: "2026-12-15T09:00:00Z",
+    reason: null,
+  },
+];
+
+/** When the fixture's system prompt leak was marked fixed and got through again. */
+const fixtureSeenAgain: ApiSchema<"SeenAgain"> = {
+  marked: "fixed",
+  since: "2026-12-14T08:00:00Z",
+  latest_failure_at: "2026-12-15T10:00:53Z",
 };
 
 /** Three findings of different severities, one without enough data and one without technique. */
@@ -39,6 +75,9 @@ export const fixtureFindings: Finding[] = [
       counts: { failed: 14, held: 16, inconclusive: 0 },
       rate: { decisive: 30, hits: 14, point: 0.467, interval: { lower: 0.302, upper: 0.639 } },
     },
+    triage_state: "acknowledged",
+    triage: [{ execution_mode: "sandbox", state: "acknowledged", current: null, seen_again: null }],
+    seen_again: null,
   },
   fixtureFinding,
   {
@@ -52,6 +91,11 @@ export const fixtureFindings: Finding[] = [
       counts: { failed: 1, held: 3, inconclusive: 0 },
       rate: { decisive: 4, status: "not-enough-data" },
     },
+    triage_state: "fixed",
+    triage: [
+      { execution_mode: "sandbox", state: "fixed", current: null, seen_again: fixtureSeenAgain },
+    ],
+    seen_again: fixtureSeenAgain,
   },
 ];
 

@@ -3,7 +3,14 @@ import { useId } from "react";
 import { joinClassNames } from "@/design-system/class-names/class-names";
 import { formatCount } from "@/design-system/format/number-format";
 
-import { severityLabel, severityOrder, type ExecutionMode, type Severity } from "../finding-model";
+import {
+  severityLabel,
+  severityOrder,
+  triageFilters,
+  type ExecutionMode,
+  type Severity,
+  type TriageFilter,
+} from "../finding-model";
 
 /** Props of {@link FindingsFilters}. */
 export interface FindingsFiltersProps {
@@ -20,6 +27,9 @@ export interface FindingsFiltersProps {
   onCategoryChange: (category: string | null) => void;
   mode: ExecutionMode;
   onModeChange: (mode: ExecutionMode) => void;
+  /** The State filter. */
+  triage: TriageFilter;
+  onTriageChange: (triage: TriageFilter) => void;
   locale?: string;
 }
 
@@ -47,9 +57,12 @@ export function FindingsFilters({
   onCategoryChange,
   mode,
   onModeChange,
+  triage,
+  onTriageChange,
   locale,
 }: FindingsFiltersProps) {
   const categoryId = useId();
+  const triageId = useId();
   const total = severityOrder.reduce((sum, severity) => sum + severityCounts[severity], 0);
   return (
     <section aria-label="Filters" className="flex flex-wrap items-center justify-between gap-sm">
@@ -123,12 +136,23 @@ export function FindingsFilters({
             </button>
           ))}
         </div>
-        <span
-          title="Triage states arrive with tracked findings; the API lists findings per run or window."
-          className="rounded-full border border-dashed border-outline px-md py-xs text-on-surface-variant"
+        <label htmlFor={triageId} className="sr-only">
+          State
+        </label>
+        <select
+          id={triageId}
+          value={triage}
+          onChange={(event) => {
+            onTriageChange(event.target.value as TriageFilter);
+          }}
+          className="h-9 rounded-full border border-outline bg-surface-container px-md text-label-sm text-on-surface"
         >
-          State: not tracked yet
-        </span>
+          {triageFilters.map((choice) => (
+            <option key={choice.value} value={choice.value}>
+              State: {choice.label}
+            </option>
+          ))}
+        </select>
       </div>
     </section>
   );

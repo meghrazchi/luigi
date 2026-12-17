@@ -253,8 +253,8 @@ Wave 1 ships the six `read-only` plans live; wave 2 adds the `reversible` plans 
 - [ ] Vitest (100%), Playwright E2E in parallel, axe with 0 violations, usability test of the main journeys.
   - Automated parts done (2026-12-17): Vitest at 100%, Playwright in parallel on desktop and mobile, and axe with 0 violations on every page with fixture data. Open: the usability test of the main journeys, which needs real people.
 
-- [ ] API data for the MVP screens ([ADR-0066](../adr/0066-phase-6-api-data-for-the-mvp-screens.md)), each on the CLI, MCP, the API and the UI:
-  - [ ] Findings triage (`open`, `acknowledged`, `accepted-risk`, `fixed`, `false-positive`): append-only records, `analyst` to change, audited, "seen again since …" when a later run gets through.
+- [x] API data for the MVP screens ([ADR-0066](../adr/0066-phase-6-api-data-for-the-mvp-screens.md)), each on the CLI, MCP, the API and the UI:
+  - [x] Findings triage (`open`, `acknowledged`, `accepted-risk`, `fixed`, `false-positive`): append-only records, `analyst` to change, audited, "seen again since …" when a later run gets through.
   - [x] OWASP LLM and MITRE ATLAS codes on plans, used by the coverage matrix and the Overview heatmap.
   - [x] Plan text on the plan page, as structured plain text (never HTML).
   - [x] ASR vs false-refusal trade-off per defense setting and target, with n and intervals.

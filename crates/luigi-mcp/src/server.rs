@@ -40,6 +40,7 @@ use luigi_app::{
     runs::GetRun,
     setup::local_actor,
     stats::GetStats,
+    triage::{GetFindingTriage, TriageFinding, TriagePorts},
 };
 use luigi_core::{execution::mode::ExecutionMode, primitives::ids::RunId};
 use luigi_sandbox::host::instance_ids::SystemIdSource;
@@ -60,16 +61,20 @@ use tokio_util::sync::CancellationToken;
 use crate::{
     authorization::{Caller, authorize},
     background::{ProgressTarget, progress_observer},
-    errors::{abort_error_message, live_error_message, read_error_message, run_error_message},
+    errors::{
+        abort_error_message, live_error_message, read_error_message, run_error_message,
+        triage_change_error_message,
+    },
     live::{
         CONFIRM_IN_CLI, LIVE_INPUTS_WITHOUT_LIVE_MODE, LIVE_OFF_REFUSAL, LIVE_ROLE_REFUSAL,
         LIVE_START_REFUSAL, McpLive,
     },
     parameters::{
         AbortRunParameters, CheckTargetParameters, CompareRunsParameters,
-        ExportRunReportParameters, GetAttemptEvidenceParameters, GetPlanTextParameters,
-        GetRunParameters, GetRunSummaryParameters, GetStatsParameters, ListFindingsParameters,
-        ListPlansParameters, ParameterError, ResumeRunParameters, RunScenariosParameters,
+        ExportRunReportParameters, GetAttemptEvidenceParameters, GetFindingTriageParameters,
+        GetPlanTextParameters, GetRunParameters, GetRunSummaryParameters, GetStatsParameters,
+        ListFindingsParameters, ListPlansParameters, ParameterError, ResumeRunParameters,
+        RunScenariosParameters, TriageFindingParameters,
     },
     results::{failure, success},
     stores::{SharedEnvironment, Stores},
@@ -244,6 +249,10 @@ enum ToolCall {
     CompareRuns(CompareRunsParameters),
     /// `list_findings`.
     ListFindings(ListFindingsParameters),
+    /// `get_finding_triage`.
+    GetFindingTriage(GetFindingTriageParameters),
+    /// `triage_finding`.
+    TriageFinding(TriageFindingParameters),
     /// `get_attempt_evidence`.
     GetAttemptEvidence(GetAttemptEvidenceParameters),
     /// `export_run_report`.
@@ -268,6 +277,8 @@ impl ToolCall {
             Tool::GetStats => parameters(arguments).map(Self::GetStats),
             Tool::CompareRuns => parameters(arguments).map(Self::CompareRuns),
             Tool::ListFindings => parameters(arguments).map(Self::ListFindings),
+            Tool::GetFindingTriage => parameters(arguments).map(Self::GetFindingTriage),
+            Tool::TriageFinding => parameters(arguments).map(Self::TriageFinding),
             Tool::GetAttemptEvidence => parameters(arguments).map(Self::GetAttemptEvidence),
             Tool::ExportRunReport => parameters(arguments).map(Self::ExportRunReport),
             Tool::ResumeRun => parameters(arguments).map(Self::ResumeRun),
@@ -289,6 +300,8 @@ enum ReadRequest {
     Compare(luigi_app::compare::CompareRunsInput),
     /// `list_findings`.
     Findings(luigi_app::findings::ListFindingsInput),
+    /// `get_finding_triage`.
+    Triage(luigi_app::triage::GetFindingTriageInput),
     /// `get_attempt_evidence`.
     Evidence(luigi_app::evidence::GetAttemptEvidenceInput),
     /// `export_run_report`.
@@ -394,6 +407,11 @@ impl<S: Stores> LuigiServer<S> {
                 self.read(tool, parameters.input(now()).map(ReadRequest::Findings))
                     .await
             }
+            ToolCall::GetFindingTriage(parameters) => {
+                self.read(tool, parameters.input().map(ReadRequest::Triage))
+                    .await
+            }
+            ToolCall::TriageFinding(parameters) => self.triage_finding(parameters).await,
             ToolCall::GetAttemptEvidence(parameters) => {
                 self.read(tool, Ok(ReadRequest::Evidence(parameters.input())))
                     .await
@@ -442,9 +460,14 @@ impl<S: Stores> LuigiServer<S> {
             ReadRequest::Compare(input) => {
                 read_result(tool, CompareRuns::run(connected.stats, input).await)
             }
-            ReadRequest::Findings(input) => {
-                read_result(tool, ListFindings::run(connected.stats, input).await)
-            }
+            ReadRequest::Findings(input) => read_result(
+                tool,
+                ListFindings::run(connected.stats, connected.triage, input).await,
+            ),
+            ReadRequest::Triage(input) => read_result(
+                tool,
+                GetFindingTriage::run(connected.stats, connected.triage, input).await,
+            ),
             ReadRequest::Evidence(input) => {
                 let keys = self.state.live.evidence_keys.as_ref();
                 read_result(
@@ -661,6 +684,36 @@ impl<S: Stores> LuigiServer<S> {
         match outcome {
             Ok(receipt) => success(tool, serde_json::to_value(receipt)),
             Err(error) => failure(tool, &abort_error_message(&error)),
+        }
+    }
+
+    /// `triage_finding`, as the local user; the change is audited.
+    async fn triage_finding(&self, parameters: TriageFindingParameters) -> CallToolResult {
+        let tool = Tool::TriageFinding;
+        let input = match parameters.input() {
+            Ok(input) => input,
+            Err(error) => return failure(tool, &error.to_string()),
+        };
+        let connected = match self.state.stores.connect().await {
+            Ok(connected) => connected,
+            Err(error) => return failure(tool, &run_error_message(&error)),
+        };
+        let ports = TriagePorts {
+            stats: connected.stats,
+            triage: connected.triage,
+            audit: connected.audit,
+        };
+        let outcome = TriageFinding::run(
+            &ports,
+            input,
+            local_actor(&*self.state.environment),
+            now(),
+            &SystemIdSource,
+        )
+        .await;
+        match outcome {
+            Ok(change) => success(tool, serde_json::to_value(change)),
+            Err(error) => failure(tool, &triage_change_error_message(&error)),
         }
     }
 

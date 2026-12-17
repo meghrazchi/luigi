@@ -53,8 +53,10 @@ answers 403 `forbidden` naming the role that is missing.
 | `GET /stats` | `viewer` | Attack success and false refusal rates, grouped, with their trade-off per defense setting. |
 | `GET /stats/asr-matrix` | `viewer` | Attack success rate per target and OWASP LLM category. |
 | `GET /stats/top-techniques` | `viewer` | The techniques with the highest attack success rate. |
-| `GET /findings` | `viewer` | Findings, one per plan and technique. |
-| `GET /findings/{finding_key}` | `viewer` | One finding by its key. |
+| `GET /findings` | `viewer` | Findings, one per plan and technique, with their triage state; `?state=` filters. |
+| `GET /findings/{finding_key}` | `viewer` | One finding by its key, with its triage history. |
+| `GET /findings/{finding_key}/triage` | `viewer` | A finding's triage state and history, newest first. |
+| `POST /findings/{finding_key}/triage` | `analyst` | Changes a finding's triage state; the change is audited. |
 | `GET /targets` | `viewer` | The live targets of the scope file, without secrets. |
 | `POST /targets` | `live-requester` | Writes a target configuration, as `luigi target add`. |
 | `GET /targets/{target_id}` | `viewer` | One live target, without secrets. |
@@ -63,6 +65,14 @@ answers 403 `forbidden` naming the role that is missing.
 | `POST /live-runs` | `live-approver` | Always refused: confirm a live run in the CLI. |
 | `POST /live-runs/plan` | `live-requester` | The audited dry run of a live run and its plan hash. |
 | `GET /audit` | `admin` | Audit records, newest first, with a cursor. |
+
+A triage change takes `{"state": "...", "reason": "...", "execution_mode": "sandbox"}`. The states are `open`,
+`acknowledged`, `accepted-risk`, `fixed` and `false-positive`; `accepted-risk` and `false-positive` need a reason. The
+reason is plain text a person typed (at most 2000 characters): it is shown as text and never placed in a prompt. A
+finding can be triaged only once one of its attacks got through in that mode; otherwise the answer is 422.
+`open_findings` in `GET /findings` counts the findings that are `open` or `acknowledged`, and `seen_again` marks a
+finding marked `fixed` or `accepted-risk` whose attack got through again after the mark
+([ADR-0066](../adr/0066-phase-6-api-data-for-the-mvp-screens.md)).
 
 Starting and resuming answer `202` once the run is stored, with the run ID and `events_url`; `POST /targets` answers
 `201`. Every run the API starts is a sandbox run on the loopback fixture targets.
