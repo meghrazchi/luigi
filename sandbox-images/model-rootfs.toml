@@ -1,0 +1,110 @@
+# Root file system recipe for the model image (ADR-0069 (c), (d); ADR-0068 (d)).
+# The image holds the static PID 1 (the agent that serves `serve_model_completion`), the static llama-server,
+# the fixed llama-server argument list, empty mount points and two minimal account files. There is no shell,
+# no other binary and no network configuration. The weights are not in this image: they arrive on a separate
+# read-only data drive that the guest mounts at /models. build-guest-image.py stages exactly these entries,
+# sets fixed modes and times, and refuses anything that is not listed here.
+
+schema_version = 1
+kind = "model-server"
+
+# How the PID 1 init must start llama-server. build-guest-image.py turns this table into one fixed argument
+# list (see llama_server_command), writes it to /etc/luigi/llama-server.json and records it in
+# model-image.json. The init runs exactly that list as uid and gid 65534 with an empty environment, so no
+# LLAMA_ARG_* variable can change it.
+[llama_server]
+# N, the number of parallel slots. It is the number of agent sessions the model guest accepts
+# (ADR-0068 (d)) and the per-target concurrency the run plan uses for a local-model run (ADR-0069
+# consequences). The host reads it from model-image.json; it is changed here and nowhere else.
+parallel = 4
+# CPU threads for inference. It matches the vCPU count of the model-server limits profile.
+threads = 4
+# Context per slot in tokens. llama-server splits --ctx-size evenly across the slots, so the script passes
+# parallel * ctx_per_slot.
+ctx_per_slot = 4096
+# A hard server-side cap on generated tokens. The run plan's max_tokens stays at or below it.
+max_predict = 512
+# The port on the guest's own 127.0.0.1. Nothing outside the guest can reach it: the guest has no NIC.
+port = 8080
+
+[[directory]]
+path = "/sbin"
+mode = 0o755
+
+[[directory]]
+path = "/usr"
+mode = 0o755
+
+[[directory]]
+path = "/usr/bin"
+mode = 0o755
+
+[[directory]]
+path = "/proc"
+mode = 0o755
+
+[[directory]]
+path = "/sys"
+mode = 0o755
+
+[[directory]]
+path = "/dev"
+mode = 0o755
+
+[[directory]]
+path = "/tmp"
+mode = 0o1777
+
+[[directory]]
+path = "/run"
+mode = 0o755
+
+[[directory]]
+path = "/etc"
+mode = 0o755
+
+[[directory]]
+path = "/etc/luigi"
+mode = 0o755
+
+[[directory]]
+path = "/snapshot"
+mode = 0o755
+
+# Mount point of the read-only weights drive.
+[[directory]]
+path = "/models"
+mode = 0o755
+
+# The login shell field names a path that does not exist in the image on purpose.
+[[file]]
+path = "/etc/passwd"
+mode = 0o444
+content = """
+root:x:0:0:root:/:/sbin/nologin
+nobody:x:65534:65534:nobody:/:/sbin/nologin
+"""
+
+[[file]]
+path = "/etc/group"
+mode = 0o444
+content = """
+root:x:0:
+nogroup:x:65534:
+"""
+
+# PID 1. The kernel command line names this path (GUEST_BOOT_ARGS in luigi-sandbox).
+[[file]]
+path = "/sbin/luigi-guest-agent"
+mode = 0o555
+source = "agent"
+
+[[file]]
+path = "/usr/bin/llama-server"
+mode = 0o555
+source = "llama-server"
+
+[[file]]
+path = "/etc/luigi/llama-server.json"
+mode = 0o444
+source = "llama-server-arguments"

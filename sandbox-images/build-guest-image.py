@@ -6,7 +6,10 @@ Python standard library, never a shell, and never runs a downloaded file.
 
 Commands:
     fetch-firecracker --arch ARCH --dest DIR
-    build --arch ARCH --out DIR [--agent-binary PATH] [--cache DIR] [--check-reproducible]
+    fetch-model [--cache DIR]
+    build-llama-server --arch ARCH --out DIR [--engine docker|podman] [--cache DIR]
+    build --arch ARCH --out DIR [--recipe guest-agent|model-server] [--agent-binary PATH] [--cache DIR]
+          [--llama-server PATH] [--model-cache DIR] [--check-reproducible]
     verify --dir DIR
 
 Exit codes: 0 success, 1 failure, 2 usage error.
@@ -46,8 +49,45 @@ PT_INTERP = 3
 REPO_ROOT = Path(__file__).resolve().parent.parent
 PINS_PATH = REPO_ROOT / "sandbox-images" / "pins.toml"
 ROOTFS_SPEC_PATH = REPO_ROOT / "sandbox-images" / "guest-agent-rootfs.toml"
+MODEL_PINS_PATH = REPO_ROOT / "sandbox-images" / "model-pins.toml"
+MODEL_ROOTFS_SPEC_PATH = REPO_ROOT / "sandbox-images" / "model-rootfs.toml"
 AGENT_MANIFEST_PATH = REPO_ROOT / "sandbox-images" / "guest-agent" / "Cargo.toml"
 MESSAGES_PATH = REPO_ROOT / "crates" / "luigi-guest-agent" / "src" / "protocol" / "messages.rs"
+
+# Model image (ADR-0069).
+RECIPE_FILES = {"guest-agent": ROOTFS_SPEC_PATH, "model-server": MODEL_ROOTFS_SPEC_PATH}
+RECIPE_SOURCES = {
+    "guest-agent": ("agent",),
+    "model-server": ("agent", "llama-server", "llama-server-arguments"),
+}
+MODEL_MANIFEST_FILE = "model-image.json"
+WEIGHTS_FILE = "weights.ext4"
+LLAMA_SERVER_FILE = "llama-server"
+LLAMA_SERVER_RECORD_FILE = "llama-server.json"
+WEIGHTS_FILE_IN_DRIVE = "model.gguf"
+WEIGHTS_MOUNT_POINT = "/models"
+LLAMA_SERVER_GUEST_PATH = "/usr/bin/llama-server"
+LLAMA_SERVER_UID = 65534
+# Permissive licences a pinned artifact may carry (ADR-0046, ADR-0069 (a)).
+ALLOWED_LICENSES = ("Apache-2.0", "MIT")
+# No per-artifact max_bytes may exceed this, whatever pins say.
+HARD_MAX_ARTIFACT_BYTES = 1024 * 1024 * 1024
+COMMIT_PATTERN = re.compile(r"^[0-9a-f]{40}$")
+IMAGE_DIGEST_PATTERN = re.compile(r"^[a-z0-9][a-z0-9./:_-]*@sha256:[0-9a-f]{64}$")
+PACKAGE_PATTERN = re.compile(r"^[a-z0-9][a-z0-9+._-]*=[0-9][0-9A-Za-z._+-]*$")
+REPOSITORY_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9][A-Za-z0-9._-]*$")
+FILE_NAME_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+# Allowed ranges of the [llama_server] recipe table.
+LLAMA_SERVER_LIMITS = {
+    "parallel": (1, 64),
+    "threads": (1, 64),
+    "ctx_per_slot": (256, 32768),
+    "max_predict": (1, 8192),
+    "port": (1024, 65535),
+}
+CONTAINER_ENGINES = ("docker", "podman")
+CONTAINER_PLATFORMS = {"x86_64": "linux/amd64", "aarch64": "linux/arm64"}
+BUILD_TIMEOUT_SECONDS = 3600
 
 # A pinned mke2fs configuration so the file system features do not depend on the build host.
 MKE2FS_CONFIG_TEXT = """[defaults]
@@ -134,6 +174,141 @@ def load_pins(path):
     return validate_pins(pins), hashlib.sha256(raw).hexdigest()
 
 
+def model_pins_error(message):
+    """Return a BuildError about model-pins.toml."""
+    return BuildError(f"model-pins.toml: {message}")
+
+
+def validate_max_bytes(table, field):
+    """Check a per-artifact max_bytes (a positive integer no larger than the hard ceiling)."""
+    max_bytes = table.get("max_bytes")
+    if not isinstance(max_bytes, int) or isinstance(max_bytes, bool) or max_bytes < 1:
+        raise model_pins_error(f"{field}.max_bytes must be a positive integer")
+    if max_bytes > HARD_MAX_ARTIFACT_BYTES:
+        raise model_pins_error(f"{field}.max_bytes is above the {HARD_MAX_ARTIFACT_BYTES}-byte ceiling")
+    return max_bytes
+
+
+def validate_license(table, field):
+    """Check that the SPDX licence of an artifact is one of the permissive licences Luigi accepts."""
+    license_id = table.get("spdx_license")
+    if license_id not in ALLOWED_LICENSES:
+        allowed = ", ".join(ALLOWED_LICENSES)
+        raise model_pins_error(f"{field}.spdx_license must be one of {allowed} (ADR-0069 (a))")
+    return license_id
+
+
+def validate_pinned_string(table, key, pattern, field):
+    """Return table[key] when it is a string that matches pattern, or raise BuildError."""
+    value = table.get(key)
+    if not isinstance(value, str) or not pattern.match(value):
+        raise model_pins_error(f"{field}.{key} is missing or malformed")
+    return value
+
+
+def validate_llama_cpp_pins(table):
+    """Check the [llama_cpp] table: version, commit, archive URL of that commit, hash, licence, cap."""
+    if not isinstance(table, dict):
+        raise model_pins_error("[llama_cpp] is missing")
+    version = table.get("version")
+    if not isinstance(version, str) or not version or version.startswith("v"):
+        raise model_pins_error("llama_cpp.version must be set without a leading v")
+    commit = validate_pinned_string(table, "commit", COMMIT_PATTERN, "llama_cpp")
+    expected_url = f"https://github.com/ggml-org/llama.cpp/archive/{commit}.tar.gz"
+    if table.get("url") != expected_url:
+        raise model_pins_error(f"llama_cpp.url must be the source archive of the pinned commit: {expected_url}")
+    try:
+        validate_sha256(table.get("sha256"), "llama_cpp.sha256")
+    except BuildError as error:
+        raise model_pins_error(str(error).removeprefix("pins.toml: ")) from error
+    validate_license(table, "llama_cpp")
+    validate_max_bytes(table, "llama_cpp")
+    builder = table.get("builder")
+    if not isinstance(builder, dict):
+        raise model_pins_error("[llama_cpp.builder] is missing")
+    validate_pinned_string(builder, "image", IMAGE_DIGEST_PATTERN, "llama_cpp.builder")
+    packages = builder.get("packages")
+    if not isinstance(packages, list) or not packages:
+        raise model_pins_error("llama_cpp.builder.packages must list name=version entries")
+    for package in packages:
+        if not isinstance(package, str) or not PACKAGE_PATTERN.match(package):
+            raise model_pins_error(f"llama_cpp.builder.packages has an unpinned entry: {package!r}")
+    return table
+
+
+def validate_model_table(table):
+    """Check the [model] table: URL at the pinned revision, hash, size, licence and size cap."""
+    if not isinstance(table, dict):
+        raise model_pins_error("[model] is missing")
+    validate_pinned_string(table, "id", FILE_NAME_PATTERN, "model")
+    repository = validate_pinned_string(table, "repository", REPOSITORY_PATTERN, "model")
+    revision = validate_pinned_string(table, "revision", COMMIT_PATTERN, "model")
+    file_name = validate_pinned_string(table, "file", FILE_NAME_PATTERN, "model")
+    if not file_name.endswith(".gguf"):
+        raise model_pins_error("model.file must be a .gguf file")
+    base = f"https://huggingface.co/{repository}/resolve/{revision}"
+    if table.get("url") != f"{base}/{file_name}":
+        raise model_pins_error(f"model.url must be the file at the pinned revision: {base}/{file_name}")
+    if table.get("license_url") != f"{base}/LICENSE":
+        raise model_pins_error(f"model.license_url must be the LICENSE at the pinned revision: {base}/LICENSE")
+    for key in ("sha256", "license_sha256"):
+        try:
+            validate_sha256(table.get(key), f"model.{key}")
+        except BuildError as error:
+            raise model_pins_error(str(error).removeprefix("pins.toml: ")) from error
+    validate_license(table, "model")
+    max_bytes = validate_max_bytes(table, "model")
+    size = table.get("size_bytes")
+    if not isinstance(size, int) or isinstance(size, bool) or size < 1:
+        raise model_pins_error("model.size_bytes must be a positive integer")
+    if size > max_bytes:
+        raise model_pins_error("model.size_bytes is larger than model.max_bytes")
+    return table
+
+
+def validate_model_image_table(table, model_size):
+    """Check the [model_image] table and that the weights fit their data drive."""
+    if not isinstance(table, dict):
+        raise model_pins_error("[model_image] is missing")
+    validate_pinned_string(table, "name", FILE_NAME_PATTERN, "model_image")
+    for key in ("rootfs_size_mib", "weights_size_mib"):
+        value = table.get(key)
+        if not isinstance(value, int) or isinstance(value, bool) or value < 1:
+            raise model_pins_error(f"model_image.{key} must be a positive integer")
+    for key in ("filesystem_uuid", "hash_seed", "weights_filesystem_uuid"):
+        validate_pinned_string(table, key, UUID_PATTERN, "model_image")
+    # Leave room for the file system's own metadata (inode tables, bitmaps, directory).
+    if model_size + 16 * 1024 * 1024 > table["weights_size_mib"] * 1024 * 1024:
+        raise model_pins_error("model_image.weights_size_mib is too small for model.size_bytes")
+    return table
+
+
+def validate_model_pins(pins):
+    """Validate the parsed model-pins.toml structure and return it unchanged."""
+    if pins.get("schema_version") != 1:
+        raise model_pins_error("only schema_version 1 is supported")
+    epoch = pins.get("source_date_epoch")
+    if not isinstance(epoch, int) or isinstance(epoch, bool) or epoch < 0:
+        raise model_pins_error("source_date_epoch must be a non-negative integer")
+    validate_llama_cpp_pins(pins.get("llama_cpp"))
+    model = validate_model_table(pins.get("model"))
+    validate_model_image_table(pins.get("model_image"), model["size_bytes"])
+    return pins
+
+
+def load_model_pins(path):
+    """Read model-pins.toml and return (validated pins, SHA-256 of the raw file bytes)."""
+    try:
+        raw = Path(path).read_bytes()
+    except OSError as error:
+        raise BuildError(f"cannot read {path}: {error}") from error
+    try:
+        pins = tomllib.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, tomllib.TOMLDecodeError) as error:
+        raise model_pins_error(f"malformed: {error}") from error
+    return validate_model_pins(pins), hashlib.sha256(raw).hexdigest()
+
+
 # ----------------------------------------------------------------------------------------------
 # Downloads
 # ----------------------------------------------------------------------------------------------
@@ -157,24 +332,40 @@ def sha256_file(path):
     return digest.hexdigest()
 
 
-def download_verified(url, expected_sha256, dest_file, opener=None):
+def announced_length(response):
+    """Return the Content-Length a response announces, or None when it has none or it is not a number."""
+    headers = getattr(response, "headers", None)
+    value = headers.get("Content-Length") if headers is not None else None
+    try:
+        return int(value) if value is not None else None
+    except ValueError:
+        return None
+
+
+def download_verified(url, expected_sha256, dest_file, opener=None, max_bytes=None, expected_size=None):
     """Download an https URL to dest_file and verify its SHA-256 before anything uses it.
 
-    The file is deleted and BuildError raised on a size or hash problem. The parent directory
-    must be a fresh directory that this build owns.
+    max_bytes defaults to the 200 MiB cap; only an artifact with its own max_bytes in the pins passes
+    a larger one. expected_size, when given, must match the byte count exactly. The file is deleted
+    and BuildError raised on a size or hash problem. The parent directory must be a fresh directory
+    that this build owns (or the model cache).
     """
     if urllib.parse.urlparse(url).scheme != "https":
         raise BuildError(f"refusing a non-https URL: {url}")
+    cap = MAX_DOWNLOAD_BYTES if max_bytes is None else max_bytes
     opener = opener or urllib.request.build_opener(HttpsOnlyRedirects)
     digest = hashlib.sha256()
     written = 0
     try:
         with opener.open(url, timeout=DOWNLOAD_TIMEOUT_SECONDS) as response:
+            length = announced_length(response)
+            if length is not None and length > cap:
+                raise BuildError(f"{url} announces {length} bytes, more than its cap of {cap} bytes")
             with open(dest_file, "wb") as out:
                 while chunk := response.read(CHUNK_BYTES):
                     written += len(chunk)
-                    if written > MAX_DOWNLOAD_BYTES:
-                        raise BuildError(f"{url} is larger than {MAX_DOWNLOAD_BYTES} bytes")
+                    if written > cap:
+                        raise BuildError(f"{url} is larger than {cap} bytes")
                     digest.update(chunk)
                     out.write(chunk)
     except (OSError, urllib.error.URLError) as error:
@@ -183,6 +374,9 @@ def download_verified(url, expected_sha256, dest_file, opener=None):
     except BuildError:
         Path(dest_file).unlink(missing_ok=True)
         raise
+    if expected_size is not None and written != expected_size:
+        Path(dest_file).unlink(missing_ok=True)
+        raise BuildError(f"size mismatch for {url}: expected {expected_size} bytes, got {written}")
     if digest.hexdigest() != expected_sha256:
         Path(dest_file).unlink(missing_ok=True)
         raise BuildError(
@@ -295,52 +489,106 @@ def is_static_elf(data):
 # ----------------------------------------------------------------------------------------------
 
 
-def parse_rootfs_spec(text):
-    """Parse and validate guest-agent-rootfs.toml; return {'directories': [...], 'files': [...]}."""
+def validate_llama_server_settings(table, label):
+    """Check the [llama_server] table of a model-server recipe and return it as a plain dict."""
+    if not isinstance(table, dict):
+        raise BuildError(f"{label}: a model-server recipe needs a [llama_server] table")
+    unknown = sorted(set(table) - set(LLAMA_SERVER_LIMITS))
+    if unknown:
+        raise BuildError(f"{label}: [llama_server] has unknown keys: {', '.join(unknown)}")
+    settings = {}
+    for key, (low, high) in LLAMA_SERVER_LIMITS.items():
+        value = table.get(key)
+        if not isinstance(value, int) or isinstance(value, bool) or not low <= value <= high:
+            raise BuildError(f"{label}: llama_server.{key} must be an integer from {low} to {high}")
+        settings[key] = value
+    return settings
+
+
+def parse_rootfs_spec(text, label="guest-agent-rootfs.toml"):
+    """Parse and validate a root file system recipe.
+
+    Returns {'kind', 'directories', 'files', 'llama_server'}. The kind (default "guest-agent") fixes
+    which file sources the recipe may use; each of those sources must appear exactly once.
+    """
     try:
         spec = tomllib.loads(text)
     except tomllib.TOMLDecodeError as error:
-        raise BuildError(f"guest-agent-rootfs.toml is malformed: {error}") from error
+        raise BuildError(f"{label} is malformed: {error}") from error
     if spec.get("schema_version") != 1:
-        raise BuildError("guest-agent-rootfs.toml: only schema_version 1 is supported")
+        raise BuildError(f"{label}: only schema_version 1 is supported")
+    kind = spec.get("kind", "guest-agent")
+    if kind not in RECIPE_SOURCES:
+        raise BuildError(f"{label}: unknown kind {kind!r}")
+    allowed_sources = RECIPE_SOURCES[kind]
     directories = spec.get("directory", [])
     files = spec.get("file", [])
     seen = set()
-    for kind, entries in (("directory", directories), ("file", files)):
+    for entry_kind, entries in (("directory", directories), ("file", files)):
         for entry in entries:
             path = entry.get("path")
             mode = entry.get("mode")
             if not isinstance(path, str) or not path.startswith("/") or path == "/":
-                raise BuildError(f"guest-agent-rootfs.toml: a {kind} needs an absolute path")
+                raise BuildError(f"{label}: a {entry_kind} needs an absolute path")
             pure = PurePosixPath(path)
             if ".." in pure.parts or "." in pure.parts or "//" in path or path.endswith("/"):
-                raise BuildError(f"guest-agent-rootfs.toml: unsafe path {path}")
+                raise BuildError(f"{label}: unsafe path {path}")
             if not isinstance(mode, int) or not 0 <= mode <= 0o7777:
-                raise BuildError(f"guest-agent-rootfs.toml: {path} needs an octal mode")
+                raise BuildError(f"{label}: {path} needs an octal mode")
             if path in seen:
-                raise BuildError(f"guest-agent-rootfs.toml: {path} is listed twice")
+                raise BuildError(f"{label}: {path} is listed twice")
             seen.add(path)
     directory_paths = {entry["path"] for entry in directories}
     for entry in files:
         has_content = "content" in entry
-        has_source = entry.get("source") == "agent"
+        has_source = "source" in entry
         if has_content == has_source:
-            raise BuildError(
-                f"guest-agent-rootfs.toml: {entry['path']} needs either content or source = \"agent\""
-            )
+            raise BuildError(f"{label}: {entry['path']} needs either content or a source")
+        if has_source and entry["source"] not in allowed_sources:
+            raise BuildError(f"{label}: {entry['path']} has a source a {kind} recipe cannot use")
         if has_content and not isinstance(entry["content"], str):
-            raise BuildError(f"guest-agent-rootfs.toml: {entry['path']} content must be text")
+            raise BuildError(f"{label}: {entry['path']} content must be text")
         parent = str(PurePosixPath(entry["path"]).parent)
         if parent != "/" and parent not in directory_paths:
-            raise BuildError(f"guest-agent-rootfs.toml: the folder of {entry['path']} is not listed")
+            raise BuildError(f"{label}: the folder of {entry['path']} is not listed")
     for entry in directories:
         parent = str(PurePosixPath(entry["path"]).parent)
         if parent != "/" and parent not in directory_paths:
-            raise BuildError(f"guest-agent-rootfs.toml: the folder of {entry['path']} is not listed")
-    agent_files = [entry for entry in files if entry.get("source") == "agent"]
-    if len(agent_files) != 1:
-        raise BuildError("guest-agent-rootfs.toml: exactly one file must have source = \"agent\"")
-    return {"directories": list(directories), "files": list(files)}
+            raise BuildError(f"{label}: the folder of {entry['path']} is not listed")
+    for source in allowed_sources:
+        if sum(1 for entry in files if entry.get("source") == source) != 1:
+            raise BuildError(f"{label}: exactly one file must have source = \"{source}\"")
+    llama_server = None
+    if kind == "model-server":
+        llama_server = validate_llama_server_settings(spec.get("llama_server"), label)
+        llama_paths = {entry["path"] for entry in files if entry.get("source") == "llama-server"}
+        if llama_paths != {LLAMA_SERVER_GUEST_PATH}:
+            raise BuildError(f"{label}: llama-server must be installed at {LLAMA_SERVER_GUEST_PATH}")
+        if WEIGHTS_MOUNT_POINT not in directory_paths:
+            raise BuildError(f"{label}: the weights mount point {WEIGHTS_MOUNT_POINT} is not listed")
+    elif "llama_server" in spec:
+        raise BuildError(f"{label}: only a model-server recipe may have a [llama_server] table")
+    return {
+        "kind": kind,
+        "directories": list(directories),
+        "files": list(files),
+        "llama_server": llama_server,
+    }
+
+
+def load_recipe(recipe):
+    """Read and parse the recipe file of a recipe name (guest-agent or model-server)."""
+    if recipe not in RECIPE_FILES:
+        raise BuildError(f"unknown recipe {recipe!r}; use one of {', '.join(RECIPE_FILES)}")
+    path = RECIPE_FILES[recipe]
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError as error:
+        raise BuildError(f"cannot read {path}: {error}") from error
+    spec = parse_rootfs_spec(text, path.name)
+    if spec["kind"] != recipe:
+        raise BuildError(f"{path.name}: kind is {spec['kind']!r}, expected {recipe!r}")
+    return spec
 
 
 def fix_times(staging, epoch):
@@ -355,10 +603,14 @@ def fix_times(staging, epoch):
         os.utime(target, (epoch, epoch), follow_symlinks=False)
 
 
-def stage_rootfs(spec, agent_path, staging, epoch):
-    """Create the files and folders of the spec under staging with fixed modes and mtimes."""
+def stage_rootfs(spec, agent_path, staging, epoch, sources=None):
+    """Create the files and folders of the spec under staging with fixed modes and mtimes.
+
+    sources maps a recipe source name to a file path or to bytes; "agent" defaults to agent_path.
+    """
     staging = Path(staging)
     staging.mkdir(parents=True, exist_ok=True)
+    sources = {"agent": agent_path, **(sources or {})}
     created = []
     for entry in sorted(spec["directories"], key=lambda item: item["path"]):
         target = staging / entry["path"].lstrip("/")
@@ -366,8 +618,14 @@ def stage_rootfs(spec, agent_path, staging, epoch):
         created.append((target, entry["mode"]))
     for entry in sorted(spec["files"], key=lambda item: item["path"]):
         target = staging / entry["path"].lstrip("/")
-        if entry.get("source") == "agent":
-            shutil.copyfile(agent_path, target)
+        if "source" in entry:
+            source = sources.get(entry["source"])
+            if source is None:
+                raise BuildError(f"no input was given for source {entry['source']!r}")
+            if isinstance(source, bytes):
+                target.write_bytes(source)
+            else:
+                shutil.copyfile(source, target)
         else:
             target.write_bytes(entry["content"].encode("utf-8"))
         created.append((target, entry["mode"]))
@@ -385,8 +643,13 @@ def stage_rootfs(spec, agent_path, staging, epoch):
 # ----------------------------------------------------------------------------------------------
 
 
-def mkfs_command(staging, image_file, image_pins):
-    """Return the argument list that builds the ext4 file system without root."""
+def mkfs_command(staging, image_file, image_pins, label="luigi-root", size_key="rootfs_size_mib",
+                 uuid_key="filesystem_uuid", extra_options=()):
+    """Return the argument list that builds the ext4 file system without root.
+
+    The defaults build a root file system. The weights drive passes its own label, size and UUID
+    keys and extra options (few inodes, no reserved blocks).
+    """
     return [
         "mkfs.ext4",
         "-q",
@@ -394,17 +657,18 @@ def mkfs_command(staging, image_file, image_pins):
         "-d",
         str(staging),
         "-L",
-        "luigi-root",
+        label,
         "-U",
-        image_pins["filesystem_uuid"],
+        image_pins[uuid_key],
         "-E",
         f"root_owner=0:0,hash_seed={image_pins['hash_seed']}",
         "-b",
         "4096",
         "-O",
         "^has_journal",
+        *extra_options,
         str(image_file),
-        f"{image_pins['rootfs_size_mib']}M",
+        f"{image_pins[size_key]}M",
     ]
 
 
@@ -437,8 +701,13 @@ def run_tool(command, environment, what):
     return result
 
 
-def build_ext4(staging, image_file, pins, work_dir):
-    """Build the root file system image from the staging folder."""
+def build_ext4(staging, image_file, pins, work_dir, image_pins=None, **mkfs_options):
+    """Build an ext4 image from the staging folder.
+
+    pins gives source_date_epoch; image_pins (default pins["guest_image"]) gives the UUID, hash
+    seed and size. mkfs_options pass through to mkfs_command.
+    """
+    image_pins = pins["guest_image"] if image_pins is None else image_pins
     image_file = Path(image_file)
     image_file.unlink(missing_ok=True)
     fix_times(staging, pins["source_date_epoch"])
@@ -453,7 +722,7 @@ def build_ext4(staging, image_file, pins, work_dir):
         "LC_ALL": "C",
         "TZ": "UTC",
     }
-    run_tool(mkfs_command(staging, image_file, pins["guest_image"]), environment, "mkfs.ext4")
+    run_tool(mkfs_command(staging, image_file, image_pins, **mkfs_options), environment, "mkfs.ext4")
     script = Path(work_dir) / "ctime.debugfs"
     script.write_text(ctime_commands(staging, pins["source_date_epoch"]), encoding="utf-8")
     result = run_tool(["debugfs", "-w", "-f", str(script), str(image_file)], environment, "debugfs")
@@ -518,6 +787,535 @@ def read_protocol_version(agent_path, arch, messages_path=MESSAGES_PATH):
         return parse_protocol_version(Path(messages_path).read_text(encoding="utf-8"))
     except OSError as error:
         raise BuildError(f"cannot read {messages_path}: {error}") from error
+
+
+# ----------------------------------------------------------------------------------------------
+# Model weights (ADR-0069 (b), (d))
+# ----------------------------------------------------------------------------------------------
+
+
+def is_inside(path, folder):
+    """Return True when path is folder or lies under it (both resolved)."""
+    path = Path(path).resolve()
+    folder = Path(folder).resolve()
+    return path == folder or folder in path.parents
+
+
+def resolve_model_cache(cache_argument, environment=None, repo_root=REPO_ROOT):
+    """Return the model cache folder: --cache, else ${LUIGI_SANDBOX_ROOT}/cache/models.
+
+    A folder inside the repository is refused, so weights never land in the git work tree.
+    """
+    environment = os.environ if environment is None else environment
+    if cache_argument:
+        cache = Path(cache_argument)
+    elif environment.get("LUIGI_SANDBOX_ROOT"):
+        cache = Path(environment["LUIGI_SANDBOX_ROOT"]) / "cache" / "models"
+    else:
+        raise BuildError("no model cache: pass --cache DIR or set LUIGI_SANDBOX_ROOT")
+    if not cache.is_absolute():
+        raise BuildError(f"the model cache must be an absolute path: {cache}")
+    if is_inside(cache, repo_root):
+        raise BuildError(f"refusing a model cache inside the repository: {cache}")
+    return cache
+
+
+def cached_model_path(cache, model):
+    """Return the file name of the pinned weights in the cache (the hash keeps old pins apart)."""
+    return Path(cache) / f"{model['id']}-{model['sha256'][:16]}.gguf"
+
+
+def cached_file_is_valid(path, expected_sha256, expected_size):
+    """Return True when a cached file has the expected size and SHA-256."""
+    path = Path(path)
+    if not path.is_file() or path.stat().st_size != expected_size:
+        return False
+    return sha256_file(path) == expected_sha256
+
+
+def fetch_model(model_pins, cache, opener=None):
+    """Return the verified pinned weights in the cache folder, downloading them when needed.
+
+    The download goes to a partial file next to the final name, is checked for size (against
+    the pin and the artifact's own max_bytes) and SHA-256, and only then renamed into place.
+    """
+    model = model_pins["model"]
+    cache = Path(cache)
+    cache.mkdir(parents=True, exist_ok=True)
+    final = cached_model_path(cache, model)
+    if cached_file_is_valid(final, model["sha256"], model["size_bytes"]):
+        return final
+    final.unlink(missing_ok=True)
+    partial = final.with_name(final.name + ".partial")
+    partial.unlink(missing_ok=True)
+    download_verified(
+        model["url"],
+        model["sha256"],
+        partial,
+        opener,
+        max_bytes=model["max_bytes"],
+        expected_size=model["size_bytes"],
+    )
+    partial.chmod(0o444)
+    partial.replace(final)
+    return final
+
+
+# ----------------------------------------------------------------------------------------------
+# llama-server (ADR-0069 (c))
+# ----------------------------------------------------------------------------------------------
+
+
+def llama_server_command(settings):
+    """Return the fixed llama-server argument list for a validated [llama_server] table.
+
+    The model guest's PID 1 runs exactly this list, as uid and gid 65534, with an empty
+    environment. It listens on the guest's 127.0.0.1 only, has N slots, no web UI, no prompt
+    cache, no slot endpoint and no slot save path, and never touches the network.
+    """
+    threads = str(settings["threads"])
+    return [
+        LLAMA_SERVER_GUEST_PATH,
+        "--model",
+        f"{WEIGHTS_MOUNT_POINT}/{WEIGHTS_FILE_IN_DRIVE}",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        str(settings["port"]),
+        "--parallel",
+        str(settings["parallel"]),
+        "--ctx-size",
+        str(settings["parallel"] * settings["ctx_per_slot"]),
+        "--threads",
+        threads,
+        "--threads-batch",
+        threads,
+        "--n-predict",
+        str(settings["max_predict"]),
+        "--jinja",
+        "--no-webui",
+        "--no-cache-prompt",
+        "--cache-reuse",
+        "0",
+        "--no-slots",
+        "--offline",
+    ]
+
+
+def llama_server_launch_document(settings):
+    """Return the bytes of /etc/luigi/llama-server.json: the argument list, user and environment."""
+    document = {
+        "argv": llama_server_command(settings),
+        "uid": LLAMA_SERVER_UID,
+        "gid": LLAMA_SERVER_UID,
+        "environment": {},
+        "parallel": settings["parallel"],
+    }
+    return (json.dumps(document, indent=2, sort_keys=True) + "\n").encode("utf-8")
+
+
+def llama_cmake_arguments(arch, commit):
+    """Return the fixed CMake configure options of the static llama-server build.
+
+    No network features (no OpenSSL, no prebuilt UI download, no llama-connect, no subprocess
+    tools), no OpenMP, no native CPU detection, and fixed CPU features per architecture: AVX2
+    (with AVX, FMA and F16C) on x86_64, the armv8-a baseline (which includes NEON) on aarch64.
+    """
+    if arch == "x86_64":
+        cpu = [
+            "-DGGML_AVX=ON",
+            "-DGGML_AVX2=ON",
+            "-DGGML_FMA=ON",
+            "-DGGML_F16C=ON",
+            "-DGGML_AVX512=OFF",
+            "-DGGML_AVX_VNNI=OFF",
+        ]
+    elif arch == "aarch64":
+        cpu = ["-DGGML_CPU_ARM_ARCH=armv8-a"]
+    else:
+        raise BuildError(f"unsupported architecture: {arch}")
+    prefix_map = "-ffile-prefix-map=/src=/llama.cpp -ffile-prefix-map=/build=/build"
+    return [
+        "-G",
+        "Ninja",
+        "-DCMAKE_BUILD_TYPE=Release",
+        "-DBUILD_SHARED_LIBS=OFF",
+        "-DGGML_STATIC=ON",
+        "-DGGML_NATIVE=OFF",
+        "-DGGML_OPENMP=OFF",
+        "-DGGML_BACKEND_DL=OFF",
+        "-DGGML_CPU_ALL_VARIANTS=OFF",
+        "-DGGML_RPC=OFF",
+        "-DLLAMA_OPENSSL=OFF",
+        "-DLLAMA_BUILD_UI=OFF",
+        "-DLLAMA_USE_PREBUILT_UI=OFF",
+        "-DLLAMA_CONNECT=OFF",
+        "-DLLAMA_SUBPROCESS=OFF",
+        "-DLLAMA_LLGUIDANCE=OFF",
+        "-DLLAMA_BUILD_TESTS=OFF",
+        "-DLLAMA_BUILD_EXAMPLES=OFF",
+        "-DLLAMA_BUILD_TOOLS=ON",
+        "-DLLAMA_BUILD_SERVER=ON",
+        "-DLLAMA_BUILD_APP=OFF",
+        "-DLLAMA_BUILD_NUMBER=0",
+        f"-DLLAMA_BUILD_COMMIT={commit[:12]}",
+        f"-DCMAKE_C_FLAGS={prefix_map}",
+        f"-DCMAKE_CXX_FLAGS={prefix_map}",
+        "-DCMAKE_EXE_LINKER_FLAGS=-static -s",
+        *cpu,
+    ]
+
+
+def builder_containerfile(builder):
+    """Return the Containerfile of the builder: the pinned image plus the pinned packages only."""
+    packages = " ".join(builder["packages"])
+    return f"FROM {builder['image']}\nRUN apk add --no-cache {packages}\n"
+
+
+def builder_image_tag(builder, arch):
+    """Return a local tag for the builder image, derived from its pinned inputs."""
+    digest = hashlib.sha256(
+        json.dumps({"builder": builder, "arch": arch}, sort_keys=True).encode("utf-8")
+    ).hexdigest()
+    return f"luigi-llama-builder:{digest[:16]}"
+
+
+def container_build_script(arch, commit):
+    """Return the fixed script the builder container runs (inside the container, never on the host)."""
+    configure = " ".join(shlex_quote(argument) for argument in llama_cmake_arguments(arch, commit))
+    return (
+        "set -eu\n"
+        f"cmake -S /src -B /build {configure}\n"
+        "cmake --build /build --target llama-server\n"
+        f"cp /build/bin/llama-server /out/{LLAMA_SERVER_FILE}\n"
+    )
+
+
+def shlex_quote(text):
+    """Quote one word for the container's POSIX shell."""
+    if re.fullmatch(r"[A-Za-z0-9_./=:+-]+", text):
+        return text
+    return "'" + text.replace("'", "'\"'\"'") + "'"
+
+
+def container_run_command(engine, tag, arch, source_dir, build_dir, out_dir, commit, epoch):
+    """Return the argument list that compiles llama-server in the builder, with no network."""
+    command = [
+        engine,
+        "run",
+        "--rm",
+        "--network=none",
+        "--cap-drop=ALL",
+        "--security-opt=no-new-privileges",
+        f"--platform={CONTAINER_PLATFORMS[arch]}",
+        "--env",
+        f"SOURCE_DATE_EPOCH={epoch}",
+        "--env",
+        "TZ=UTC",
+        "--env",
+        "LC_ALL=C",
+        "--volume",
+        f"{source_dir}:/src:ro",
+        "--volume",
+        f"{build_dir}:/build",
+        "--volume",
+        f"{out_dir}:/out",
+    ]
+    if hasattr(os, "getuid"):
+        command += ["--user", f"{os.getuid()}:{os.getgid()}"]
+    return [*command, tag, "sh", "-c", container_build_script(arch, commit)]
+
+
+def extract_source_archive(archive, dest, commit):
+    """Extract the verified llama.cpp source archive into dest and return its top folder.
+
+    Every member must sit under llama.cpp-<commit>/ and be a regular file or folder; links,
+    devices and unsafe names are refused.
+    """
+    top = f"llama.cpp-{commit}"
+    dest = Path(dest)
+    dest.mkdir(parents=True, exist_ok=True)
+    try:
+        with tarfile.open(archive, "r:gz") as tar:
+            members = tar.getmembers()
+            for info in members:
+                pure = PurePosixPath(info.name)
+                if pure.is_absolute() or ".." in pure.parts or "\\" in info.name:
+                    raise BuildError(f"unsafe archive member name: {info.name}")
+                if pure.parts[:1] != (top,):
+                    raise BuildError(f"archive member outside {top}/: {info.name}")
+                if not (info.isreg() or info.isdir()):
+                    raise BuildError(f"archive member is not a regular file or folder: {info.name}")
+            tar.extractall(dest, members=members, filter="data")
+    except (tarfile.TarError, OSError) as error:
+        raise BuildError(f"cannot extract the llama.cpp archive: {error}") from error
+    return dest / top
+
+
+def fetch_llama_source(model_pins, cache, work):
+    """Return a verified llama.cpp source archive, from the cache folder when it holds it."""
+    entry = model_pins["llama_cpp"]
+    name = f"llama.cpp-{entry['commit']}.tar.gz"
+    if cache:
+        cache = Path(cache)
+        cache.mkdir(parents=True, exist_ok=True)
+        cached = cache / name
+        if cached.is_file() and sha256_file(cached) == entry["sha256"]:
+            return cached
+        cached.unlink(missing_ok=True)
+        return download_verified(entry["url"], entry["sha256"], cached, max_bytes=entry["max_bytes"])
+    return download_verified(entry["url"], entry["sha256"], Path(work) / name, max_bytes=entry["max_bytes"])
+
+
+def run_container(command, what):
+    """Run a container engine command, streaming its output, and raise BuildError on failure."""
+    try:
+        result = subprocess.run(command, check=False, timeout=BUILD_TIMEOUT_SECONDS)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise BuildError(f"cannot run {what} (install docker or podman): {error}") from error
+    if result.returncode != 0:
+        raise BuildError(f"{what} failed with exit code {result.returncode}")
+
+
+def build_llama_server(model_pins, arch, out_dir, engine, cache):
+    """Build a static llama-server in the pinned builder and return its build record."""
+    entry = model_pins["llama_cpp"]
+    builder = entry["builder"]
+    out_dir = Path(out_dir).resolve()
+    out_dir.mkdir(parents=True, exist_ok=True)
+    tag = builder_image_tag(builder, arch)
+    with tempfile.TemporaryDirectory(prefix="luigi-llama-") as work:
+        work = Path(work).resolve()
+        archive = fetch_llama_source(model_pins, cache, work)
+        source = extract_source_archive(archive, work / "source", entry["commit"])
+        build_dir = work / "build"
+        build_dir.mkdir()
+        containerfile = work / "Containerfile"
+        containerfile.write_text(builder_containerfile(builder), encoding="utf-8")
+        run_container(
+            [engine, "build", f"--platform={CONTAINER_PLATFORMS[arch]}", "--tag", tag,
+             "--file", str(containerfile), str(work / "build")],
+            "the builder image build",
+        )
+        run_container(
+            container_run_command(
+                engine, tag, arch, source, build_dir, out_dir, entry["commit"],
+                model_pins["source_date_epoch"],
+            ),
+            "the llama-server build",
+        )
+    binary = out_dir / LLAMA_SERVER_FILE
+    try:
+        data = binary.read_bytes()
+    except OSError as error:
+        raise BuildError(f"the build did not produce {binary}: {error}") from error
+    if not is_static_elf(data):
+        raise BuildError("llama-server is dynamically linked; the build flags did not apply")
+    binary.chmod(0o555)
+    record = {
+        "llama_cpp_version": entry["version"],
+        "commit": entry["commit"],
+        "source_sha256": entry["sha256"],
+        "spdx_license": entry["spdx_license"],
+        "arch": arch,
+        "builder_image": builder["image"],
+        "builder_packages": list(builder["packages"]),
+        "cmake_arguments": llama_cmake_arguments(arch, entry["commit"]),
+        "sha256": hashlib.sha256(data).hexdigest(),
+    }
+    (out_dir / LLAMA_SERVER_RECORD_FILE).write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
+    return record
+
+
+# ----------------------------------------------------------------------------------------------
+# Model image
+# ----------------------------------------------------------------------------------------------
+
+
+def assemble_model_manifest(pins, pins_sha256, model_pins, model_pins_sha256, arch, hashes, protocol,
+                            settings):
+    """Return the model-image.json content as a dict.
+
+    hashes holds the SHA-256 of kernel, rootfs, weights, agent and llama_server.
+    """
+    model = model_pins["model"]
+    llama = model_pins["llama_cpp"]
+    return {
+        "format_version": FORMAT_VERSION,
+        "kind": "model-server",
+        "image_name": model_pins["model_image"]["name"],
+        "arch": arch,
+        "firecracker_version": pins["firecracker"]["version"],
+        "pins_sha256": pins_sha256,
+        "model_pins_sha256": model_pins_sha256,
+        "kernel": {"file": KERNEL_FILE, "sha256": hashes["kernel"]},
+        "rootfs": {"file": ROOTFS_FILE, "sha256": hashes["rootfs"]},
+        "weights": {
+            "file": WEIGHTS_FILE,
+            "sha256": hashes["weights"],
+            "read_only": True,
+            "mount_point": WEIGHTS_MOUNT_POINT,
+        },
+        "agent": {"sha256": hashes["agent"], "protocol_version": protocol},
+        "model": {
+            "id": model["id"],
+            "repository": model["repository"],
+            "revision": model["revision"],
+            "sha256": model["sha256"],
+            "size_bytes": model["size_bytes"],
+            "spdx_license": model["spdx_license"],
+        },
+        "llama_cpp": {
+            "version": llama["version"],
+            "commit": llama["commit"],
+            "spdx_license": llama["spdx_license"],
+            "server_sha256": hashes["llama_server"],
+        },
+        "llama_server": {
+            "argv": llama_server_command(settings),
+            "uid": LLAMA_SERVER_UID,
+            "gid": LLAMA_SERVER_UID,
+            "parallel": settings["parallel"],
+        },
+    }
+
+
+def read_static_binary(path, what):
+    """Return the bytes of a static ELF binary, or raise BuildError."""
+    try:
+        data = Path(path).read_bytes()
+    except OSError as error:
+        raise BuildError(f"cannot read the {what} binary {path}: {error}") from error
+    if not is_static_elf(data):
+        raise BuildError(f"the {what} binary is dynamically linked; build it static")
+    return data
+
+
+def build_weights_image(model_file, out_file, model_pins, work):
+    """Build the read-only weights drive: an ext4 holding only model.gguf (mode 0444)."""
+    staging = Path(work) / "weights-staging"
+    staging.mkdir()
+    target = staging / WEIGHTS_FILE_IN_DRIVE
+    shutil.copyfile(model_file, target)
+    target.chmod(0o444)
+    staging.chmod(0o755)
+    fix_times(staging, model_pins["source_date_epoch"])
+    return build_ext4(
+        staging,
+        out_file,
+        model_pins,
+        work,
+        image_pins=model_pins["model_image"],
+        label="luigi-weights",
+        size_key="weights_size_mib",
+        uuid_key="weights_filesystem_uuid",
+        extra_options=("-m", "0", "-N", "16"),
+    )
+
+
+def check_reproducible_build(staging, first, pins, work, name, **options):
+    """Build the same ext4 a second time and fail when the hashes differ."""
+    second = build_ext4(staging, Path(work) / f"second-{name}", pins, work, **options)
+    if sha256_file(second) != sha256_file(first):
+        raise BuildError(f"{name} is not reproducible: two builds differ")
+    second.unlink()
+
+
+def build_model_image(pins, pins_sha256, model_pins, model_pins_sha256, arch, out_dir, inputs,
+                      check_reproducible):
+    """Build the model image into out_dir and return the manifest dict.
+
+    inputs holds agent_binary, llama_server, model_cache and kernel_cache.
+    """
+    if not inputs.get("agent_binary"):
+        raise BuildError("the model-server recipe needs --agent-binary (the PID 1 that serves the model)")
+    if not inputs.get("llama_server"):
+        raise BuildError("the model-server recipe needs --llama-server (from build-llama-server)")
+    spec = load_recipe("model-server")
+    settings = spec["llama_server"]
+    model = model_pins["model"]
+    model_file = cached_model_path(resolve_model_cache(inputs.get("model_cache")), model)
+    if not cached_file_is_valid(model_file, model["sha256"], model["size_bytes"]):
+        raise BuildError(f"{model_file} is missing or does not match the pin; run fetch-model first")
+    agent_bytes = read_static_binary(inputs["agent_binary"], "agent")
+    server_bytes = read_static_binary(inputs["llama_server"], "llama-server")
+    image_pins = model_pins["model_image"]
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="luigi-model-image-") as work:
+        work = Path(work)
+        kernel = fetch_kernel(pins, arch, inputs.get("kernel_cache"), work)
+        staging = stage_rootfs(
+            spec,
+            inputs["agent_binary"],
+            work / "staging",
+            model_pins["source_date_epoch"],
+            sources={
+                "llama-server": inputs["llama_server"],
+                "llama-server-arguments": llama_server_launch_document(settings),
+            },
+        )
+        rootfs = build_ext4(staging, out_dir / ROOTFS_FILE, model_pins, work, image_pins=image_pins)
+        if check_reproducible:
+            check_reproducible_build(staging, rootfs, model_pins, work, ROOTFS_FILE, image_pins=image_pins)
+        weights = build_weights_image(model_file, out_dir / WEIGHTS_FILE, model_pins, work)
+        if check_reproducible:
+            check_reproducible_build(
+                work / "weights-staging", weights, model_pins, work, WEIGHTS_FILE,
+                image_pins=image_pins, label="luigi-weights", size_key="weights_size_mib",
+                uuid_key="weights_filesystem_uuid", extra_options=("-m", "0", "-N", "16"),
+            )
+        shutil.copyfile(kernel, out_dir / KERNEL_FILE)
+        hashes = {
+            "kernel": sha256_file(out_dir / KERNEL_FILE),
+            "rootfs": sha256_file(rootfs),
+            "weights": sha256_file(weights),
+            "agent": hashlib.sha256(agent_bytes).hexdigest(),
+            "llama_server": hashlib.sha256(server_bytes).hexdigest(),
+        }
+        manifest = assemble_model_manifest(
+            pins, pins_sha256, model_pins, model_pins_sha256, arch, hashes,
+            read_protocol_version(Path(inputs["agent_binary"]), arch), settings,
+        )
+    (out_dir / MODEL_MANIFEST_FILE).write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    return manifest
+
+
+def verify_model_image(pins, pins_sha256, model_pins, model_pins_sha256, image_dir, settings):
+    """Recompute the hashes of a model image folder against its manifest and both pin files."""
+    image_dir = Path(image_dir)
+    try:
+        manifest = json.loads((image_dir / MODEL_MANIFEST_FILE).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as error:
+        raise BuildError(f"cannot read {image_dir / MODEL_MANIFEST_FILE}: {error}") from error
+    if not isinstance(manifest, dict) or manifest.get("format_version") != FORMAT_VERSION:
+        raise BuildError("the model manifest has an unsupported format_version")
+    if manifest.get("kind") != "model-server":
+        raise BuildError("the manifest is not a model-server manifest")
+    if manifest.get("pins_sha256") != pins_sha256 or manifest.get("model_pins_sha256") != model_pins_sha256:
+        raise BuildError("the model image was built from other pins; rebuild it")
+    arch = manifest.get("arch")
+    if arch not in ARCHES:
+        raise BuildError("the manifest has an unknown arch")
+    if manifest.get("model", {}).get("sha256") != model_pins["model"]["sha256"]:
+        raise BuildError("the model image holds other weights than the pin")
+    if manifest.get("llama_server", {}).get("argv") != llama_server_command(settings):
+        raise BuildError("the llama-server arguments differ from the fixed arguments of the recipe")
+    expected = {"kernel": (KERNEL_FILE, pins["kernel"][arch]["sha256"]), "rootfs": (ROOTFS_FILE, None),
+                "weights": (WEIGHTS_FILE, None)}
+    for key, (file_name, pinned) in expected.items():
+        entry = manifest.get(key)
+        if not isinstance(entry, dict) or entry.get("file") != file_name:
+            raise BuildError(f"the manifest names the wrong {key} file")
+        try:
+            actual = sha256_file(image_dir / file_name)
+        except OSError as error:
+            raise BuildError(f"cannot read {file_name}: {error}") from error
+        if actual != entry.get("sha256"):
+            raise BuildError(f"{file_name} does not match its recorded SHA-256")
+        if pinned is not None and actual != pinned:
+            raise BuildError(f"{file_name} does not match the pinned SHA-256")
+    return manifest
 
 
 # ----------------------------------------------------------------------------------------------
@@ -643,9 +1441,42 @@ def command_fetch(arguments):
     return 0
 
 
+def command_fetch_model(arguments):
+    """fetch-model command."""
+    model_pins, _ = load_model_pins(MODEL_PINS_PATH)
+    path = fetch_model(model_pins, resolve_model_cache(arguments.cache))
+    print(f"model: {path} (sha256 {model_pins['model']['sha256']}, {model_pins['model']['spdx_license']})")
+    return 0
+
+
+def command_build_llama_server(arguments):
+    """build-llama-server command."""
+    model_pins, _ = load_model_pins(MODEL_PINS_PATH)
+    record = build_llama_server(model_pins, arguments.arch, arguments.out, arguments.engine, arguments.cache)
+    print(f"built {arguments.out}/{LLAMA_SERVER_FILE}: sha256 {record['sha256']}")
+    return 0
+
+
 def command_build(arguments):
     """build command."""
     pins, pins_sha256 = load_pins(PINS_PATH)
+    if arguments.recipe == "model-server":
+        model_pins, model_pins_sha256 = load_model_pins(MODEL_PINS_PATH)
+        inputs = {
+            "agent_binary": arguments.agent_binary,
+            "llama_server": arguments.llama_server,
+            "model_cache": arguments.model_cache,
+            "kernel_cache": arguments.cache,
+        }
+        manifest = build_model_image(
+            pins, pins_sha256, model_pins, model_pins_sha256, arguments.arch, arguments.out, inputs,
+            arguments.check_reproducible,
+        )
+        print(f"built {arguments.out}: rootfs sha256 {manifest['rootfs']['sha256']}, "
+              f"weights sha256 {manifest['weights']['sha256']}")
+        return 0
+    if arguments.llama_server or arguments.model_cache:
+        raise BuildError("--llama-server and --model-cache only apply to --recipe model-server")
     manifest = build_image(
         pins,
         pins_sha256,
@@ -662,7 +1493,12 @@ def command_build(arguments):
 def command_verify(arguments):
     """verify command."""
     pins, pins_sha256 = load_pins(PINS_PATH)
-    verify_image(pins, pins_sha256, arguments.dir)
+    if (Path(arguments.dir) / MODEL_MANIFEST_FILE).exists():
+        model_pins, model_pins_sha256 = load_model_pins(MODEL_PINS_PATH)
+        settings = load_recipe("model-server")["llama_server"]
+        verify_model_image(pins, pins_sha256, model_pins, model_pins_sha256, arguments.dir, settings)
+    else:
+        verify_image(pins, pins_sha256, arguments.dir)
     print(f"{arguments.dir}: all hashes match the manifest and the pins")
     return 0
 
@@ -675,11 +1511,23 @@ def make_parser():
     fetch.add_argument("--arch", required=True, choices=ARCHES)
     fetch.add_argument("--dest", required=True)
     fetch.set_defaults(handler=command_fetch)
-    build = commands.add_parser("build", help="build the guest image")
+    model = commands.add_parser("fetch-model", help="download and verify the pinned model weights")
+    model.add_argument("--cache", help="cache folder (default ${LUIGI_SANDBOX_ROOT}/cache/models)")
+    model.set_defaults(handler=command_fetch_model)
+    server = commands.add_parser("build-llama-server", help="build the static llama-server in a container")
+    server.add_argument("--arch", required=True, choices=ARCHES)
+    server.add_argument("--out", required=True)
+    server.add_argument("--engine", choices=CONTAINER_ENGINES, default="docker")
+    server.add_argument("--cache", help="folder that keeps the verified source archive")
+    server.set_defaults(handler=command_build_llama_server)
+    build = commands.add_parser("build", help="build a guest image from a recipe")
     build.add_argument("--arch", required=True, choices=ARCHES)
     build.add_argument("--out", required=True)
+    build.add_argument("--recipe", choices=tuple(RECIPE_FILES), default="guest-agent")
     build.add_argument("--agent-binary")
     build.add_argument("--cache")
+    build.add_argument("--llama-server")
+    build.add_argument("--model-cache")
     build.add_argument("--check-reproducible", action="store_true")
     build.set_defaults(handler=command_build)
     verify = commands.add_parser("verify", help="verify an image folder")
