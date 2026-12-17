@@ -1,7 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import type { ComponentType } from "react";
 
-import FindingsPage from "./findings/page";
 import HelpPage from "./help/page";
 import NotFoundPage from "./not-found";
 import ReportsPage from "./reports/page";
@@ -11,7 +10,6 @@ import SettingsPage from "./settings/page";
 describe("shell pages", () => {
   it.each<[string, ComponentType]>([
     ["Runs", RunsPage],
-    ["Findings", FindingsPage],
     ["Reports", ReportsPage],
     ["Help and glossary", HelpPage],
     ["Settings", SettingsPage],
