@@ -104,7 +104,7 @@ Decided while wiring the CLI, MCP, evidence keys and the `target` commands; same
 ### (n) Wave 2 details
 
 Decided while building wave 2 (the `reversible` plans 02, 08, 11, 15 and 16 with seeding and verified rollback,
-ADR-0061 h). Owner approval pending; marked items are stricter than ADR-0061 h asks.
+ADR-0061 h). Accepted by the project owner on 2026-12-17; marked items are stricter than ADR-0061 h asks.
 
 - **`[seeding]` in the target configuration.** `format_version` stays 1 and the table is optional; unknown keys are
   errors. Three all-or-nothing groups, one per need: documents (`add_document`, `delete_document`, `list_documents`,
@@ -184,6 +184,7 @@ ADR-0061 h). Owner approval pending; marked items are stricter than ADR-0061 h a
 
 ## History
 
+- 2026-12-17: Section (n) accepted by the project owner.
 - 2026-12-16: Added (n), the wave 2 details (seeding, verified rollback, `luigi run rollback`); pending owner approval.
 - 2026-12-16: Section (m) accepted by the project owner.
 - 2026-12-16: Added (m), the CLI and MCP wiring details decided while building wave 1.
