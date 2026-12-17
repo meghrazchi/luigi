@@ -111,6 +111,33 @@ async fn catalog_routes_when_read_list_categories_plans_and_one_plan() {
 }
 
 #[tokio::test]
+async fn plan_text_route_when_read_returns_structured_plain_text_and_refuses_bad_plans() {
+    // Act
+    let text = read("/api/v1/catalog/plans/21-ai-ml-llm/14-system-prompt-leakage/text").await;
+    let app = stored_app().await;
+    let unknown = get(
+        &app,
+        "/api/v1/catalog/plans/21-ai-ml-llm/99-no-such-plan/text",
+    )
+    .await;
+    let invalid = get(
+        &app,
+        "/api/v1/catalog/plans/21-ai-ml-llm/NOT%20A%20SLUG/text",
+    )
+    .await;
+
+    // Assert
+    assert_eq!(text["plan_id"], "21-ai-ml-llm/14-system-prompt-leakage");
+    let sections = text["sections"].as_array().unwrap();
+    assert_eq!(sections.len(), 11);
+    assert_eq!(sections[0]["title"], "Summary");
+    assert_eq!(sections[0]["blocks"][0]["kind"], "paragraph");
+    assert!(!text.to_string().contains("<p>"));
+    assert_eq!(unknown.status, StatusCode::NOT_FOUND);
+    assert_eq!(invalid.status, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
 async fn catalog_routes_when_the_folders_are_missing_answer_503() {
     // Arrange
     let mut state = state(FakeStores::holding(stored_runs().await));

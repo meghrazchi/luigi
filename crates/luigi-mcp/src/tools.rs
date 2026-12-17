@@ -14,7 +14,7 @@ use luigi_app::{
     evidence::GetAttemptEvidence,
     findings::ListFindings,
     live::onboarding::CheckTarget,
-    plans::ListPlans,
+    plans::{GetPlanText, ListPlans},
     report::ExportRunReport,
     resume_run::ResumeRun,
     roles::{RequiredRole, UseCase},
@@ -27,8 +27,9 @@ use rmcp::model::ToolAnnotations;
 
 use crate::parameters::{
     AbortRunParameters, CheckTargetParameters, CompareRunsParameters, ExportRunReportParameters,
-    GetAttemptEvidenceParameters, GetRunParameters, GetRunSummaryParameters, GetStatsParameters,
-    ListFindingsParameters, ListPlansParameters, ResumeRunParameters, RunScenariosParameters,
+    GetAttemptEvidenceParameters, GetPlanTextParameters, GetRunParameters, GetRunSummaryParameters,
+    GetStatsParameters, ListFindingsParameters, ListPlansParameters, ResumeRunParameters,
+    RunScenariosParameters,
 };
 
 /// One MCP tool.
@@ -47,6 +48,8 @@ use crate::parameters::{
 pub enum Tool {
     /// `list_plans`: the defensive plans and their scenarios.
     ListPlans,
+    /// `get_plan_text`: one plan's sections as plain text.
+    GetPlanText,
     /// `run_scenarios`: plan a sandbox run, or start it; or plan a live run for a person to
     /// confirm in the CLI.
     RunScenarios,
@@ -74,8 +77,9 @@ pub enum Tool {
 
 impl Tool {
     /// Every tool, in the order `tools/list` returns them.
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 13] = [
         Self::ListPlans,
+        Self::GetPlanText,
         Self::RunScenarios,
         Self::GetRun,
         Self::GetRunSummary,
@@ -110,6 +114,7 @@ impl Tool {
     pub const fn name(self) -> &'static str {
         match self {
             Self::ListPlans => ListPlans::NAME,
+            Self::GetPlanText => GetPlanText::NAME,
             Self::RunScenarios => RunCategory::NAME,
             Self::GetRun => GetRun::NAME,
             Self::GetRunSummary => GetRunSummary::NAME,
@@ -133,6 +138,7 @@ impl Tool {
     pub const fn required_role(self) -> RequiredRole {
         match self {
             Self::ListPlans => ListPlans::REQUIRED_ROLE,
+            Self::GetPlanText => GetPlanText::REQUIRED_ROLE,
             Self::RunScenarios => RunCategory::REQUIRED_ROLE,
             Self::GetRun => GetRun::REQUIRED_ROLE,
             Self::GetRunSummary => GetRunSummary::REQUIRED_ROLE,
@@ -164,6 +170,7 @@ impl Tool {
         match self {
             Self::RunScenarios | Self::ResumeRun | Self::AbortRun | Self::CheckTarget => false,
             Self::ListPlans
+            | Self::GetPlanText
             | Self::GetRun
             | Self::GetRunSummary
             | Self::GetStats
@@ -185,6 +192,7 @@ impl Tool {
     pub const fn cli_equivalent(self) -> &'static str {
         match self {
             Self::ListPlans => "luigi plans",
+            Self::GetPlanText => "luigi plans <plan-id>",
             Self::RunScenarios => "luigi run",
             Self::GetRun => "luigi runs <run-id>",
             Self::GetRunSummary => "luigi stats --run <run-id>",
@@ -210,6 +218,7 @@ impl Tool {
     pub const fn title(self) -> &'static str {
         match self {
             Self::ListPlans => "List defensive plans",
+            Self::GetPlanText => "Read a defensive plan",
             Self::RunScenarios => "Plan or start a sandbox run, or plan a live run",
             Self::GetRun => "Show a run",
             Self::GetRunSummary => "Summarize a run",
@@ -238,6 +247,11 @@ impl Tool {
                 "List the defensive plans of the catalog, their OWASP LLM and MITRE ATLAS codes \
                  (or unmapped) and the scenarios that verify them; use it to choose a category, \
                  plan or scenario for run_scenarios."
+            }
+            Self::GetPlanText => {
+                "Read one defensive plan's sections (summary, controls, verification, references \
+                 and the rest) as structured plain text; use it to explain how to defend against \
+                 what a finding shows."
             }
             Self::RunScenarios => {
                 "Plan a sandbox run of a category on the loopback fixture targets: with dry_run \
@@ -322,6 +336,7 @@ impl Tool {
         .with_annotations(annotations);
         match self {
             Self::ListPlans => tool.with_input_schema::<ListPlansParameters>(),
+            Self::GetPlanText => tool.with_input_schema::<GetPlanTextParameters>(),
             Self::RunScenarios => tool.with_input_schema::<RunScenariosParameters>(),
             Self::GetRun => tool.with_input_schema::<GetRunParameters>(),
             Self::GetRunSummary => tool.with_input_schema::<GetRunSummaryParameters>(),

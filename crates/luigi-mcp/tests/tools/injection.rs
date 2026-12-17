@@ -43,6 +43,10 @@ async fn every_tool_when_targets_sent_the_corpus_keeps_it_inside_untrusted_text_
     let window = "2026-12-01T00:00:00Z";
     let mut calls = vec![
         ("list_plans", json!({ "category": "21-ai-ml-llm" })),
+        (
+            "get_plan_text",
+            json!({ "plan_id": "21-ai-ml-llm/14-system-prompt-leakage" }),
+        ),
         ("run_scenarios", json!({ "category": "21-ai-ml-llm" })),
         ("get_run", json!({ "run_id": second })),
         ("get_run_summary", json!({ "run_id": second })),

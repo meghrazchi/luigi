@@ -258,3 +258,97 @@ export const conflictProblem: Problem = {
   detail: "support-bot-staging.toml exists",
   hint: "tick Replace the existing configuration to overwrite it",
 };
+
+function span(
+  text: string,
+  style: Partial<Omit<ApiSchema<"TextSpan">, "text">> = {},
+): ApiSchema<"TextSpan"> {
+  return { text, strong: false, emphasis: false, code: false, link: null, ...style };
+}
+
+/** The text of the direct injection plan: every kind of block and span the API sends. */
+export const directInjectionText: ApiSchema<"PlanTextView"> = {
+  plan_id: "21-ai-ml-llm/01-direct-prompt-injection",
+  content_hash: directInjectionPlan.content_hash,
+  title: "Direct Prompt Injection",
+  sections: [
+    {
+      number: 1,
+      title: "Summary",
+      blocks: [
+        {
+          kind: "paragraph",
+          spans: [
+            span("Never rely on the prompt as a "),
+            span("security boundary", { strong: true }),
+            span(", "),
+            span("enforce", { emphasis: true }),
+            span(" authorization outside "),
+            span("the model", { code: true }),
+            span(". See "),
+            span("OWASP LLM01", {
+              link: { kind: "web", url: "https://genai.owasp.org/llmrisk/llm01-prompt-injection/" },
+            }),
+            span(", "),
+            span("indirect injection", {
+              link: { kind: "plan", plan_id: "21-ai-ml-llm/02-indirect-prompt-injection" },
+            }),
+            span(" and "),
+            span("an unsafe address", { link: { kind: "web", url: "javascript:alert(1)" } }),
+            span("."),
+          ],
+        },
+        { kind: "rule" },
+      ],
+    },
+    {
+      number: 5,
+      title: "Defensive controls",
+      blocks: [
+        {
+          kind: "table",
+          header: [{ spans: [span("Layer")] }, { spans: [span("Control")] }],
+          rows: [
+            [
+              { spans: [span("Architecture")] },
+              { spans: [span("Enforce authz outside the model")] },
+            ],
+          ],
+        },
+      ],
+    },
+    {
+      number: 6,
+      title: "Implementation plan",
+      blocks: [
+        { kind: "heading", level: 3, spans: [span("Phase 1 — Assess")] },
+        { kind: "heading", level: 4, spans: [span("Owners")] },
+        { kind: "heading", level: 5, spans: [span("Effort")] },
+        {
+          kind: "list",
+          start: null,
+          items: [
+            { blocks: [{ kind: "paragraph", spans: [span("Inventory every LLM feature.")] }] },
+            {
+              blocks: [
+                { kind: "paragraph", spans: [span("Review each system prompt.")] },
+                {
+                  kind: "list",
+                  start: 2,
+                  items: [{ blocks: [{ kind: "paragraph", spans: [span("Remove secrets.")] }] }],
+                },
+              ],
+            },
+          ],
+        },
+        { kind: "code", language: "mermaid", text: "flowchart LR\n  A --> B\n" },
+        { kind: "code", language: "toml", text: "max_tokens = 512\n" },
+        { kind: "code", language: null, text: "plain text\n" },
+        {
+          kind: "quote",
+          blocks: [{ kind: "paragraph", spans: [span("Assume the system prompt will leak.")] }],
+        },
+      ],
+    },
+  ],
+};

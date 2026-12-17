@@ -32,7 +32,7 @@ and the database credentials limit what it can do. A test checks that this table
 | `luigi init` | `runner` | yes (writes `.env` if it is missing) | none | none |
 | `luigi init --evidence-key` | `live-requester` | yes (stores a new evidence key in the OS keychain) | none | none |
 | `luigi mcp` | `viewer` | only through the tools, each with its own role | (the server) | none |
-| `luigi plans` | `viewer` | no | `list_plans` | none yet |
+| `luigi plans` | `viewer` | no | `list_plans`; `get_plan_text` (with a plan ID) | none yet |
 | `luigi report` | `viewer` | no | `export_run_report` | none yet |
 | `luigi run` | `runner` | yes (stores a sandbox run) | `run_scenarios` | none yet |
 | `luigi run --mode live --dry-run` | `live-requester` | yes (an audit entry; nothing is sent) | `run_scenarios` with `mode = "live"`, a dry run only, when `[mcp] allow_live = true` | none yet |
@@ -544,6 +544,7 @@ each one, as the MCP tool `list_plans` does.
 
 ```text
 luigi plans [--category ID] [--scenario-dir DIR] [--catalog-dir DIR] [--format table|json]
+luigi plans <PLAN-ID> [--scenario-dir DIR] [--catalog-dir DIR] [--format table|json]
 ```
 
 ```text
@@ -560,6 +561,14 @@ The OWASP LLM Top 10 (2025) categories and ATLAS techniques come from the plan's
 never guesses a mapping. When scenario files fail to load, a last line says how many; they are not listed. The JSON has
 `plans[]` with `plan_id`, `category`, `category_name`, `title`, `severity`, `content_hash`, `scenario_ids`,
 `owasp_llm`, `atlas_techniques` and `standards_mapping` (`mapped` or `unmapped`), and `invalid_scenario_files`.
+
+With a plan ID such as `21-ai-ml-llm/14-system-prompt-leakage`, it prints that plan's 11 sections as plain text, as the
+MCP tool `get_plan_text` and `GET /catalog/plans/{category}/{plan}/text` return them
+([ADR-0066](../adr/0066-phase-6-api-data-for-the-mvp-screens.md) d): headings, paragraphs, lists, tables, code blocks
+indented by four spaces and the plan's own references. Web links follow their text in angle brackets and links to other
+plans name the plan in square brackets. The JSON has `plan_id`, `content_hash`, `title` and `sections[]`, each with
+`number`, `title` and typed `blocks` (`heading`, `paragraph`, `list`, `table`, `code`, `quote`, `rule`) whose text is in
+`spans` (`text`, `strong`, `emphasis`, `code`, `link`); it never holds HTML. An unknown plan exits `1`.
 
 ### `luigi runs`
 

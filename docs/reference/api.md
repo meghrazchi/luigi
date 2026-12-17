@@ -34,6 +34,7 @@ answers 403 `forbidden` naming the role that is missing.
 | `GET /catalog/categories` | `viewer` | The categories of the catalog with plan and scenario counts. |
 | `GET /catalog/plans` | `viewer` | The plans of the catalog, of one category when given. |
 | `GET /catalog/plans/{category}/{plan}` | `viewer` | One plan of the catalog. |
+| `GET /catalog/plans/{category}/{plan}/text` | `viewer` | A plan's sections as structured plain text, never HTML. |
 | `GET /attempts/{attempt_id}` | `viewer` | One attempt, its retry chain and its verdicts. |
 | `GET /attempts/{attempt_id}/evidence` | `analyst` | One attempt's evidence; target text is marked untrusted. |
 | `GET /runs` | `viewer` | Stored runs, newest first, with a cursor. |

@@ -2,7 +2,7 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { expectNoAxeViolations } from "@/test-support/axe";
-import { plannedRun, planList } from "@/test-support/runs-fixtures";
+import { planEntry, plannedRun, planList } from "@/test-support/runs-fixtures";
 
 import { PlanChecklist, scenarioCount } from "./PlanChecklist";
 import { PlanSummaryCard } from "./PlanSummaryCard";
@@ -11,16 +11,15 @@ const plans = planList.plans.slice(0, 3);
 
 describe("PlanChecklist and PlanSummaryCard", () => {
   it("names_the_owasp_codes_of_mapped_plans_only", () => {
+    const mapped = planEntry("01-direct-prompt-injection", "Direct prompt injection");
     const unmapped = {
-      ...plans[0],
-      plan_id: "21-ai-ml-llm/98-unmapped",
-      title: "Unmapped plan",
+      ...planEntry("98-unmapped", "Unmapped plan"),
       owasp_llm: [],
       standards_mapping: "unmapped" as const,
     };
     render(
       <PlanChecklist
-        plans={[plans[0], unmapped]}
+        plans={[mapped, unmapped]}
         selected={new Set()}
         onToggle={vi.fn()}
         onToggleAll={vi.fn()}

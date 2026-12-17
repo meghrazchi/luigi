@@ -2,6 +2,8 @@ import { expect, test } from "@playwright/test";
 
 import {
   categoriesFixture,
+  directInjectionPlan,
+  directInjectionText,
   livePlanFixture,
   plansFixture,
   sessionLiveAllowed,
@@ -21,6 +23,8 @@ const answers = answerFrom({
   "GET /session": sessionLiveAllowed,
   "GET /catalog/categories": categoriesFixture,
   "GET /catalog/plans": plansFixture,
+  "GET /catalog/plans/21-ai-ml-llm/01-direct-prompt-injection": directInjectionPlan,
+  "GET /catalog/plans/21-ai-ml-llm/01-direct-prompt-injection/text": directInjectionText,
   "GET /targets": targetsFixture,
   "GET /targets/support-bot-staging": stagingTarget,
   "POST /live-runs/plan": livePlanFixture,
@@ -38,6 +42,33 @@ test("catalog_lists_plans_with_no_axe_violations", async ({ page }) => {
   await expect(
     page.getByText("Direct Prompt Injection").filter({ visible: true }).first(),
   ).toBeVisible();
+  await expectNoAxeViolations(page);
+  expect(errors).toStrictEqual([]);
+});
+
+test("plan_page_shows_the_codes_and_the_plan_text_as_elements_with_no_axe_violations", async ({
+  page,
+}) => {
+  const errors = collectPageErrors(page);
+  await fakeApi(page, answers);
+  await page.goto("/catalog/");
+  await page
+    .getByRole("link", { name: "Direct Prompt Injection" })
+    .filter({ visible: true })
+    .first()
+    .click();
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Direct Prompt Injection" }),
+  ).toBeVisible();
+  await expect(page.getByText("LLM01 · Prompt Injection")).toBeVisible();
+  await page.getByRole("tab", { name: "Defense plan" }).click();
+  await expect(
+    page.getByRole("heading", { level: 2, name: "5. Defensive controls" }),
+  ).toBeVisible();
+  await expect(page.getByRole("link", { name: "OWASP LLM01" })).toHaveAttribute(
+    "rel",
+    "noopener noreferrer",
+  );
   await expectNoAxeViolations(page);
   expect(errors).toStrictEqual([]);
 });

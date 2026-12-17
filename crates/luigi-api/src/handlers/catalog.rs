@@ -6,7 +6,7 @@
 
 use axum::extract::State;
 use luigi_app::{
-    plans::{GetPlan, GetPlanInput, ListCategories, ListPlans},
+    plans::{GetPlan, GetPlanInput, GetPlanText, ListCategories, ListPlans},
     stores::Stores,
 };
 use luigi_core::primitives::ids::PlanId;
@@ -38,17 +38,37 @@ pub async fn list_plans<S: Stores>(
     .and_then(|plans| ok(&plans))
 }
 
+/// The input of a plan route: the plan ID built from its two path segments.
+fn plan_input<S: Stores>(
+    state: &Shared<S>,
+    category: &str,
+    plan: &str,
+) -> Result<GetPlanInput, Problem> {
+    PlanId::new(format!("{category}/{plan}"))
+        .map_err(|error| Problem::new(INVALID_REQUEST, error.to_string()))
+        .map(|plan_id| GetPlanInput {
+            sources: state.sources.clone(),
+            plan_id,
+        })
+}
+
 /// `GET /catalog/plans/{category}/{plan}`.
 pub async fn get_plan<S: Stores>(
     State(state): State<Shared<S>>,
     ApiPath((category, plan)): ApiPath<(String, String)>,
 ) -> Answer {
-    let plan_id = PlanId::new(format!("{category}/{plan}"))
-        .map_err(|error| Problem::new(INVALID_REQUEST, error.to_string()))?;
-    GetPlan::run(&GetPlanInput {
-        sources: state.sources.clone(),
-        plan_id,
-    })
-    .map_err(Problem::from)
-    .and_then(|plan| ok(&plan))
+    plan_input(&state, &category, &plan)
+        .and_then(|input| GetPlan::run(&input).map_err(Problem::from))
+        .and_then(|plan| ok(&plan))
+}
+
+/// `GET /catalog/plans/{category}/{plan}/text`: the plan's sections as structured plain text
+/// (ADR-0066 d); never HTML.
+pub async fn get_plan_text<S: Stores>(
+    State(state): State<Shared<S>>,
+    ApiPath((category, plan)): ApiPath<(String, String)>,
+) -> Answer {
+    plan_input(&state, &category, &plan)
+        .and_then(|input| GetPlanText::run(&input).map_err(Problem::from))
+        .and_then(|text| ok(&text))
 }

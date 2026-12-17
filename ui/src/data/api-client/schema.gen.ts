@@ -104,6 +104,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/catalog/plans/{category}/{plan}/text": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** A plan's sections as structured plain text, never HTML. */
+    get: operations["get_plan_text"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/compare": {
     parameters: {
       query?: never;
@@ -1910,6 +1927,11 @@ export interface components {
       /** @description Requests per second to the target. */
       requests_per_second: string;
     };
+    /** @description One item of a list. */
+    ListItem: {
+      /** @description The item's blocks: usually one paragraph, sometimes a nested list. */
+      blocks: components["schemas"]["TextBlock"][];
+    };
     /** @description What live mode allows over the API. */
     LiveAllowance: {
       /** @description Whether `[api] allow_live` lets the API plan live runs and touch live targets. */
@@ -2238,6 +2260,32 @@ export interface components {
       invalid_scenario_files: number;
       /** @description The plans, in catalog order. */
       plans: components["schemas"]["PlanEntry"][];
+    };
+    /** @description One numbered section of a plan. */
+    PlanTextSection: {
+      /** @description The section's blocks, in order. */
+      blocks: components["schemas"]["TextBlock"][];
+      /**
+       * Format: uint8
+       * @description The section number, from 1 to 11.
+       */
+      number: number;
+      /** @description The section title without its number, such as `Defensive controls`. */
+      title: string;
+    };
+    /**
+     * @description A plan's sections as structured plain text (ADR-0066 d): headings, paragraphs, lists,
+     *     tables, code and the plan's own references, never HTML.
+     */
+    PlanTextView: {
+      /** @description The hash of the plan document the text was read from, as runs record it. */
+      content_hash: components["schemas"]["ContentHash"];
+      /** @description The plan. */
+      plan_id: components["schemas"]["PlanId"];
+      /** @description The 11 numbered sections, in order. */
+      sections: components["schemas"]["PlanTextSection"][];
+      /** @description The plan's title. */
+      title: string;
     };
     /** @description What a resume would do, without doing it (ADR-0060 c, h). */
     PlannedResume: {
@@ -2952,6 +3000,11 @@ export interface components {
       /** @description The [`TOP_TECHNIQUE_COUNT`] most failing techniques. */
       top_failing_techniques: components["schemas"]["GroupRate"][];
     };
+    /** @description One cell of a table. */
+    TableCell: {
+      /** @description Its text. */
+      spans: components["schemas"]["TextSpan"][];
+    };
     /** @description What `luigi target check` found. It holds no text from the app. */
     TargetCheck: {
       /** @description `accepted`, `rejected` (HTTP 401 or 403) or `unknown` (no answer). */
@@ -3074,6 +3127,89 @@ export interface components {
       verdict: components["schemas"]["ComparisonVerdict"];
     };
     TechniqueId: string;
+    /** @description One block of plain text. */
+    TextBlock:
+      | {
+          /** @constant */
+          kind: "heading";
+          /**
+           * Format: uint8
+           * @description Its level: 3 for `###` and so on (1 and 2 are the plan and section titles).
+           */
+          level: number;
+          /** @description Its text. */
+          spans: components["schemas"]["TextSpan"][];
+        }
+      | {
+          /** @constant */
+          kind: "paragraph";
+          /** @description Its text. */
+          spans: components["schemas"]["TextSpan"][];
+        }
+      | {
+          /** @description The items, in order. */
+          items: components["schemas"]["ListItem"][];
+          /** @constant */
+          kind: "list";
+          /**
+           * Format: uint64
+           * @description The first number of a numbered list; `None` for a bulleted list.
+           */
+          start: number | null;
+        }
+      | {
+          /** @description The header cells. */
+          header: components["schemas"]["TableCell"][];
+          /** @constant */
+          kind: "table";
+          /** @description The body rows. */
+          rows: components["schemas"]["TableCell"][][];
+        }
+      | {
+          /** @constant */
+          kind: "code";
+          /** @description The language named after the fence, such as `mermaid`, if any. */
+          language: string | null;
+          /** @description The text, unchanged. */
+          text: string;
+        }
+      | {
+          /** @description Its blocks. */
+          blocks: components["schemas"]["TextBlock"][];
+          /** @constant */
+          kind: "quote";
+        }
+      | {
+          /** @constant */
+          kind: "rule";
+        };
+    /** @description A link target the UI may follow. */
+    TextLink:
+      | {
+          /** @constant */
+          kind: "web";
+          /** @description The address as written. */
+          url: string;
+        }
+      | {
+          /** @constant */
+          kind: "plan";
+          /** @description The plan. */
+          plan_id: components["schemas"]["PlanId"];
+        };
+    /** @description A run of plain text with one style. */
+    TextSpan: {
+      /** @description Inline code. */
+      code: boolean;
+      /** @description Italic. */
+      emphasis: boolean;
+      /** @description Where the text links to, if anywhere. */
+      link: components["schemas"]["TextLink"] | null;
+      /** @description Bold. */
+      strong: boolean;
+      /** @description The text, never markup. */
+      text: string;
+    };
     /** @description The techniques that failed most. */
     TopTechniques: {
       /** @description The filter that was applied. */
@@ -3604,6 +3740,65 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["PlanEntry"];
+        };
+      };
+      /** @description No valid bearer token. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description The caller lacks the role, the origin is foreign, or live mode refused. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description The request was refused. */
+      "4XX": {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description The server could not answer. */
+      "5XX": {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  get_plan_text: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        category: string;
+        plan: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description A plan's sections as structured plain text, never HTML. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PlanTextView"];
         };
       };
       /** @description No valid bearer token. */

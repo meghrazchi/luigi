@@ -40,6 +40,8 @@ plans (02, 08, 11, 15, 16) with seeding and verified rollback.
 - **ui:** Stats explorer, canary and false refusal monitor, and OWASP LLM Top 10 and MITRE ATLAS coverage pages; every rate shows its range and n, or "Not enough data (n = …)", and every chart has a table
 - **app:** Catalog answers (`luigi plans`, MCP `list_plans`, `GET /catalog/plans` and one plan) carry each plan's OWASP LLM categories and MITRE ATLAS techniques from its `Standards` line, or `unmapped` (ADR-0066 c)
 - **ui:** The catalog, plan page and New run show each plan's OWASP LLM and ATLAS codes; the coverage matrix shows per OWASP category the plans, scenarios and ATLAS techniques the catalog maps to it
+- **app:** `luigi plans <plan-id>`, MCP `get_plan_text` and `GET /catalog/plans/{category}/{plan}/text` return a plan's 11 sections as structured plain text (headings, paragraphs, lists, tables, code and references), never HTML (ADR-0066 d)
+- **ui:** The plan page's Defense plan tab shows the plan's text, built as React elements with a list of sections; web links open in a new tab and plan links stay in the catalog
 - **ui:** From the Overview, each top failing technique links to its findings, so one of its transcripts is 3 clicks away; the Findings list takes a `technique` filter
 - **ui:** Lighthouse CI in the `ui` job (`pnpm lighthouse`): LCP under 1.5 s, total blocking time under 200 ms, layout shift under 0.1 and accessibility 100 on six main pages with fixture data, and no long task over 50 ms on a run page at 1,000 events per second
 - **ui:** An axe check of every page with fixture data and an end-to-end test of the Overview-to-transcript journey, on desktop and mobile

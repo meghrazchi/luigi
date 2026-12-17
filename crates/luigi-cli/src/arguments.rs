@@ -639,6 +639,10 @@ pub struct RunsArguments {
 /// Arguments of `luigi plans`.
 #[derive(Debug, Clone, clap::Args)]
 pub struct PlansArguments {
+    /// Show this plan's text instead of the list, such as
+    /// `21-ai-ml-llm/14-system-prompt-leakage`: its sections as plain text.
+    #[arg(value_name = "PLAN-ID", conflicts_with = "category")]
+    pub plan_id: Option<PlanId>,
     /// Only the plans of this category, such as `21-ai-ml-llm`.
     #[arg(long, value_name = "ID")]
     pub category: Option<CategoryId>,

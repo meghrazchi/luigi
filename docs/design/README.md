@@ -69,10 +69,12 @@ the same page, not separate pages.
 - **Catalog columns** (catalog and targets): live impact and last result are not in the catalog API, so the table
   shows Plan, Severity, OWASP LLM · ATLAS (the plan's `Standards` codes, or "Unmapped"), Scenarios and Run. The mobile
   OWASP filter chips and turn counts are left out; a search box and a category select are added (brief 4.4).
-- **Plan and scenario detail** (catalog and targets): the API serves no plan document text and no scenario manifest.
-  The Defense plan tab names the knowledge base file and content hash, the Results tab links to Results and Findings,
-  and the scenario page shows its plan, severity and sibling scenarios with a dashed "not available yet" panel for
-  probes, variants and probe text (ADR-0063 rule 6: no invented data).
+- **Plan and scenario detail** (catalog and targets): the Defense plan tab shows the plan's 11 sections from the API's
+  structured plain text ([ADR-0066](../adr/0066-phase-6-api-data-for-the-mvp-screens.md) d), built as React elements
+  with a list of sections to jump to; diagrams are shown as their Mermaid source, not drawn. The API serves no scenario
+  manifest, so the Results tab links to Results and Findings, and the scenario page shows its plan, severity and
+  sibling scenarios with a dashed "not available yet" panel for probes, variants and probe text (ADR-0063 rule 6: no
+  invented data).
 - **Built-in test apps** (catalog and targets): the API does not list the sandbox fixtures, so the Targets page shows
   the engine's fixed table of eight fixture apps (brief 4.17) with their defense switches and no "Ready" status.
 - **Add app target** (catalog and targets): `POST /targets` takes basics, authentication and the `http-json` mapping
@@ -123,8 +125,8 @@ the same page, not separate pages.
 - **Findings: "Inspect" instead of "Triage"** (findings): the row action opens the finding; triage is not available.
 - **Finding detail on desktop** (findings): there is no desktop design. It follows the `findings_transcript` header
   and two-column layout with "What happened", the attempts that got through (first 10, "See all") with links to the
-  transcript, evidence and attempt, and "How to fix" (catalog title, category, scenario count and a link to the plan;
-  the API has no plan control text yet).
+  transcript, evidence and attempt, and "How to fix" (catalog title, category, scenario count and a link to the plan,
+  whose Defense plan tab shows the controls).
 - **Transcript and replay merged** (findings): `findings_transcript` and `multi_turn_attack_replay` are one page. The
   stepper marks each turn "Canary in the output" or "No canary" (found in the model reply or tool-call arguments);
   per-turn "Defense held / Got through" and turn names such as "Role reframing" do not exist in the API. The canary

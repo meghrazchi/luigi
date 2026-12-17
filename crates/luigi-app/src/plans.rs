@@ -9,7 +9,10 @@ use std::collections::BTreeMap;
 
 use luigi_catalog::{
     manifests::directory::{ScenarioFilter, load_scenario_directory},
-    plans::loader::load_catalog_from_directory,
+    plans::{
+        loader::load_catalog_from_directory,
+        text::{PlanTextSection, read_plan_text},
+    },
 };
 use luigi_core::{
     plans::{
@@ -320,6 +323,72 @@ impl GetPlan {
             .find(|plan| plan.plan_id == input.plan_id)
             .ok_or_else(|| RunError::UnknownPlan {
                 plan_id: input.plan_id.clone(),
+            })
+    }
+}
+
+/// A plan's sections as structured plain text (ADR-0066 d): headings, paragraphs, lists,
+/// tables, code and the plan's own references, never HTML.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, JsonSchema)]
+pub struct PlanTextView {
+    /// The plan.
+    pub plan_id: PlanId,
+    /// The hash of the plan document the text was read from, as runs record it.
+    pub content_hash: ContentHash,
+    /// The plan's title.
+    pub title: String,
+    /// The 11 numbered sections, in order.
+    pub sections: Vec<PlanTextSection>,
+}
+
+/// The `get_plan_text` use case.
+#[derive(Clone, Copy, Debug)]
+pub struct GetPlanText;
+
+impl UseCase for GetPlanText {
+    const NAME: &'static str = "get_plan_text";
+    const REQUIRED_ROLE: RequiredRole = RequiredRole::Viewer;
+    type Input = GetPlanInput;
+    type Output = PlanTextView;
+}
+
+impl GetPlanText {
+    /// Reads the catalog, finds the plan and reads its sections as plain text.
+    ///
+    /// # Errors
+    ///
+    /// [`RunError::UnknownPlan`] for a plan the catalog does not have, and [`RunError::Catalog`]
+    /// when the catalog or the plan file cannot be read.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use luigi_app::{plans::{GetPlanInput, GetPlanText}, running::SourcePaths};
+    /// use luigi_core::primitives::ids::PlanId;
+    ///
+    /// let input = GetPlanInput {
+    ///     sources: SourcePaths { scenario_dir: "scenarios".into(), catalog_dir: "docs/attacks".into() },
+    ///     plan_id: PlanId::new("21-ai-ml-llm/14-system-prompt-leakage")?,
+    /// };
+    /// let text = GetPlanText::run(&input)?;
+    /// assert_eq!(text.sections.len(), 11);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    pub fn run(input: &GetPlanInput) -> Result<PlanTextView, RunError> {
+        let catalog =
+            load_catalog_from_directory(&input.sources.catalog_dir).map_err(RunError::Catalog)?;
+        let plan = catalog
+            .get(&input.plan_id)
+            .ok_or_else(|| RunError::UnknownPlan {
+                plan_id: input.plan_id.clone(),
+            })?;
+        read_plan_text(&input.sources.catalog_dir, &plan.plan_id)
+            .map_err(RunError::Catalog)
+            .map(|text| PlanTextView {
+                plan_id: plan.plan_id.clone(),
+                content_hash: plan.content_hash,
+                title: text.title,
+                sections: text.sections,
             })
     }
 }

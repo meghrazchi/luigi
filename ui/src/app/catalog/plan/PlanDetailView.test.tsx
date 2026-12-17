@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { expectNoAxeViolations } from "@/test-support/axe";
 import {
   directInjectionPlan,
+  directInjectionText,
   notFoundProblem,
   plansFixture,
   uncoveredPlan,
@@ -18,12 +19,14 @@ vi.mock("next/navigation", () => ({
 }));
 
 const planPath = "GET /catalog/plans/21-ai-ml-llm/01-direct-prompt-injection";
+const textPath = `${planPath}/text`;
 
 describe("Plan detail page", () => {
   it("plan_detail_shows_scenarios_defense_plan_results_and_related_plans", async () => {
     navigation.search = "category=21-ai-ml-llm&plan=01-direct-prompt-injection";
     const { container } = renderPageWithApi(<PlanDetailView />, {
       [planPath]: { body: directInjectionPlan },
+      [textPath]: { body: directInjectionText },
       "GET /catalog/plans?category=21-ai-ml-llm": { body: plansFixture },
     });
     expect(
@@ -39,8 +42,12 @@ describe("Plan detail page", () => {
 
     await userEvent.click(screen.getByRole("tab", { name: "Defense plan" }));
     expect(
-      screen.getByText("docs/attacks/21-ai-ml-llm/01-direct-prompt-injection.md"),
+      screen.getByText(/docs\/attacks\/21-ai-ml-llm\/01-direct-prompt-injection\.md/),
     ).toBeInTheDocument();
+    expect(
+      await screen.findByRole("heading", { level: 2, name: "5. Defensive controls" }),
+    ).toBeInTheDocument();
+    await expectNoAxeViolations(container);
     await userEvent.click(screen.getByRole("tab", { name: "Results" }));
     expect(screen.getByRole("link", { name: "Findings" })).toBeInTheDocument();
     await userEvent.click(screen.getByRole("tab", { name: "Related plans" }));
@@ -70,6 +77,37 @@ describe("Plan detail page", () => {
     expect(
       await screen.findByRole("heading", { name: "Related plans could not be read" }),
     ).toBeInTheDocument();
+  });
+
+  it("plan_detail_defense_plan_loads_and_retries_the_text", async () => {
+    navigation.search = "category=21-ai-ml-llm&plan=21-ai-ml-llm/01-direct-prompt-injection";
+    const { calls } = renderPageWithApi(<PlanDetailView />, {
+      [planPath]: { body: directInjectionPlan },
+      [textPath]: ["pending"],
+    });
+    await userEvent.click(await screen.findByRole("tab", { name: "Defense plan" }));
+    expect(screen.getByText("Loading the plan text")).toBeInTheDocument();
+    expect(calls.filter((call) => call.key === textPath)).toHaveLength(1);
+  });
+
+  it("plan_detail_defense_plan_error_offers_a_retry", async () => {
+    navigation.search = "category=21-ai-ml-llm&plan=01-direct-prompt-injection";
+    const { calls } = renderPageWithApi(<PlanDetailView />, {
+      [planPath]: { body: directInjectionPlan },
+      [textPath]: [
+        { status: 503, body: { ...notFoundProblem, status: 503, detail: "unreadable" } },
+        { body: directInjectionText },
+      ],
+    });
+    await userEvent.click(await screen.findByRole("tab", { name: "Defense plan" }));
+    expect(
+      await screen.findByRole("heading", { name: "The plan text could not be read" }),
+    ).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(
+      await screen.findByRole("heading", { level: 2, name: "1. Summary" }),
+    ).toBeInTheDocument();
+    expect(calls.filter((call) => call.key === textPath).length).toBeGreaterThanOrEqual(2);
   });
 
   it("plan_detail_related_without_others_says_so", async () => {

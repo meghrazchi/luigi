@@ -200,3 +200,42 @@ fn run_when_plans_name_standards_reports_their_codes_and_otherwise_unmapped() {
     assert_eq!(json["owasp_llm"], serde_json::json!(["LLM01", "LLM07"]));
     assert_eq!(json["standards_mapping"], "mapped");
 }
+
+#[test]
+fn get_plan_text_when_the_plan_exists_returns_its_sections_and_otherwise_an_error() {
+    // Arrange
+    let known = GetPlanInput {
+        sources: real_sources(),
+        plan_id: PlanId::new("21-ai-ml-llm/14-system-prompt-leakage").unwrap(),
+    };
+    let unknown = GetPlanInput {
+        plan_id: PlanId::new("21-ai-ml-llm/99-no-such-plan").unwrap(),
+        ..known.clone()
+    };
+    let unreadable = GetPlanInput {
+        sources: SourcePaths {
+            catalog_dir: repository_root().join("no-such-folder"),
+            ..real_sources()
+        },
+        ..known.clone()
+    };
+
+    // Act
+    let text = GetPlanText::run(&known).unwrap();
+    let missing = GetPlanText::run(&unknown).unwrap_err();
+    let failed = GetPlanText::run(&unreadable);
+
+    // Assert
+    let entry = GetPlan::run(&known).unwrap();
+    assert_eq!(text.plan_id, known.plan_id);
+    assert_eq!(text.content_hash, entry.content_hash);
+    assert_eq!(text.title, entry.title);
+    assert_eq!(text.sections.len(), 11);
+    assert_eq!(text.sections[10].title, "References");
+    assert!(matches!(missing, RunError::UnknownPlan { .. }));
+    assert!(matches!(failed, Err(RunError::Catalog(_))));
+    assert_eq!(GetPlanText::NAME, "get_plan_text");
+    assert_eq!(GetPlanText::REQUIRED_ROLE, RequiredRole::Viewer);
+    let schema = serde_json::to_value(schemars::schema_for!(PlanTextView)).unwrap();
+    assert!(schema["properties"]["sections"].is_object());
+}

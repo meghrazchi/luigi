@@ -1,13 +1,18 @@
-//! `luigi plans`: the defensive plans of the catalog and the scenarios that verify each one, as
-//! the MCP tool `list_plans` lists them (ADR-0060 g).
+//! `luigi plans`: the defensive plans of the catalog and the scenarios that verify each one.
+//!
+//! The list is what the MCP tool `list_plans` returns (ADR-0060 g); `luigi plans <plan-id>`
+//! prints one plan's text, as `get_plan_text` returns it (ADR-0066 d).
 //!
 //! Required role: `viewer`. Exit codes: `0` when the plans were listed, `1` when the catalog or
 //! the scenario folder cannot be read, `2` for invalid usage or output that cannot be written.
 
 use std::io::Write;
 
-use luigi_app::plans::{ListPlans, ListPlansInput, PlanEntry, PlanList, StandardsMapping};
+use luigi_app::plans::{
+    GetPlanInput, GetPlanText, ListPlans, ListPlansInput, PlanEntry, PlanList, StandardsMapping,
+};
 
+pub use self::plan_text::render_plan_text;
 use crate::{
     arguments::{OutputFormat, PlansArguments},
     commands::{CHECK_FAILED, ExitStatusCode, SUCCESS},
@@ -24,12 +29,18 @@ pub fn run_plans(
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<ExitStatusCode, OutputError> {
-    let input = ListPlansInput {
-        sources: arguments.sources.paths(),
-        category: arguments.category.clone(),
+    let sources = arguments.sources.paths();
+    let listed = match arguments.plan_id.clone() {
+        Some(plan_id) => GetPlanText::run(&GetPlanInput { sources, plan_id })
+            .map(|view| render_plan_text(&view, arguments.format, out)),
+        None => ListPlans::run(&ListPlansInput {
+            sources,
+            category: arguments.category.clone(),
+        })
+        .map(|list| render_plans(&list, arguments.format, out)),
     };
-    match ListPlans::run(&input) {
-        Ok(list) => render_plans(&list, arguments.format, out).map(|()| SUCCESS),
+    match listed {
+        Ok(rendered) => rendered.map(|()| SUCCESS),
         Err(error) => {
             writeln!(err, "error: {error}")?;
             Ok(CHECK_FAILED)
@@ -126,6 +137,8 @@ pub fn render_plans(
     }
     Ok(())
 }
+
+mod plan_text;
 
 #[cfg(test)]
 mod tests;

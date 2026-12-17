@@ -83,6 +83,11 @@ guessed. The coverage matrix and the Overview heatmap group by these codes.
 
 Newest first. Add a line for every in-place change made before the decision is implemented.
 
+- 2026-12-17: (d) One use case, `get_plan_text`: `luigi plans <plan-id>`, the MCP tool `get_plan_text` and
+  `GET /catalog/plans/{category}/{plan}/text`. `luigi-catalog` reads each section with the existing plan document parser
+  into typed blocks (`heading`, `paragraph`, `list`, `table`, `code`, `quote`, `rule`) of styled text spans. A link is
+  kept only as a web address (`http` or `https`) or as another plan's ID; any other target keeps its text and loses the
+  link. Code blocks and Mermaid diagrams are returned as their text, and HTML in a plan is returned as literal text.
 - 2026-12-17: (c) `PlanEntry` carries `owasp_llm`, `atlas_techniques` and `standards_mapping` (`mapped` or
   `unmapped`, when the `Standards` line names neither). Attempt rates keep the OWASP and ATLAS codes each probe recorded
   at run time ([ADR-0057](0057-phase-4-stats-run-summary-and-local-fixture-runs.md)), so stored results never change
