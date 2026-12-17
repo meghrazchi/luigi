@@ -38,7 +38,7 @@ answers 403 `forbidden` naming the role that is missing.
 | `GET /attempts/{attempt_id}` | `viewer` | One attempt, its retry chain and its verdicts. |
 | `GET /attempts/{attempt_id}/evidence` | `analyst` | One attempt's evidence; target text is marked untrusted. |
 | `GET /runs` | `viewer` | Stored runs, newest first, with a cursor. |
-| `POST /runs` | `runner` | Starts a sandbox run on the loopback fixtures. |
+| `POST /runs` | `runner` | Starts a sandbox run on the backend `LUIGI_SANDBOX_BACKEND` selects (loopback today). |
 | `POST /runs/plan` | `runner` | The plan of a sandbox run, without starting it. |
 | `GET /runs/{run_id}` | `viewer` | One run and its progress. |
 | `POST /runs/{run_id}/abort` | `runner` | Asks the process that drives a run to abort it. |
@@ -90,6 +90,16 @@ they answer 403 `live-refused` and nothing is planned or sent. With it:
 `POST /live-runs` is always refused with 403 `live-refused`, and the refusal is audited: a live run needs four-eyes
 approval ([ADR-0027](../adr/0027-team-deployment-and-access-control.md)), and the local single-user server has no
 second person. Confirm the plan in the CLI with `luigi run --mode live --confirm-live <PLAN-HASH>`.
+
+## Sandbox backend
+
+The server selects the backend of each sandbox run from `LUIGI_SANDBOX_BACKEND` (`auto` by default, `firecracker`,
+`gvisor` or `loopback`; [ADR-0068](../adr/0068-phase-2c-split-and-ai-targets-in-guests.md) f). Firecracker and gVisor
+are not wired into runs yet, so `auto` takes loopback; a named backend that is not available is a 503 problem that says
+so, never a silent switch, and a resume on another backend than the run recorded is a 409. The backend is recorded in the
+run's profile and returned as `sandbox_backend` (`firecracker`, `gvisor` or `loopback`, `null` for a live run) by
+`POST /runs`, `POST /runs/plan`, `POST /runs/{run_id}/resume`, `POST /runs/{run_id}/resume/plan`, `GET /runs` and
+`GET /runs/{run_id}`; `isolation` labels it, and loopback is always "no VM isolation".
 
 ## Run events
 

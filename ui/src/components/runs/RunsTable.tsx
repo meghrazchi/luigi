@@ -8,6 +8,7 @@ import { LocalTime } from "../local-time/LocalTime";
 import { PlainTable } from "./PlainTable";
 import { durationBetween, shortId } from "./run-format";
 import { ModeBadge, RunStatusChip } from "./RunStatusChip";
+import { backendLabel, backendText } from "./sandbox-backend";
 
 type RunListing = ApiSchema<"RunListing">;
 
@@ -99,6 +100,12 @@ export function RunsTable({ runs, rateCell, emptyState }: RunsTableProps) {
               cell: (run) => <RunStatusChip status={run.status} />,
             },
             { id: "mode", header: "Mode", cell: (run) => <ModeBadge mode={run.execution_mode} /> },
+            {
+              id: "backend",
+              header: "Backend",
+              cell: (run) =>
+                run.sandbox_backend === null ? "None (live)" : backendText(run.sandbox_backend),
+            },
             { id: "trigger", header: "Trigger", monospace: true, cell: (run) => run.trigger },
             { id: "attempts", header: "Attempts", cell: attemptsText },
             { id: "asr", header: "ASR (95% range)", cell: rateCell },
@@ -137,6 +144,11 @@ export function RunsTable({ runs, rateCell, emptyState }: RunsTableProps) {
               <span>{rateCell(run)}</span>
               <span className="tabular-nums">{attemptsText(run)}</span>
             </div>
+            {run.sandbox_backend !== null && (
+              <span className="text-label-sm text-on-surface-variant">
+                {backendLabel(run.sandbox_backend)}
+              </span>
+            )}
             <div className="flex flex-wrap items-center justify-between gap-sm text-label-sm text-on-surface-variant">
               <LocalTime utc={run.started_at} />
               <RunActions run={run} />

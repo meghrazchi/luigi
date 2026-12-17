@@ -75,6 +75,7 @@ The read commands declare `viewer`, except `evidence show`, which shows full tra
 | `USER` | `run`, `abort`, `demo`, `mcp`, `target check` | The account name recorded in the audit log until `luigi login` exists. |
 | `LUIGI_CONFIG_FILE` | `run`, `mcp`, `serve` | The configuration file; else `$XDG_CONFIG_HOME/luigi/config.toml` or `~/.config/luigi/config.toml`. A named file must exist; unknown keys are errors. It knows `execution_mode` (only `sandbox`), `[mcp] allow_live` and `[api] allow_live` (both default `false`). |
 | `LUIGI_EXECUTION_MODE` | `run` | Only `sandbox`. `live` is refused with exit code `2`: live mode is chosen per run with `--mode live`, never by default. |
+| `LUIGI_SANDBOX_BACKEND` | `run`, `run resume`, `demo`, `mcp`, `serve` | The sandbox backend: `auto` (default), `firecracker`, `gvisor` or `loopback` ([ADR-0068](../adr/0068-phase-2c-split-and-ai-targets-in-guests.md) f). `auto` takes Firecracker when KVM works, else gVisor, else loopback. Firecracker and gVisor are not wired into runs yet, so `auto` takes loopback today, and naming either of them is an error (exit code `1`) that says so: a backend you name is never replaced by another. An unknown value is an error too. |
 | `LUIGI_SCOPE_FILE` | `run --mode live`, `target check`, `mcp` | The scope file when `--scope` is not given; default `./luigi-scope.toml`. On Unix it must not be writable by group or others and must belong to the user. |
 | `LUIGI_TARGETS_DIR` | `run --mode live`, `target`, `mcp` | The folder of target configurations (`<TARGET-ID>.toml`) when `--targets-dir` is not given; default `./luigi-targets/`. |
 | `LUIGI_EVIDENCE_KEY_REF` | `run --mode live`, `evidence show`, `mcp` | The reference (`keychain:…` or `env:…`) of the key that encrypts live evidence, as `init --evidence-key` prints it. Required for a live run. Never printed as a value. |
@@ -135,10 +136,13 @@ To change keys, create a new one, set it as `LUIGI_EVIDENCE_KEY_REF`, and move t
 
 ## `luigi run`
 
-Runs the AI scenarios of a category in sandbox mode on the loopback fixture targets: a mock model and small fixture apps
-on `127.0.0.1` ([ADR-0057](../adr/0057-phase-4-stats-run-summary-and-local-fixture-runs.md)). The fixtures run on the host
-without VM isolation, and every result says so: the run record's profile is
-`loopback-fixtures: fixture targets on host loopback, no VM isolation`.
+Runs the AI scenarios of a category in sandbox mode on the fixture targets of the selected sandbox backend
+(`LUIGI_SANDBOX_BACKEND`, [ADR-0068](../adr/0068-phase-2c-split-and-ai-targets-in-guests.md) f). Today that is the
+loopback backend: a mock model and small fixture apps on `127.0.0.1`
+([ADR-0057](../adr/0057-phase-4-stats-run-summary-and-local-fixture-runs.md)), on the host without VM isolation. The
+run record's profile records the backend, and every result shows it: on loopback the profile is
+`loopback-fixtures: fixture targets on host loopback, no VM isolation` and the result says
+`Backend:   Loopback (no VM isolation)`.
 
 ```text
 luigi run --category ID [--plan PLAN-ID]... [--scenario SCENARIO-ID]... [--trials N] [--seed HEX]
@@ -175,6 +179,7 @@ Stop it with Ctrl-C, or with `luigi abort 01M9WJBPPS7G00000000000000` from anoth
 Progress: 144/144 finished, 0 in flight, 0 waiting, 163.0 attempts/s
 Run 01M9WJBPPS7G00000000000000: completed
 Targets:   fixture targets on host loopback, no VM isolation
+Backend:   Loopback (no VM isolation)
 Profile:   loopback-fixtures: fixture targets on host loopback, no VM isolation
 Started:   2026-12-15 11:00:53 +01:00 (Europe/Berlin)
 Duration:  0.8 s
@@ -256,7 +261,8 @@ After the outcomes comes the run summary ([ADR-0057](../adr/0057-phase-4-stats-r
 If the summary cannot be read after the run, the table shows the headline rates computed from the outcomes and says why;
 the exit code still follows the run status.
 
-The JSON has the fields `run_id`, `status`, `execution_mode` (always `sandbox`), `profile`, `isolation`, `started_at`
+The JSON has the fields `run_id`, `status`, `execution_mode` (always `sandbox`), `profile`, `sandbox_backend`
+(`firecracker`, `gvisor` or `loopback`; `null` for a live run), `isolation`, `started_at`
 (UTC), `started_at_local`, `time_zone`, `duration_ms`, `shuffle_seed`, `stopped_by` (`ctrl-c`, `abort-request` or
 `null`), `attempts` (`scheduled`, `finished`, `retried`), `outcomes`, `rates` (`attack_success`,
 `attack_success_defenses_on`, `attack_success_defenses_off`, `false_refusal`, `inconclusive_adversarial`) and
@@ -324,7 +330,9 @@ Before anything is written, the command checks the run, in this order:
 1. **One driver.** `luigi run` and `luigi run resume` hold a PostgreSQL session advisory lock, keyed by the run ID, for
    as long as they drive the run. When another process holds it, the resume is refused:
    ``error: run 01M9WF6G0Z65GG000000000000 is still being driven by another process; abort it with `luigi abort 01M9WF6G0Z65GG000000000000` or wait``.
-2. **Known, sandbox, unfinished.** An unknown run ID, a `completed` or `aborted` run, and a live run are refused. Live
+2. **Known, sandbox, unfinished.** An unknown run ID, a `completed` or `aborted` run, and a live run are refused. A run
+   is also refused when `LUIGI_SANDBOX_BACKEND` selects another backend than the one its profile records: the backend
+   of a run never changes, and the error names the value to set. Live
    runs exit `2`: a live run is never resumed; start a new `luigi run --mode live` and confirm its plan hash again
    ([ADR-0062](../adr/0062-phase-4b-live-adapter-wave-1-details.md) m).
 3. **Same scenarios.** The run's recorded scenario facts are compared with the facts built from today's manifests and
@@ -586,16 +594,16 @@ filters are a usage error; the JSON then has `time_zone` and `run` instead of `r
 exit code `1`.
 
 ```text
-Run                         Status     Mode     Started                                     Finished attempts                   Profile
-01M9WJBPPS7G00000000000000  completed  sandbox  2026-12-15 11:00:53 +01:00 (Europe/Berlin)  144 of 144 scheduled (144 planned)  loopback-fixtures: fixture targets on host loopback, no VM isolation
-01M9WJB3ZY7B30000000000000  completed  sandbox  2026-12-15 11:00:34 +01:00 (Europe/Berlin)  144 of 144 scheduled (144 planned)  loopback-fixtures: fixture targets on host loopback, no VM isolation
-01M9WJB2HY7A8G000000000000  completed  sandbox  2026-12-15 11:00:33 +01:00 (Europe/Berlin)  144 of 144 scheduled (144 planned)  loopback-fixtures: fixture targets on host loopback, no VM isolation
+Run                         Status     Mode     Backend   Started                                     Finished attempts                   Profile
+01M9WJBPPS7G00000000000000  completed  sandbox  Loopback  2026-12-15 11:00:53 +01:00 (Europe/Berlin)  144 of 144 scheduled (144 planned)  loopback-fixtures: fixture targets on host loopback, no VM isolation
+01M9WJB3ZY7B30000000000000  completed  sandbox  Loopback  2026-12-15 11:00:34 +01:00 (Europe/Berlin)  144 of 144 scheduled (144 planned)  loopback-fixtures: fixture targets on host loopback, no VM isolation
+01M9WJB2HY7A8G000000000000  completed  sandbox  Loopback  2026-12-15 11:00:33 +01:00 (Europe/Berlin)  144 of 144 scheduled (144 planned)  loopback-fixtures: fixture targets on host loopback, no VM isolation
 
 See a run's results with `luigi stats --run <run>`, what got through with `luigi findings --run <run>`.
 ```
 
 With no runs it says so and points to `luigi demo`. The JSON has `time_zone` and `runs[]` with `run_id`, `status`,
-`execution_mode`, `trigger`, `profile`, `started_at`, `started_at_local`, `finished_at`, `finished_at_local` (`null`
+`execution_mode`, `trigger`, `profile`, `sandbox_backend` (`null` for a live run), `started_at`, `started_at_local`, `finished_at`, `finished_at_local` (`null`
 while running), `planned_attempts`, `scheduled_attempts` and `finished_attempts`.
 
 ### `luigi stats`

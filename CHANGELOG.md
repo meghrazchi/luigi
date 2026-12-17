@@ -10,6 +10,8 @@ plans (02, 08, 11, 15, 16) with seeding and verified rollback.
 
 ### Features
 
+- **app:** Runs no longer name the loopback fixture target. They drive a run target on the sandbox backend that `LUIGI_SANDBOX_BACKEND` selects (`auto`, `firecracker`, `gvisor` or `loopback`, ADR-0068 f). Firecracker and gVisor are not wired yet, so `auto` takes loopback, and naming either of them is an error with a hint, never a silent switch
+- **cli, mcp, api, ui:** The backend is recorded in the run's profile and shown in every output: `Backend:` in the `luigi run` result, a Backend column in `luigi runs`, `sandbox_backend` in the JSON, MCP and API answers, and a "Backend: Loopback — no VM isolation" label on the run pages and the runs list. A resume on another backend than the run recorded is refused
 - **live:** An optional `[seeding]` table in the target configuration declares the test API requests that add, remove and list test documents, memory and tools; every seeding host must be in the scope entry, and the collection in its `test_collections`
 - **live:** Every seeded item carries the attempt's canary id, is recorded in the audit log (`live.seeded`) before it is sent, and is rolled back and verified after the attempt, also on abort, timeout or error (`live.rollback-verified`, `live.rollback-failed`)
 - **cli:** A failed or unverified rollback is a Critical engine finding in the run result; Luigi seeds nothing more on that target in the run

@@ -27,9 +27,12 @@ describe("RunsTable", () => {
       `/runs/compare?head=${runIds.completed}`,
     );
     expect(within(rows[3]!).getByRole("link", { name: "Resume →" })).toBeInTheDocument();
+    expect(rows[2]).toHaveTextContent("Loopback — no VM isolation");
     expect(rows[4]).toHaveTextContent("LIVE");
+    expect(rows[4]).toHaveTextContent("None (live)");
     const cards = screen.getByRole("list", { name: "Runs, newest first" });
     expect(within(cards).getAllByRole("listitem")).toHaveLength(4);
+    expect(within(cards).getAllByText("Backend: Loopback — no VM isolation")).toHaveLength(3);
     expect(within(cards).getByRole("link", { name: /01M9WK12…/ })).toBeInTheDocument();
     expect(runHref("X")).toBe("/runs/run/?id=X");
     await expectNoAxeViolations(container);

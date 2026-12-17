@@ -13,6 +13,7 @@ const meta = {
     status: "completed",
     mode: "sandbox",
     profile: fixtureProfile,
+    sandboxBackend: "loopback",
     job: "What happened in this run, how sure are we, and what should we fix first?",
     facts: ["16 Dec 2026, 06:18 CET", "2 m 13 s", "Trigger ui"],
     actions: (

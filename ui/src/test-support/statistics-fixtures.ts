@@ -234,6 +234,7 @@ export const completedRun: Schemas["RunListing"] = {
   finished_attempts: 96,
   planned_attempts: 96,
   profile: "fixture-chatbot-and-rag",
+  sandbox_backend: "loopback",
   run_id: "01J9X7A1RUN",
   scheduled_attempts: 96,
   started_at: "2026-12-15T10:00:00Z",
@@ -249,6 +250,7 @@ export const runningRun: Schemas["RunListing"] = {
   finished_attempts: 31,
   execution_mode: "live",
   profile: "support-bot-staging",
+  sandbox_backend: null,
 };
 
 export const findingsView: Schemas["FindingsView"] = {

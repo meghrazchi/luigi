@@ -257,6 +257,7 @@ export function RunSummary({ run }: RunSummaryProps) {
         status={run.status}
         mode={run.execution_mode}
         profile={run.profile}
+        sandboxBackend={run.sandbox_backend}
         job="What happened in this run, how sure are we, and what should we fix first?"
         facts={[
           <LocalTime key="started" utc={run.started_at} />,
