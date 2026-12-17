@@ -29,6 +29,9 @@ tokio = { version = "1", default-features = false, features = [
   "macros",
 ] }
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio"] }
+# The HTTP API's streams (ADR-0065): `stream::unfold` for the server-sent events of a run.
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+# The web UI built into the binary when `ui/out` exists at build time (ADR-0065).
 hyper = { version = "1", default-features = false, features = ["client", "http1"] }
 hyper-util = { version = "0.1", default-features = false, features = [
   "client-legacy",
@@ -109,6 +112,7 @@ serde_json_path = "0.7"
 # Tests turn on the `log` fallback that sqlx enables in tracing macros, so those branches are covered.
 log = { version = "0.4", default-features = false }
 proptest = "1"
+tower = { version = "0.5", default-features = false, features = ["util"] }
 insta = { version = "1", features = ["json"] }
 tempfile = "3"
 criterion = { version = "0.8", default-features = false, features = ["cargo_bench_support"] }
@@ -130,6 +134,7 @@ luigi-catalog = { path = "crates/luigi-catalog" }
 luigi-ai-targets = { path = "crates/luigi-ai-targets" }
 luigi-app = { path = "crates/luigi-app" }
 luigi-mcp = { path = "crates/luigi-mcp" }
+luigi-api = { path = "crates/luigi-api" }
 luigi-live = { path = "crates/luigi-live" }
 
 [workspace.lints.rust]

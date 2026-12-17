@@ -8,6 +8,7 @@
 //!
 //! - [`scope`]: `luigi-scope.toml` and the scope check (ADR-0061 c, d).
 //! - [`target_config`]: `luigi-targets/<target_id>.toml` (ADR-0061 c).
+//! - [`seeding`]: the `[seeding]` table of the reversible plans (ADR-0061 h).
 //! - [`host`] and [`endpoint`]: exact `host:port` destinations and endpoint URLs.
 //! - [`credential`]: `env:` and `keychain:` credential references, never values (ADR-0061 f).
 //! - [`budget`]: limits, prices and estimates, mapped onto the scheduler's limits and budget
@@ -20,6 +21,7 @@ pub mod endpoint;
 pub mod host;
 pub mod plan_facts;
 pub mod scope;
+pub mod seeding;
 pub mod target_config;
 
 /// Describes a TOML error by line and column without quoting the line, so a secret pasted into

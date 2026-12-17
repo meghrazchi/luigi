@@ -1,6 +1,6 @@
 [package]
 name = "luigi-api"
-description = "Axum HTTP API, OpenAPI and server-sent events for live runs."
+description = "The local HTTP API: axum, OpenAPI 3.1 and server-sent events for runs (ADR-0065)."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -9,3 +9,31 @@ publish.workspace = true
 
 [lints]
 workspace = true
+
+[dependencies]
+luigi-app = { workspace = true }
+luigi-core = { workspace = true }
+luigi-live = { workspace = true }
+luigi-sandbox = { workspace = true }
+luigi-telemetry = { workspace = true }
+axum = { workspace = true, features = ["query"] }
+futures-util = { workspace = true }
+prometheus-client = { workspace = true }
+schemars = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+tokio-util = { workspace = true, features = ["rt"] }
+tracing = { workspace = true }
+
+[dev-dependencies]
+luigi-store = { workspace = true }
+luigi-test-support = { workspace = true }
+http-body-util = { workspace = true }
+insta = { workspace = true }
+proptest = { workspace = true }
+tempfile = { workspace = true }
+tokio = { workspace = true, features = ["rt-multi-thread"] }
+tower = { workspace = true }
+ulid = { workspace = true }

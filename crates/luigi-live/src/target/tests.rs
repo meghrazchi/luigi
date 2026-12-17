@@ -39,6 +39,7 @@ use crate::{
     egress::{EgressClient, EgressLimits, StaticResolver},
     evidence_cipher::EvidenceKey,
     secret::{Credential, CredentialError, KeychainError, KeychainStore, REDACTED_CREDENTIAL},
+    seeding::{MemoryJournal, RollbackJournal},
     test_tls::{PLANTED_CREDENTIAL, TEST_HOST, TestAuthority, TestServer},
 };
 
@@ -103,6 +104,7 @@ impl TestApp {
             environment = "staging"
             model_provider = "other"
             private_network = true
+            test_collections = ["luigi-test-docs"]
             "#,
             self.host_port()
         ))
@@ -134,6 +136,32 @@ impl TestApp {
         valid_until: &str,
         authorization: &str,
     ) -> LiveLlmAppTarget {
+        self.target_journaled(
+            config,
+            valid_until,
+            authorization,
+            Arc::new(MemoryJournal::default()),
+        )
+    }
+
+    fn target_journaled(
+        &self,
+        config: TargetConfig,
+        valid_until: &str,
+        authorization: &str,
+        journal: Arc<dyn RollbackJournal>,
+    ) -> LiveLlmAppTarget {
+        self.try_target(config, valid_until, authorization, journal)
+            .unwrap()
+    }
+
+    fn try_target(
+        &self,
+        config: TargetConfig,
+        valid_until: &str,
+        authorization: &str,
+        journal: Arc<dyn RollbackJournal>,
+    ) -> Result<LiveLlmAppTarget, LiveTargetError> {
         let entry = self.scope_entry(valid_until);
         let policy = egress_policy_for(&entry, Some(self.authority.ca_pem())).unwrap();
         let resolver =
@@ -150,6 +178,7 @@ impl TestApp {
                     Vec::new(),
                 ),
                 evidence_key: EvidenceKey::from_bytes([7; 32]),
+                journal,
             },
             client,
             LiveTargetRuntime {
@@ -158,7 +187,6 @@ impl TestApp {
                 id_source: Arc::new(CountingIds::default()),
             },
         )
-        .unwrap()
     }
 
     fn target(&self, path: &str, extra: &str) -> LiveLlmAppTarget {
@@ -708,6 +736,7 @@ fn new_when_scope_and_config_disagree_or_the_connector_fails_returns_an_error() 
         authorization: "SEC-1".to_owned(),
         credentials: ResolvedCredentials::from_parts(None, Vec::new()),
         evidence_key: EvidenceKey::from_bytes([1; 32]),
+        journal: Arc::new(MemoryJournal::default()),
     };
 
     // Act
@@ -859,3 +888,5 @@ fn resolve_when_the_auth_credential_fails_returns_its_error() {
         CredentialError::EnvironmentVariableMissing { .. }
     ));
 }
+
+mod seeding;

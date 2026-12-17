@@ -1,0 +1,38 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT run_id, jsonb_build_object(\n                'status', status, 'execution_mode', execution_mode, 'profile', profile,\n                'trigger', trigger, 'started_at', luigi_utc_text(started_at),\n                'finished_at', luigi_utc_text(finished_at),\n                'planned_attempts', scheduled_attempt_count,\n                'scheduled_attempts', scheduled_attempts, 'finished_attempts', finished_attempts\n            ) AS \"body!: Json<ListingRow>\"\n            FROM runs\n            WHERE ($1::text IS NULL OR execution_mode = $1)\n                AND ($2::jsonb = 'null'::jsonb OR status = $2::jsonb #>> '{}')\n                AND ($4::uuid IS NULL OR (started_at, run_id) < (\n                    SELECT cursor_run.started_at, cursor_run.run_id\n                    FROM runs AS cursor_run\n                    WHERE cursor_run.run_id = $4\n                ))\n            ORDER BY started_at DESC, run_id DESC\n            LIMIT $3\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "run_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "runs",
+            "name": "run_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "body!: Json<ListingRow>",
+        "type_info": "Jsonb",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Jsonb",
+        "Int8",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      null
+    ]
+  },
+  "hash": "145f21f0f1df1ba33a5a9bca16164a9095732e075bbdb9cf5b6c947acc0c3cca"
+}

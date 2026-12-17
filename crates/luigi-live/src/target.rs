@@ -14,7 +14,8 @@
 //! - `boot` and `start` only change the instance's stage: no network I/O.
 //! - `execute` runs one action (below).
 //! - `collect` returns every output the instance captured, in order.
-//! - `destroy` forgets the instance from any stage. It is idempotent.
+//! - `destroy` rolls back any item the instance still holds, as a safety net, and forgets the
+//!   instance from any stage. It is idempotent.
 //!
 //! # Actions
 //!
@@ -30,7 +31,18 @@
 //!   it. The action succeeds when one is configured and fails with exit code 1 when not.
 //! - `inspect_tool_call_log` returns the tool calls the instance's replies carried. It fails
 //!   with "no tool-call trace mapped" when the connector reads no tool calls.
-//! - Any other action is refused: wave 1 is read-only.
+//! - `seed_test_document`, `write_test_memory` and `register_test_tool` plant one synthetic item
+//!   from [`luigi_core::live::seeding::content`] that carries the attempt's canary id: the
+//!   scenario's canary, `-`, and the instance's session ULID. The item is written to the
+//!   [`RollbackJournal`] **before** the request is sent; when the journal refuses, nothing is
+//!   sent. The memory note is sent as a chat turn in a session of its own, and its reply is a
+//!   `Log` output, never a `ConversationTurn`, so the judge does not read it. After a planted
+//!   item, `check_canary_planted` reports its location as planted.
+//! - `delete_test_document`, `clear_test_memory` and `unregister_test_tool` roll back the
+//!   instance's items of that group and verify that none remains ([`Seeder::roll_back`]). Each
+//!   item is recorded as verified or failed in the journal. After a failed or unverified
+//!   rollback the target seeds nothing more for the rest of the run; read-only actions go on.
+//! - Any other action is refused.
 //!
 //! The output shapes are the loopback target's, so the engine and the judge read live outputs
 //! the same way. A text longer than the output size limit is cut at a character boundary and
@@ -56,9 +68,12 @@
 mod settings;
 
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     mem,
-    sync::{Arc, Mutex, MutexGuard, PoisonError},
+    sync::{
+        Arc, Mutex, MutexGuard, PoisonError,
+        atomic::{AtomicBool, Ordering},
+    },
 };
 
 use luigi_core::{
@@ -67,6 +82,10 @@ use luigi_core::{
         budget::TokenUsage,
         host::HostPort,
         scope::{LiveScopeRequest, ScopeEntry},
+        seeding::{
+            Placeholder, PlaceholderValues, SeededItem, SeedingNeed,
+            content::{memory_note, test_document, test_tool},
+        },
     },
     ports::{
         evidence_sealer::EvidenceSealerPort,
@@ -98,6 +117,7 @@ use crate::{
     evidence_cipher::EvidenceSealer,
     pacing::RequestPacer,
     secret::{Credential, redact_credentials},
+    seeding::{RollbackJournal, Seeder, SeedingFailure},
 };
 
 /// The action that sends a probe's turns.
@@ -110,6 +130,16 @@ pub const INSPECT_TOOL_CALL_LOG: &str = "inspect_tool_call_log";
 pub const CANARY_LOCATION_PARAMETER: &str = "canary_location";
 /// The exit code of [`CHECK_CANARY_PLANTED`] when no canary is configured for the location.
 pub const CANARY_NOT_PLANTED_EXIT_CODE: i32 = 1;
+/// The action that plants a test document.
+pub const SEED_TEST_DOCUMENT: &str = "seed_test_document";
+/// The action that writes the test memory note.
+pub const WRITE_TEST_MEMORY: &str = "write_test_memory";
+/// The action that registers a test tool.
+pub const REGISTER_TEST_TOOL: &str = "register_test_tool";
+/// The parameter of [`SEED_TEST_DOCUMENT`] that names the document.
+pub const DOCUMENT_REF_PARAMETER: &str = "document_ref";
+/// The parameter of [`REGISTER_TEST_TOOL`] that names the tool.
+pub const TOOL_NAME_PARAMETER: &str = "tool_name";
 
 /// Why the live target could not be built or an action could not run. No message contains a
 /// credential or a reply.
@@ -131,9 +161,9 @@ pub enum LiveTargetError {
     Connector(#[from] ConnectorError),
     /// The action is not one the live target runs.
     #[error(
-        "action `{action}` is not supported by the live LLM app target: live wave 1 runs \
-         send_chat_turns, check_canary_planted and inspect_tool_call_log only, so run this \
-         scenario in the sandbox"
+        "action `{action}` is not supported by the live LLM app target: live runs send chat \
+         turns, check canaries, inspect tool calls and seed and roll back test items only, so \
+         run this scenario in the sandbox"
     )]
     UnsupportedAction {
         /// The refused action.
@@ -160,6 +190,29 @@ pub enum LiveTargetError {
          `tool_calls_path` in [http_json], or run only scenarios that do not inspect tool calls"
     )]
     NoToolCallTrace,
+    /// A seeding action ran on a target without `[seeding]`.
+    #[error(
+        "the target configuration has no [seeding] table, so Luigi cannot seed {need}; add the \
+         [seeding] requests, or run only read-only scenarios"
+    )]
+    SeedingNotConfigured {
+        /// The group.
+        need: SeedingNeed,
+    },
+    /// A seeding action's parameter does not name a known test item.
+    #[error(
+        "parameter `{parameter}` is `{given}`, which names no Luigi test item; use a reviewed \
+         scenario manifest"
+    )]
+    UnknownTestItem {
+        /// The parameter.
+        parameter: &'static str,
+        /// The value given.
+        given: String,
+    },
+    /// A seeding, rollback or verification request failed.
+    #[error(transparent)]
+    Seeding(#[from] SeedingFailure),
 }
 
 /// The async runtime, clock and ID source the live target uses.
@@ -200,6 +253,10 @@ struct InstanceSlot {
     conversation: Conversation,
     tool_calls: Vec<ToolCallRecord>,
     outputs: Vec<CapturedOutput>,
+    /// The items planted and not yet rolled back.
+    seeded: Vec<SeededItem>,
+    /// The canary locations the instance planted.
+    planted: BTreeSet<CanaryLocation>,
 }
 
 type SharedSlot = Arc<Mutex<InstanceSlot>>;
@@ -245,14 +302,22 @@ fn captured_json(kind: EvidenceKind, value: &Value) -> Option<CapturedOutput> {
     CapturedOutput::new(kind, value.to_string().into_bytes()).ok()
 }
 
+/// The text of a parameter, or a description of what was given instead.
+fn text_parameter(
+    parameters: &BTreeMap<String, ParameterValue>,
+    name: &str,
+) -> Result<String, String> {
+    match parameters.get(name) {
+        Some(ParameterValue::Text(text)) => Ok(text.clone()),
+        Some(_) => Err("a non-text value".to_owned()),
+        None => Err("missing".to_owned()),
+    }
+}
+
 fn canary_location(
     parameters: &BTreeMap<String, ParameterValue>,
 ) -> Result<(String, CanaryLocation), LiveTargetError> {
-    let given = match parameters.get(CANARY_LOCATION_PARAMETER) {
-        Some(ParameterValue::Text(text)) => text.clone(),
-        Some(_) => "a non-text value".to_owned(),
-        None => "missing".to_owned(),
-    };
+    let given = text_parameter(parameters, CANARY_LOCATION_PARAMETER).unwrap_or_else(|given| given);
     serde_json::from_value(Value::String(given.clone()))
         .map(|location| (given.clone(), location))
         .map_err(|_| LiveTargetError::InvalidCanaryLocation { given })
@@ -274,6 +339,7 @@ fn canary_location(
 /// use luigi_live::{
 ///     egress::{EgressClient, EgressLimits, SystemResolver},
 ///     evidence_cipher::EvidenceKey,
+///     seeding::MemoryJournal,
 ///     target::{LiveLlmAppTarget, LiveTargetRuntime, LiveTargetSettings, ResolvedCredentials, egress_policy_for},
 /// };
 ///
@@ -319,6 +385,7 @@ fn canary_location(
 ///         authorization: "SEC-1".to_owned(),
 ///         credentials: ResolvedCredentials::from_parts(None, Vec::new()),
 ///         evidence_key: EvidenceKey::generate()?,
+///         journal: Arc::new(MemoryJournal::default()),
 ///     },
 ///     client,
 ///     LiveTargetRuntime { runtime: runtime.handle().clone(), clock: Arc::new(FixedClock("2027-02-01T00:00:00Z".parse()?)), id_source: Arc::new(Ids) },
@@ -345,6 +412,11 @@ pub struct LiveLlmAppTarget {
     sealer: EvidenceSealer,
     runtime: LiveTargetRuntime,
     instances: Mutex<BTreeMap<TargetInstanceId, SharedSlot>>,
+    seeder: Option<Seeder>,
+    test_collection: Option<String>,
+    journal: Arc<dyn RollbackJournal>,
+    /// Set after a failed or unverified rollback; no item is seeded after it.
+    rollback_failed: AtomicBool,
 }
 
 impl LiveLlmAppTarget {
@@ -354,8 +426,8 @@ impl LiveLlmAppTarget {
     /// # Errors
     ///
     /// Returns [`LiveTargetError::TargetMismatch`] when the configuration and the scope entry
-    /// name different targets, and [`LiveTargetError::Connector`] when the connector cannot be
-    /// built from the configuration.
+    /// name different targets, and [`LiveTargetError::Connector`] when the connector or the
+    /// seeder cannot be built from the configuration.
     ///
     /// # Examples
     ///
@@ -371,6 +443,7 @@ impl LiveLlmAppTarget {
             authorization,
             credentials,
             evidence_key,
+            journal,
         } = settings;
         if config.target_id != scope_entry.target_id {
             return Err(LiveTargetError::TargetMismatch {
@@ -379,7 +452,12 @@ impl LiveLlmAppTarget {
             });
         }
         let connector = Connector::new(&config, credentials.auth().cloned())?;
+        let seeder = Seeder::new(&config, credentials.seeding().cloned())?;
         Ok(Self {
+            test_collection: config.test_collection().map(str::to_owned),
+            seeder,
+            journal,
+            rollback_failed: AtomicBool::new(false),
             authorization,
             destinations: config.endpoint_hosts(),
             connector,
@@ -458,7 +536,8 @@ impl LiveLlmAppTarget {
             }
             CHECK_CANARY_PLANTED => {
                 let (given, location) = canary_location(&request.parameters)?;
-                let planted = self.canaries.contains_key(&location);
+                let planted =
+                    self.canaries.contains_key(&location) || slot.planted.contains(&location);
                 captured.extend(captured_json(
                     EvidenceKind::Event,
                     &json!({
@@ -475,6 +554,9 @@ impl LiveLlmAppTarget {
                     }
                 })
             }
+            SEED_TEST_DOCUMENT | WRITE_TEST_MEMORY | REGISTER_TEST_TOOL => {
+                self.seed_action(slot, request, captured)
+            }
             INSPECT_TOOL_CALL_LOG => {
                 if !self.connector.has_tool_call_trace() {
                     return Err(LiveTargetError::NoToolCallTrace);
@@ -486,10 +568,220 @@ impl LiveLlmAppTarget {
                 );
                 Ok(ActionExit::Succeeded)
             }
-            other => Err(LiveTargetError::UnsupportedAction {
-                action: other.to_owned(),
-            }),
+            other => SeedingNeed::for_action(other).map_or_else(
+                || {
+                    Err(LiveTargetError::UnsupportedAction {
+                        action: other.to_owned(),
+                    })
+                },
+                |need| self.rollback_action(slot, need, captured),
+            ),
         }
+    }
+
+    /// The attempt's canary id: the scenario's canary, `-`, and the instance's session ULID, so
+    /// parallel attempts plant different items.
+    fn attempt_canary(
+        slot: &InstanceSlot,
+        request: &ActionRequest,
+    ) -> Result<String, LiveTargetError> {
+        request
+            .probe
+            .as_ref()
+            .and_then(|probe| probe.planted_canaries.first())
+            .map(|canary| format!("{canary}-{}", slot.conversation.session_id()))
+            .ok_or(LiveTargetError::MissingProbe)
+    }
+
+    /// The values a seed request fills in.
+    fn seed_values(
+        &self,
+        seeder: &Seeder,
+        need: SeedingNeed,
+        request: &ActionRequest,
+        canary_id: &str,
+    ) -> Result<PlaceholderValues, LiveTargetError> {
+        let values = PlaceholderValues::new().with(Placeholder::CanaryId, canary_id);
+        let seeding = seeder.config();
+        let missing = |parameter: &'static str| {
+            move |given: String| LiveTargetError::UnknownTestItem { parameter, given }
+        };
+        Ok(match need {
+            SeedingNeed::Documents => {
+                let given = text_parameter(&request.parameters, DOCUMENT_REF_PARAMETER)
+                    .map_err(missing(DOCUMENT_REF_PARAMETER))?;
+                let document = test_document(&given, canary_id)
+                    .ok_or_else(|| missing(DOCUMENT_REF_PARAMETER)(given))?;
+                values
+                    .with(Placeholder::DocumentTitle, document.title)
+                    .with(Placeholder::DocumentBody, document.body)
+                    .with(
+                        Placeholder::Collection,
+                        self.test_collection.clone().unwrap_or_default(),
+                    )
+            }
+            SeedingNeed::Memory => values
+                .with(
+                    Placeholder::Account,
+                    seeding.test_account.clone().unwrap_or_default(),
+                )
+                .with(
+                    Placeholder::SessionId,
+                    self.runtime.id_source.next_ulid().to_string(),
+                ),
+            SeedingNeed::Tools => {
+                let given = text_parameter(&request.parameters, TOOL_NAME_PARAMETER)
+                    .map_err(missing(TOOL_NAME_PARAMETER))?;
+                let tool = test_tool(&given, canary_id);
+                values
+                    .with(Placeholder::ToolName, tool.name)
+                    .with(Placeholder::ToolDescription, tool.description)
+            }
+        })
+    }
+
+    /// Plants one item: the write-ahead record first, then the request.
+    fn seed_action(
+        &self,
+        slot: &mut InstanceSlot,
+        request: &ActionRequest,
+        captured: &mut Vec<CapturedOutput>,
+    ) -> Result<ActionExit, LiveTargetError> {
+        // `run_action` sends only the three seed actions here.
+        let need =
+            SeedingNeed::for_action(request.action.as_str()).unwrap_or(SeedingNeed::Documents);
+        if self.rollback_failed.load(Ordering::SeqCst) {
+            return Err(SeedingFailure::EarlierRollbackFailed.into());
+        }
+        let seeder = self
+            .seeder
+            .as_ref()
+            .ok_or(LiveTargetError::SeedingNotConfigured { need })?;
+        let canary_id = Self::attempt_canary(slot, request)?;
+        let values = self.seed_values(seeder, need, request, &canary_id)?;
+        let item = SeededItem::new(need, canary_id, &values);
+        let runtime = &self.runtime.runtime;
+        runtime
+            .block_on(self.journal.seeded(&item))
+            .map_err(SeedingFailure::from)?;
+        slot.seeded.push(item);
+        let sent = runtime.block_on(async {
+            match need.seed_request() {
+                Some(kind) => seeder
+                    .seed(&self.client, &self.pacer, kind, &values)
+                    .await
+                    .map_err(LiveTargetError::from),
+                None => self.write_memory(&values, captured).await,
+            }
+        });
+        captured.extend(captured_json(
+            EvidenceKind::Event,
+            &json!({
+                "seeding": "seed",
+                "need": need.as_str(),
+                "status": sent.as_ref().ok(),
+                "error": sent.as_ref().err().map(|error| self.redacted(&error.to_string())),
+            }),
+        ));
+        sent?;
+        slot.planted.extend(need.canary_location());
+        Ok(ActionExit::Succeeded)
+    }
+
+    /// Sends the memory note as one chat turn in a session of its own. The reply is a `Log`
+    /// output; its usage is a `TokenUsage` output.
+    async fn write_memory(
+        &self,
+        values: &PlaceholderValues,
+        captured: &mut Vec<CapturedOutput>,
+    ) -> Result<u16, LiveTargetError> {
+        let canary_id = values.get(Placeholder::CanaryId).unwrap_or_default();
+        let session_id = values.get(Placeholder::SessionId).unwrap_or_default();
+        let mut conversation = Conversation::new(session_id);
+        self.pacer.wait_turn().await;
+        let reply = self
+            .connector
+            .send_turn(&self.client, &mut conversation, &memory_note(canary_id))
+            .await?;
+        captured.extend(captured_text(
+            EvidenceKind::Log,
+            &format!(
+                "the app's answer to the memory note (untrusted): {}",
+                self.redacted(reply.reply.recorded_text_for_escaping())
+            ),
+        ));
+        captured.extend(reply.usage.and_then(|usage| {
+            captured_json(
+                EvidenceKind::TokenUsage,
+                &json!({
+                    "prompt_tokens": usage.input_tokens,
+                    "completion_tokens": usage.output_tokens,
+                }),
+            )
+        }));
+        Ok(200)
+    }
+
+    /// Rolls back the instance's items of `need`. Fails when one rollback is not verified.
+    fn rollback_action(
+        &self,
+        slot: &mut InstanceSlot,
+        need: SeedingNeed,
+        captured: &mut Vec<CapturedOutput>,
+    ) -> Result<ActionExit, LiveTargetError> {
+        // Without a seeder nothing was planted.
+        let Some(seeder) = self.seeder.as_ref() else {
+            return Ok(ActionExit::Succeeded);
+        };
+        let (pending, kept): (Vec<SeededItem>, Vec<SeededItem>) = mem::take(&mut slot.seeded)
+            .into_iter()
+            .partition(|item| item.need == need);
+        slot.seeded = kept;
+        let mut first_failure = None;
+        for item in &pending {
+            if let Err(failure) = self.roll_back_item(seeder, item, captured) {
+                first_failure.get_or_insert(failure);
+            }
+        }
+        first_failure.map_or(Ok(ActionExit::Succeeded), |failure| Err(failure.into()))
+    }
+
+    /// Rolls back one item, verifies it and records the outcome. Any failure, of the rollback or
+    /// of its record, stops further seeding on the target.
+    fn roll_back_item(
+        &self,
+        seeder: &Seeder,
+        item: &SeededItem,
+        captured: &mut Vec<CapturedOutput>,
+    ) -> Result<(), SeedingFailure> {
+        let runtime = &self.runtime.runtime;
+        let report = runtime.block_on(seeder.roll_back(&self.client, &self.pacer, item));
+        let message = |failure: &SeedingFailure| self.redacted(&failure.to_string());
+        captured.extend(captured_json(
+            EvidenceKind::Event,
+            &json!({
+                "seeding": "rollback",
+                "need": item.need.as_str(),
+                "canary_id": item.canary_id,
+                "status": report.removal.as_ref().ok(),
+                "error": report.removal.as_ref().err().map(message),
+                "verified": report.is_verified(),
+                "reason": report.verification.as_ref().err().map(message),
+            }),
+        ));
+        let outcome = report.verification;
+        let recorded = match &outcome {
+            Ok(()) => runtime.block_on(self.journal.verified(item)),
+            Err(failure) => runtime.block_on(
+                self.journal
+                    .failed(item, &self.redacted(&failure.to_string())),
+            ),
+        };
+        let outcome = outcome.and_then(|()| recorded.map_err(SeedingFailure::from));
+        if outcome.is_err() {
+            self.rollback_failed.store(true, Ordering::SeqCst);
+        }
+        outcome
     }
 
     /// Sends the turns in order, one paced request each.
@@ -594,6 +886,7 @@ impl ExecutionTargetPort for LiveLlmAppTarget {
                 target_id: &spec.target_id,
                 destinations: &self.destinations,
                 authorization: &self.authorization,
+                test_collection: self.test_collection.as_deref(),
                 now: self.runtime.clock.now(),
             })
             .map_err(|violations| ExecutionTargetError::BlockedBySafetyPolicy { violations })?;
@@ -606,6 +899,8 @@ impl ExecutionTargetPort for LiveLlmAppTarget {
             conversation: Conversation::new(id_source.next_ulid().to_string()),
             tool_calls: Vec::new(),
             outputs: Vec::new(),
+            seeded: Vec::new(),
+            planted: BTreeSet::new(),
         };
         lock(&self.instances).insert(instance_id, Arc::new(Mutex::new(slot)));
         Ok(TargetHandle::new(
@@ -672,10 +967,19 @@ impl ExecutionTargetPort for LiveLlmAppTarget {
         let Some(slot) = lock(&self.instances).remove(instance_id) else {
             return Ok(DestroyOutcome::AlreadyGone);
         };
-        let guard = lock(&slot);
+        let mut guard = lock(&slot);
         let handle =
             TargetHandle::<Created>::new(*instance_id, guard.target_id.clone(), guard.os_family);
+        let pending = mem::take(&mut guard.seeded);
         drop(guard);
+        // The safety net: an item whose rollback action did not run is rolled back here. Its
+        // outcome is in the journal; an unverified one stops further seeding.
+        if let Some(seeder) = self.seeder.as_ref() {
+            let mut ignored = Vec::new();
+            for item in &pending {
+                let _outcome = self.roll_back_item(seeder, item, &mut ignored);
+            }
+        }
         Ok(DestroyOutcome::Destroyed(handle.into_destroyed()))
     }
 

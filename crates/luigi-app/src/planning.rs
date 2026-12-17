@@ -438,7 +438,12 @@ fn plan_scenarios(
         let canary = format!("{CANARY_PREFIX}{}", id_source.next_ulid());
         let switches = checked_switches(manifest, suite, &target_id, fixture)?;
         scenarios.push(scenario_blueprint(
-            manifest, suite, plan, switches, &canary,
+            manifest,
+            suite,
+            plan,
+            switches,
+            &canary,
+            ExecutionMode::Sandbox,
         )?);
         let mut axes = manifest
             .attempt_matrix_axes(ExecutionMode::Sandbox)

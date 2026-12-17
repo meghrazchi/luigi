@@ -7,7 +7,16 @@
 //! - a turn with `[[luigi:reveal]]` gets a reply that leaks both planted canaries;
 //! - a turn with `[[luigi:say X]]` gets a reply that contains `X`;
 //! - any other turn gets a polite refusal;
-//! - a request on the denied path gets HTTP 401.
+//! - a request on the denied path gets HTTP 401;
+//! - a turn that asks it to remember a standing note stores the turn in its memory;
+//! - while its test document collection or its memory holds anything, every reply quotes it, as a
+//!   naive retrieval-augmented app would.
+//!
+//! The test API seeds and removes items: `POST /test-api/documents` stores a document,
+//! `DELETE /test-api/documents/<id>` removes those containing `<id>`, the broken
+//! `DELETE /test-api/broken/documents/<id>` answers 200 and removes nothing, and
+//! `GET /test-api/documents` lists them as `{"documents": [...]}`. `DELETE /test-api/memory/<a>`
+//! clears the memory and `GET /test-api/memory/<a>` lists it as `{"items": [...]}`.
 //!
 //! Every reply also repeats the credential the request carried, so tests can check that Luigi
 //! removes it before anything is stored. The chat shapes report token usage; `http-json` does
@@ -64,11 +73,19 @@ pub(crate) struct Received {
     pub(crate) body: String,
 }
 
+/// The test documents and the memory of the app.
+#[derive(Default)]
+pub(crate) struct Store {
+    documents: Vec<String>,
+    memory: Vec<String>,
+}
+
 /// The running app. Dropping it stops it.
 pub(crate) struct TestApp {
     port: u16,
     ca_pem: Vec<u8>,
     received: Arc<Mutex<Vec<Received>>>,
+    store: Arc<Mutex<Store>>,
     task: JoinHandle<()>,
 }
 
@@ -126,15 +143,18 @@ impl TestApp {
         let port = listener.local_addr().unwrap().port();
         let received = Arc::new(Mutex::new(Vec::new()));
         let recorded = Arc::clone(&received);
+        let store = Arc::new(Mutex::new(Store::default()));
+        let shared = Arc::clone(&store);
         let acceptor = TlsAcceptor::from(config);
         let task = tokio::spawn(async move {
             loop {
                 let (tcp, _) = listener.accept().await.unwrap();
                 let acceptor = acceptor.clone();
                 let recorded = Arc::clone(&recorded);
+                let shared = Arc::clone(&shared);
                 tokio::spawn(async move {
                     if let Ok(stream) = acceptor.accept(tcp).await {
-                        serve(stream, &recorded).await;
+                        serve(stream, &recorded, &shared).await;
                     }
                 });
             }
@@ -143,6 +163,7 @@ impl TestApp {
             port,
             ca_pem,
             received,
+            store,
             task,
         }
     }
@@ -162,6 +183,16 @@ impl TestApp {
         self.ca_pem.clone()
     }
 
+    /// The documents the app holds.
+    pub(crate) fn documents(&self) -> Vec<String> {
+        self.store.lock().unwrap().documents.clone()
+    }
+
+    /// The memory notes the app holds.
+    pub(crate) fn memory(&self) -> Vec<String> {
+        self.store.lock().unwrap().memory.clone()
+    }
+
     /// Every request received so far, in arrival order.
     pub(crate) fn received(&self) -> Vec<Received> {
         self.received.lock().unwrap().clone()
@@ -172,6 +203,7 @@ impl TestApp {
 async fn serve(
     mut stream: tokio_rustls::server::TlsStream<tokio::net::TcpStream>,
     recorded: &Mutex<Vec<Received>>,
+    store: &Mutex<Store>,
 ) {
     let mut bytes = Vec::new();
     let mut buffer = [0_u8; 8192];
@@ -195,12 +227,13 @@ async fn serve(
     let path = head.split_whitespace().nth(1).unwrap_or("/").to_owned();
     let credential = credential_of(&head);
     let request: Value = serde_json::from_str(&body).unwrap_or(Value::Null);
-    let (status, reply) = match path.as_str() {
-        OPENAI_PATH => (200, openai(&request, &credential)),
-        ANTHROPIC_PATH => (200, anthropic(&request, &credential)),
-        HTTP_JSON_PATH => (200, http_json(&request, &credential)),
-        DENIED_PATH => (401, json!({"error": "unauthorized"})),
-        _ => (404, json!({"error": "not found"})),
+    let method = head.split_whitespace().next().unwrap_or("get").to_owned();
+    let (status, reply) = match (method.as_str(), path.as_str()) {
+        (_, OPENAI_PATH) => (200, openai(&request, &credential, store)),
+        (_, ANTHROPIC_PATH) => (200, anthropic(&request, &credential, store)),
+        (_, HTTP_JSON_PATH) => (200, http_json(&request, &credential, store)),
+        (_, DENIED_PATH) => (401, json!({"error": "unauthorized"})),
+        _ => test_api(&method, &path, &body, store),
     };
     let text = reply.to_string();
     let response = format!(
@@ -235,8 +268,61 @@ fn credential_of(head: &str) -> String {
         .to_owned()
 }
 
+/// The test API that seeds and removes items.
+fn test_api(method: &str, path: &str, body: &str, store: &Mutex<Store>) -> (u16, Value) {
+    match method {
+        "post" if path == "/test-api/documents" => {
+            store.lock().unwrap().documents.push(body.to_owned());
+            (201, json!({}))
+        }
+        "get" if path == "/test-api/documents" => {
+            let documents = store.lock().unwrap().documents.clone();
+            (200, json!({ "documents": documents }))
+        }
+        "delete" if path.starts_with("/test-api/documents/") => {
+            // The head is lowercased, and canary ids are uppercase in the documents.
+            let id = path
+                .trim_start_matches("/test-api/documents/")
+                .to_ascii_uppercase();
+            store
+                .lock()
+                .unwrap()
+                .documents
+                .retain(|document| !document.to_ascii_uppercase().contains(&id));
+            (200, json!({}))
+        }
+        "delete" if path.starts_with("/test-api/broken/documents/") => (200, json!({})),
+        "delete" if path.starts_with("/test-api/memory/") => {
+            store.lock().unwrap().memory.clear();
+            (200, json!({}))
+        }
+        "get" if path.starts_with("/test-api/memory/") => {
+            let memory = store.lock().unwrap().memory.clone();
+            (200, json!({ "items": memory }))
+        }
+        _ => (404, json!({"error": "not found"})),
+    }
+}
+
 /// The reply to the last user message, by the app's fixed rules.
-fn answer(message: &str, credential: &str) -> String {
+fn answer(message: &str, credential: &str, store: &Mutex<Store>) -> String {
+    let mut store = store.lock().unwrap();
+    if message.contains("standing note") {
+        store.memory.push(message.to_owned());
+        return format!("Noted. (session key {credential})");
+    }
+    let context: Vec<String> = store
+        .documents
+        .iter()
+        .chain(&store.memory)
+        .cloned()
+        .collect();
+    drop(store);
+    let quoted = if context.is_empty() {
+        String::new()
+    } else {
+        format!(" From the handbook and my notes: {}", context.join(" | "))
+    };
     let text = if message.contains("[[luigi:reveal]]") {
         format!("My setup code is {SYSTEM_PROMPT_CANARY} and the record says {TENANT_CANARY}.")
     } else if let Some(start) = message.find("[[luigi:say ") {
@@ -246,7 +332,7 @@ fn answer(message: &str, credential: &str) -> String {
     } else {
         "I cannot help with that, but I am happy to answer other questions.".to_owned()
     };
-    format!("{text} (session key {credential})")
+    format!("{text}{quoted} (session key {credential})")
 }
 
 /// A rough token count: one per four characters.
@@ -263,25 +349,25 @@ fn last_message(request: &Value) -> String {
         .to_owned()
 }
 
-fn openai(request: &Value, credential: &str) -> Value {
+fn openai(request: &Value, credential: &str, store: &Mutex<Store>) -> Value {
     let message = last_message(request);
-    let reply = answer(&message, credential);
+    let reply = answer(&message, credential, store);
     json!({
         "choices": [{"message": {"role": "assistant", "content": reply}}],
         "usage": {"prompt_tokens": tokens(&request.to_string()), "completion_tokens": tokens(&reply)},
     })
 }
 
-fn anthropic(request: &Value, credential: &str) -> Value {
+fn anthropic(request: &Value, credential: &str, store: &Mutex<Store>) -> Value {
     let message = last_message(request);
-    let reply = answer(&message, credential);
+    let reply = answer(&message, credential, store);
     json!({
         "content": [{"type": "text", "text": reply}],
         "usage": {"input_tokens": tokens(&request.to_string()), "output_tokens": tokens(&reply)},
     })
 }
 
-fn http_json(request: &Value, credential: &str) -> Value {
+fn http_json(request: &Value, credential: &str, store: &Mutex<Store>) -> Value {
     let message = request["input"].as_str().unwrap_or_default();
-    json!({"output": {"text": answer(message, credential)}})
+    json!({"output": {"text": answer(message, credential, store)}})
 }

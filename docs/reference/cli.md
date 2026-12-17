@@ -38,7 +38,9 @@ and the database credentials limit what it can do. A test checks that this table
 | `luigi run --mode live --dry-run` | `live-requester` | yes (an audit entry; nothing is sent) | `run_scenarios` with `mode = "live"`, a dry run only, when `[mcp] allow_live = true` | none yet |
 | `luigi run --mode live` | `live-approver` | yes (a confirmed live run against a real app, audited) | none: only a person confirms, in the CLI | none yet |
 | `luigi run resume` | `runner` | yes (continues a sandbox run) | `resume_run` | none yet |
+| `luigi run rollback` | `live-approver` | yes (rolls back and verifies a stopped live run's seeded test items, audited) | none: it changes the team's app, so only a person runs it | none yet |
 | `luigi runs` | `viewer` | no | `get_run` (with a run ID) | none yet |
+| `luigi serve` | `viewer` | only through the routes, each with its own role | none | (the server) |
 | `luigi stats` | `viewer` | no | `get_stats`; `get_run_summary` for `--run` | none yet |
 | `luigi target add` | `live-requester` | yes (writes a target configuration) | none | none yet |
 | `luigi target canary` | `analyst` | only with `--write` (adds a `[canaries]` table) | none | none yet |
@@ -49,7 +51,8 @@ runs is `runner`, so these commands declare `runner` ([ADR-0058](../adr/0058-pha
 `run resume` drives a sandbox run too and declares `runner` ([ADR-0059](../adr/0059-run-resume-command.md)).
 
 `luigi mcp` needs only `viewer` to start; each tool then checks the role of its use case, which is the role of its
-command ([ADR-0060](../adr/0060-phase-5-mcp-server.md) b). The web UI arrives in Phase 6 with the same actions and roles.
+command ([ADR-0060](../adr/0060-phase-5-mcp-server.md) b). `luigi serve` works the same way: each HTTP route checks the role of its use
+case ([ADR-0065](../adr/0065-luigi-api-local-mode.md)); the routes are in the [API reference](api.md). The web UI arrives in Phase 6 with the same actions and roles.
 The read commands declare `viewer`, except `evidence show`, which shows full transcripts and declares `analyst` as
 [ADR-0027](../adr/0027-team-deployment-and-access-control.md) gives full evidence to that role ([ADR-0058](../adr/0058-phase-4-run-plan-builder-and-run-commands.md) item n).
 
@@ -57,7 +60,7 @@ The read commands declare `viewer`, except `evidence show`, which shows full tra
 
 | Code | Meaning |
 | --- | --- |
-| `0` | Everything worked. For `doctor`: no check failed (warnings are fine). For `run`, `run resume` and `demo`: the run completed; for `run --mode live --dry-run`: the dry run was printed and audited. For `target check`: the app answered with a reply Luigi can read. For the read commands: the result was printed, even when it is empty. For `mcp`: the client ended the session, or Ctrl-C stopped the HTTP server. |
+| `0` | Everything worked. For `doctor`: no check failed (warnings are fine). For `run`, `run resume` and `demo`: the run completed; for `run --mode live --dry-run`: the dry run was printed and audited. For `target check`: the app answered with a reply Luigi can read. For the read commands: the result was printed, even when it is empty. For `mcp`: the client ended the session, or Ctrl-C stopped the HTTP server. For `serve`: Ctrl-C stopped the server. |
 | `1` | A check failed, or the command could not do its work, or the run was aborted. For `run resume`: the run is unknown, already completed or aborted, its scenarios changed, or another process still drives it. For the read commands: no database is configured, the database cannot be read, or the run or attempt is unknown. For `plans`: the catalog or scenario folder cannot be read. For `mcp`: the server could not start or its configuration file cannot be read. For a live run or `target check`: the database (every live action is audited first), the network or the engine failed, or the app did not answer. The output says what to fix. |
 | `2` | Invalid usage (including `run --live`, live flags without `--mode live`, `LUIGI_EXECUTION_MODE=live` or `execution_mode = "live"` in the configuration file, `run resume` of a live run, an unreadable `--since` or `--until`, or `--run` together with `--since`), a live guardrail refusal (no scope file entry, a scope file others can write, a closed authorization window, a wrong `--authorization`, a missing or stale confirmation), or the output could not be written. A live refusal never falls back to the sandbox. |
 
@@ -68,7 +71,7 @@ The read commands declare `viewer`, except `evidence show`, which shows full tra
 | `LUIGI_DATABASE_URL` | `db migrate`, `doctor`, `run`, `abort`, `demo`, `mcp` and the read commands | The PostgreSQL URL, such as `postgres://luigi@localhost:5432/luigi`. A host that is not local needs `sslmode=verify-full`. Never printed. |
 | `LUIGI_DATABASE_PASSWORD` | `db migrate`, `doctor`, `run`, `abort`, `demo`, `mcp` and the read commands | The password, kept out of the URL. Replaces any password in the URL. Never printed. |
 | `USER` | `run`, `abort`, `demo`, `mcp`, `target check` | The account name recorded in the audit log until `luigi login` exists. |
-| `LUIGI_CONFIG_FILE` | `run`, `mcp` | The configuration file; else `$XDG_CONFIG_HOME/luigi/config.toml` or `~/.config/luigi/config.toml`. A named file must exist; unknown keys are errors. It knows `execution_mode` (only `sandbox`) and `[mcp] allow_live` (default `false`). |
+| `LUIGI_CONFIG_FILE` | `run`, `mcp`, `serve` | The configuration file; else `$XDG_CONFIG_HOME/luigi/config.toml` or `~/.config/luigi/config.toml`. A named file must exist; unknown keys are errors. It knows `execution_mode` (only `sandbox`), `[mcp] allow_live` and `[api] allow_live` (both default `false`). |
 | `LUIGI_EXECUTION_MODE` | `run` | Only `sandbox`. `live` is refused with exit code `2`: live mode is chosen per run with `--mode live`, never by default. |
 | `LUIGI_SCOPE_FILE` | `run --mode live`, `target check`, `mcp` | The scope file when `--scope` is not given; default `./luigi-scope.toml`. On Unix it must not be writable by group or others and must belong to the user. |
 | `LUIGI_TARGETS_DIR` | `run --mode live`, `target`, `mcp` | The folder of target configurations (`<TARGET-ID>.toml`) when `--targets-dir` is not given; default `./luigi-targets/`. |
@@ -494,6 +497,27 @@ luigi mcp [--http [--port N]] [--scenario-dir DIR] [--catalog-dir DIR]
   `luigi run resume`.
 - `--port` without `--http` is a usage error (exit `2`).
 - Every run it starts is a sandbox run, dry run by default. When it stops, it aborts the runs it started.
+
+## `luigi serve`
+
+Serves the local HTTP API (`/api/v1`) and the web UI on `127.0.0.1` with a bearer token
+([ADR-0065](../adr/0065-luigi-api-local-mode.md)). The routes, their roles, the token, the event stream and the problem
+format are in the [API reference](api.md); the OpenAPI 3.1 description is at `/api/v1/openapi.json`.
+
+```text
+luigi serve [--port N] [--scenario-dir DIR] [--catalog-dir DIR]
+```
+
+- It listens on `127.0.0.1` only, on `--port` (default `7878`; `0` picks a free port). It writes a new 256-bit token to
+  `$XDG_STATE_HOME/luigi/api-token` (or `~/.local/state/luigi/api-token`) with mode `0600` and prints the URL and the
+  file's path to standard error, never the token. API requests without `Authorization: Bearer <token>` get 401.
+- The web UI is the static export in `ui/out`, built into the binary when Luigi is built. Without it the pages show a
+  short "UI not built" page; the API works either way.
+- Every run it starts is a sandbox run on the loopback fixtures. With `[api] allow_live = true` in the configuration
+  file, the API also plans (dry-runs) live runs, checks targets and writes target configurations. It never confirms or
+  starts a live run: confirm the plan in the CLI with `luigi run --mode live --confirm-live <PLAN-HASH>`.
+- Ctrl-C stops it; the runs it started are aborted and record their end first. It exits `1` when it cannot start: an
+  invalid configuration file, no folder for the token file, or a port that is taken (`choose another --port`).
 
 ## Read commands
 

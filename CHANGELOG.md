@@ -5,9 +5,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
-Phase 4b wave 1: live runs against a team's own LLM app, with the six read-only AI plans.
+Phase 4b wave 1: live runs against a team's own LLM app, with the six read-only AI plans. Wave 2: the reversible
+plans (02, 08, 11, 15, 16) with seeding and verified rollback.
 
 ### Features
+
+- **live:** An optional `[seeding]` table in the target configuration declares the test API requests that add, remove and list test documents, memory and tools; every seeding host must be in the scope entry, and the collection in its `test_collections`
+- **live:** Every seeded item carries the attempt's canary id, is recorded in the audit log (`live.seeded`) before it is sent, and is rolled back and verified after the attempt, also on abort, timeout or error (`live.rollback-verified`, `live.rollback-failed`)
+- **cli:** A failed or unverified rollback is a Critical engine finding in the run result; Luigi seeds nothing more on that target in the run
+- **cli:** `luigi run rollback <run-id>` (role `live-approver`) rolls back and verifies the seeded items of a stopped live run, audited
+- **cli:** The live dry run lists every seeding, rollback and verification request (method, host, path, credential reference name); they are part of the plan hash
 
 - **cli:** `luigi run --mode live` with a scope file entry, a target configuration and an audited dry run that shows the scenarios, skips, unplanted canaries, estimated tokens and cost against the budget, the limits and the plan hash
 - **cli:** Live runs are confirmed by typing the first 12 characters of the plan hash in a terminal, or with `--confirm-live` and `--authorization`; a stale or missing confirmation is refused with exit code `2` and never falls back to the sandbox
@@ -19,10 +26,16 @@ Phase 4b wave 1: live runs against a team's own LLM app, with the six read-only 
 - **mcp:** With `[mcp] allow_live = true`, `run_scenarios` with `mode = "live"` returns an audited live dry run and the CLI command a person confirms it with; no tool confirms or starts a live run
 - **mcp:** `check_target` tool; `compare_runs` takes `across_modes` and `list_findings` takes `execution_mode`
 - **app:** Every live action (dry run, refusal, approval, target check) is written to the audit log before its result is shown
+- **api:** `luigi-api`, the local HTTP API under `/api/v1` with an OpenAPI 3.1 document, problem details, keyset paging, run events as server-sent events with `Last-Event-ID`, and a role on every route
+- **cli:** `luigi serve` serves the API and the web UI on 127.0.0.1 with a bearer token in a `0600` file; with `[api] allow_live = true` the API plans live runs and sets up targets, and it never confirms or starts a live run
 
 ### Changed
 
 - **cli:** `luigi run --live` now explains how to start a live run with `--mode live` instead of pointing to Phase 8
+
+### Bug Fixes
+
+- **sandbox:** A Firecracker API read interrupted by a signal is retried instead of failing the boot with "Interrupted system call"
 
 ## [0.6.0] - 2026-12-16
 

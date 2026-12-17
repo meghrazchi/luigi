@@ -30,7 +30,7 @@ use luigi_core::{
     },
     primitives::{
         content_hash::ContentHash,
-        ids::{CategoryId, IdSourcePort, RunId, TargetId},
+        ids::{CategoryId, IdSourcePort, PlanId, RunId, TargetId},
         shuffle::ShuffleSeed,
         time::UtcTimestamp,
     },
@@ -59,6 +59,7 @@ use self::session::{
     SessionHooks, SessionWork, drive,
 };
 use crate::{
+    live::rollback::RollbackSummary,
     planning::{PlanBuildError, resume::RebuildError},
     progress::{ObservedRepository, OutcomeTally, RunTally, UsageTotals},
     run_summary::{SummaryView, load_summary},
@@ -156,10 +157,12 @@ pub enum RunError {
         /// The run.
         run_id: RunId,
     },
-    /// The run is a live run, which is never resumed in live wave 1 (ADR-0062 (m)).
+    /// The run is a live run, which is never resumed (ADR-0062 (m), (n)).
     #[error(
-        "run {run_id} is a live run, and live runs are not resumed: start a new live run with \
-         `luigi run --mode live` and confirm its plan hash again; nothing was changed"
+        "run {run_id} is a live run, and live runs are not resumed: first run `luigi run \
+         rollback {run_id}` to roll back and verify any test item it seeded, then start a new \
+         live run with `luigi run --mode live` and confirm its plan hash again; nothing was \
+         changed"
     )]
     LiveRun {
         /// The run.
@@ -176,6 +179,14 @@ pub enum RunError {
         run_id: RunId,
         /// How it ended.
         status: RunStatus,
+    },
+    /// The catalog has no plan with this ID.
+    #[error(
+        "the catalog has no plan {plan_id}; list the plans of its category to see the plan IDs"
+    )]
+    UnknownPlan {
+        /// The plan.
+        plan_id: PlanId,
     },
     /// The run's resources cannot be rebuilt from today's manifests.
     #[error("run {run_id} cannot be resumed: {source}")]
@@ -308,7 +319,7 @@ pub struct RunResult {
 /// # Examples
 ///
 /// ```
-/// use luigi_app::{progress::UsageTotals, running::LiveRunSummary};
+/// use luigi_app::{live::rollback::RollbackSummary, progress::UsageTotals, running::LiveRunSummary};
 /// use luigi_core::{live::scope::LiveEnvironment, primitives::content_hash::ContentHash};
 ///
 /// let summary = LiveRunSummary {
@@ -317,6 +328,7 @@ pub struct RunResult {
 ///     approved_plan_hash: ContentHash::of_text("plan"),
 ///     authorization_reference: "SEC-1".to_owned(),
 ///     usage: UsageTotals::default(),
+///     rollback: RollbackSummary::default(),
 /// };
 /// assert_eq!(serde_json::to_value(&summary)?["environment"], "staging");
 /// # Ok::<(), Box<dyn std::error::Error>>(())
@@ -334,6 +346,9 @@ pub struct LiveRunSummary {
     pub authorization_reference: String,
     /// Tokens, cost and halted attempts.
     pub usage: UsageTotals,
+    /// What the run seeded and rolled back, with a Critical engine finding per failed rollback
+    /// (ADR-0061 h).
+    pub rollback: RollbackSummary,
 }
 
 /// What a live session knows before it runs, for its result.
@@ -552,6 +567,7 @@ pub(crate) async fn drive_on_database<T: ExecutionTargetPort + 'static>(
             approved_plan_hash: live.approved_plan_hash,
             authorization_reference: live.authorization_reference,
             usage: tally.usage(),
+            rollback: RollbackSummary::default(),
         }),
     })
 }

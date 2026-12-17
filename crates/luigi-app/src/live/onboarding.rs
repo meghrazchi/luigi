@@ -337,6 +337,7 @@ pub fn prepare_check(
             target_id: &target.config.target_id,
             destinations: &target.config.endpoint_hosts(),
             authorization: &authorization,
+            test_collection: target.config.test_collection(),
             now,
         })
         .map_err(|violations| LiveError::Scope { violations })?;

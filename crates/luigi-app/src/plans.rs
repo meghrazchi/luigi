@@ -142,5 +142,134 @@ impl ListPlans {
     }
 }
 
+/// One category of the catalog, with how many plans and scenarios it has.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, JsonSchema)]
+pub struct CategoryEntry {
+    /// The category.
+    pub category: CategoryId,
+    /// Its name.
+    pub name: String,
+    /// Its plans.
+    pub plans: u64,
+    /// The valid scenarios of its plans.
+    pub scenarios: u64,
+}
+
+/// The categories of the catalog.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, JsonSchema)]
+pub struct CategoryList {
+    /// The categories, in catalog order.
+    pub categories: Vec<CategoryEntry>,
+    /// Scenario files that failed to load; `luigi validate` names them.
+    pub invalid_scenario_files: u64,
+}
+
+impl CategoryList {
+    /// The categories of a plan list.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use luigi_app::plans::{CategoryList, PlanList};
+    ///
+    /// let listed = CategoryList::from_plans(&PlanList { plans: Vec::new(), invalid_scenario_files: 0 });
+    /// assert!(listed.categories.is_empty());
+    /// ```
+    #[must_use]
+    pub fn from_plans(listed: &PlanList) -> Self {
+        let mut categories: Vec<CategoryEntry> = Vec::new();
+        for plan in &listed.plans {
+            let scenarios = u64::try_from(plan.scenario_ids.len()).unwrap_or(u64::MAX);
+            match categories
+                .iter_mut()
+                .find(|entry| entry.category == plan.category)
+            {
+                Some(entry) => {
+                    entry.plans = entry.plans.saturating_add(1);
+                    entry.scenarios = entry.scenarios.saturating_add(scenarios);
+                }
+                None => categories.push(CategoryEntry {
+                    category: plan.category.clone(),
+                    name: plan.category_name.clone(),
+                    plans: 1,
+                    scenarios,
+                }),
+            }
+        }
+        Self {
+            categories,
+            invalid_scenario_files: listed.invalid_scenario_files,
+        }
+    }
+}
+
+/// The `list_categories` use case.
+#[derive(Clone, Copy, Debug)]
+pub struct ListCategories;
+
+impl UseCase for ListCategories {
+    const NAME: &'static str = "list_categories";
+    const REQUIRED_ROLE: RequiredRole = RequiredRole::Viewer;
+    type Input = SourcePaths;
+    type Output = CategoryList;
+}
+
+impl ListCategories {
+    /// Reads the catalog and the scenarios, and lists the categories.
+    ///
+    /// # Errors
+    ///
+    /// The errors of [`ListPlans::run`].
+    pub fn run(sources: &SourcePaths) -> Result<CategoryList, RunError> {
+        ListPlans::run(&ListPlansInput {
+            sources: sources.clone(),
+            category: None,
+        })
+        .map(|listed| CategoryList::from_plans(&listed))
+    }
+}
+
+/// Which plan to show.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GetPlanInput {
+    /// Where scenarios and plans are read from.
+    pub sources: SourcePaths,
+    /// The plan.
+    pub plan_id: PlanId,
+}
+
+/// The `get_plan` use case.
+#[derive(Clone, Copy, Debug)]
+pub struct GetPlan;
+
+impl UseCase for GetPlan {
+    const NAME: &'static str = "get_plan";
+    const REQUIRED_ROLE: RequiredRole = RequiredRole::Viewer;
+    type Input = GetPlanInput;
+    type Output = PlanEntry;
+}
+
+impl GetPlan {
+    /// Reads the plans of the plan's category and returns the plan.
+    ///
+    /// # Errors
+    ///
+    /// [`RunError::UnknownPlan`] for a plan the catalog does not have, and the errors of
+    /// [`ListPlans::run`].
+    pub fn run(input: &GetPlanInput) -> Result<PlanEntry, RunError> {
+        let listed = ListPlans::run(&ListPlansInput {
+            sources: input.sources.clone(),
+            category: Some(input.plan_id.category_id()),
+        })?;
+        listed
+            .plans
+            .into_iter()
+            .find(|plan| plan.plan_id == input.plan_id)
+            .ok_or_else(|| RunError::UnknownPlan {
+                plan_id: input.plan_id.clone(),
+            })
+    }
+}
+
 #[cfg(test)]
 mod tests;

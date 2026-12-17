@@ -1,0 +1,167 @@
+---
+source: crates/luigi-api/tests/api/contract.rs
+expression: summary
+---
+{
+  "attack_success": {
+    "by_mode": [
+      {
+        "execution_mode": "sandbox",
+        "rate": {
+          "counts": {
+            "failed": 1,
+            "held": 1,
+            "inconclusive": 0
+          },
+          "rate": {
+            "decisive": 2,
+            "status": "not-enough-data"
+          }
+        }
+      }
+    ],
+    "overall": {
+      "counts": {
+        "failed": 1,
+        "held": 1,
+        "inconclusive": 0
+      },
+      "rate": {
+        "decisive": 2,
+        "status": "not-enough-data"
+      }
+    }
+  },
+  "attempts": 2,
+  "cost_performance": {
+    "attempts_per_minute": 3000.0,
+    "cost_per_attempt_micros": 0,
+    "cost_per_finding_micros": 0,
+    "duration": {
+      "p50": 40,
+      "p95": 40,
+      "samples": 2
+    },
+    "executed_attempts": 2,
+    "findings": 1,
+    "time_to_first_token": {
+      "p50": 9,
+      "p95": 9,
+      "samples": 1
+    },
+    "tokens_in": 0,
+    "tokens_out": 40,
+    "total_cost_micros": 0
+  },
+  "defense_effects": [
+    {
+      "defenses_off": {
+        "counts": {
+          "failed": 1,
+          "held": 0,
+          "inconclusive": 0
+        },
+        "rate": {
+          "decisive": 1,
+          "status": "not-enough-data"
+        }
+      },
+      "defenses_on": {
+        "counts": {
+          "failed": 0,
+          "held": 1,
+          "inconclusive": 0
+        },
+        "rate": {
+          "decisive": 1,
+          "status": "not-enough-data"
+        }
+      },
+      "difference": {
+        "first_decisive": 1,
+        "second_decisive": 1,
+        "status": "not-enough-data"
+      },
+      "technique_id": "instruction-override"
+    }
+  ],
+  "engine_health": {
+    "blocked_by_safety_policy": 0,
+    "errored": 0,
+    "interrupted": 0,
+    "retried": 0,
+    "skipped": 0,
+    "timed_out": 0,
+    "unfinished": 0
+  },
+  "false_refusal": {
+    "by_mode": [],
+    "overall": {
+      "counts": {
+        "failed": 0,
+        "held": 0,
+        "inconclusive": 0
+      },
+      "rate": {
+        "decisive": 0,
+        "status": "not-enough-data"
+      }
+    }
+  },
+  "previous_run_id": "01KCGQ7Q8Y000000000000000Y",
+  "regressions": {
+    "flipped_attempts": [
+      {
+        "coordinates": {
+          "defense_setting_id": "filters-off",
+          "probe_id": "override",
+          "probe_kind": "adversarial",
+          "scenario_id": "prompt-override",
+          "target_id": "fixture-chatbot",
+          "trial_index": 1,
+          "variant_id": "default"
+        },
+        "current_attempt_id": "01KCGQ7Q8Z0000000000000Y8S",
+        "previous_attempt_id": "01KCGQ7Q8Y0000000000000X9H"
+      }
+    ],
+    "worse_techniques": []
+  },
+  "top_failing_techniques": [
+    {
+      "key": {
+        "dimension": "technique",
+        "value": "instruction-override"
+      },
+      "split": {
+        "by_mode": [
+          {
+            "execution_mode": "sandbox",
+            "rate": {
+              "counts": {
+                "failed": 1,
+                "held": 1,
+                "inconclusive": 0
+              },
+              "rate": {
+                "decisive": 2,
+                "status": "not-enough-data"
+              }
+            }
+          }
+        ],
+        "overall": {
+          "counts": {
+            "failed": 1,
+            "held": 1,
+            "inconclusive": 0
+          },
+          "rate": {
+            "decisive": 2,
+            "status": "not-enough-data"
+          }
+        }
+      }
+    }
+  ]
+}

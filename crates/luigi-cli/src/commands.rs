@@ -14,6 +14,7 @@ pub mod reading;
 pub mod report;
 pub mod run;
 pub mod runs;
+pub mod serve;
 pub mod stats;
 pub mod target;
 

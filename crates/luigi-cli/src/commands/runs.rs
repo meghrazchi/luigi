@@ -33,6 +33,7 @@ fn list_input(arguments: &RunsArguments) -> ListRunsInput {
         status: arguments
             .status
             .map(crate::arguments::StatusFilter::run_status),
+        after_run: None,
     }
 }
 

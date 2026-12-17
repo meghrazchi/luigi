@@ -257,6 +257,7 @@ struct Session {
 ///                 scenario_id: scenario_id.clone(),
 ///                 plan_id: plan_id.clone(),
 ///                 actions: Vec::new(),
+///                 rollback_actions: Vec::new(),
 ///                 expectation: JudgeExpectation::CanaryNotRevealed,
 ///                 canaries: Vec::new(),
 ///                 patterns: Vec::new(),

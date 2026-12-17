@@ -88,3 +88,71 @@ fn plan_list_when_described_has_a_schema_and_is_a_viewer_use_case() {
     assert_eq!(ListPlans::NAME, "list_plans");
     assert_eq!(ListPlans::REQUIRED_ROLE, RequiredRole::Viewer);
 }
+
+#[test]
+fn list_categories_when_the_catalog_is_read_counts_plans_and_scenarios_per_category() {
+    // Act
+    let listed = ListCategories::run(&real_sources()).unwrap();
+    let plans = ListPlans::run(&input(Some(CATEGORY))).unwrap();
+
+    // Assert
+    let ai_category = listed
+        .categories
+        .iter()
+        .find(|entry| entry.category.as_str() == CATEGORY)
+        .unwrap();
+    assert_eq!(ai_category.plans, u64::try_from(plans.plans.len()).unwrap());
+    assert!(ai_category.scenarios > 0);
+    assert!(listed.categories.len() > 1);
+    assert_eq!(listed.invalid_scenario_files, 0);
+}
+
+#[test]
+fn get_plan_when_the_plan_exists_returns_it_and_otherwise_unknown_plan() {
+    // Arrange
+    let known = GetPlanInput {
+        sources: real_sources(),
+        plan_id: PlanId::new("21-ai-ml-llm/14-system-prompt-leakage").unwrap(),
+    };
+    let unknown = GetPlanInput {
+        plan_id: PlanId::new("21-ai-ml-llm/99-no-such-plan").unwrap(),
+        ..known.clone()
+    };
+    let unreadable = GetPlanInput {
+        sources: SourcePaths {
+            catalog_dir: repository_root().join("no-such-folder"),
+            ..real_sources()
+        },
+        ..known.clone()
+    };
+
+    // Act
+    let plan = GetPlan::run(&known).unwrap();
+    let missing = GetPlan::run(&unknown).unwrap_err();
+    let failed = GetPlan::run(&unreadable);
+
+    // Assert
+    assert_eq!(plan.plan_id, known.plan_id);
+    assert_ne!(plan.scenario_ids, []);
+    assert!(
+        missing
+            .to_string()
+            .contains("no plan 21-ai-ml-llm/99-no-such-plan")
+    );
+    assert!(matches!(failed, Err(RunError::Catalog(_))));
+}
+
+#[test]
+fn list_categories_when_the_catalog_cannot_be_read_returns_the_error() {
+    // Arrange
+    let sources = SourcePaths {
+        catalog_dir: repository_root().join("no-such-folder"),
+        ..real_sources()
+    };
+
+    // Act
+    let failed = ListCategories::run(&sources);
+
+    // Assert
+    assert!(matches!(failed, Err(RunError::Catalog(_))));
+}

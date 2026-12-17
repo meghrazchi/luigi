@@ -192,6 +192,26 @@ pub enum LiveError {
          review the dry run again and confirm the hash it shows; nothing ran"
     )]
     StaleConfirmation,
+    /// The scope file names no such target.
+    #[error(
+        "the scope file {scope_file} names no target {target_id}; ask an admin to add its entry \
+         (with the written authorization), then write its configuration with `luigi target add`"
+    )]
+    NotInScope {
+        /// The target.
+        target_id: TargetId,
+        /// The scope file.
+        scope_file: String,
+    },
+    /// A live run cannot be confirmed or started where no second person can approve it: the
+    /// local HTTP API has one user, and four-eyes approval needs two (ADR-0027, ADR-0065).
+    #[error(
+        "the local HTTP API cannot confirm or start a live run: a live run needs four-eyes \
+         approval (ADR-0027), and the local single-user server has no second person to approve \
+         it; confirm the plan in the CLI with `luigi run --mode live --confirm-live <PLAN-HASH>`; \
+         nothing ran"
+    )]
+    FourEyesUnavailable,
     /// The live action could not be written to the audit log, so it was not done.
     #[error(
         "the live action could not be written to the audit log ({reason}), so it was not \
@@ -239,6 +259,8 @@ impl LiveError {
                 | Self::ConfirmationMissing
                 | Self::AuthorizationMissing
                 | Self::StaleConfirmation
+                | Self::NotInScope { .. }
+                | Self::FourEyesUnavailable
         )
     }
 

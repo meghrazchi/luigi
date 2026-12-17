@@ -345,12 +345,18 @@ impl StatsRepositoryPort for PgStatsRepository {
             FROM runs
             WHERE ($1::text IS NULL OR execution_mode = $1)
                 AND ($2::jsonb = 'null'::jsonb OR status = $2::jsonb #>> '{}')
+                AND ($4::uuid IS NULL OR (started_at, run_id) < (
+                    SELECT cursor_run.started_at, cursor_run.run_id
+                    FROM runs AS cursor_run
+                    WHERE cursor_run.run_id = $4
+                ))
             ORDER BY started_at DESC, run_id DESC
             LIMIT $3
             "#,
             filter.execution_mode.map(ExecutionMode::as_str),
             status,
             i64::from(filter.limit.get()),
+            filter.after_run.map(|run_id| to_uuid(run_id.as_ulid())),
         )
         .fetch_all(self.pool.as_pg_pool())
         .await

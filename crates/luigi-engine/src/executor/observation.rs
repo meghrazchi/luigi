@@ -51,14 +51,26 @@ pub(super) struct TargetObservation {
     pub(super) outputs: Vec<CapturedOutput>,
     /// The first life-cycle failure, if any.
     pub(super) failure: Option<ExecutionTargetError>,
+    /// The rollback actions that failed, with why. They never change the outcome: the target
+    /// records a failed rollback as an engine finding (ADR-0004).
+    pub(super) rollback_failures: Vec<(String, ExecutionTargetError)>,
 }
 
-/// Creates, boots and starts an instance, runs the actions until `stop` is cancelled, collects
-/// the outputs and destroys the instance. Runs on a blocking thread.
+/// The actions of one attempt: the steps, and the rollback steps that run after them.
+pub(super) struct AttemptActions<'actions> {
+    /// The steps, run in order until one fails or `stop` is cancelled.
+    pub(super) steps: &'actions [ActionRequest],
+    /// The rollback steps, run in order after the steps on every path, even when `stop` is
+    /// cancelled or a step failed (ADR-0004).
+    pub(super) rollback: &'actions [ActionRequest],
+}
+
+/// Creates, boots and starts an instance, runs the actions until `stop` is cancelled, runs the
+/// rollback actions, collects the outputs and destroys the instance. Runs on a blocking thread.
 pub(super) fn drive_target<T: ExecutionTargetPort>(
     target: &T,
     spec: &TargetSpec,
-    actions: &[ActionRequest],
+    actions: &AttemptActions<'_>,
     stop: &CancellationToken,
     attempt_span: &Span,
 ) -> TargetObservation {
@@ -75,7 +87,7 @@ pub(super) fn drive_target<T: ExecutionTargetPort>(
     let mut observation = TargetObservation::default();
     match target.boot(created).and_then(|booted| target.start(booted)) {
         Ok(running) => {
-            for (step_index, request) in actions.iter().enumerate() {
+            for (step_index, request) in actions.steps.iter().enumerate() {
                 if stop.is_cancelled() {
                     break;
                 }
@@ -86,6 +98,16 @@ pub(super) fn drive_target<T: ExecutionTargetPort>(
                         observation.failure = Some(failure);
                         break;
                     }
+                }
+            }
+            for (rollback_index, request) in actions.rollback.iter().enumerate() {
+                let step_index = actions.steps.len().saturating_add(rollback_index);
+                let _step = step_span(attempt_span, step_index, &request.action).entered();
+                match target.execute(&running, request) {
+                    Ok(report) => observation.reports.push(report),
+                    Err(failure) => observation
+                        .rollback_failures
+                        .push((request.action.to_string(), failure)),
                 }
             }
             match target.collect(running) {

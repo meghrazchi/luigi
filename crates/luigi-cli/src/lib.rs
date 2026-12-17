@@ -44,6 +44,7 @@ use crate::{
         report::run_report,
         run::run_run_command,
         runs::run_runs,
+        serve::run_serve,
         stats::run_stats,
         target::{run_target_add, run_target_canary, run_target_check},
     },
@@ -151,6 +152,7 @@ fn run_command(
         Command::Report(arguments) => run_report(arguments, context, out, err),
         Command::Plans(arguments) => run_plans(arguments, out, err),
         Command::Mcp(arguments) => run_mcp(arguments, context, err),
+        Command::Serve(arguments) => run_serve(arguments, context, err),
         Command::Target(arguments) => match &arguments.command {
             TargetCommand::Add(add) => run_target_add(add, context, out, err),
             TargetCommand::Check(check) => run_target_check(check, context, out, err),

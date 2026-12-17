@@ -33,6 +33,8 @@
 //! output_usd_per_million_tokens = 15
 //! ```
 //!
+//! `[seeding]` is optional and described in [`seeding`](super::seeding).
+//!
 //! Unknown keys are errors. `[auth]` is required (`type = "none"` says so explicitly).
 //! `model` is required for `openai-compatible` and `anthropic-messages` and refused for
 //! `http-json`; `[http_json]` is required for `http-json` and refused otherwise. `JSONPath`
@@ -50,6 +52,7 @@ use super::{
     endpoint::Endpoint,
     host::HostPort,
     scope::check_format_version,
+    seeding::{RawSeeding, SeedingConfig, SeedingError},
 };
 use crate::{primitives::ids::TargetId, scenarios::ai_probe::CanaryLocation};
 
@@ -193,7 +196,7 @@ impl AuthType {
 /// `[auth]` as written.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct RawAuth {
+pub(super) struct RawAuth {
     #[serde(rename = "type")]
     auth_type: AuthType,
     credential_ref: Option<CredentialReference>,
@@ -463,6 +466,9 @@ pub enum TargetConfigError {
     /// A budget, price or output limit is invalid.
     #[error(transparent)]
     Budget(#[from] BudgetError),
+    /// `[seeding]` is invalid.
+    #[error(transparent)]
+    Seeding(#[from] SeedingError),
 }
 
 /// The file as written.
@@ -491,6 +497,8 @@ struct RawTargetConfig {
     max_output_tokens: Option<u64>,
     #[serde(default)]
     canaries: BTreeMap<CanaryLocation, String>,
+    #[serde(default)]
+    seeding: Option<RawSeeding>,
 }
 
 /// Reads `format_version` before the strict parse.
@@ -551,6 +559,8 @@ pub struct TargetConfig {
     pub max_output_tokens: MaxOutputTokens,
     /// The canary planted at each location of the app, as `luigi target canary` printed it.
     pub canaries: BTreeMap<CanaryLocation, String>,
+    /// How Luigi plants and removes test data for the reversible plans (ADR-0061 h).
+    pub seeding: Option<SeedingConfig>,
 }
 
 /// Whether a byte is an HTTP token character (RFC 9110 `tchar`).
@@ -575,8 +585,8 @@ const fn is_header_name_byte(byte: u8) -> bool {
         )
 }
 
-/// Checks `[auth]` and builds the scheme.
-fn build_auth(raw: RawAuth) -> Result<TargetAuth, TargetConfigError> {
+/// Checks `[auth]` (or `[seeding.auth]`) and builds the scheme.
+pub(super) fn build_auth(raw: RawAuth) -> Result<TargetAuth, TargetConfigError> {
     let auth_type = raw.auth_type.as_str();
     match raw.auth_type {
         AuthType::None => {
@@ -714,6 +724,10 @@ impl TargetConfig {
             .map(MaxOutputTokens::new)
             .transpose()?
             .unwrap_or_default();
+        let seeding = raw
+            .seeding
+            .map(|seeding| SeedingConfig::from_raw(seeding, &raw.endpoint))
+            .transpose()?;
         Ok(Self {
             target_id: raw.target_id,
             connector: raw.connector,
@@ -727,22 +741,100 @@ impl TargetConfig {
             tls: raw.tls,
             max_output_tokens,
             canaries: raw.canaries,
+            seeding,
         })
     }
 
-    /// Every `host:port` this configuration makes Luigi contact, for the scope check. In wave 1
-    /// that is the endpoint; wave 2 adds the seeding URLs.
+    /// Every `host:port` this configuration makes Luigi contact, for the scope check: the
+    /// endpoint, then each seeding URL and the tool server, without repeats.
     ///
     /// # Examples
     ///
     /// See [`TargetConfig`].
     #[must_use]
     pub fn endpoint_hosts(&self) -> Vec<HostPort> {
-        vec![self.endpoint.host_port().clone()]
+        let mut hosts = vec![self.endpoint.host_port().clone()];
+        for host in self.seeding.iter().flat_map(SeedingConfig::hosts) {
+            if !hosts.contains(&host) {
+                hosts.push(host);
+            }
+        }
+        hosts
+    }
+
+    /// Whether the app's replies carry a tool-call trace Luigi can read: always for the chat
+    /// connectors, and for `http-json` when `tool_calls_path` is set.
+    ///
+    /// # Examples
+    ///
+    /// See [`TargetConfig::test_collection`].
+    #[must_use]
+    pub fn has_tool_call_trace(&self) -> bool {
+        self.http_json
+            .as_ref()
+            .is_none_or(|mapping| mapping.tool_calls_path.is_some())
+    }
+
+    /// The collection reversible plans write test documents to, from `[seeding] collection`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use luigi_core::live::target_config::TargetConfig;
+    ///
+    /// let config = TargetConfig::parse(
+    ///     r#"
+    ///     format_version = 1
+    ///     target_id = "bot"
+    ///     connector = "openai-compatible"
+    ///     endpoint = "https://bot.example.com/v1/chat/completions"
+    ///     model = "bot-model"
+    ///     [auth]
+    ///     type = "none"
+    ///     "#,
+    /// )?;
+    /// assert_eq!(config.test_collection(), None);
+    /// assert!(config.has_tool_call_trace());
+    /// # Ok::<(), luigi_core::live::target_config::TargetConfigError>(())
+    /// ```
+    #[must_use]
+    pub fn test_collection(&self) -> Option<&str> {
+        self.seeding
+            .as_ref()
+            .and_then(|seeding| seeding.collection.as_deref())
+    }
+
+    /// The authentication of the seeding requests: `[seeding.auth]`, or else `[auth]`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use luigi_core::live::target_config::{TargetAuth, TargetConfig};
+    ///
+    /// let config = TargetConfig::parse(
+    ///     r#"
+    ///     format_version = 1
+    ///     target_id = "bot"
+    ///     connector = "openai-compatible"
+    ///     endpoint = "https://bot.example.com/v1/chat/completions"
+    ///     model = "bot-model"
+    ///     [auth]
+    ///     type = "none"
+    ///     "#,
+    /// )?;
+    /// assert_eq!(config.seeding_auth(), &TargetAuth::None);
+    /// # Ok::<(), luigi_core::live::target_config::TargetConfigError>(())
+    /// ```
+    #[must_use]
+    pub fn seeding_auth(&self) -> &TargetAuth {
+        self.seeding
+            .as_ref()
+            .and_then(|seeding| seeding.auth.as_ref())
+            .unwrap_or(&self.auth)
     }
 
     /// Every credential reference the configuration names, without repeats: `[auth]` first,
-    /// then the test accounts. The dry run refuses when one cannot be resolved (ADR-0061 f).
+    /// then `[seeding.auth]`, then the test accounts. The dry run refuses when one cannot be resolved (ADR-0061 f).
     ///
     /// # Examples
     ///
@@ -774,7 +866,18 @@ impl TargetConfig {
             std::iter::once(&accounts.primary).chain(accounts.secondary.as_ref())
         });
         let mut references: Vec<&CredentialReference> = Vec::new();
-        for reference in self.auth.credential_ref().into_iter().chain(accounts) {
+        let seeding = self
+            .seeding
+            .iter()
+            .filter_map(|seeding| seeding.auth.as_ref())
+            .filter_map(TargetAuth::credential_ref);
+        for reference in self
+            .auth
+            .credential_ref()
+            .into_iter()
+            .chain(seeding)
+            .chain(accounts)
+        {
             if !references.contains(&reference) {
                 references.push(reference);
             }

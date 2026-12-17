@@ -15,6 +15,7 @@ use std::{
 
 use luigi_app::{
     abort_run::{AbortError, AbortRun},
+    background::{Launch, PreparedWork, RunSupervisor, StartOutcome},
     compare::CompareRuns,
     evidence::GetAttemptEvidence,
     findings::ListFindings,
@@ -58,7 +59,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::{
     authorization::{Caller, authorize},
-    background::{Launch, PreparedWork, ProgressTarget, RunSupervisor, StartOutcome},
+    background::{ProgressTarget, progress_observer},
     errors::{abort_error_message, live_error_message, read_error_message, run_error_message},
     live::{
         CONFIRM_IN_CLI, LIVE_INPUTS_WITHOUT_LIVE_MODE, LIVE_OFF_REFUSAL, LIVE_ROLE_REFUSAL,
@@ -613,15 +614,19 @@ impl<S: Stores> LuigiServer<S> {
             .insert(context.id.clone(), run_token.clone());
         let progress_token = context.meta.get_progress_token();
         let sends_progress = progress_token.is_some();
-        let outcome = self
-            .state
-            .supervisor
+        let supervisor = &self.state.supervisor;
+        let outcome = supervisor
             .start(Launch {
                 work,
                 start_target: self.state.start_target,
-                progress: progress_token.map(|token| ProgressTarget {
-                    peer: context.peer.clone(),
-                    token,
+                observer: progress_token.map(|token| {
+                    progress_observer(
+                        supervisor,
+                        ProgressTarget {
+                            peer: context.peer.clone(),
+                            token,
+                        },
+                    )
                 }),
                 run_token,
                 request_token: context.ct.clone(),

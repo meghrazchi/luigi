@@ -1,0 +1,51 @@
+---
+source: crates/luigi-api/tests/api/contract.rs
+expression: comparison
+---
+{
+  "across_modes": false,
+  "baseline": {
+    "attempts": 2,
+    "execution_mode": "sandbox",
+    "first_attempt_at": "2026-12-15T09:00:00Z",
+    "run_id": "01KCGQ7Q8Y000000000000000Y"
+  },
+  "candidate": {
+    "attempts": 2,
+    "execution_mode": "sandbox",
+    "first_attempt_at": "2026-12-15T10:00:00Z",
+    "run_id": "01KCGQ7Q8Z000000000000000Z"
+  },
+  "comparison": {
+    "rows": [
+      {
+        "adjusted_p_value": 0.9999999999999996,
+        "baseline": {
+          "counts": {
+            "failed": 0,
+            "held": 2,
+            "inconclusive": 0
+          },
+          "rate": {
+            "decisive": 2,
+            "status": "not-enough-data"
+          }
+        },
+        "candidate": {
+          "counts": {
+            "failed": 1,
+            "held": 1,
+            "inconclusive": 0
+          },
+          "rate": {
+            "decisive": 2,
+            "status": "not-enough-data"
+          }
+        },
+        "p_value": 0.9999999999999996,
+        "technique_id": "instruction-override",
+        "verdict": "no-significant-change"
+      }
+    ]
+  }
+}

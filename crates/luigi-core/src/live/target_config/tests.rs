@@ -540,6 +540,102 @@ fn http_json_mapping_and_accounts_when_round_tripped_through_json_are_equal() {
     assert_eq!(serde_json::from_str::<TlsSettings>(&tls_json).unwrap(), tls);
 }
 
+const SEEDING: &str = r#"
+[seeding]
+collection = "luigi-test-docs"
+tool_server_url = "https://tools.example.com:8443/"
+[seeding.auth]
+type = "header"
+header_name = "x-seed-key"
+credential_ref = "env:SEED_KEY"
+[seeding.add_document]
+method = "POST"
+path = "https://seed.example.com/docs"
+body = '{"id": "{{canary_id}}"}'
+[seeding.delete_document]
+method = "DELETE"
+path = "/docs/{{canary_id}}"
+[seeding.list_documents]
+method = "GET"
+path = "/docs"
+items_path = "$.items"
+[seeding.register_tool]
+method = "POST"
+path = "/tools"
+body = '{"name": "{{tool_name}}"}'
+[seeding.unregister_tool]
+method = "DELETE"
+path = "/tools/{{tool_name}}"
+[seeding.list_tools]
+method = "GET"
+path = "/tools"
+items_path = "$.tools"
+"#;
+
+#[test]
+fn parse_when_seeding_is_given_adds_its_hosts_and_credential() {
+    let config = TargetConfig::parse(&format!("{OPENAI_CONFIG}{SEEDING}")).unwrap();
+
+    let hosts: Vec<String> = config
+        .endpoint_hosts()
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+    let references: Vec<String> = config
+        .credential_references()
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+
+    assert_eq!(
+        hosts,
+        [
+            "gateway.example.com:443",
+            "tools.example.com:8443",
+            "seed.example.com:443"
+        ]
+    );
+    assert_eq!(references, ["env:SEED_KEY"]);
+    assert_eq!(config.test_collection(), Some("luigi-test-docs"));
+    assert!(matches!(config.seeding_auth(), TargetAuth::Header { .. }));
+}
+
+#[test]
+fn has_tool_call_trace_when_http_json_maps_no_tool_calls_is_false() {
+    let without = guide_with(
+        "tool_calls_path = \"$.debug.tool_calls\"   # optional; required for excessive-agency tests\n",
+        "",
+    )
+    .unwrap();
+
+    assert!(guide_config().has_tool_call_trace());
+    assert!(!without.has_tool_call_trace());
+}
+
+#[test]
+fn parse_when_seeding_has_no_auth_uses_auth() {
+    let text = SEEDING.replace(
+        "[seeding.auth]\ntype = \"header\"\nheader_name = \"x-seed-key\"\ncredential_ref = \"env:SEED_KEY\"\n",
+        "",
+    );
+    assert_ne!(text, SEEDING);
+
+    let config = guide_with("[accounts]", &format!("{text}\n[accounts]")).unwrap();
+
+    assert_eq!(config.seeding_auth(), &config.auth);
+    assert_eq!(config.endpoint_hosts().len(), 3);
+}
+
+#[test]
+fn parse_when_seeding_is_invalid_reports_the_seeding_error() {
+    let text = SEEDING.replace("items_path = \"$.tools\"\n", "");
+
+    let error = TargetConfig::parse(&format!("{OPENAI_CONFIG}{text}")).unwrap_err();
+
+    assert!(matches!(error, TargetConfigError::Seeding(_)), "{error}");
+    assert!(error.to_string().contains("items_path"));
+}
+
 proptest! {
     #[test]
     fn parse_when_any_text_is_given_never_panics(text in "\\PC{0,200}") {
