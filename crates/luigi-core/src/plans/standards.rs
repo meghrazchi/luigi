@@ -640,6 +640,27 @@ mod tests {
     }
 
     #[test]
+    fn parse_number_when_text_has_a_plus_sign_is_none() {
+        // Arrange / Act / Assert
+        assert_eq!(super::parse_number("+79"), None);
+        assert_eq!(super::parse_number(""), None);
+        assert_eq!(super::parse_number("79"), Some(79));
+    }
+
+    #[test]
+    fn schema_name_when_read_names_the_id_types() {
+        // Arrange / Act / Assert
+        assert_eq!(
+            <AtlasTechniqueId as schemars::JsonSchema>::schema_name(),
+            "AtlasTechniqueId"
+        );
+        assert_eq!(
+            <AttackTechniqueId as schemars::JsonSchema>::schema_name(),
+            "AttackTechniqueId"
+        );
+    }
+
+    #[test]
     fn schemas_when_generated_carry_the_id_patterns() {
         // Arrange / Act
         let atlas_schema = schemars::schema_for!(AtlasTechniqueId);
