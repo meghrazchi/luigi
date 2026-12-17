@@ -231,7 +231,8 @@ Wave 1 ships the six `read-only` plans live; wave 2 adds the `reversible` plans 
 
 - [x] `luigi-api` (axum, OpenAPI, SSE) and generated TypeScript client; local single-user mode for the MVP.
   - `luigi-api` and `luigi serve` are in place ([ADR-0065](../adr/0065-luigi-api-local-mode.md); [API reference](../reference/api.md)); the generated TypeScript client is done: `openapi-typescript` types checked in under `ui/` (CI fails when stale), a typed fetch client, the token asked once per browser session and run events read with the token in a header.
-- [ ] `ui/` on Next.js (static export), React and Apache ECharts with a reusable, tested component library (Storybook) and the performance budgets of [ADR-0014](../adr/0014-web-ui-stack.md). Screens follow the [design brief](../design/web-ui-design-brief.md) and the [owner's screen designs](../design/README.md) ([ADR-0063](../adr/0063-web-ui-follows-the-owner-screen-designs.md)); screens for later features are built in the phase that adds them.
+- [x] `ui/` on Next.js (static export), React and Apache ECharts with a reusable, tested component library (Storybook) and the performance budgets of [ADR-0014](../adr/0014-web-ui-stack.md). Screens follow the [design brief](../design/web-ui-design-brief.md) and the [owner's screen designs](../design/README.md) ([ADR-0063](../adr/0063-web-ui-follows-the-owner-screen-designs.md)); screens for later features are built in the phase that adds them.
+  - Budgets checked in CI (2026-12-17): first load under 200 KB gzip (`pnpm bundle-size`); Lighthouse CI on six main pages with fixture data, LCP under 1.5 s on the local server, total blocking time under 200 ms as the lab stand-in for interaction to next paint, layout shift under 0.1 and accessibility 100; the run page has no long task over 50 ms at 1,000 events per second (`pnpm lighthouse`, [ADR-0064](../adr/0064-web-ui-foundation-details.md)).
 - [x] Screens:
   - Built (2026-12-17). Where the API does not report the data yet (the ASR vs false-refusal trade-off, cost and latency, the canary highlighted inside the text), the page says so; each difference is listed under [Gaps and differences](../design/README.md#gaps-and-differences).
   - **Overview:** headline ASR with CI, open findings, last run summary
@@ -247,10 +248,14 @@ Wave 1 ships the six `read-only` plans live; wave 2 adds the `reversible` plans 
   - **Targets:** real-app onboarding wizard, connectivity check, canary setup, budgets
   - **Live run confirmation:** targets, attempts, estimated cost, authorization reference, plan hash; persistent red `LIVE` bar during live runs
   - Sandbox and live results shown separately, with live vs sandbox comparison per technique
-- [ ] Every rate shows N and its CI; "not enough data" below the minimum; charts have table alternatives.
+- [x] Every rate shows N and its CI; "not enough data" below the minimum; charts have table alternatives.
+  - Audited (2026-12-17): every rate goes through `RateWithInterval` or a reviewed formatter with range and n, a test fails when a new file formats a percentage, and `<Chart>` cannot be used without its table.
 - [ ] Vitest (100%), Playwright E2E in parallel, axe with 0 violations, usability test of the main journeys.
+  - Automated parts done (2026-12-17): Vitest at 100%, Playwright in parallel on desktop and mobile, and axe with 0 violations on every page with fixture data. Open: the usability test of the main journeys, which needs real people.
 
 **Exit:** from Overview, a user reaches "which technique fails most, and show me one transcript" in ≤ 3 clicks; WCAG 2.2 AA.
+
+- Checked by `ui/e2e/exit-check.spec.ts` on desktop and mobile (2026-12-17): Overview, technique link under "Top failing techniques", Inspect, See the transcript (3 clicks). WCAG 2.2 AA is checked with axe on every page; the usability test is still open.
 
 ## MVP gate · release `v0.7.0` as "MVP"
 

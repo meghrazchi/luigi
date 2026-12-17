@@ -38,6 +38,9 @@ plans (02, 08, 11, 15, 16) with seeding and verified rollback.
 - **ui:** Live run planning: the audited dry run with scope, tests, skips, estimated usage against the budget, seeding and rollback requests and the plan hash, under the `LIVE` bar; the web UI never starts a live run and names the CLI command that confirms it
 - **ui:** Overview: attack success and false refusal rates with their 95% range and n, findings by severity, engine health, top failing techniques, ASR by OWASP LLM category and target, coverage, recent and running runs, for one mode and window
 - **ui:** Stats explorer, canary and false refusal monitor, and OWASP LLM Top 10 and MITRE ATLAS coverage pages; every rate shows its range and n, or "Not enough data (n = …)", and every chart has a table
+- **ui:** From the Overview, each top failing technique links to its findings, so one of its transcripts is 3 clicks away; the Findings list takes a `technique` filter
+- **ui:** Lighthouse CI in the `ui` job (`pnpm lighthouse`): LCP under 1.5 s, total blocking time under 200 ms, layout shift under 0.1 and accessibility 100 on six main pages with fixture data, and no long task over 50 ms on a run page at 1,000 events per second
+- **ui:** An axe check of every page with fixture data and an end-to-end test of the Overview-to-transcript journey, on desktop and mobile
 - **ui:** Findings pages: the findings list with severity, category and mode filters and CSV/JSON export, finding detail, the transcript with a turn-by-turn replay where target text is shown only as untrusted content, and an attempt's evidence with content hashes
 - **ui:** Settings, audit log, keys/MCP/retention, help and setup pages: session, roles and version from the API, a display time zone kept in the browser, sign-out that forgets the token, the hash-chained audit log with filters and details, read-only key and MCP guidance, a searchable glossary with the statistical guide, and a first-run setup wizard linked to the real actions
 - **ui:** The command palette lists running runs and every settings and help page, the mobile drawer has "New sandbox run", and reusable empty and safety states (no runs yet, safety refusal, not enough data, sandbox default, live off, server unreachable)
@@ -57,6 +60,9 @@ plans (02, 08, 11, 15, 16) with seeding and verified rollback.
 - **ui:** Dialogs, drawers, menus and the command palette no longer inject a scroll-lock `<style>` that the page's Content-Security-Policy blocks; the scroll lock uses static CSS
 - **ui:** The OWASP LLM and MITRE ATLAS coverage page (`/stats/coverage/`) is in the build; a `.gitignore` rule for coverage reports had left it out
 - **engine:** An attempt blocked by the safety policy stops admission before it frees its slot, so no queued attempt can start in that slot before the run's safety stop
+- **ui:** The Overview's "Agent determinations" shows each share with its 95% range, and counts only with "Not enough data for shares" below 10 decided attempts, instead of bare percentages
+- **ui:** A rate the API reports as "not enough data" is always shown as "Not enough data (n = …)", whatever its n
+- **ui:** The Overview and Stats pages no longer jump while they load (layout shift 0.35 and 0.13 down to under 0.03): web fonts load at once and lower sections wait for the ones above
 
 ## [0.6.0] - 2026-12-16
 
