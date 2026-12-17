@@ -73,7 +73,7 @@ export function OverviewScreen() {
         <QueryState
           query={stats}
           loadingLabel="Loading the headline rates"
-          skeletonClassName="h-36 w-full"
+          skeletonClassName="h-28 w-full"
           errorTitle="The rates could not be loaded"
         >
           {(report) => (
@@ -95,7 +95,7 @@ export function OverviewScreen() {
         <QueryState
           query={findings}
           loadingLabel="Loading findings"
-          skeletonClassName="h-36 w-full"
+          skeletonClassName="h-28 w-full"
           errorTitle="The findings could not be loaded"
         >
           {(view) => (

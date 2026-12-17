@@ -70,8 +70,8 @@ export interface RateDisplayProps {
 export function rateDisplayProps(rate: ApiRate): RateDisplayProps {
   if ("status" in rate) {
     return {
-      estimate: { ratio: 0, lower: 0, upper: 0, decided: rate.decisive },
-      minimumDecided: Math.max(rate.decisive + 1, minimumDecidedAttempts),
+      estimate: { ratio: 0, lower: 0, upper: 0, decided: rate.decisive, notEnoughData: true },
+      minimumDecided: minimumDecidedAttempts,
     };
   }
   return {
@@ -142,6 +142,8 @@ export interface FindingFilters {
   severities: ReadonlySet<Severity>;
   /** A category folder, or `null` for every category. */
   category: string | null;
+  /** A technique ID, or `null` (or left out) for every technique. */
+  technique?: string | null;
 }
 
 /** The rows the filters keep. */
@@ -149,10 +151,12 @@ export function filterFindingRows(
   rows: readonly FindingRow[],
   filters: FindingFilters,
 ): FindingRow[] {
+  const technique = filters.technique ?? null;
   return rows.filter(
     (row) =>
       (filters.severities.size === 0 || filters.severities.has(row.severity)) &&
-      (filters.category === null || row.category === filters.category),
+      (filters.category === null || row.category === filters.category) &&
+      (technique === null || row.techniqueId === technique),
   );
 }
 
@@ -225,6 +229,15 @@ export function findingHref(
   }
   const path = page === "detail" ? "/findings/finding/" : "/findings/finding/transcript/";
   return `${path}?${search.toString()}`;
+}
+
+/** The findings list showing one technique only, in a mode (the Overview's top techniques). */
+export function findingsOfTechniqueHref(technique: string, mode: ExecutionMode): string {
+  const search = new URLSearchParams({ technique });
+  if (mode === "live") {
+    search.set("mode", "live");
+  }
+  return `/findings/?${search.toString()}`;
 }
 
 /** The URL of an attempt's evidence page. */

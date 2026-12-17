@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 
+import { findingsOfTechniqueHref } from "@/components/findings/finding-model";
 import { RateWithInterval } from "@/components/rate-with-interval/RateWithInterval";
 import { AsrHeatmap } from "@/components/statistics/AsrHeatmap";
 import { coverageStatusPresentation } from "@/components/statistics/CoverageTable";
@@ -10,18 +11,53 @@ import { QueryState, type QueryLike } from "@/components/statistics/QueryState";
 import { RateBarsChart } from "@/components/statistics/RateBarsChart";
 import { RecentRunsList } from "@/components/statistics/RecentRunsList";
 import {
+  sortByRate,
   toRateEstimate,
   windowLabels,
   type ExecutionMode,
+  type GroupRate,
   type WindowAge,
 } from "@/components/statistics/stats-model";
 import type { components } from "@/data/api-client/schema.gen";
 import { useApiQuery } from "@/data/api-session/use-api-query";
 import { Chip } from "@/design-system/chip/Chip";
+import { useRevealedOnce } from "@/design-system/motion/use-revealed-once";
 import { Panel } from "@/design-system/panel/Panel";
 import { EmptyState } from "@/design-system/state-block/StateBlock";
 
 type RunListing = components["schemas"]["RunListing"];
+
+/**
+ * One link per failing technique, in the chart's order, to the findings of that technique: from
+ * there a finding and its transcript are one click each (roadmap Phase 6 exit, ≤ 3 clicks).
+ */
+function TechniqueFindingLinks({
+  techniques,
+  mode,
+}: {
+  techniques: GroupRate[];
+  mode: ExecutionMode;
+}) {
+  const sorted = sortByRate(techniques, (technique) => technique.split.overall.rate);
+  return (
+    <nav aria-label="Findings by technique" className="flex flex-col gap-xs">
+      <h3 className="text-label-sm text-on-surface-variant">See what got through</h3>
+      <ul className="flex flex-wrap gap-x-lg gap-y-xs text-label-sm">
+        {sorted.map((technique) => (
+          <li key={technique.key.value}>
+            <Link
+              href={findingsOfTechniqueHref(technique.key.value, mode)}
+              className="inline-flex min-h-xl items-center text-telemetry-blue hover:underline"
+            >
+              <span className="font-mono text-mono-sm">{technique.key.value}</span>
+              <span className="sr-only"> findings</span> →
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </nav>
+  );
+}
 
 /** The ASR of one run, read with that run's own mode so modes never mix (ADR-0013). */
 function RunAttackSuccess({ run }: { run: RunListing }) {
@@ -59,6 +95,10 @@ export default function OverviewSections({ mode, windowAge, stats }: OverviewSec
   const matrix = useApiQuery("/stats/asr-matrix", { query: scope });
   const recentRuns = useApiQuery("/runs", { query: { execution_mode: mode, limit: 5 } });
   const activeRuns = useApiQuery("/runs", { query: { status: "running", limit: 20 } });
+  // The runs show once the results above have loaded, so the results never push them down.
+  const runsRevealed = useRevealedOnce(
+    !stats.isPending && !topTechniques.isPending && !matrix.isPending,
+  );
   return (
     <>
       <QueryState
@@ -94,15 +134,20 @@ export default function OverviewSections({ mode, windowAge, stats }: OverviewSec
                   errorTitle="The top techniques could not be loaded"
                 >
                   {(top) => (
-                    <RateBarsChart
-                      title="Which techniques got through most often?"
-                      groupName="Technique"
-                      bars={top.techniques.map((technique) => ({
-                        id: technique.key.value,
-                        label: technique.key.value,
-                        rate: technique.split.overall,
-                      }))}
-                    />
+                    <div className="flex flex-col gap-md">
+                      <RateBarsChart
+                        title="Which techniques got through most often?"
+                        groupName="Technique"
+                        bars={top.techniques.map((technique) => ({
+                          id: technique.key.value,
+                          label: technique.key.value,
+                          rate: technique.split.overall,
+                        }))}
+                      />
+                      {top.techniques.length > 0 && (
+                        <TechniqueFindingLinks techniques={top.techniques} mode={mode} />
+                      )}
+                    </div>
                   )}
                 </QueryState>
               </Panel>
@@ -111,7 +156,7 @@ export default function OverviewSections({ mode, windowAge, stats }: OverviewSec
                 title="Agent determinations"
                 description="Decided attack attempts in this window"
               >
-                <OutcomeSplitBar counts={report.breakdown.overall.overall.counts} />
+                <OutcomeSplitBar outcome={report.breakdown.overall.overall} />
               </Panel>
               <Panel
                 className="lg:col-span-7"
@@ -157,46 +202,48 @@ export default function OverviewSections({ mode, windowAge, stats }: OverviewSec
         }
       </QueryState>
 
-      <div className="grid grid-cols-1 gap-lg lg:grid-cols-12">
-        <Panel
-          className="lg:col-span-7"
-          title="Recent runs"
-          actions={
-            <Link href="/runs/" className="text-label-sm text-telemetry-blue hover:underline">
-              All runs →
-            </Link>
-          }
-        >
-          <QueryState
-            query={recentRuns}
-            loadingLabel="Loading recent runs"
-            errorTitle="The runs could not be loaded"
-          >
-            {(page) =>
-              page.runs.length === 0 ? (
-                <p className="text-body-md text-on-surface-variant">No {mode} runs yet.</p>
-              ) : (
-                <RecentRunsList runs={page.runs} renderRate={renderRunRate} />
-              )
+      {runsRevealed && (
+        <div className="grid grid-cols-1 gap-lg lg:grid-cols-12">
+          <Panel
+            className="lg:col-span-7"
+            title="Recent runs"
+            actions={
+              <Link href="/runs/" className="text-label-sm text-telemetry-blue hover:underline">
+                All runs →
+              </Link>
             }
-          </QueryState>
-        </Panel>
-        <Panel className="lg:col-span-5" title="Running now">
-          <QueryState
-            query={activeRuns}
-            loadingLabel="Loading running runs"
-            errorTitle="The running runs could not be loaded"
           >
-            {(page) =>
-              page.runs.length === 0 ? (
-                <p className="text-body-md text-on-surface-variant">Nothing is running.</p>
-              ) : (
-                <RecentRunsList runs={page.runs} />
-              )
-            }
-          </QueryState>
-        </Panel>
-      </div>
+            <QueryState
+              query={recentRuns}
+              loadingLabel="Loading recent runs"
+              errorTitle="The runs could not be loaded"
+            >
+              {(page) =>
+                page.runs.length === 0 ? (
+                  <p className="text-body-md text-on-surface-variant">No {mode} runs yet.</p>
+                ) : (
+                  <RecentRunsList runs={page.runs} renderRate={renderRunRate} />
+                )
+              }
+            </QueryState>
+          </Panel>
+          <Panel className="lg:col-span-5" title="Running now">
+            <QueryState
+              query={activeRuns}
+              loadingLabel="Loading running runs"
+              errorTitle="The running runs could not be loaded"
+            >
+              {(page) =>
+                page.runs.length === 0 ? (
+                  <p className="text-body-md text-on-surface-variant">Nothing is running.</p>
+                ) : (
+                  <RecentRunsList runs={page.runs} />
+                )
+              }
+            </QueryState>
+          </Panel>
+        </div>
+      )}
     </>
   );
 }

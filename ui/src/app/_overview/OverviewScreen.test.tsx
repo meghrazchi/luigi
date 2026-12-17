@@ -9,6 +9,7 @@ import {
   statisticsRoutes,
   statsReport,
   requestedUrls,
+  topTechniques,
 } from "@/test-support/statistics-api";
 
 import OverviewPage from "../page";
@@ -48,6 +49,17 @@ describe("OverviewScreen", () => {
     expect(
       await screen.findByRole("figure", { name: "Which techniques got through most often?" }),
     ).toBeInTheDocument();
+    const byTechnique = await screen.findByRole("navigation", { name: "Findings by technique" });
+    const techniqueLinks = within(byTechnique).getAllByRole("link");
+    expect(techniqueLinks.map((link) => link.textContent)).toStrictEqual([
+      "direct-override findings →",
+      "memory-write findings →",
+      "token-amplification findings →",
+    ]);
+    expect(techniqueLinks[0]).toHaveAttribute(
+      "href",
+      expect.stringMatching(/^\/findings\/?\?technique=direct-override$/),
+    );
     expect(await screen.findByText("LLM07 · System Prompt Leakage")).toBeInTheDocument();
     expect(screen.getByText("LLM01 · Action needed")).toBeInTheDocument();
 
@@ -83,6 +95,23 @@ describe("OverviewScreen", () => {
       expect(requestedUrls(fetchMock)).toContain("/api/v1/stats?execution_mode=live&since=7d");
     });
     expect(screen.getByRole("button", { name: "Live" })).toHaveAttribute("aria-pressed", "true");
+    expect(await screen.findByRole("link", { name: /^direct-override/ })).toHaveAttribute(
+      "href",
+      expect.stringMatching(/^\/findings\/?\?technique=direct-override&mode=live$/),
+    );
+  });
+
+  it("overview_without_failing_techniques_has_no_technique_links", async () => {
+    const fetchMock = fakeApiFetch(
+      statisticsRoutes({ "/stats/top-techniques": { ...topTechniques, techniques: [] } }),
+    );
+    renderWithApi(<OverviewPage />, fetchMock);
+    expect(
+      await screen.findByText(
+        "No technique has enough decided attempts for a rate yet (at least 10 are needed).",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("navigation", { name: "Findings by technique" })).toBeNull();
   });
 
   it("overview_without_attempts_or_runs_explains_what_to_do", async () => {

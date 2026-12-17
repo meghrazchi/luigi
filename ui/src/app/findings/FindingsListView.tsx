@@ -53,6 +53,20 @@ function ScopeLine({ scope }: { scope: ApiSchema<"ReadScope"> }) {
   );
 }
 
+/** The technique filter the Overview's top techniques open the list with, and how to drop it. */
+function TechniqueFilter({ technique, onClear }: { technique: string; onClear: () => void }) {
+  return (
+    <p className="flex flex-wrap items-center gap-sm text-label-sm text-on-surface-variant">
+      <span>
+        Technique <span className="font-mono text-mono-sm text-on-surface">{technique}</span> only
+      </span>
+      <Button variant="ghost" icon="close" onClick={onClear}>
+        Show every technique
+      </Button>
+    </p>
+  );
+}
+
 /**
  * The findings list (brief 4.15; designs `findings_list` and `findings_mobile`): one finding per
  * plan and technique where an attack got through, in the CLI's order, with severity, category
@@ -64,6 +78,7 @@ export function FindingsListView() {
   const [mode, setMode] = useState<ExecutionMode>(context.mode);
   const [severities, setSeverities] = useState<ReadonlySet<Severity>>(new Set());
   const [category, setCategory] = useState<string | null>(null);
+  const [technique, setTechnique] = useState<string | null>(context.technique);
   const findings = useApiQuery("/findings", {
     query: findingsQueryOf({ mode, run: context.run }),
   });
@@ -73,8 +88,8 @@ export function FindingsListView() {
     const titles = new Map((plans.data?.plans ?? []).map((plan) => [plan.plan_id, plan.title]));
     return sortFindingRows(toFindingRows(findings.data?.findings ?? [], titles));
   }, [findings.data, plans.data]);
-  const categoryRows = filterFindingRows(rows, { severities: new Set(), category });
-  const shownRows = filterFindingRows(rows, { severities, category });
+  const categoryRows = filterFindingRows(rows, { severities: new Set(), category, technique });
+  const shownRows = filterFindingRows(rows, { severities, category, technique });
 
   const toggleSeverity = (severity: Severity) => {
     const next = new Set(severities);
@@ -86,6 +101,7 @@ export function FindingsListView() {
   const clearFilters = () => {
     setSeverities(new Set());
     setCategory(null);
+    setTechnique(null);
   };
 
   const exportActions = (
@@ -151,7 +167,7 @@ export function FindingsListView() {
       <EmptyState
         icon="filter_alt_off"
         title="No findings match these filters"
-        description="Other severities or categories have findings."
+        description="Other severities, categories or techniques have findings."
         action={{ label: "Clear filters", onAction: clearFilters }}
       />
     );
@@ -183,6 +199,14 @@ export function FindingsListView() {
         mode={mode}
         onModeChange={setMode}
       />
+      {technique !== null && (
+        <TechniqueFilter
+          technique={technique}
+          onClear={() => {
+            setTechnique(null);
+          }}
+        />
+      )}
       {body}
     </div>
   );

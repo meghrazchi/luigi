@@ -56,10 +56,12 @@ describe("run-format", () => {
       minimumDecided: undefined,
     });
     expect(shownRate(notEnoughData)).toEqual({
-      estimate: { ratio: 0, lower: 0, upper: 0, decided: 4 },
-      minimumDecided: 10,
+      estimate: { ratio: 0, lower: 0, upper: 0, decided: 4, notEnoughData: true },
+      minimumDecided: undefined,
     });
-    expect(shownRate({ status: "not-enough-data", decisive: 30 }).minimumDecided).toBe(31);
+    expect(shownRate({ status: "not-enough-data", decisive: 30 }).estimate?.notEnoughData).toBe(
+      true,
+    );
     expect(ratePoint(notEnoughData)).toBeUndefined();
     expect(ratePoint(summary.false_refusal.overall.rate)).toBe(0);
     expect(rateText(notEnoughData)).toBe("Not enough data (n = 4)");

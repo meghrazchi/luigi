@@ -1,5 +1,5 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, type Page } from "@playwright/test";
+import { expect, type BrowserContext, type Page } from "@playwright/test";
 
 // Shared helpers of the Playwright smoke tests: the static test server has no API, so each test
 // answers `/api/v1` itself, and every test fails on any console error, CSP violation or axe
@@ -58,14 +58,15 @@ export interface ApiRequest {
 
 /**
  * Answers `/api/v1` with `answer(request)` as JSON, or a 404 problem when it returns
- * `undefined`. Returns the paths of the POST requests, in order.
+ * `undefined`, for one page or every page of a browser context. Returns the paths of the POST
+ * requests, in order.
  */
 export async function fakeApi(
-  page: Page,
+  target: Page | BrowserContext,
   answer: (request: ApiRequest) => unknown,
 ): Promise<string[]> {
   const posted: string[] = [];
-  await page.route("**/api/v1/**", async (route) => {
+  await target.route("**/api/v1/**", async (route) => {
     const url = new URL(route.request().url());
     const path = decodeURIComponent(url.pathname).replace(/^\/api\/v1/, "");
     const method = route.request().method();

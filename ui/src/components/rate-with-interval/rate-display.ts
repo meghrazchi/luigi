@@ -13,6 +13,11 @@ export interface RateEstimate {
   lower: number;
   upper: number;
   decided: number;
+  /**
+   * The API found too few decided attempts for a rate (ADR-0013). Shown as "Not enough data"
+   * whatever `decided` is, so the UI never draws a rate the API did not estimate.
+   */
+  notEnoughData?: boolean;
 }
 
 /** The minimum sample: fewer decided attempts than this is "Not enough data" (ADR-0013). */
@@ -34,7 +39,7 @@ export function describeRate(
     return { kind: "no-attempts" };
   }
   const sampleSize = `n = ${formatCount(estimate.decided, locale)}`;
-  if (estimate.decided < minimumDecided) {
+  if (estimate.notEnoughData === true || estimate.decided < minimumDecided) {
     return { kind: "not-enough-data", sampleSize, decided: estimate.decided };
   }
   return {

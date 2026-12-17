@@ -14,13 +14,13 @@ export type RateDifference = components["schemas"]["RateDifference"];
 export type Severity = components["schemas"]["Severity"];
 
 /**
- * Turns the API's rate into the shape of `RateWithInterval`. The API decides "not enough data"
- * with the same minimum sample as the UI (10, ADR-0013), so a small sample keeps its n and the
- * component shows "Not enough data (n = …)". The UI never computes an interval itself.
+ * Turns the API's rate into the shape of `RateWithInterval`. A "not enough data" answer keeps its
+ * n and is marked, so the component shows "Not enough data (n = …)" whatever the count is (the
+ * API decides, ADR-0013). The UI never computes an interval itself.
  */
 export function toRateEstimate(rate: ApiRate): RateEstimate {
   if ("status" in rate) {
-    return { ratio: 0, lower: 0, upper: 0, decided: rate.decisive };
+    return { ratio: 0, lower: 0, upper: 0, decided: rate.decisive, notEnoughData: true };
   }
   return {
     ratio: rate.point,

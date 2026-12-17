@@ -518,6 +518,8 @@ jobs:
         run: pnpm exec playwright install --with-deps chromium
       - name: Playwright smoke tests (desktop and mobile, axe, CSP)
         run: pnpm e2e
+      - name: Lighthouse CI budgets (LCP 1.5 s, TBT 200 ms, CLS 0.1, accessibility 100)
+        run: pnpm lighthouse
 
   typos:
     name: typos

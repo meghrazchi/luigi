@@ -36,11 +36,36 @@ pnpm test                       # Vitest + Testing Library + axe, 100% coverage 
 pnpm build && pnpm bundle-size  # first load under 200 KB gzip per page, ECharts never in a first load
 pnpm e2e                        # Playwright smoke tests on desktop and mobile, axe and the CSP
 pnpm build-storybook
+pnpm lighthouse                 # performance budgets: Lighthouse CI and the run page at 1,000 events/s
 ```
 
 Playwright needs its Chromium once: `pnpm exec playwright install chromium`. The tests answer `/api/v1` themselves
 with `fakeApi` from `e2e/support.ts` and fail on any console error, CSP violation, axe violation or missing page
 (only the "Failed to load resource" lines of API answers a test chose to fail are ignored).
+
+`e2e/all-routes-api.ts` is one consistent fake API for every page. `e2e/all-routes.spec.ts` visits every page with
+it and checks axe (it fails when a page is added without being listed), and `e2e/exit-check.spec.ts` walks from the
+Overview to a transcript of the top failing technique in 3 clicks (roadmap Phase 6 exit).
+
+## Performance budgets
+
+`pnpm lighthouse` (after `pnpm build`) checks the budgets of [ADR-0014](../docs/adr/0014-web-ui-stack.md) with
+`playwright.performance.config.ts`, one test at a time on port 4174:
+
+- `e2e/performance/lighthouse.run.ts` runs Lighthouse (desktop preset) three times on each of Overview, Runs, a run,
+  Findings, a finding and Stats. Each run is a fresh Chromium whose pages have an API token and the fixture API, so
+  Lighthouse measures the pages with data, not the token screen. The budget is "on the local server", so there is no
+  simulated network or CPU throttling (`throttlingMethod: "provided"`), and the fixture answers are instant: the
+  numbers measure the UI, not API latency. The reports go to `.lighthouseci/`.
+- `lhci assert` (`lighthouserc.json`) checks the median run of each page: largest contentful paint ≤ 1,500 ms, total
+  blocking time ≤ 200 ms (the lab stand-in for interaction to next paint, which needs a real user), cumulative
+  layout shift ≤ 0.1 and an accessibility score of 100.
+- `e2e/performance/run-stream.run.ts` streams 1,000 run events per second into a running run's page for 3 s and fails
+  on any long task over 50 ms, or when the page falls behind the stream.
+
+The first-load budget (200 KB gzip) is `pnpm bundle-size`. To keep layout shift low, the shell starts loading every
+web font face at once (`src/app/_shell/warm-web-fonts.ts`), and a section below a loading section renders only once
+that section has loaded (`useRevealedOnce`).
 
 ## Layout
 
@@ -124,6 +149,13 @@ typing itself.
 `src/design-system/tokens/tokens.ts` is the Tailwind theme of the designs, value for value. The test next to it reads
 every `docs/design/luigi_*/code.html` and fails if a token differs. Colours reach Tailwind through CSS variables, so a
 light theme is one more entry in `colorThemes` and needs no class changes.
+
+## Rates
+
+Every rate is shown through `RateWithInterval` (or `ApiRate` for an API `Rate`): the value, its 95% range and n, and
+"Not enough data (n = …)" below 10 decided attempts or whenever the API says so ([ADR-0013](../docs/adr/0013-statistics-model.md)).
+Never format a rate with `formatPercent` in a page or component: `src/components/rate-with-interval/rate-display-guard.test.ts`
+lists the few reviewed files that may, and fails on any other.
 
 ## Charts
 
