@@ -1,6 +1,11 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 
+import {
+  collectPageErrors as collectErrorsWithoutOtherAreas,
+  fakeStatisticsApi,
+} from "./statistics-api";
+
 function collectPageErrors(page: Page): string[] {
   const errors: string[] = [];
   page.on("console", (message) => {
@@ -26,7 +31,9 @@ test.describe("with an API token in the session", () => {
   });
 
   test("shell_overview_renders_with_csp_and_no_axe_violations", async ({ page }) => {
-    const errors = collectPageErrors(page);
+    // The Overview reads the API, which the static test server does not have.
+    await fakeStatisticsApi(page);
+    const errors = collectErrorsWithoutOtherAreas(page);
     await page.goto("/");
     await expect(page.getByRole("heading", { level: 1, name: "Overview" })).toBeVisible();
     await expect(page.getByRole("banner")).toBeVisible();

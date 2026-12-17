@@ -5,18 +5,14 @@ import CatalogPage from "./catalog/page";
 import FindingsPage from "./findings/page";
 import HelpPage from "./help/page";
 import NotFoundPage from "./not-found";
-import OverviewPage from "./page";
 import ReportsPage from "./reports/page";
 import RunsPage from "./runs/page";
 import SettingsPage from "./settings/page";
-import StatsPage from "./stats/page";
 import TargetsPage from "./targets/page";
 
 describe("shell pages", () => {
   it.each<[string, ComponentType]>([
-    ["Overview", OverviewPage],
     ["Runs", RunsPage],
-    ["Results", StatsPage],
     ["Findings", FindingsPage],
     ["Catalog", CatalogPage],
     ["Targets", TargetsPage],

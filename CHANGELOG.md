@@ -32,6 +32,8 @@ plans (02, 08, 11, 15, 16) with seeding and verified rollback.
 - **ui:** A typed API client: every path, parameter, body, answer and RFC 9457 problem is checked against the OpenAPI document; TanStack Query reads through it and retries only network and server errors
 - **ui:** The web UI asks for the API token once per browser tab, explains where the token file is, keeps it in session storage only and asks again after a 401
 - **ui:** Run events are read with the token in an `Authorization` header (never in a URL) and resume with `Last-Event-ID` after a dropped connection
+- **ui:** Overview: attack success and false refusal rates with their 95% range and n, findings by severity, engine health, top failing techniques, ASR by OWASP LLM category and target, coverage, recent and running runs, for one mode and window
+- **ui:** Stats explorer, canary and false refusal monitor, and OWASP LLM Top 10 and MITRE ATLAS coverage pages; every rate shows its range and n, or "Not enough data (n = …)", and every chart has a table
 
 ### Changed
 
