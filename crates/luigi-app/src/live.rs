@@ -9,6 +9,8 @@
 //! - [`run`]: the dry run, the confirmation, the audit records and the run itself.
 //! - [`audited`]: the dry run and the approval with their audit entries, for the CLI and MCP.
 //! - [`onboarding`]: `luigi target add`, `check` and `canary` (ADR-0061 n).
+//! - [`rollback`]: the write-ahead record of seeded items, the rollback summary and
+//!   `luigi run rollback` (ADR-0061 h, ADR-0062 n).
 //! - [`error`]: every refusal, with what to fix.
 //!
 //! Live mode is never a default: only the CLI flag `--mode live` starts it, and only with a scope
@@ -21,5 +23,6 @@ pub mod error;
 pub mod evidence_keys;
 pub mod files;
 pub mod onboarding;
+pub mod rollback;
 pub mod run;
 pub mod targets;

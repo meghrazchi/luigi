@@ -255,7 +255,8 @@ fn luigi_in(
     };
     let scenario_dir = repository_root().join("scenarios").display().to_string();
     let catalog_dir = repository_root().join("docs/attacks").display().to_string();
-    let takes_sources = matches!(args.first(), Some(&("run" | "demo")));
+    let takes_sources =
+        matches!(args.first(), Some(&("run" | "demo"))) && args.get(1) != Some(&"rollback");
     let sources = [
         ("--scenario-dir", scenario_dir.as_str()),
         ("--catalog-dir", catalog_dir.as_str()),

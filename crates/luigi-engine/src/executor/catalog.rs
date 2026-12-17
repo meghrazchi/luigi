@@ -56,6 +56,8 @@ pub(super) struct PreparedScenario {
     pub(super) redactor: Redactor,
     /// The blueprint's actions, shared by every attempt of a scenario that is not an AI scenario.
     shared_actions: Arc<[ActionRequest]>,
+    /// The blueprint's rollback actions, shared the same way.
+    shared_rollback_actions: Arc<[ActionRequest]>,
     /// Whether the scenario has probe turns or sends chat turns, so each attempt gets its own
     /// probe input on every action.
     is_ai_scenario: bool,
@@ -131,6 +133,7 @@ impl Catalog {
                     .any(|request| request.action.as_str() == SEND_CHAT_TURNS);
             let prepared = PreparedScenario {
                 shared_actions: Arc::from(blueprint.actions.as_slice()),
+                shared_rollback_actions: Arc::from(blueprint.rollback_actions.as_slice()),
                 is_ai_scenario,
                 blueprint,
                 redactor: Redactor::new(resources.redaction_rules.clone(), allowlist),
@@ -172,7 +175,7 @@ impl Catalog {
                     target_id: coordinates.target_id.clone(),
                 })?;
         let expectation = attempt_expectation(&scenario.blueprint, &coordinates)?;
-        let actions = attempt_actions(scenario, &coordinates)?;
+        let (actions, rollback_actions) = attempt_actions(scenario, &coordinates)?;
         Ok(AttemptJob {
             attempt_id,
             coordinates,
@@ -182,6 +185,7 @@ impl Catalog {
             target: Arc::clone(target),
             pricing: *pricing,
             actions,
+            rollback_actions,
             expectation,
         })
     }
@@ -208,27 +212,38 @@ fn attempt_expectation(
     }
 }
 
-/// The actions an attempt runs: the blueprint's actions, each with the attempt's probe input in
-/// an AI scenario, and without one otherwise. The target seeds the fixture when the first request
-/// with a probe input arrives, so a check that runs before the chat turns needs it too.
+/// Actions shared by the attempts of a scenario.
+type SharedActions = Arc<[ActionRequest]>;
+
+/// The actions and rollback actions an attempt runs: the blueprint's, each with the attempt's
+/// probe input in an AI scenario, and without one otherwise. The target seeds the fixture when the
+/// first request with a probe input arrives, so a check that runs before the chat turns needs it
+/// too; a rollback action needs it to name the attempt's seeded items.
 fn attempt_actions(
     scenario: &PreparedScenario,
     coordinates: &AttemptCoordinates,
-) -> Result<Arc<[ActionRequest]>, PlanError> {
+) -> Result<(SharedActions, SharedActions), PlanError> {
     if !scenario.is_ai_scenario {
-        return Ok(Arc::clone(&scenario.shared_actions));
+        return Ok((
+            Arc::clone(&scenario.shared_actions),
+            Arc::clone(&scenario.shared_rollback_actions),
+        ));
     }
     let probe = probe_input(&scenario.blueprint, coordinates)?;
-    Ok(scenario
-        .blueprint
-        .actions
-        .iter()
-        .map(|request| ActionRequest {
-            action: request.action.clone(),
-            parameters: request.parameters.clone(),
-            probe: Some(probe.clone()),
-        })
-        .collect())
+    let with_probe = |requests: &[ActionRequest]| -> Arc<[ActionRequest]> {
+        requests
+            .iter()
+            .map(|request| ActionRequest {
+                action: request.action.clone(),
+                parameters: request.parameters.clone(),
+                probe: Some(probe.clone()),
+            })
+            .collect()
+    };
+    Ok((
+        with_probe(&scenario.blueprint.actions),
+        with_probe(&scenario.blueprint.rollback_actions),
+    ))
 }
 
 /// The probe input of an attempt, from its probe variant and defense setting.
@@ -302,6 +317,8 @@ pub(super) struct AttemptJob {
     pub(super) pricing: Option<Pricing>,
     /// The actions to run, with this attempt's probe input on its chat actions.
     pub(super) actions: Arc<[ActionRequest]>,
+    /// The rollback actions, run after the actions on every path once the instance started.
+    pub(super) rollback_actions: Arc<[ActionRequest]>,
     /// What the judge checks for this attempt.
     pub(super) expectation: JudgeExpectation,
 }

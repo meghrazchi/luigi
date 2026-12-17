@@ -5,6 +5,7 @@
 // Test helpers outside `#[test]` functions fail loudly on setup errors, like the tests do.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+mod seeding;
 mod target_check;
 mod test_app;
 
@@ -61,6 +62,7 @@ use luigi_live::{
     egress::{EgressClient, EgressLimits, StaticResolver},
     evidence_cipher::{EVIDENCE_KEY_BYTES, EvidenceKey, open_sealed_text},
     secret::{Credential, REDACTED_CREDENTIAL},
+    seeding::{MemoryJournal, RollbackJournal},
     target::{
         LiveLlmAppTarget, LiveTargetRuntime, LiveTargetSettings, ResolvedCredentials,
         egress_policy_for,
@@ -136,6 +138,7 @@ fn scope_entry(app: &TestApp, valid_until: &str) -> ScopeEntry {
         environment = "staging"
         model_provider = "other"
         private_network = true
+        test_collections = ["luigi-test-docs"]
         "#,
         app.host_port()
     ))
@@ -246,6 +249,17 @@ fn live_target(
     config: TargetConfig,
     now: &str,
 ) -> LiveLlmAppTarget {
+    live_target_with(app, entry, config, now, Arc::new(MemoryJournal::default()))
+}
+
+/// The live target of the test app with its write-ahead journal.
+fn live_target_with(
+    app: &TestApp,
+    entry: ScopeEntry,
+    config: TargetConfig,
+    now: &str,
+    journal: Arc<dyn RollbackJournal>,
+) -> LiveLlmAppTarget {
     let policy = egress_policy_for(&entry, Some(app.ca_pem())).unwrap();
     let resolver =
         StaticResolver::new().with_host(test_app::APP_HOST, [IpAddr::V4(Ipv4Addr::LOCALHOST)]);
@@ -260,6 +274,7 @@ fn live_target(
                 Vec::new(),
             ),
             evidence_key: EvidenceKey::from_bytes(KEY_BYTES),
+            journal,
         },
         client,
         LiveTargetRuntime {

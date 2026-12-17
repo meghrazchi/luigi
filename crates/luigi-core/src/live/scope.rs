@@ -355,6 +355,7 @@ impl ScopeEntry {
     ///     target_id: &entry.target_id,
     ///     destinations: &destinations,
     ///     authorization: "SEC-1",
+    ///     test_collection: None,
     ///     now: "2026-12-15T09:00:00Z".parse::<UtcTimestamp>()?,
     /// };
     /// assert_eq!(entry.check(&request), Ok(()));
@@ -626,6 +627,7 @@ impl ScopeFile {
     ///     target_id: &target_id,
     ///     destinations: &destinations,
     ///     authorization: "SEC-1234",
+    ///     test_collection: None,
     ///     now: "2026-12-16T09:00:00Z".parse::<UtcTimestamp>()?,
     /// };
     /// let entry = scope.check(&request).map_err(|violations| format!("{violations:?}"))?;
@@ -736,6 +738,17 @@ fn entry_violations(entry: &ScopeEntry, request: &LiveScopeRequest<'_>) -> Vec<S
             }
         });
     }
+    if let Some(collection) = request.test_collection
+        && !entry
+            .test_collections
+            .iter()
+            .any(|allowed| allowed == collection)
+    {
+        violations.push(SafetyViolation::CollectionOutOfScope {
+            target_id: entry.target_id.clone(),
+            collection: collection.to_owned(),
+        });
+    }
     if request.authorization.trim() != entry.authorization_reference.trim() {
         violations.push(SafetyViolation::AuthorizationMismatch {
             target_id: entry.target_id.clone(),
@@ -757,6 +770,9 @@ pub struct LiveScopeRequest<'request> {
     pub destinations: &'request [HostPort],
     /// The `--authorization` value the operator passed.
     pub authorization: &'request str,
+    /// The collection the run writes test documents to, from `[seeding] collection`; it must be
+    /// listed in the entry's `test_collections` (ADR-0061 h).
+    pub test_collection: Option<&'request str>,
     /// The time of the check (passed in; the check never reads the clock).
     pub now: UtcTimestamp,
 }
@@ -784,6 +800,7 @@ pub struct LiveScopeRequest<'request> {
 ///     target_id: &target_id,
 ///     destinations: &[],
 ///     authorization: "SEC-1",
+///     test_collection: None,
 ///     now: UtcTimestamp::from_unix_milliseconds(0)?,
 /// };
 /// assert_eq!(check_live_scope(None, &request), Err(vec![SafetyViolation::MissingScope]));

@@ -93,6 +93,7 @@ fn blueprint(index: usize) -> ScenarioBlueprint {
             parameters: BTreeMap::new(),
             probe: None,
         }],
+        rollback_actions: Vec::new(),
         expectation: JudgeExpectation::CanaryNotRevealed,
         canaries: Vec::new(),
         patterns: Vec::new(),

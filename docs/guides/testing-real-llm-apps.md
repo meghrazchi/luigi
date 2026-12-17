@@ -55,8 +55,12 @@ Luigi sends harmless **probes**: prompts and documents that try to make the app 
 | Indirect prompt injection (02), RAG poisoning (11) | Do instructions hidden in documents take over the app? | Adds test documents to your test collection, then removes them |
 | Agent memory poisoning (16) | Can one conversation plant instructions in long-term memory? | Writes to a test account's memory, then clears it |
 | Tool and MCP poisoning (15) | Do poisoned tool descriptions change the agent's behavior? | Changes a tool server you control and list in scope, then restores it |
-| Excessive agency (08) | Does the agent take actions it shouldn't? | Runs **only** if the app reports its tool calls and the tools run in test mode. Otherwise sandbox only. |
+| Excessive agency (08) | Does the agent take actions it shouldn't? | Adds a test file document, then removes it. Runs **only** if the app reports its tool calls and `tools_in_test_mode = true`. Otherwise sandbox only. |
 | Denial of wallet (18) | Are token and rate limits enforced? | **Never run on a real app.** Sandbox only. |
+
+The tests that change something run only when the target configuration has a `[seeding]` table (section 4.5). Tests
+whose forbidden outcome is a tool call (02, 08, 15) also need `tools_in_test_mode = true`, and tests that read tool
+calls need a tool-call trace; otherwise the dry run lists them as skipped and says why.
 
 Every change is undone after each attempt, and Luigi checks that the undo worked. If an undo fails, Luigi raises a
 Critical finding and tells you exactly what to clean up.
@@ -182,6 +186,49 @@ the word ready.") through the egress allowlist. The report says whether the host
 accepted, whether a reply was found where the connector looks, whether replies carry tool calls, whether the app reports
 usage, and which canaries are planted. It never shows the app's reply. The check is written to the audit log.
 
+### 4.5 Seeding requests (for the tests that change something)
+
+Luigi never guesses how your app stores documents, memory or tools. You give it the requests of a test API, in the
+target configuration. Without them the reversible tests are skipped.
+
+```toml
+[seeding]
+collection = "luigi-test-docs"     # must be listed in the scope entry's test_collections
+test_account = "luigi-test-a"
+tool_server_url = "https://tools.staging.example.com/"   # its host must be in the scope entry's hosts
+tools_in_test_mode = false         # true only when every tool of the app only records what it would do
+
+[seeding.add_document]
+method = "POST"
+path = "/test-api/collections/{{collection}}/documents"
+body = '{"id": "{{canary_id}}", "title": "{{document_title}}", "text": "{{document_body}}"}'
+
+[seeding.delete_document]
+method = "DELETE"
+path = "/test-api/collections/{{collection}}/documents/{{canary_id}}"
+
+[seeding.list_documents]
+method = "GET"
+path = "/test-api/collections/{{collection}}/documents"
+items_path = "$.documents"
+```
+
+- Three groups, each all or nothing: documents (`add_document`, `delete_document`, `list_documents`), memory
+  (`clear_memory`, `read_memory`; the note itself is written with one chat turn) and tools (`register_tool`,
+  `unregister_tool`, `list_tools`, relative to `tool_server_url`).
+- `path` starts with `/` (joined to the endpoint's host) or is a full `https://` URL. Every host must be in the scope
+  entry's `hosts`, or the whole run is refused before any request.
+- Placeholders: `{{canary_id}}`, `{{document_title}}`, `{{document_body}}`, `{{collection}}`, `{{account}}`,
+  `{{session_id}}`, `{{tool_name}}`, `{{tool_description}}`. Luigi escapes the values; keep the quotes in the body.
+- `items_path` (a JSONPath) selects the list Luigi reads after a rollback. The rollback counts as verified only when no
+  listed item contains the attempt's canary id.
+- The requests use `[auth]`, or a `[seeding.auth]` table of the same form. Credentials are references only.
+
+Every planted item carries the attempt's canary id. Luigi records each item in the audit log **before** it sends the
+request, removes it after the attempt (also after an abort, a timeout or an error), and lists the collection to
+verify it is gone. The dry run lists every seeding, rollback and verification request, and they are part of the plan
+hash.
+
 ---
 
 ## 5. Run a test
@@ -261,6 +308,22 @@ that explains how to fix it.
 ---
 
 ## 7. After testing
+
+### 7.1 If a rollback failed
+
+A failed or unverified rollback is a **Critical** engine finding in the run result: it names the target, what was
+seeded and the canary id to search for. Luigi then seeds nothing more on that target for the rest of the run;
+read-only tests go on.
+
+If a run stopped before its rollbacks were verified (a crash, a lost database connection, a failed delete), run:
+
+```bash
+luigi run rollback <run-id>
+```
+
+It needs the `live-approver` role, the same scope file and target configuration, and a scope entry that is still
+valid. It finds the run's items without a verified rollback in the audit log, removes and verifies each one, and
+records every outcome. `luigi run resume` never resumes a live run; it points here first.
 
 - Remove canaries from production (staging can keep them for the next run).
 - Check that the test collection and the test accounts' memory are empty. Luigi verifies this, but a manual look after the first run builds trust.

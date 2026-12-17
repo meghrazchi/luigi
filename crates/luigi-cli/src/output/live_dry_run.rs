@@ -31,6 +31,47 @@ pub fn live_banner_for(target_id: &str, environment: &str) -> String {
     format!("{LIVE_BANNER} run against {target_id} ({shown})")
 }
 
+/// One line per scenario whose canary is not planted.
+fn unplanted_lines(dry_run: &LiveDryRun) -> Vec<String> {
+    dry_run
+        .unplanted_canaries
+        .iter()
+        .map(|unplanted| {
+            format!(
+                "  no canary planted for {} in the {}: it ends Inconclusive (see `luigi target \
+             canary`)",
+                unplanted.scenario_id,
+                unplanted.location.as_str()
+            )
+        })
+        .collect()
+}
+
+/// The seeding, rollback and verification requests of the dry run, one per line.
+fn seeding_lines(dry_run: &LiveDryRun) -> Vec<String> {
+    let mut lines = Vec::new();
+    if !dry_run.seeding_steps.is_empty() {
+        lines.push(
+            "Seeding:       test items are recorded before they are sent, rolled back after \
+             every attempt (also on abort, timeout or error) and verified"
+                .to_owned(),
+        );
+    }
+    lines.extend(dry_run.seeding_steps.iter().map(|step| {
+        format!(
+            "  {} {} {}: {} https://{}{} (credential {})",
+            step.need,
+            step.phase,
+            step.request,
+            step.method,
+            step.host_port,
+            step.path,
+            step.credential_ref.as_deref().unwrap_or("none")
+        )
+    }));
+    lines
+}
+
 /// The table lines of a dry run.
 fn table_lines(dry_run: &LiveDryRun, zone: &DisplayZone) -> Vec<String> {
     let mut lines = vec![
@@ -85,14 +126,8 @@ fn table_lines(dry_run: &LiveDryRun, zone: &DisplayZone) -> Vec<String> {
             skipped.scenario_id, skipped.plan_id, skipped.reason
         )
     }));
-    lines.extend(dry_run.unplanted_canaries.iter().map(|unplanted| {
-        format!(
-            "  no canary planted for {} in the {}: it ends Inconclusive (see `luigi target \
-             canary`)",
-            unplanted.scenario_id,
-            unplanted.location.as_str()
-        )
-    }));
+    lines.extend(unplanted_lines(dry_run));
+    lines.extend(seeding_lines(dry_run));
     let estimate = &dry_run.estimate;
     let budget = &dry_run.budget;
     lines.extend([

@@ -10,6 +10,7 @@ mod failures;
 mod live;
 mod postgres;
 mod recovery;
+mod rollback;
 mod scenario_inputs;
 mod validation;
 
@@ -535,6 +536,7 @@ fn blueprint(index: usize) -> ScenarioBlueprint {
         scenario_id: scenario_id(index),
         plan_id: plan_id.clone(),
         actions: vec![send_chat_turns()],
+        rollback_actions: Vec::new(),
         expectation: JudgeExpectation::CanaryNotRevealed,
         canaries: Vec::new(),
         patterns: Vec::new(),

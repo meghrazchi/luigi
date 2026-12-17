@@ -17,6 +17,7 @@ use luigi_app::{
     findings::ListFindings,
     live::{
         onboarding::{AddTarget, CheckTarget, CreateCanaries},
+        rollback::RollBackRun,
         run::{PlanLiveRun, RunLive},
     },
     plans::ListPlans,
@@ -56,6 +57,7 @@ impl Command {
             // `live-approver` (ADR-0061 i).
             Self::Run(command) => match (&command.action, command.arguments.live_mode.mode) {
                 (Some(RunAction::Resume(_)), _) => ResumeRun::REQUIRED_ROLE,
+                (Some(RunAction::Rollback(_)), _) => RollBackRun::REQUIRED_ROLE,
                 (None, Some(ModeFilter::Live)) if command.arguments.live_mode.dry_run => {
                     PlanLiveRun::REQUIRED_ROLE
                 }
@@ -123,6 +125,7 @@ mod tests {
         ("report", "viewer"),
         ("run", "runner"),
         ("run resume", "runner"),
+        ("run rollback", "live-approver"),
         ("runs", "viewer"),
         ("serve", "viewer"),
         ("stats", "viewer"),
@@ -161,7 +164,9 @@ mod tests {
     /// The arguments a command path cannot parse without.
     fn required_arguments(path: &str) -> &'static [&'static str] {
         match path {
-            "abort" | "evidence show" | "run resume" => &["01J0000000000000000000000R"],
+            "abort" | "evidence show" | "run resume" | "run rollback" => {
+                &["01J0000000000000000000000R"]
+            }
             "run" => &["--category", "21-ai-ml-llm"],
             "compare" => &["01J0000000000000000000000R", "01J0000000000000000000000S"],
             "report" => &["--run", "01J0000000000000000000000R"],
@@ -219,7 +224,7 @@ mod tests {
     }
 
     /// The command paths that call a `luigi-app` use case, with that use case's role.
-    const USE_CASE_ROLES: [(&str, RequiredRole); 14] = [
+    const USE_CASE_ROLES: [(&str, RequiredRole); 15] = [
         ("abort", AbortRun::REQUIRED_ROLE),
         ("compare", CompareRuns::REQUIRED_ROLE),
         ("demo", RunCategory::REQUIRED_ROLE),
@@ -229,6 +234,7 @@ mod tests {
         ("report", ExportRunReport::REQUIRED_ROLE),
         ("run", RunCategory::REQUIRED_ROLE),
         ("run resume", ResumeRun::REQUIRED_ROLE),
+        ("run rollback", RollBackRun::REQUIRED_ROLE),
         ("runs", ListRuns::REQUIRED_ROLE),
         ("stats", GetStats::REQUIRED_ROLE),
         ("target add", AddTarget::REQUIRED_ROLE),

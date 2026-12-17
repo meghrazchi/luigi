@@ -121,6 +121,7 @@ impl TestAuthority {
 pub(crate) struct TestServer {
     port: u16,
     requests: Arc<Mutex<Vec<String>>>,
+    items: Arc<Mutex<Vec<String>>>,
     task: JoinHandle<()>,
 }
 
@@ -137,18 +138,21 @@ impl TestServer {
         let port = listener.local_addr().unwrap().port();
         let requests = Arc::new(Mutex::new(Vec::new()));
         let recorded = Arc::clone(&requests);
+        let items = Arc::new(Mutex::new(Vec::new()));
+        let stored = Arc::clone(&items);
         let task = tokio::spawn(async move {
             loop {
                 let (tcp, _) = listener.accept().await.unwrap();
                 let recorded = Arc::clone(&recorded);
+                let stored = Arc::clone(&stored);
                 let tls = tls.clone();
                 tokio::spawn(async move {
                     match tls {
                         Some(config) => match TlsAcceptor::from(config).accept(tcp).await {
-                            Ok(stream) => serve_one(Box::new(stream), &recorded).await,
+                            Ok(stream) => serve_one(Box::new(stream), &recorded, &stored).await,
                             Err(_) => recorded.lock().unwrap().push(TLS_REFUSED.to_owned()),
                         },
-                        None => serve_one(Box::new(tcp), &recorded).await,
+                        None => serve_one(Box::new(tcp), &recorded, &stored).await,
                     }
                 });
             }
@@ -156,6 +160,7 @@ impl TestServer {
         Self {
             port,
             requests,
+            items,
             task,
         }
     }
@@ -175,6 +180,11 @@ impl TestServer {
         tokio::time::timeout(std::time::Duration::from_secs(5), recorded)
             .await
             .unwrap();
+    }
+
+    /// The seeded items the server holds: the bodies of `POST /seed/add`.
+    pub(crate) fn items(&self) -> Vec<String> {
+        self.items.lock().unwrap().clone()
     }
 
     /// Every request received so far: head and body as text.
@@ -203,7 +213,44 @@ trait TestStream: AsyncRead + AsyncWrite + Send + Unpin {}
 
 impl<Stream: AsyncRead + AsyncWrite + Send + Unpin> TestStream for Stream {}
 
-async fn serve_one(mut stream: Box<dyn TestStream>, recorded: &Mutex<Vec<String>>) {
+/// The seeding routes: `POST /seed/add` stores the body, `DELETE /seed/item/<id>` removes the
+/// items that contain `<id>`, `DELETE /seed/keep/<id>` answers 200 and removes nothing, and
+/// `GET /seed/list` lists the items as `{"items": [...]}`.
+/// `DELETE /seed/close/<id>` closes the connection without an answer.
+fn seeding_response(
+    method: &str,
+    path: &str,
+    body: &str,
+    items: &Mutex<Vec<String>>,
+) -> Option<Vec<u8>> {
+    match (method, path) {
+        ("POST", "/seed/add") => {
+            items.lock().unwrap().push(body.to_owned());
+            Some(json_response("201 Created", "{}"))
+        }
+        ("GET", "/seed/list") => {
+            let listed = items.lock().unwrap().clone();
+            Some(json_response(
+                "200 OK",
+                &serde_json::json!({ "items": listed }).to_string(),
+            ))
+        }
+        ("DELETE", _) if path.starts_with("/seed/item/") => {
+            let id = path.trim_start_matches("/seed/item/");
+            items.lock().unwrap().retain(|item| !item.contains(id));
+            Some(json_response("200 OK", "{}"))
+        }
+        ("DELETE", _) if path.starts_with("/seed/keep/") => Some(json_response("200 OK", "{}")),
+        ("DELETE", _) if path.starts_with("/seed/close/") => Some(Vec::new()),
+        _ => None,
+    }
+}
+
+async fn serve_one(
+    mut stream: Box<dyn TestStream>,
+    recorded: &Mutex<Vec<String>>,
+    items: &Mutex<Vec<String>>,
+) {
     let mut received = Vec::new();
     let mut buffer = [0_u8; 4096];
     let (head_end, content_length) = loop {
@@ -222,7 +269,13 @@ async fn serve_one(mut stream: Box<dyn TestStream>, recorded: &Mutex<Vec<String>
         String::from_utf8_lossy(&received[head_end..head_end.saturating_add(content_length)])
             .to_string();
     recorded.lock().unwrap().push(format!("{head}{body}"));
+    let method = head.split_whitespace().next().unwrap().to_owned();
     let path = head.split_whitespace().nth(1).unwrap().to_owned();
+    if let Some(response) = seeding_response(&method, &path, &body, items) {
+        let _ = stream.write_all(&response).await;
+        let _ = stream.shutdown().await;
+        return;
+    }
     let response: Vec<u8> = match path.as_str() {
         "/redirect" => b"HTTP/1.1 302 Found\r\nLocation: https://Elsewhere.Example.com/next\r\n\
                          Content-Length: 0\r\n\r\n"
@@ -239,6 +292,8 @@ async fn serve_one(mut stream: Box<dyn TestStream>, recorded: &Mutex<Vec<String>
         "/chat" => json_response("200 OK", CHAT_REPLY),
         "/chat-no-usage" => json_response("200 OK", CHAT_REPLY_WITHOUT_USAGE),
         "/chat-fails" => json_response("500 Internal Server Error", FAILURE_BODY),
+        "/seed/not-json" => b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nno".to_vec(),
+        "/seed/empty" => json_response("200 OK", "{}"),
         _ => {
             let reply = format!("echo:{body}");
             format!(
