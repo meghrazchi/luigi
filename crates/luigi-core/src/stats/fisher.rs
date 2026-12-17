@@ -323,6 +323,25 @@ mod tests {
     }
 
     #[test]
+    fn log_factorial_when_just_past_exact_limit_matches_the_exact_factorial() {
+        // Arrange: 21! to 25! fit in u128, so their logarithms are known to about 1e-16.
+        let numbers: [u128; 5] = [21, 22, 23, 24, 25];
+
+        for number in numbers {
+            let exact = count_to_f64((1..=number).product::<u128>()).ln();
+
+            // Act
+            let value = log_factorial(number);
+
+            // Assert: every Stirling term down to 1/(1680 n^7) matters at this precision.
+            assert!(
+                (value - exact).abs() < 1e-13,
+                "{number}: {value} vs {exact}"
+            );
+        }
+    }
+
+    #[test]
     fn log_factorial_when_zero_or_one_returns_zero() {
         // Arrange
         let numbers: [u128; 2] = [0, 1];

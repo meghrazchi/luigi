@@ -252,6 +252,19 @@ mod tests {
     }
 
     #[test]
+    fn display_when_rates_differ_shows_percentage_points_with_the_interval() {
+        // Arrange
+        let difference =
+            RateDifference::between(&Rate::from_counts(8, 2), &Rate::from_counts(2, 8));
+
+        // Act
+        let shown = difference.to_string();
+
+        // Assert
+        assert_eq!(shown, "+60.0 pp (95% CI +16.2 to +80.3 pp)");
+    }
+
+    #[test]
     fn display_when_equal_rates_shows_no_negative_zero() {
         // Arrange
         let difference =

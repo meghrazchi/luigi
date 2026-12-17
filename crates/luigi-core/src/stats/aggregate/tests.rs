@@ -420,6 +420,22 @@ fn top_failing_techniques_when_limited_keeps_the_first_rows() {
 }
 
 #[test]
+fn turn_split_when_a_probe_has_two_turns_counts_it_as_multi_turn() {
+    // Arrange
+    let facts = [FactBuilder::adversarial("crescendo")
+        .failed()
+        .turns(2)
+        .build()];
+
+    // Act
+    let split = turn_split(&facts);
+
+    // Assert
+    assert_eq!(split.multi_turn.counts.failed, 1);
+    assert_eq!(split.first_turn.counts.failed, 0);
+}
+
+#[test]
 fn turn_split_when_single_and_multi_turn_probes_separates_them() {
     // Arrange
     let facts = [
