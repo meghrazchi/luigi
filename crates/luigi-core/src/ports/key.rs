@@ -347,6 +347,7 @@ mod tests {
         // Assert
         assert_eq!(sealed.scheme(), SealScheme::Plaintext);
         assert_eq!(sealed.run_id(), run(1));
+        assert_eq!(sealed.sealed_bytes(), b"fixture");
         assert_eq!(opened, b"fixture");
     }
 

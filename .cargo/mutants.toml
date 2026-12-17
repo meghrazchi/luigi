@@ -25,4 +25,6 @@ exclude_re = [
   # When the trimmed fraction has exactly 2 digits it equals the first 2 digits of the padded
   # fraction, so `< 2` and `<= 2` print the same text.
   'crates/luigi-core/src/live/budget\.rs:\d+:\d+: replace < with <= in format_usd$',
+  # The trait's default answer is `ExecutionMode::Sandbox`, which is also the enum's `Default`.
+  'crates/luigi-core/src/ports/execution_target\.rs:\d+:\d+: replace ExecutionTargetPort::execution_mode -> ExecutionMode with Default::default\(\)$',
 ]
