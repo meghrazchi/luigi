@@ -25,7 +25,7 @@ fn run_scenarios_parameters_when_only_the_category_is_given_plan_a_loopback_dry_
 
     // Assert
     assert!(is_dry_run);
-    assert_eq!(input.profile, luigi_app::planning::LOOPBACK_PROFILE);
+    assert_eq!(input.purpose, luigi_app::run_category::RunPurpose::Standard);
     assert_eq!(input.selection.parallel_attempts, DEFAULT_PARALLEL_ATTEMPTS);
     assert_eq!(input.sources, sources());
     assert_eq!(input.selection.category.to_string(), "21-ai-ml-llm");

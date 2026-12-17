@@ -1,19 +1,18 @@
 //! What starting and resuming a run share: the sources, the fixtures, the run lock, the
 //! driver on the database and the result (ADR-0057 f, g, ADR-0059 d).
 //!
-//! Sandbox runs use the fixture targets on host loopback; live runs (ADR-0061) use the team's
-//! app through the same driver, so abort, progress and the summary work the same way. The
+//! Sandbox runs drive a [`RunTarget`] on the selected backend (ADR-0068 f); live runs
+//! (ADR-0061) use the team's app through the same driver, so abort, progress and the summary work the same way. The
 //! process that drives a run holds its lock
 //! (ADR-0059 d) from before the run's start is stored until the run ends, so a resume can tell
 //! a run that is still driven from one a crash left `Running`.
 
+pub mod run_target;
 pub mod session;
 
-use std::{future::Future, path::PathBuf, pin::Pin, sync::Arc};
+use std::{future::Future, path::PathBuf, sync::Arc};
 
-use luigi_ai_targets::{
-    fixture_runtime::FixtureRuntimeError, loopback_target::LoopbackFixtureTarget,
-};
+use luigi_ai_targets::fixture_runtime::FixtureRuntimeError;
 use luigi_catalog::{
     manifests::directory::{ScenarioDirectoryError, ScenarioFilter, load_scenario_directory},
     plans::{
@@ -22,7 +21,11 @@ use luigi_catalog::{
     },
 };
 use luigi_core::{
-    execution::{mode::ExecutionMode, run::RunStatus},
+    execution::{
+        mode::ExecutionMode,
+        run::RunStatus,
+        sandbox_backend::{BackendSelectionError, SandboxBackend},
+    },
     live::scope::LiveEnvironment,
     ports::{
         execution_target::ExecutionTargetPort,
@@ -56,6 +59,7 @@ use prometheus_client::registry::Registry;
 use schemars::JsonSchema;
 use serde::Serialize;
 
+pub use self::run_target::{RunTarget, TargetStart, TargetStarter, start_run_target};
 use self::session::{
     ABORT_POLL_INTERVAL, InterruptFuture, RunAnnouncement, RunObserver, SessionAbortRequests,
     SessionHooks, SessionWork, drive,
@@ -67,8 +71,9 @@ use crate::{
     run_summary::{SummaryView, load_summary},
 };
 
-/// How targets run in local fixture runs (ADR-0057 f). Every result shows it.
-pub const ISOLATION_LABEL: &str = "fixture targets on host loopback, no VM isolation";
+/// How a live run's targets are described: a real system, not a fixture.
+pub const LIVE_ISOLATION_LABEL: &str = "LIVE: a real app inside its scope file entry, through the \
+     egress allowlist";
 
 /// The lowercase status name, as the run record stores it.
 ///
@@ -124,6 +129,25 @@ pub enum RunError {
     NotReady {
         /// What to do, as `luigi doctor` says it.
         fixes: String,
+    },
+    /// No sandbox backend could be used (ADR-0068 f).
+    #[error("{0}")]
+    Backend(#[source] BackendSelectionError),
+    /// A resume would run on another backend than the run recorded; it never silently changes.
+    #[error(
+        "run {run_id} ran on the {} sandbox backend, but this resume selected {}; set \
+         LUIGI_SANDBOX_BACKEND={} to resume it, or start a new run",
+        recorded.display_name(),
+        selected.display_name(),
+        recorded.as_str()
+    )]
+    BackendChanged {
+        /// The run.
+        run_id: RunId,
+        /// The backend its profile records.
+        recorded: SandboxBackend,
+        /// The backend this resume selected.
+        selected: SandboxBackend,
     },
     /// The loopback fixture target did not start.
     #[error("{0}")]
@@ -271,6 +295,7 @@ pub enum SummaryState {
 ///     status: RunStatus::Completed,
 ///     execution_mode: ExecutionMode::Sandbox,
 ///     profile: "loopback-fixtures".to_owned(),
+///     sandbox_backend: Some(luigi_core::execution::sandbox_backend::SandboxBackend::Loopback),
 ///     started_at: "2026-12-15T10:00:00Z".parse()?,
 ///     duration_milliseconds: 1_500,
 ///     seed: ShuffleSeed::new(255),
@@ -282,6 +307,8 @@ pub enum SummaryState {
 ///     live: None,
 /// };
 /// assert_eq!(serde_json::to_value(&result)?["execution_mode"], "sandbox");
+/// assert_eq!(serde_json::to_value(&result)?["sandbox_backend"], "loopback");
+/// assert_eq!(result.isolation(), "fixture targets on host loopback, no VM isolation");
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[derive(Clone, Debug, PartialEq, Serialize, JsonSchema)]
@@ -294,6 +321,8 @@ pub struct RunResult {
     pub execution_mode: ExecutionMode,
     /// The run profile, which labels how targets ran.
     pub profile: String,
+    /// The sandbox backend the targets ran on (ADR-0068 f); `None` for a live run.
+    pub sandbox_backend: Option<SandboxBackend>,
     /// When it started.
     pub started_at: UtcTimestamp,
     /// How long the session ran.
@@ -314,6 +343,19 @@ pub struct RunResult {
     /// attempts were halted. `None` for a sandbox run.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub live: Option<LiveRunSummary>,
+}
+
+impl RunResult {
+    /// How the run's targets ran: its sandbox backend's label, or [`LIVE_ISOLATION_LABEL`].
+    ///
+    /// # Examples
+    ///
+    /// See [`RunResult`].
+    #[must_use]
+    pub fn isolation(&self) -> &'static str {
+        self.sandbox_backend
+            .map_or(LIVE_ISOLATION_LABEL, SandboxBackend::isolation_label)
+    }
 }
 
 /// What the result of a live run adds (ADR-0061 g, i).
@@ -372,25 +414,6 @@ pub struct RunHooks {
     pub interrupt: InterruptFuture,
     /// Sees the announcement and the progress; `None` reports nothing.
     pub observer: Option<Box<dyn RunObserver>>,
-}
-
-/// A started loopback fixture target, or why it did not start.
-pub type TargetStart =
-    Pin<Box<dyn Future<Output = Result<LoopbackFixtureTarget, RunError>> + Send>>;
-
-/// Starts the loopback fixture target; tests pass one that fails.
-pub type TargetStarter = dyn Fn(Arc<dyn IdSourcePort>) -> TargetStart + Sync;
-
-/// The production [`TargetStarter`]: starts the fixtures on a blocking thread, as they require.
-/// Call it inside the runtime.
-pub fn start_loopback_target(ids: Arc<dyn IdSourcePort>) -> TargetStart {
-    let handle = tokio::runtime::Handle::current();
-    Box::pin(async move {
-        tokio::task::spawn_blocking(move || LoopbackFixtureTarget::start(&handle, ids))
-            .await
-            .map_err(RunError::TargetThread)
-            .and_then(|started| started.map_err(RunError::Target))
-    })
 }
 
 /// Loads the catalog and the valid manifests of the category.
@@ -465,22 +488,14 @@ where
     result
 }
 
-/// Stops the fixtures when nothing else holds the target. They listen on loopback only and end
-/// with the process anyway, so a failed stop is not reported.
-pub(crate) async fn stop_target(target: Arc<LoopbackFixtureTarget>) {
-    tokio::task::spawn_blocking(move || {
-        Arc::into_inner(target).map(LoopbackFixtureTarget::shutdown)
-    })
-    .await
-    .ok();
-}
-
 /// What the result shows about the run itself.
 pub(crate) struct RunHeader {
     /// The run.
     pub(crate) run_id: RunId,
     /// Its profile.
     pub(crate) profile: String,
+    /// The sandbox backend; `None` for a live run.
+    pub(crate) sandbox_backend: Option<SandboxBackend>,
     /// When it started.
     pub(crate) started_at: UtcTimestamp,
     /// Its recorded seed.
@@ -555,6 +570,7 @@ pub(crate) async fn drive_on_database<T: ExecutionTargetPort + 'static>(
         status: end.report.status,
         execution_mode: header.execution_mode,
         profile: header.profile,
+        sandbox_backend: header.sandbox_backend,
         started_at: header.started_at,
         duration_milliseconds: end.duration_milliseconds,
         seed: header.seed,

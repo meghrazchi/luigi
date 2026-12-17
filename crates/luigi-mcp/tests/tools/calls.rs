@@ -5,8 +5,9 @@ use std::sync::Arc;
 use luigi_app::{
     roles::RequiredRole,
     running::{RunError, SourcePaths, TargetStart},
+    stores::SharedEnvironment,
 };
-use luigi_core::primitives::ids::IdSourcePort;
+use luigi_core::{execution::sandbox_backend::SandboxBackend, primitives::ids::IdSourcePort};
 use luigi_mcp::{
     authorization::Caller,
     server::ServerState,
@@ -30,7 +31,7 @@ use crate::{
 const CLOSED_DATABASE: &str = "postgres://luigi@127.0.0.1:9/luigi";
 
 /// A fixture starter that fails at once, so no run reaches the database.
-fn failing_target(_ids: Arc<dyn IdSourcePort>) -> TargetStart {
+fn failing_target(_backend: SandboxBackend, _ids: Arc<dyn IdSourcePort>) -> TargetStart {
     Box::pin(async {
         Err(RunError::NotReady {
             fixes: "the fixtures are switched off in this test".to_owned(),
@@ -195,6 +196,53 @@ async fn resume_run_when_dry_run_is_omitted_checks_the_run_and_changes_nothing()
         unknown.contains("is not known to this database"),
         "{unknown}"
     );
+    client.cancel().await.unwrap();
+}
+
+#[tokio::test]
+async fn runs_when_an_unwired_backend_is_named_are_refused_without_fallback() {
+    // Arrange
+    let stats = stored_runs(&[]).await;
+    let firecracker: SharedEnvironment = Arc::new(|name: &str| match name {
+        "LUIGI_SANDBOX_BACKEND" => Some("firecracker".to_owned()),
+        "LUIGI_DATABASE_URL" => Some(CLOSED_DATABASE.to_owned()),
+        _ => None,
+    });
+    let server = ServerState::new(FakeStores::holding(stats), real_sources(), firecracker)
+        .with_target_starter(&failing_target);
+    let client = connect(Arc::new(server), Caller::local_user()).await;
+    let run = run_id(SECOND_RUN).to_string();
+
+    // Act
+    let errors = [
+        error_of(
+            &client,
+            "run_scenarios",
+            json!({ "category": "21-ai-ml-llm", "trials": 1 }),
+        )
+        .await,
+        error_of(
+            &client,
+            "run_scenarios",
+            json!({ "category": "21-ai-ml-llm", "trials": 1, "dry_run": false }),
+        )
+        .await,
+        error_of(&client, "resume_run", json!({ "run_id": run })).await,
+        error_of(
+            &client,
+            "resume_run",
+            json!({ "run_id": run, "dry_run": false }),
+        )
+        .await,
+    ];
+
+    // Assert
+    for error in errors {
+        assert!(
+            error.contains("Firecracker sandbox backend is not wired into runs yet"),
+            "{error}"
+        );
+    }
     client.cancel().await.unwrap();
 }
 

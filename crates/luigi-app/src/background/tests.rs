@@ -5,17 +5,17 @@ use std::{
 };
 
 use luigi_core::{
-    execution::run::RunTrigger,
+    execution::{run::RunTrigger, sandbox_backend::SandboxBackend},
     primitives::ids::{CategoryId, IdSourcePort, PlanId, RunId},
 };
 use ulid::Ulid;
 
 use super::*;
 use crate::{
-    planning::{LOOPBACK_PROFILE, PlanSelection},
+    planning::PlanSelection,
     progress::ResumeCounts,
     resume_run::{ResumeRun, ResumeRunInput},
-    run_category::{RunCategory, RunCategoryInput},
+    run_category::{RunCategory, RunCategoryInput, RunPurpose},
     running::{SourcePaths, TargetStart},
 };
 
@@ -37,7 +37,7 @@ fn run_id() -> RunId {
 }
 
 /// A fixture starter that waits a moment and fails, so no run reaches the database.
-fn failing_target(_ids: Arc<dyn IdSourcePort>) -> TargetStart {
+fn failing_target(_backend: SandboxBackend, _ids: Arc<dyn IdSourcePort>) -> TargetStart {
     Box::pin(async {
         tokio::time::sleep(Duration::from_millis(50)).await;
         Err(RunError::NotReady {
@@ -47,7 +47,7 @@ fn failing_target(_ids: Arc<dyn IdSourcePort>) -> TargetStart {
 }
 
 /// A fixture starter whose task panics, so the run ends without a result.
-fn panicking_target(_ids: Arc<dyn IdSourcePort>) -> TargetStart {
+fn panicking_target(_backend: SandboxBackend, _ids: Arc<dyn IdSourcePort>) -> TargetStart {
     panic!("the fixtures panicked in this test")
 }
 
@@ -59,7 +59,7 @@ fn prepared_run() -> PreparedWork {
         },
         seed: None,
         sources: sources(),
-        profile: LOOPBACK_PROFILE,
+        purpose: RunPurpose::Standard,
         trigger: RunTrigger::WebUi,
     };
     PreparedWork::Run(Box::new(

@@ -17,7 +17,7 @@ use crate::{
         run::{RunSettings, execute_local_run},
     },
     output::OutputError,
-    planning::{DEMO_PROFILE, PlanSelection},
+    planning::PlanSelection,
 };
 
 /// The category the demo runs.
@@ -94,7 +94,6 @@ fn run_demo_of(
                 seed: None,
                 sources: &arguments.sources,
                 display: &arguments.display,
-                profile: DEMO_PROFILE,
                 is_demo: true,
             };
             execute_local_run(&settings, context, out, err)

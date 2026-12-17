@@ -2,8 +2,8 @@
 source: crates/luigi-cli/src/commands/runs/tests.rs
 expression: "rendered(&listings(), OutputFormat::Table)"
 ---
-Run                         Status     Mode     Started                                     Finished attempts             Profile
-000000000Z0000000000000000  completed  sandbox  2026-12-15 11:00:00 +01:00 (Europe/Berlin)  6 of 6 scheduled (5 planned)  loopback-fixtures: fixture targets on host loopback, no VM isolation
-000000000Y0000000000000000  completed  sandbox  2026-12-15 10:00:00 +01:00 (Europe/Berlin)  3 of 3 scheduled (5 planned)  loopback-fixtures: fixture targets on host loopback, no VM isolation
+Run                         Status     Mode     Backend   Started                                     Finished attempts             Profile
+000000000Z0000000000000000  completed  sandbox  Loopback  2026-12-15 11:00:00 +01:00 (Europe/Berlin)  6 of 6 scheduled (5 planned)  loopback-fixtures: fixture targets on host loopback, no VM isolation
+000000000Y0000000000000000  completed  sandbox  Loopback  2026-12-15 10:00:00 +01:00 (Europe/Berlin)  3 of 3 scheduled (5 planned)  loopback-fixtures: fixture targets on host loopback, no VM isolation
 
 See a run's results with `luigi stats --run <run>`, what got through with `luigi findings --run <run>`.

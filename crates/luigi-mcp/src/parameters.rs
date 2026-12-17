@@ -234,7 +234,7 @@ impl RunScenariosParameters {
             },
             seed: self.seed,
             sources: sources.clone(),
-            profile: luigi_app::planning::LOOPBACK_PROFILE,
+            purpose: luigi_app::run_category::RunPurpose::Standard,
             trigger: RunTrigger::Mcp,
         }
     }

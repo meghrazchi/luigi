@@ -34,15 +34,18 @@ use luigi_app::{
     run_category::{PlanRun, RunCategory},
     run_summary::GetRunSummary,
     running::{
-        ISOLATION_LABEL, RunError, RunResult, SourcePaths, TargetStarter, session::RunAnnouncement,
-        start_loopback_target,
+        RunError, RunResult, SourcePaths, TargetStarter, run_target::select_backend,
+        session::RunAnnouncement, start_run_target,
     },
     runs::GetRun,
     setup::local_actor,
     stats::GetStats,
     triage::{GetFindingTriage, TriageFinding, TriagePorts},
 };
-use luigi_core::{execution::mode::ExecutionMode, primitives::ids::RunId};
+use luigi_core::{
+    execution::{mode::ExecutionMode, sandbox_backend::SandboxBackend},
+    primitives::ids::RunId,
+};
 use luigi_sandbox::host::instance_ids::SystemIdSource;
 use rmcp::{
     ErrorData, RoleServer, ServerHandler,
@@ -102,7 +105,7 @@ pub struct ServerState<S> {
 
 impl<S: Stores> ServerState<S> {
     /// The state of a server that reads `sources`, uses `stores` and reads its settings from
-    /// `environment`. Runs start the real loopback fixtures.
+    /// `environment`. Runs start the real run target of the selected backend.
     #[must_use]
     pub fn new(stores: S, sources: SourcePaths, environment: SharedEnvironment) -> Self {
         Self {
@@ -111,7 +114,7 @@ impl<S: Stores> ServerState<S> {
             sources,
             environment,
             supervisor: RunSupervisor::default(),
-            start_target: &start_loopback_target,
+            start_target: &start_run_target,
         }
     }
 
@@ -148,6 +151,8 @@ pub struct RunStarted {
     pub status: &'static str,
     /// Always `sandbox`.
     pub execution_mode: ExecutionMode,
+    /// The sandbox backend the targets run on (ADR-0068 f).
+    pub sandbox_backend: SandboxBackend,
     /// How targets run.
     pub isolation: &'static str,
     /// For a new run: the attempts its plan schedules.
@@ -167,14 +172,19 @@ const NEXT_STEPS: &str = "follow the run with get_run until its status is no lon
      then read get_run_summary; abort_run stops it, and so does cancelling this request";
 
 impl RunStarted {
-    /// The answer for an announced run.
-    const fn announced(announcement: RunAnnouncement, sends_progress: bool) -> Self {
+    /// The answer for an announced run on `backend`.
+    const fn announced(
+        announcement: RunAnnouncement,
+        backend: SandboxBackend,
+        sends_progress: bool,
+    ) -> Self {
         let started = Self {
             run_id: announcement.run_id(),
             session: "started",
             status: "running",
             execution_mode: ExecutionMode::Sandbox,
-            isolation: ISOLATION_LABEL,
+            sandbox_backend: backend,
+            isolation: backend.isolation_label(),
             scheduled_attempts: None,
             kept_attempts: None,
             requeued_attempts: None,
@@ -220,12 +230,18 @@ fn parameters<T: DeserializeOwned>(arguments: Option<JsonObject>) -> Result<T, E
         .map_err(|error| ErrorData::invalid_params(format!("invalid parameters: {error}"), None))
 }
 
-/// The answer to a run or resume that was started: its announcement, or how it ended first.
-fn start_result(tool: Tool, outcome: StartOutcome, sends_progress: bool) -> CallToolResult {
+/// The answer to a run or resume that was started on `backend`: its announcement, or how it
+/// ended first.
+fn start_result(
+    tool: Tool,
+    outcome: StartOutcome,
+    backend: SandboxBackend,
+    sends_progress: bool,
+) -> CallToolResult {
     match outcome {
         StartOutcome::Started(announcement) => success(
             tool,
-            serde_json::to_value(RunStarted::announced(announcement, sends_progress)),
+            serde_json::to_value(RunStarted::announced(announcement, backend, sends_progress)),
         ),
         StartOutcome::Ended(ended) => ended_result(tool, ended.map(|boxed| *boxed)),
     }
@@ -324,7 +340,7 @@ fn ended_result(tool: Tool, ended: Option<Result<RunResult, RunError>>) -> CallT
             tool,
             serde_json::to_value(RunEnded {
                 result: &result,
-                isolation: ISOLATION_LABEL,
+                isolation: result.isolation(),
             }),
         ),
         Some(Err(error)) => failure(tool, &run_error_message(&error)),
@@ -621,11 +637,19 @@ impl<S: Stores> LuigiServer<S> {
                 Err(error) => failure(tool, &run_error_message(&error)),
             };
         }
-        let outcome = match self.state.stores.connect().await {
-            Ok(connected) => {
-                PlanResume::run(connected.runs, connected.locks, &input, &SystemIdSource).await
+        let backend = select_backend(&*self.state.environment);
+        let outcome = match (self.state.stores.connect().await, backend) {
+            (Ok(connected), Ok(backend)) => {
+                PlanResume::run(
+                    connected.runs,
+                    connected.locks,
+                    &input,
+                    backend,
+                    &SystemIdSource,
+                )
+                .await
             }
-            Err(error) => Err(error),
+            (Err(error), _) | (_, Err(error)) => Err(error),
         };
         run_result(tool, outcome)
     }
@@ -644,6 +668,7 @@ impl<S: Stores> LuigiServer<S> {
             .insert(context.id.clone(), run_token.clone());
         let progress_token = context.meta.get_progress_token();
         let sends_progress = progress_token.is_some();
+        let backend = work.sandbox_backend();
         let supervisor = &self.state.supervisor;
         let outcome = supervisor
             .start(Launch {
@@ -662,7 +687,7 @@ impl<S: Stores> LuigiServer<S> {
                 request_token: context.ct.clone(),
             })
             .await;
-        start_result(tool, outcome, sends_progress)
+        start_result(tool, outcome, backend, sends_progress)
     }
 
     /// `abort_run`, as the local user.

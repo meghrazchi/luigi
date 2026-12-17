@@ -13,6 +13,7 @@
 
 use std::{future::Future, time::Duration};
 
+use luigi_core::execution::sandbox_backend::SandboxBackend;
 use tokio::sync::oneshot;
 use tokio_util::{sync::CancellationToken, task::TaskTracker};
 
@@ -38,7 +39,16 @@ pub enum PreparedWork {
 }
 
 impl PreparedWork {
-    /// Starts the fixtures, drives the run on the database and stops the fixtures.
+    /// The sandbox backend the run uses, so the start answer can show it (ADR-0068 f).
+    #[must_use]
+    pub const fn sandbox_backend(&self) -> SandboxBackend {
+        match self {
+            Self::Run(prepared) => prepared.sandbox_backend(),
+            Self::Resume(prepared) => prepared.sandbox_backend(),
+        }
+    }
+
+    /// Starts the run target, drives the run on the database and stops the target.
     async fn execute(
         self,
         start_target: &TargetStarter,
@@ -55,7 +65,7 @@ impl PreparedWork {
 pub struct Launch {
     /// What to drive.
     pub work: PreparedWork,
-    /// Starts the loopback fixtures.
+    /// Starts the run target of the selected backend.
     pub start_target: &'static TargetStarter,
     /// What the adapter wants to see of the session, if anything.
     pub observer: Option<Box<dyn RunObserver>>,

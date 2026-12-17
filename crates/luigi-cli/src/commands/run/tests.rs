@@ -229,10 +229,9 @@ fn plan_and_run_when_the_fixtures_do_not_start_reports_why() {
         seed: Some(ShuffleSeed::new(1)),
         sources: &real_sources(),
         display: &display,
-        profile: LOOPBACK_PROFILE,
         is_demo: false,
     };
-    let failing_start = |_ids: Arc<dyn IdSourcePort>| -> TargetStart {
+    let failing_start = |_backend: SandboxBackend, _ids: Arc<dyn IdSourcePort>| -> TargetStart {
         Box::pin(std::future::ready(Err(RunCommandError::NotReady {
             fixes: "fixtures refused".to_owned(),
         })))

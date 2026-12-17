@@ -485,6 +485,7 @@ expression: "rendered(&sample_result(None), OutputFormat::Json, true)"
       }
     ]
   },
+  "sandbox_backend": "loopback",
   "shuffle_seed": "0000000000c0ffee",
   "started_at": "2026-12-15T10:00:00Z",
   "started_at_local": "2026-12-15 11:00:00 +01:00 (Europe/Berlin)",

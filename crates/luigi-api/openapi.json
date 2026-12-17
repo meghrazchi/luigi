@@ -3441,6 +3441,10 @@
             "$ref": "#/components/schemas/RunId",
             "description": "The run."
           },
+          "sandbox_backend": {
+            "$ref": "#/components/schemas/SandboxBackend",
+            "description": "The sandbox backend the resume would use: the one the run recorded (ADR-0068 f)."
+          },
           "scenarios": {
             "description": "The run's scenarios, unchanged since it started, in recorded order.",
             "items": {
@@ -3458,6 +3462,7 @@
           "execution_mode",
           "status",
           "profile",
+          "sandbox_backend",
           "scenarios",
           "kept_attempts",
           "requeued_attempts",
@@ -3496,6 +3501,10 @@
             "description": "The run profile.",
             "type": "string"
           },
+          "sandbox_backend": {
+            "$ref": "#/components/schemas/SandboxBackend",
+            "description": "The sandbox backend the run would use (ADR-0068 f)."
+          },
           "scenarios": {
             "description": "The selected scenarios, in plan order.",
             "items": {
@@ -3508,6 +3517,7 @@
           "category",
           "execution_mode",
           "profile",
+          "sandbox_backend",
           "scenarios",
           "attempt_count",
           "parallel_attempts",
@@ -3938,7 +3948,7 @@
         "type": "string"
       },
       "RunListing": {
-        "description": "One run in a listing.\n\n# Examples\n\n```\nuse luigi_core::{\n    execution::{mode::ExecutionMode, run::{RunStatus, RunTrigger}},\n    ports::stats_repository::RunListing,\n    primitives::{ids::RunId, time::UtcTimestamp},\n};\n\nlet listing = RunListing {\n    run_id: RunId::from_ulid(ulid::Ulid::from_parts(1, 1)),\n    status: RunStatus::Running,\n    execution_mode: ExecutionMode::Sandbox,\n    profile: \"default\".to_owned(),\n    trigger: RunTrigger::Cli,\n    started_at: UtcTimestamp::from_unix_milliseconds(0)?,\n    finished_at: None,\n    planned_attempts: 10,\n    scheduled_attempts: 4,\n    finished_attempts: 3,\n};\nassert_eq!(listing.unfinished_attempts(), 1);\n# Ok::<(), luigi_core::primitives::time::TimeError>(())\n```",
+        "description": "One run in a listing.\n\n# Examples\n\n```\nuse luigi_core::{\n    execution::{mode::ExecutionMode, run::{RunStatus, RunTrigger}},\n    ports::stats_repository::RunListing,\n    primitives::{ids::RunId, time::UtcTimestamp},\n};\n\nlet listing = RunListing {\n    run_id: RunId::from_ulid(ulid::Ulid::from_parts(1, 1)),\n    status: RunStatus::Running,\n    execution_mode: ExecutionMode::Sandbox,\n    profile: \"default\".to_owned(),\n    sandbox_backend: None,\n    trigger: RunTrigger::Cli,\n    started_at: UtcTimestamp::from_unix_milliseconds(0)?,\n    finished_at: None,\n    planned_attempts: 10,\n    scheduled_attempts: 4,\n    finished_attempts: 3,\n};\nassert_eq!(listing.unfinished_attempts(), 1);\n# Ok::<(), luigi_core::primitives::time::TimeError>(())\n```",
         "properties": {
           "execution_mode": {
             "$ref": "#/components/schemas/ExecutionMode",
@@ -3975,6 +3985,17 @@
             "$ref": "#/components/schemas/RunId",
             "description": "The run."
           },
+          "sandbox_backend": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SandboxBackend"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The sandbox backend its profile records (ADR-0068 f); `None` for a live run or a profile\nthat names no backend."
+          },
           "scheduled_attempts": {
             "description": "The attempts scheduled so far, retries included.",
             "format": "uint64",
@@ -3999,6 +4020,7 @@
           "status",
           "execution_mode",
           "profile",
+          "sandbox_backend",
           "trigger",
           "started_at",
           "finished_at",
@@ -4196,6 +4218,10 @@
             "$ref": "#/components/schemas/RunId",
             "description": "The run."
           },
+          "sandbox_backend": {
+            "$ref": "#/components/schemas/SandboxBackend",
+            "description": "The sandbox backend the targets run on (ADR-0068 f)."
+          },
           "scheduled_attempts": {
             "description": "For a new run: the attempts its plan schedules.",
             "format": "uint64",
@@ -4219,6 +4245,7 @@
           "session",
           "status",
           "execution_mode",
+          "sandbox_backend",
           "isolation",
           "scheduled_attempts",
           "kept_attempts",
@@ -4329,6 +4356,26 @@
           }
         },
         "type": "object"
+      },
+      "SandboxBackend": {
+        "description": "Where the fixture targets of a sandbox run execute.\n\n# Examples\n\n```\nuse luigi_core::execution::sandbox_backend::SandboxBackend;\n\nlet backend = SandboxBackend::Loopback;\nassert_eq!(backend.as_str(), \"loopback\");\nassert_eq!(backend.isolation_note(), \"no VM isolation\");\nassert_eq!(SandboxBackend::from_run_profile(backend.run_profile()), Some(backend));\n```",
+        "oneOf": [
+          {
+            "const": "firecracker",
+            "description": "Firecracker microVMs on KVM (ADR-0054), the default where KVM works.",
+            "type": "string"
+          },
+          {
+            "const": "gvisor",
+            "description": "Rootless gVisor, the fallback without KVM (ADR-0070).",
+            "type": "string"
+          },
+          {
+            "const": "loopback",
+            "description": "The fixtures on host loopback, with no VM isolation (ADR-0057 f).",
+            "type": "string"
+          }
+        ]
       },
       "ScenarioId": {
         "pattern": "^[a-z0-9](?:[a-z0-9.-]{0,94}[a-z0-9])?$",

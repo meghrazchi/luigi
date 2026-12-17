@@ -10,11 +10,9 @@ use std::{
 
 use luigi_app::{
     progress::ProgressCounts,
-    running::{
-        ISOLATION_LABEL,
-        session::{RunAnnouncement, RunObserver},
-    },
+    running::session::{RunAnnouncement, RunObserver},
 };
+use luigi_core::execution::sandbox_backend::SandboxBackend;
 
 use crate::output::run_report::LIVE_ISOLATION_LABEL;
 
@@ -121,10 +119,12 @@ pub struct ProgressPrinter {
     sink: ProgressSink,
     has_open_line: bool,
     banner: Option<String>,
+    isolation: &'static str,
 }
 
 impl ProgressPrinter {
-    /// A printer writing to `sink`.
+    /// A printer writing to `sink`, for a run on the loopback backend until
+    /// [`Self::with_backend`] says otherwise.
     ///
     /// # Examples
     ///
@@ -135,6 +135,27 @@ impl ProgressPrinter {
             sink,
             has_open_line: false,
             banner: None,
+            isolation: SandboxBackend::Loopback.isolation_label(),
+        }
+    }
+
+    /// The same printer for a sandbox run on `backend`: the announcement says how its targets
+    /// run (ADR-0068 f).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use luigi_cli::progress::{ProgressPrinter, ProgressSink};
+    /// use luigi_core::execution::sandbox_backend::SandboxBackend;
+    ///
+    /// let sink = ProgressSink { writer: Box::new(std::io::sink()), is_terminal: false };
+    /// let _printer = ProgressPrinter::new(sink).with_backend(SandboxBackend::Firecracker);
+    /// ```
+    #[must_use]
+    pub fn with_backend(self, backend: SandboxBackend) -> Self {
+        Self {
+            isolation: backend.isolation_label(),
+            ..self
         }
     }
 
@@ -154,6 +175,7 @@ impl ProgressPrinter {
     pub fn with_banner(self, banner: String) -> Self {
         Self {
             banner: Some(banner),
+            isolation: LIVE_ISOLATION_LABEL,
             ..self
         }
     }
@@ -253,22 +275,23 @@ impl ProgressPrinter {
 /// use luigi_core::primitives::ids::RunId;
 ///
 /// let run_id = RunId::from_ulid(ulid::Ulid::from_parts(1, 1));
-/// let text = announcement_text(&RunAnnouncement::Started { run_id, scheduled_attempts: 4 });
-/// assert!(text.contains("started: 4 attempts"));
+/// let announcement = RunAnnouncement::Started { run_id, scheduled_attempts: 4 };
+/// let text = announcement_text(&announcement, "fixture targets on host loopback, no VM isolation");
+/// assert!(text.contains("started: 4 attempts, fixture targets on host loopback"));
 /// ```
 #[must_use]
-pub fn announcement_text(announcement: &RunAnnouncement) -> String {
+pub fn announcement_text(announcement: &RunAnnouncement, isolation: &str) -> String {
     match *announcement {
         RunAnnouncement::Started {
             run_id,
             scheduled_attempts,
         } => format!(
-            "Run {run_id} started: {scheduled_attempts} attempts, {ISOLATION_LABEL}.\nStop it \
+            "Run {run_id} started: {scheduled_attempts} attempts, {isolation}.\nStop it \
              with Ctrl-C, or with `luigi abort {run_id}` from another terminal."
         ),
         RunAnnouncement::Resumed { run_id, counts } => format!(
             "Run {run_id} resumed: {} finished attempts kept, {} attempts run again, \
-             {ISOLATION_LABEL}.\nStop it with Ctrl-C, or with `luigi abort {run_id}` from another \
+             {isolation}.\nStop it with Ctrl-C, or with `luigi abort {run_id}` from another \
              terminal.",
             counts.kept, counts.requeued
         ),
@@ -283,13 +306,7 @@ impl RunObserver for ProgressPrinter {
     }
 
     fn run_announced(&mut self, announcement: &RunAnnouncement) {
-        let text = match self.banner {
-            Some(_) => {
-                announcement_text(announcement).replace(ISOLATION_LABEL, LIVE_ISOLATION_LABEL)
-            }
-            None => announcement_text(announcement),
-        };
-        let text = self.bannered(text);
+        let text = self.bannered(announcement_text(announcement, self.isolation));
         self.announce(&text).ok();
     }
 

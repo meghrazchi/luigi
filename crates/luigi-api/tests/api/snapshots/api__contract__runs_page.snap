@@ -12,6 +12,7 @@ expression: first_page
       "planned_attempts": 2,
       "profile": "loopback-fixtures: fixture targets on host loopback, no VM isolation",
       "run_id": "01KCGQ7Q8Z000000000000000Z",
+      "sandbox_backend": "loopback",
       "scheduled_attempts": 2,
       "started_at": "2026-12-15T10:00:00Z",
       "status": "completed",

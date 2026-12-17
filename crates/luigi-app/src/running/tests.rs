@@ -174,6 +174,7 @@ fn run_result_when_serialized_tags_the_stop_reason_and_the_summary_state() {
         status: RunStatus::Interrupted,
         execution_mode: ExecutionMode::Sandbox,
         profile: "loopback-fixtures".to_owned(),
+        sandbox_backend: Some(SandboxBackend::Loopback),
         started_at: "2026-12-15T10:00:00Z".parse().unwrap(),
         duration_milliseconds: 10,
         seed: ShuffleSeed::new(1),

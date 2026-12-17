@@ -21,10 +21,10 @@ use luigi_app::{
         onboarding::{AddTargetInput, AuthChoice, CheckTargetInput, CreateCanariesInput},
         run::LiveRunRequest,
     },
-    planning::{DEFAULT_PARALLEL_ATTEMPTS, LOOPBACK_PROFILE, PlanSelection},
+    planning::{DEFAULT_PARALLEL_ATTEMPTS, PlanSelection},
     reading::{AttemptFilter, ReadError, ReadScope},
     resume_run::ResumeRunInput,
-    run_category::RunCategoryInput,
+    run_category::{RunCategoryInput, RunPurpose},
     running::SourcePaths,
     runs::ListRunsInput,
     stats::{GetStatsInput, StatsGrouping},
@@ -605,7 +605,7 @@ impl RunRequest {
             selection: self.selection(),
             seed: self.seed,
             sources: sources.clone(),
-            profile: LOOPBACK_PROFILE,
+            purpose: RunPurpose::Standard,
             trigger: RunTrigger::WebUi,
         }
     }

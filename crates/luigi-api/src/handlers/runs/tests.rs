@@ -30,6 +30,7 @@ fn start_answer_when_the_run_started_or_ended_first_answers_accordingly() {
         status: RunStatus::Aborted,
         execution_mode: ExecutionMode::Sandbox,
         profile: "loopback-fixtures".to_owned(),
+        sandbox_backend: Some(SandboxBackend::Loopback),
         started_at: "2026-12-15T10:00:00Z".parse().unwrap(),
         duration_milliseconds: 5,
         seed: ShuffleSeed::new(1),
@@ -42,15 +43,22 @@ fn start_answer_when_the_run_started_or_ended_first_answers_accordingly() {
     };
 
     // Act
-    let started = start_answer(StartOutcome::Started(RunAnnouncement::Started {
-        run_id: run_id(),
-        scheduled_attempts: 4,
-    }));
-    let ended = start_answer(StartOutcome::Ended(Some(Box::new(Ok(result)))));
-    let failed = start_answer(StartOutcome::Ended(Some(Box::new(Err(
-        RunError::StillDriven { run_id: run_id() },
-    )))));
-    let vanished = start_answer(StartOutcome::Ended(None));
+    let backend = SandboxBackend::Loopback;
+    let started = start_answer(
+        StartOutcome::Started(RunAnnouncement::Started {
+            run_id: run_id(),
+            scheduled_attempts: 4,
+        }),
+        backend,
+    );
+    let ended = start_answer(StartOutcome::Ended(Some(Box::new(Ok(result)))), backend);
+    let failed = start_answer(
+        StartOutcome::Ended(Some(Box::new(Err(RunError::StillDriven {
+            run_id: run_id(),
+        })))),
+        backend,
+    );
+    let vanished = start_answer(StartOutcome::Ended(None), backend);
 
     // Assert
     assert_eq!(status(started), StatusCode::ACCEPTED);
@@ -62,17 +70,23 @@ fn start_answer_when_the_run_started_or_ended_first_answers_accordingly() {
 #[test]
 fn run_started_when_announced_names_the_run_and_its_stream() {
     // Act
-    let started = RunStarted::announced(RunAnnouncement::Started {
-        run_id: run_id(),
-        scheduled_attempts: 12,
-    });
-    let resumed = RunStarted::announced(RunAnnouncement::Resumed {
-        run_id: run_id(),
-        counts: ResumeCounts {
-            kept: 3,
-            requeued: 2,
+    let started = RunStarted::announced(
+        RunAnnouncement::Started {
+            run_id: run_id(),
+            scheduled_attempts: 12,
         },
-    });
+        SandboxBackend::Loopback,
+    );
+    let resumed = RunStarted::announced(
+        RunAnnouncement::Resumed {
+            run_id: run_id(),
+            counts: ResumeCounts {
+                kept: 3,
+                requeued: 2,
+            },
+        },
+        SandboxBackend::Gvisor,
+    );
 
     // Assert
     assert_eq!(started.session, "started");
@@ -86,4 +100,12 @@ fn run_started_when_announced_names_the_run_and_its_stream() {
         (resumed.kept_attempts, resumed.requeued_attempts),
         (Some(3), Some(2))
     );
+    assert_eq!(
+        (started.sandbox_backend, started.isolation),
+        (
+            SandboxBackend::Loopback,
+            "fixture targets on host loopback, no VM isolation"
+        )
+    );
+    assert_eq!(resumed.sandbox_backend, SandboxBackend::Gvisor);
 }

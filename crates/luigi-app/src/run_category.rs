@@ -6,7 +6,8 @@
 //! - [`PlanRun`] is the dry run: it loads the catalog and the manifests of the category and
 //!   builds the plan, then returns the scenarios, the attempt count, the parallelism and the plan
 //!   hash. It writes nothing and needs no database.
-//! - [`RunCategory`] plans the same way, then starts the loopback fixtures, connects with
+//! - [`RunCategory`] plans the same way on the selected sandbox backend (ADR-0068 f), then
+//!   starts its run target, connects with
 //!   `LUIGI_DATABASE_URL`, checks the schema, prepares this month's partitions and executes with
 //!   the rule judge, holding the run's lock (ADR-0059 d). The adapter's interrupt and abort
 //!   requests stop it.
@@ -17,7 +18,10 @@
 use std::{collections::BTreeMap, num::NonZeroU32, sync::Arc};
 
 use luigi_core::{
-    execution::{events::scenario_facts::ScenarioFacts, mode::ExecutionMode, run::RunTrigger},
+    execution::{
+        events::scenario_facts::ScenarioFacts, mode::ExecutionMode, run::RunTrigger,
+        sandbox_backend::SandboxBackend,
+    },
     live::plan_facts::LivePlanFacts,
     primitives::{
         content_hash::ContentHash,
@@ -39,8 +43,9 @@ use crate::{
     running::{
         DriveSession, RunError, RunHeader, RunHooks, RunResult, SourcePaths, TargetStarter,
         drive_on_database, load_sources,
+        run_target::{RunTarget, select_backend, stop_target},
         session::{RunAnnouncement, SessionWork},
-        stop_target, with_run_lock,
+        with_run_lock,
     },
     setup::{Environment, local_actor, ready_pool, store_config},
 };
@@ -54,11 +59,46 @@ pub struct RunCategoryInput {
     pub seed: Option<ShuffleSeed>,
     /// Where scenarios and plans are read from.
     pub sources: SourcePaths,
-    /// The run profile that labels the run, such as
-    /// [`LOOPBACK_PROFILE`](crate::planning::LOOPBACK_PROFILE).
-    pub profile: &'static str,
+    /// A standard run or a demo; with the backend, it gives the run's profile.
+    pub purpose: RunPurpose,
     /// What starts the run: the CLI or an MCP tool call.
     pub trigger: RunTrigger,
+}
+
+/// Why a sandbox run is started: it picks the run's profile, so demo runs are never compared
+/// with other runs.
+///
+/// # Examples
+///
+/// ```
+/// use luigi_app::{planning::{DEMO_PROFILE, LOOPBACK_PROFILE}, run_category::RunPurpose};
+/// use luigi_core::execution::sandbox_backend::SandboxBackend;
+///
+/// assert_eq!(RunPurpose::Standard.profile(SandboxBackend::Loopback), LOOPBACK_PROFILE);
+/// assert_eq!(RunPurpose::Demo.profile(SandboxBackend::Loopback), DEMO_PROFILE);
+/// ```
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum RunPurpose {
+    /// `luigi run`, `run_scenarios` and `POST /runs`.
+    #[default]
+    Standard,
+    /// `luigi demo`.
+    Demo,
+}
+
+impl RunPurpose {
+    /// The profile that records this purpose and `backend` in the run (ADR-0068 f).
+    ///
+    /// # Examples
+    ///
+    /// See [`RunPurpose`].
+    #[must_use]
+    pub const fn profile(self, backend: SandboxBackend) -> &'static str {
+        match self {
+            Self::Standard => backend.run_profile(),
+            Self::Demo => backend.demo_profile(),
+        }
+    }
 }
 
 /// One planned scenario.
@@ -81,6 +121,8 @@ pub struct PlannedRun {
     pub execution_mode: ExecutionMode,
     /// The run profile.
     pub profile: String,
+    /// The sandbox backend the run would use (ADR-0068 f).
+    pub sandbox_backend: SandboxBackend,
     /// The selected scenarios, in plan order.
     pub scenarios: Vec<PlannedScenario>,
     /// Every attempt the run schedules.
@@ -163,7 +205,7 @@ fn hash_plan(plan: &RunPlan, selection: &PlanSelection, live: Option<ContentHash
 }
 
 /// The plan of a run, as the dry run shows it.
-fn planned_run(plan: &RunPlan, selection: &PlanSelection) -> PlannedRun {
+fn planned_run(plan: &RunPlan, selection: &PlanSelection, backend: SandboxBackend) -> PlannedRun {
     let mut attempts: BTreeMap<&ScenarioId, u64> = BTreeMap::new();
     for cell in plan.matrix.cells() {
         let count = attempts.entry(&cell.scenario_id).or_default();
@@ -173,6 +215,7 @@ fn planned_run(plan: &RunPlan, selection: &PlanSelection) -> PlannedRun {
         category: selection.category.clone(),
         execution_mode: plan.start.execution_mode,
         profile: plan.start.profile.clone(),
+        sandbox_backend: backend,
         scenarios: plan
             .resources
             .scenarios
@@ -217,9 +260,10 @@ fn build_plan(
     .map_err(RunError::Plan)
 }
 
-/// The identity of a new run started now.
+/// The identity of a new run started now on `backend`.
 fn new_identity(
     input: &RunCategoryInput,
+    backend: SandboxBackend,
     environment: Environment<'_>,
     ids: &dyn IdSourcePort,
 ) -> RunIdentity {
@@ -227,7 +271,7 @@ fn new_identity(
         run_id: RunId::generate(ids),
         seed: input.seed.unwrap_or_else(|| fresh_seed(ids)),
         started_at: UtcTimestamp::from_jiff(jiff::Timestamp::now()),
-        profile: input.profile,
+        profile: input.purpose.profile(backend),
         trigger: input.trigger,
         actor: local_actor(environment),
     }
@@ -245,19 +289,19 @@ impl UseCase for PlanRun {
 }
 
 impl PlanRun {
-    /// Plans the run with `ids` for the run ID, the seed and the canaries, and returns the plan.
-    /// Nothing is written.
+    /// Selects the sandbox backend, plans the run with `ids` for the run ID, the seed and the
+    /// canaries, and returns the plan. Nothing is written.
     ///
     /// # Errors
     ///
-    /// The [`RunError`] of reading the sources or building the plan.
+    /// The [`RunError`] of selecting the backend, reading the sources or building the plan.
     ///
     /// # Examples
     ///
     /// ```no_run
     /// use luigi_app::{
     ///     planning::{LOOPBACK_PROFILE, PlanSelection},
-    ///     run_category::{PlanRun, RunCategoryInput},
+    ///     run_category::{PlanRun, RunCategoryInput, RunPurpose},
     ///     running::SourcePaths,
     /// };
     /// use luigi_core::primitives::ids::CategoryId;
@@ -267,11 +311,12 @@ impl PlanRun {
     ///     selection: PlanSelection::category(CategoryId::new("21-ai-ml-llm")?),
     ///     seed: None,
     ///     sources: SourcePaths { scenario_dir: "scenarios".into(), catalog_dir: "docs/attacks".into() },
-    ///     profile: LOOPBACK_PROFILE,
+    ///     purpose: RunPurpose::Standard,
     ///     trigger: luigi_core::execution::run::RunTrigger::Mcp,
     /// };
     /// let planned = PlanRun::run(&input, &|_| None, &SystemIdSource)?;
     /// assert_eq!(planned.execution_mode.as_str(), "sandbox");
+    /// assert_eq!(planned.profile, LOOPBACK_PROFILE);
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub fn run(
@@ -279,8 +324,13 @@ impl PlanRun {
         environment: Environment<'_>,
         ids: &dyn IdSourcePort,
     ) -> Result<PlannedRun, RunError> {
-        build_plan(input, |ids| new_identity(input, environment, ids), ids)
-            .map(|plan| planned_run(&plan, &input.selection))
+        let backend = select_backend(environment)?;
+        build_plan(
+            input,
+            |ids| new_identity(input, backend, environment, ids),
+            ids,
+        )
+        .map(|plan| planned_run(&plan, &input.selection, backend))
     }
 }
 
@@ -298,30 +348,37 @@ impl UseCase for RunCategory {
 /// A planned run with its database settings, ready to execute.
 pub struct PreparedRun {
     plan: RunPlan,
+    backend: SandboxBackend,
     config: StoreConfig,
     ids: Arc<dyn IdSourcePort>,
 }
 
 impl RunCategory {
-    /// Plans the run and reads the database settings. Nothing is written yet, and nothing runs
-    /// when the plan or the settings fail.
+    /// Selects the sandbox backend, plans the run and reads the database settings. Nothing is
+    /// written yet, and nothing runs when the backend, the plan or the settings fail.
     ///
     /// # Errors
     ///
-    /// The [`RunError`] of reading the sources, building the plan or reading the database
-    /// settings.
+    /// The [`RunError`] of selecting the backend, reading the sources, building the plan or
+    /// reading the database settings.
     pub fn prepare(
         input: &RunCategoryInput,
         environment: Environment<'_>,
     ) -> Result<PreparedRun, RunError> {
         let ids: Arc<dyn IdSourcePort> = Arc::new(SystemIdSource);
+        let backend = select_backend(environment)?;
         let plan = build_plan(
             input,
-            |ids| new_identity(input, environment, ids),
+            |ids| new_identity(input, backend, environment, ids),
             ids.as_ref(),
         )?;
         let config = store_config(environment).map_err(RunError::Store)?;
-        Ok(PreparedRun { plan, config, ids })
+        Ok(PreparedRun {
+            plan,
+            backend,
+            config,
+            ids,
+        })
     }
 }
 
@@ -332,8 +389,14 @@ impl PreparedRun {
         self.plan.start.run_id
     }
 
-    /// Starts the fixtures, runs on the database holding the run's lock, and stops the
-    /// fixtures.
+    /// The sandbox backend the run uses, so an adapter can show it before the run ends.
+    #[must_use]
+    pub const fn sandbox_backend(&self) -> SandboxBackend {
+        self.backend
+    }
+
+    /// Starts the run target of the selected backend, runs on the database holding the run's
+    /// lock, and stops the target.
     ///
     /// # Errors
     ///
@@ -343,8 +406,13 @@ impl PreparedRun {
         start_target: &TargetStarter,
         hooks: RunHooks,
     ) -> Result<RunResult, RunError> {
-        let Self { plan, config, ids } = self;
-        let target = Arc::new(start_target(Arc::clone(&ids)).await?);
+        let Self {
+            plan,
+            backend,
+            config,
+            ids,
+        } = self;
+        let target = Arc::new(start_target(backend, Arc::clone(&ids)).await?);
         let result = run_on_database(&config, plan, Arc::clone(&target), ids, hooks).await;
         stop_target(target).await;
         result
@@ -355,7 +423,7 @@ impl PreparedRun {
 async fn run_on_database(
     config: &StoreConfig,
     plan: RunPlan,
-    target: Arc<luigi_ai_targets::loopback_target::LoopbackFixtureTarget>,
+    target: Arc<RunTarget>,
     ids: Arc<dyn IdSourcePort>,
     hooks: RunHooks,
 ) -> Result<RunResult, RunError> {
@@ -368,6 +436,7 @@ async fn run_on_database(
     let session = DriveSession {
         header: RunHeader {
             run_id: start.run_id,
+            sandbox_backend: SandboxBackend::from_run_profile(&start.profile),
             profile: start.profile,
             started_at: start.started_at,
             seed: start.shuffle_seed,
