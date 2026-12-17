@@ -6,6 +6,8 @@
 
 use std::io;
 
+use super::command_line::ServeSettings;
+
 /// A mount option that tightens a filesystem.
 ///
 /// # Examples
@@ -346,7 +348,49 @@ impl std::fmt::Display for InitOutcome {
 /// ```
 #[must_use]
 pub fn run_init(ops: &dyn InitOps, port: u32, output: &mut dyn io::Write) -> InitOutcome {
-    let outcome = start_and_wait(ops, port);
+    run_init_with(ops, port, ServeSettings::default(), output)
+}
+
+/// Runs init like [`run_init`] and starts `serve` with the role and session limit of
+/// `settings`.
+///
+/// # Examples
+///
+/// ```
+/// use luigi_guest_agent::runtime::command_line::{AgentRole, ServeSettings, SessionLimit};
+/// use luigi_guest_agent::runtime::guest_init::{AgentChild, InitOps, InitOutcome, MountSpec, run_init_with};
+///
+/// struct Exits;
+/// impl AgentChild for Exits {
+///     fn wait(&mut self) -> std::io::Result<Option<i32>> {
+///         Ok(Some(0))
+///     }
+/// }
+/// struct Ops;
+/// impl InitOps for Ops {
+///     fn mount(&self, _spec: &MountSpec) -> std::io::Result<()> {
+///         Ok(())
+///     }
+///     fn spawn_agent(&self, _: &str, arguments: &[String], _: u32, _: u32) -> std::io::Result<Box<dyn AgentChild>> {
+///         assert_eq!(arguments, ["serve", "--port", "10052", "--role", "ai-fixture"]);
+///         Ok(Box::new(Exits))
+///     }
+///     fn power_off(&self) -> std::io::Result<()> {
+///         Ok(())
+///     }
+/// }
+/// let settings = ServeSettings { role: AgentRole::AiFixture, sessions: SessionLimit::ONE };
+/// let outcome = run_init_with(&Ops, 10_052, settings, &mut Vec::new());
+/// assert_eq!(outcome, InitOutcome::AgentExited { code: Some(0) });
+/// ```
+#[must_use]
+pub fn run_init_with(
+    ops: &dyn InitOps,
+    port: u32,
+    settings: ServeSettings,
+    output: &mut dyn io::Write,
+) -> InitOutcome {
+    let outcome = start_and_wait(ops, port, settings);
     // Power off does not return, so the line is written first. A failed write changes nothing.
     let _written = writeln!(output, "{outcome}").and_then(|()| output.flush());
     // Nothing else can be done as PID 1 when the power off request fails.
@@ -354,7 +398,7 @@ pub fn run_init(ops: &dyn InitOps, port: u32, output: &mut dyn io::Write) -> Ini
     outcome
 }
 
-fn start_and_wait(ops: &dyn InitOps, port: u32) -> InitOutcome {
+fn start_and_wait(ops: &dyn InitOps, port: u32, settings: ServeSettings) -> InitOutcome {
     for spec in &GUEST_MOUNTS {
         let mounted = ops.mount(spec).or_else(|error| {
             if spec.remount_when_busy && error.kind() == io::ErrorKind::ResourceBusy {
@@ -370,7 +414,8 @@ fn start_and_wait(ops: &dyn InitOps, port: u32) -> InitOutcome {
             };
         }
     }
-    let arguments = vec!["serve".to_owned(), "--port".to_owned(), port.to_string()];
+    let mut arguments = vec!["serve".to_owned(), "--port".to_owned(), port.to_string()];
+    arguments.extend(settings.to_arguments());
     match ops.spawn_agent(AGENT_BINARY_PATH, &arguments, NOBODY_ID, NOBODY_ID) {
         Ok(mut child) => InitOutcome::AgentExited {
             code: child.wait().ok().flatten(),

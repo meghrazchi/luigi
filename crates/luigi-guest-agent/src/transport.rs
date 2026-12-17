@@ -4,6 +4,7 @@ pub mod frame_transport;
 #[cfg(unix)]
 pub mod hybrid_vsock;
 pub mod in_memory;
+pub mod joined_stream;
 pub mod stream_transport;
 
 /// The vsock port the guest agent listens on. It is at least 1024, so the unprivileged agent
