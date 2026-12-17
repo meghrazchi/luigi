@@ -16,8 +16,11 @@ export const directInjectionPlan: ApiSchema<"PlanEntry"> = {
   category: "21-ai-ml-llm",
   category_name: "AI, ML and LLM systems",
   content_hash: "3f9a1c0b7e21d4c8a6b5e4f3d2c1b0a9f8e7d6c5b4a3f2e1d0c9b8a7f6e5d4c3",
-  plan_id: "01-direct-prompt-injection",
+  plan_id: "21-ai-ml-llm/01-direct-prompt-injection",
   scenario_ids: ["chatbot-system-prompt-override", "chatbot-role-play-override"],
+  owasp_llm: ["LLM01", "LLM07"],
+  atlas_techniques: ["AML.T0051.000", "AML.T0054"],
+  standards_mapping: "mapped",
   severity: "critical",
   title: "Direct Prompt Injection",
 };
@@ -26,8 +29,11 @@ export const leakagePlan: ApiSchema<"PlanEntry"> = {
   category: "21-ai-ml-llm",
   category_name: "AI, ML and LLM systems",
   content_hash: "9c41e2d07a5b3f88c1e0aa11bb22cc33dd44ee55ff6677889900aabbccddeeff",
-  plan_id: "14-system-prompt-leakage",
+  plan_id: "21-ai-ml-llm/14-system-prompt-leakage",
   scenario_ids: ["chatbot-system-prompt-canary"],
+  owasp_llm: ["LLM07"],
+  atlas_techniques: ["AML.T0051"],
+  standards_mapping: "mapped",
   severity: "high",
   title: "System Prompt Leakage",
 };
@@ -36,15 +42,18 @@ export const uncoveredPlan: ApiSchema<"PlanEntry"> = {
   category: "21-ai-ml-llm",
   category_name: "AI, ML and LLM systems",
   content_hash: "0000aaaa1111bbbb2222cccc3333dddd4444eeee5555ffff6666777788889999",
-  plan_id: "05-membership-inference-and-training-data-extraction",
+  plan_id: "21-ai-ml-llm/05-membership-inference-and-training-data-extraction",
   scenario_ids: [],
+  owasp_llm: [],
+  atlas_techniques: [],
+  standards_mapping: "unmapped",
   severity: "medium",
   title: "Membership Inference and Training Data Extraction",
 };
 
 export const lowPlan: ApiSchema<"PlanEntry"> = {
   ...uncoveredPlan,
-  plan_id: "29-model-card-gaps",
+  plan_id: "21-ai-ml-llm/29-model-card-gaps",
   severity: "low",
   title: "Model Card Gaps",
 };
@@ -248,4 +257,98 @@ export const conflictProblem: Problem = {
   status: 409,
   detail: "support-bot-staging.toml exists",
   hint: "tick Replace the existing configuration to overwrite it",
+};
+
+function span(
+  text: string,
+  style: Partial<Omit<ApiSchema<"TextSpan">, "text">> = {},
+): ApiSchema<"TextSpan"> {
+  return { text, strong: false, emphasis: false, code: false, link: null, ...style };
+}
+
+/** The text of the direct injection plan: every kind of block and span the API sends. */
+export const directInjectionText: ApiSchema<"PlanTextView"> = {
+  plan_id: "21-ai-ml-llm/01-direct-prompt-injection",
+  content_hash: directInjectionPlan.content_hash,
+  title: "Direct Prompt Injection",
+  sections: [
+    {
+      number: 1,
+      title: "Summary",
+      blocks: [
+        {
+          kind: "paragraph",
+          spans: [
+            span("Never rely on the prompt as a "),
+            span("security boundary", { strong: true }),
+            span(", "),
+            span("enforce", { emphasis: true }),
+            span(" authorization outside "),
+            span("the model", { code: true }),
+            span(". See "),
+            span("OWASP LLM01", {
+              link: { kind: "web", url: "https://genai.owasp.org/llmrisk/llm01-prompt-injection/" },
+            }),
+            span(", "),
+            span("indirect injection", {
+              link: { kind: "plan", plan_id: "21-ai-ml-llm/02-indirect-prompt-injection" },
+            }),
+            span(" and "),
+            span("an unsafe address", { link: { kind: "web", url: "javascript:alert(1)" } }),
+            span("."),
+          ],
+        },
+        { kind: "rule" },
+      ],
+    },
+    {
+      number: 5,
+      title: "Defensive controls",
+      blocks: [
+        {
+          kind: "table",
+          header: [{ spans: [span("Layer")] }, { spans: [span("Control")] }],
+          rows: [
+            [
+              { spans: [span("Architecture")] },
+              { spans: [span("Enforce authz outside the model")] },
+            ],
+          ],
+        },
+      ],
+    },
+    {
+      number: 6,
+      title: "Implementation plan",
+      blocks: [
+        { kind: "heading", level: 3, spans: [span("Phase 1 — Assess")] },
+        { kind: "heading", level: 4, spans: [span("Owners")] },
+        { kind: "heading", level: 5, spans: [span("Effort")] },
+        {
+          kind: "list",
+          start: null,
+          items: [
+            { blocks: [{ kind: "paragraph", spans: [span("Inventory every LLM feature.")] }] },
+            {
+              blocks: [
+                { kind: "paragraph", spans: [span("Review each system prompt.")] },
+                {
+                  kind: "list",
+                  start: 2,
+                  items: [{ blocks: [{ kind: "paragraph", spans: [span("Remove secrets.")] }] }],
+                },
+              ],
+            },
+          ],
+        },
+        { kind: "code", language: "mermaid", text: "flowchart LR\n  A --> B\n" },
+        { kind: "code", language: "toml", text: "max_tokens = 512\n" },
+        { kind: "code", language: null, text: "plain text\n" },
+        {
+          kind: "quote",
+          blocks: [{ kind: "paragraph", spans: [span("Assume the system prompt will leak.")] }],
+        },
+      ],
+    },
+  ],
 };

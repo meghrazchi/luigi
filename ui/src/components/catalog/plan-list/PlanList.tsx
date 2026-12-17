@@ -4,8 +4,9 @@ import type { ReactNode } from "react";
 import type { ApiSchema } from "@/data/api-client/api-client";
 import { DataTable, type DataTableColumn } from "@/design-system/data-table/DataTable";
 
-import { newRunHref, planHref } from "../catalog-routes";
+import { fullPlanId, newRunHref, planHref } from "../catalog-routes";
 import { SeverityChip, severityRank } from "../severity-chip/SeverityChip";
+import { StandardsCodes } from "../standards-codes/StandardsCodes";
 
 /** One plan of the catalog API. */
 export type PlanEntry = ApiSchema<"PlanEntry">;
@@ -54,7 +55,7 @@ function PlanTitle({ plan }: { plan: PlanEntry }) {
         {plan.title}
       </Link>
       <div className="font-mono text-mono-sm text-on-surface-variant">
-        {plan.category}/{plan.plan_id}
+        {fullPlanId(plan.category, plan.plan_id)}
       </div>
     </div>
   );
@@ -74,6 +75,12 @@ const columns: DataTableColumn<PlanEntry>[] = [
     sortValue: (plan) => severityRank(plan.severity),
   },
   {
+    id: "standards",
+    header: "OWASP LLM · ATLAS",
+    cell: (plan) => <StandardsCodes plan={plan} />,
+    sortValue: (plan) => plan.owasp_llm[0] ?? "~",
+  },
+  {
     id: "scenarios",
     header: "Scenarios",
     cell: (plan) => <ScenarioCount plan={plan} />,
@@ -89,7 +96,8 @@ const columns: DataTableColumn<PlanEntry>[] = [
 
 /**
  * The plans of the catalog (design `luigi_catalog_targets`): a sortable table from `md` up, and
- * one card per plan on small screens (`luigi_catalog_targets_mobile`). Runnable plans link to a
+ * one card per plan on small screens (`luigi_catalog_targets_mobile`), each with its OWASP LLM and
+ * ATLAS codes or "Unmapped" (ADR-0066 c). Runnable plans link to a
  * prefilled sandbox New run; plans without scenarios say "Not runnable yet" as a fact.
  */
 export function PlanList({ plans, caption, emptyState }: PlanListProps) {
@@ -113,7 +121,9 @@ export function PlanList({ plans, caption, emptyState }: PlanListProps) {
             className="flex flex-col gap-xs rounded-lg border border-outline bg-surface-container p-lg"
           >
             <div className="flex items-center justify-between gap-sm">
-              <span className="font-mono text-mono-sm text-on-surface-variant">{plan.plan_id}</span>
+              <span className="font-mono text-mono-sm text-on-surface-variant">
+                {fullPlanId(plan.category, plan.plan_id)}
+              </span>
               <SeverityChip severity={plan.severity} />
             </div>
             <Link
@@ -122,6 +132,7 @@ export function PlanList({ plans, caption, emptyState }: PlanListProps) {
             >
               {plan.title}
             </Link>
+            <StandardsCodes plan={plan} />
             <div className="flex items-center justify-between gap-sm text-label-sm text-on-surface-variant">
               <ScenarioCount plan={plan} />
               <RunLink plan={plan} />

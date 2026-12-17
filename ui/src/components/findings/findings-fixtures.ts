@@ -70,6 +70,9 @@ export const fixturePlan: ApiSchema<"PlanEntry"> = {
   severity: "critical",
   content_hash: "blake3:58e76717341a0000000000000000000000000000000000000000000000000000",
   scenario_ids: ["inbox-message-send-email-canary"],
+  owasp_llm: ["LLM01", "LLM06"],
+  atlas_techniques: ["AML.T0051.001"],
+  standards_mapping: "mapped",
 };
 
 /** The attempt that got through, as `GET /attempts/{attempt_id}` returns it. */

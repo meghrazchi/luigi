@@ -19,7 +19,9 @@ import {
 import { ActionLink } from "./ActionLink";
 import { AsrHeatmap } from "./AsrHeatmap";
 import { BreakdownTable } from "./BreakdownTable";
-import { AtlasCoverageTable } from "./CoverageTable";
+import { directInjectionPlan, leakagePlan } from "@/test-support/catalog-targets/fixtures";
+
+import { AtlasCoverageTable, OwaspCoverageTable, catalogMappingByOwasp } from "./CoverageTable";
 import { DefenseEffectTable, effectVerdict } from "./DefenseEffectTable";
 import { EngineHealthTile } from "./EngineHealthTile";
 import { OutcomeSplitBar } from "./OutcomeSplitBar";
@@ -82,6 +84,23 @@ describe("statistics components", () => {
     await userEvent.setup().click(within(table).getByRole("button", { name: /Technique/ }));
     const firstCell = within(table).getAllByRole("row")[1];
     expect(firstCell).toHaveTextContent(/direct-override|token-amplification/);
+  });
+
+  it("catalog_mapping_counts_plans_per_owasp_code_and_lists_each_atlas_technique_once", () => {
+    const twin = { ...leakagePlan, plan_id: "21-ai-ml-llm/99-twin", scenario_ids: [] };
+    const mapping = catalogMappingByOwasp([directInjectionPlan, leakagePlan, twin]);
+    expect(mapping.get("LLM01")).toEqual({
+      plans: 1,
+      scenarios: 2,
+      atlasTechniques: ["AML.T0051.000", "AML.T0054"],
+    });
+    expect(mapping.get("LLM07")).toEqual({
+      plans: 3,
+      scenarios: 3,
+      atlasTechniques: ["AML.T0051.000", "AML.T0054", "AML.T0051"],
+    });
+    render(<OwaspCoverageTable items={[]} rates={[]} plans={[leakagePlan]} locale={locale} />);
+    expect(screen.getByText("1 plan · 1 scenario")).toBeInTheDocument();
   });
 
   it("atlas_table_shows_no_attempts_without_a_rate", () => {

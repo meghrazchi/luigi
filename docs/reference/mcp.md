@@ -22,6 +22,7 @@ server's `tools/list` and the use case roles. The "Read-only" column is the tool
 | Tool | Role | Read-only | CLI equivalent |
 | --- | --- | --- | --- |
 | `list_plans` | `viewer` | yes | `luigi plans` |
+| `get_plan_text` | `viewer` | yes | `luigi plans <plan-id>` |
 | `run_scenarios` | `runner` | no | `luigi run` |
 | `get_run` | `viewer` | yes | `luigi runs <run-id>` |
 | `get_run_summary` | `viewer` | yes | `luigi stats --run <run-id>` |
@@ -51,6 +52,7 @@ the server's, set when `luigi mcp` starts; a client cannot point a tool at other
 | Tool | Parameters |
 | --- | --- |
 | `list_plans` | `category` (optional, such as `21-ai-ml-llm`) |
+| `get_plan_text` | `plan_id`, such as `21-ai-ml-llm/14-system-prompt-leakage` |
 | `run_scenarios` | `category`; optional `plans`, `scenarios`, `trials`, `seed` (16 hex digits), `parallel` (default 32), `dry_run` (default `true`), `mode` (`sandbox` or `live`; default `sandbox`), `target` and `authorization` (live only) |
 | `get_run` | `run_id` |
 | `get_run_summary` | `run_id` |

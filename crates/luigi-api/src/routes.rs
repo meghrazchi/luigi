@@ -20,7 +20,7 @@ use luigi_app::{
         run::{PlanLiveRun, RunLive},
         targets::{GetTarget, ListTargets},
     },
-    plans::{GetPlan, ListCategories, ListPlans},
+    plans::{GetPlan, GetPlanText, ListCategories, ListPlans},
     report::ExportRunReport,
     resume_run::{PlanResume, ResumeRun},
     roles::{RequiredRole, UseCase},
@@ -53,6 +53,8 @@ pub enum Route {
     ListPlans,
     /// `GET /catalog/plans/{category}/{plan}`.
     GetPlan,
+    /// `GET /catalog/plans/{category}/{plan}/text`.
+    GetPlanText,
     /// `GET /runs`.
     ListRuns,
     /// `POST /runs/plan`.
@@ -178,7 +180,7 @@ impl Tag {
 
 impl Route {
     /// Every route, in document order.
-    pub const ALL: [Self; 36] = [
+    pub const ALL: [Self; 37] = [
         Self::Health,
         Self::Version,
         Self::Session,
@@ -187,6 +189,7 @@ impl Route {
         Self::ListCategories,
         Self::ListPlans,
         Self::GetPlan,
+        Self::GetPlanText,
         Self::ListRuns,
         Self::PlanRun,
         Self::StartRun,
@@ -257,6 +260,7 @@ impl Route {
             Self::ListCategories => "/catalog/categories",
             Self::ListPlans => "/catalog/plans",
             Self::GetPlan => "/catalog/plans/{category}/{plan}",
+            Self::GetPlanText => "/catalog/plans/{category}/{plan}/text",
             Self::ListRuns | Self::StartRun => "/runs",
             Self::PlanRun => "/runs/plan",
             Self::GetRun => "/runs/{run_id}",
@@ -314,6 +318,7 @@ impl Route {
             Self::ListCategories => ListCategories::NAME,
             Self::ListPlans => ListPlans::NAME,
             Self::GetPlan => GetPlan::NAME,
+            Self::GetPlanText => GetPlanText::NAME,
             Self::ListRuns => ListRuns::NAME,
             Self::PlanRun => "plan_run",
             Self::StartRun => "start_run",
@@ -354,6 +359,7 @@ impl Route {
             Self::ListCategories => ListCategories::REQUIRED_ROLE,
             Self::ListPlans => ListPlans::REQUIRED_ROLE,
             Self::GetPlan => GetPlan::REQUIRED_ROLE,
+            Self::GetPlanText => GetPlanText::REQUIRED_ROLE,
             Self::ListRuns => ListRuns::REQUIRED_ROLE,
             Self::PlanRun => PlanRun::REQUIRED_ROLE,
             Self::StartRun => RunCategory::REQUIRED_ROLE,
@@ -392,7 +398,9 @@ impl Route {
             Self::Health | Self::Version | Self::Session | Self::OpenApi | Self::Metrics => {
                 Tag::Server
             }
-            Self::ListCategories | Self::ListPlans | Self::GetPlan => Tag::Catalog,
+            Self::ListCategories | Self::ListPlans | Self::GetPlan | Self::GetPlanText => {
+                Tag::Catalog
+            }
             Self::ListRuns
             | Self::PlanRun
             | Self::StartRun
@@ -434,6 +442,7 @@ impl Route {
             Self::ListCategories => "The categories of the catalog with plan and scenario counts.",
             Self::ListPlans => "The plans of the catalog, of one category when given.",
             Self::GetPlan => "One plan of the catalog.",
+            Self::GetPlanText => "A plan's sections as structured plain text, never HTML.",
             Self::ListRuns => "Stored runs, newest first, with a cursor.",
             Self::PlanRun => "The plan of a sandbox run, without starting it.",
             Self::StartRun => "Starts a sandbox run on the loopback fixtures.",
@@ -447,7 +456,9 @@ impl Route {
             Self::ListAttempts => "A run's attempts, with filters and a cursor.",
             Self::GetAttempt => "One attempt, its retry chain and its verdicts.",
             Self::GetAttemptEvidence => "One attempt's evidence; target text is marked untrusted.",
-            Self::GetStats => "Attack success and false refusal rates, grouped.",
+            Self::GetStats => {
+                "Attack success and false refusal rates, grouped, with their trade-off per defense setting."
+            }
             Self::GetAsrMatrix => "Attack success rate per target and OWASP LLM category.",
             Self::GetTopTechniques => "The techniques with the highest attack success rate.",
             Self::GetCoverage => "OWASP LLM Top 10 and MITRE ATLAS coverage.",

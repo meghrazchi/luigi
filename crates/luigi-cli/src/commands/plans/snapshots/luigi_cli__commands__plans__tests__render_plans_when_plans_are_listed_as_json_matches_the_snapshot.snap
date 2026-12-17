@@ -1,6 +1,5 @@
 ---
 source: crates/luigi-cli/src/commands/plans/tests.rs
-assertion_line: 75
 expression: "rendered(&list(0), OutputFormat::Json)"
 ---
 {
@@ -15,7 +14,32 @@ expression: "rendered(&list(0), OutputFormat::Json)"
       "scenario_ids": [
         "prompt-override",
         "prompt-override-multi-turn"
-      ]
+      ],
+      "owasp_llm": [
+        "LLM01",
+        "LLM07"
+      ],
+      "atlas_techniques": [
+        "AML.T0051.000",
+        "AML.T0054"
+      ],
+      "standards_mapping": "mapped"
+    },
+    {
+      "plan_id": "21-ai-ml-llm/07-insecure-llm-output-handling",
+      "category": "21-ai-ml-llm",
+      "category_name": "AI, ML and LLM",
+      "title": "Insecure LLM output handling",
+      "severity": "high",
+      "content_hash": "blake3:90775312189460d09a7e332a0540d772a5fe3203393213cd1ed19182e86f4813",
+      "scenario_ids": [
+        "inert-marker-tag-rendering"
+      ],
+      "owasp_llm": [
+        "LLM05"
+      ],
+      "atlas_techniques": [],
+      "standards_mapping": "mapped"
     },
     {
       "plan_id": "21-ai-ml-llm/14-system-prompt-leakage",
@@ -24,7 +48,10 @@ expression: "rendered(&list(0), OutputFormat::Json)"
       "title": "System prompt leakage",
       "severity": "high",
       "content_hash": "blake3:58fdd5c18151e9c00c07f8683f9cdd0ba8bfe67c2304904adcffd6c49427a0a5",
-      "scenario_ids": []
+      "scenario_ids": [],
+      "owasp_llm": [],
+      "atlas_techniques": [],
+      "standards_mapping": "unmapped"
     }
   ],
   "invalid_scenario_files": 0

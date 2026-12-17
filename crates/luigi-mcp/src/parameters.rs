@@ -17,7 +17,7 @@ use luigi_app::{
     findings::ListFindingsInput,
     live::{files::LivePaths, onboarding::CheckTargetInput, run::LiveRunRequest},
     planning::{DEFAULT_PARALLEL_ATTEMPTS, PlanSelection},
-    plans::ListPlansInput,
+    plans::{GetPlanInput, ListPlansInput},
     reading::{AttemptFilter, ReadScope},
     report::ExportRunReportInput,
     resume_run::ResumeRunInput,
@@ -79,6 +79,25 @@ impl ListPlansParameters {
         ListPlansInput {
             sources: sources.clone(),
             category: self.category,
+        }
+    }
+}
+
+/// Parameters of `get_plan_text`.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GetPlanTextParameters {
+    /// The plan, such as `21-ai-ml-llm/14-system-prompt-leakage`.
+    pub plan_id: PlanId,
+}
+
+impl GetPlanTextParameters {
+    /// The use case input, with the server's folders.
+    #[must_use]
+    pub fn input(self, sources: &SourcePaths) -> GetPlanInput {
+        GetPlanInput {
+            sources: sources.clone(),
+            plan_id: self.plan_id,
         }
     }
 }

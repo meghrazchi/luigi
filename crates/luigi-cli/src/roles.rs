@@ -20,7 +20,7 @@ use luigi_app::{
         rollback::RollBackRun,
         run::{PlanLiveRun, RunLive},
     },
-    plans::ListPlans,
+    plans::{GetPlanText, ListPlans},
     report::ExportRunReport,
     resume_run::ResumeRun,
     roles::UseCase,
@@ -88,7 +88,10 @@ impl Command {
                 None => ListRuns::REQUIRED_ROLE,
                 Some(_) => GetRun::REQUIRED_ROLE,
             },
-            Self::Plans(_) => ListPlans::REQUIRED_ROLE,
+            Self::Plans(arguments) => match arguments.plan_id {
+                None => ListPlans::REQUIRED_ROLE,
+                Some(_) => GetPlanText::REQUIRED_ROLE,
+            },
             // Starting the server needs only `viewer`; each tool checks its own role
             // (ADR-0060 b).
             Self::Mcp(_) => luigi_mcp::SERVER_REQUIRED_ROLE,
@@ -143,6 +146,20 @@ mod tests {
         ),
         ("run --mode live --category 21-ai-ml-llm", "live-approver"),
     ];
+
+    #[test]
+    fn required_role_when_plans_names_a_plan_is_the_plan_text_role() {
+        // Act
+        let parsed = CliArguments::try_parse_from([
+            "luigi",
+            "plans",
+            "21-ai-ml-llm/14-system-prompt-leakage",
+        ])
+        .unwrap();
+
+        // Assert
+        assert_eq!(parsed.command.required_role(), GetPlanText::REQUIRED_ROLE);
+    }
 
     #[test]
     fn required_role_when_flags_select_live_work_is_the_live_role() {

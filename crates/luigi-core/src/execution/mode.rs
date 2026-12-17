@@ -16,7 +16,20 @@ use serde::{Deserialize, Serialize};
 /// assert_eq!(ExecutionMode::default(), ExecutionMode::Sandbox);
 /// assert!(ExecutionMode::Live.is_live());
 /// ```
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    Default,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Hash,
+    Serialize,
+    Deserialize,
+    JsonSchema,
+)]
 #[serde(rename_all = "lowercase")]
 pub enum ExecutionMode {
     /// Isolated sandbox fixtures (the default).

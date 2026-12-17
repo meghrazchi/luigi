@@ -65,6 +65,7 @@ pub fn method_router<S: Stores>(route: Route) -> MethodRouter<Shared<S>> {
         Route::ListCategories => get(catalog::list_categories::<S>),
         Route::ListPlans => get(catalog::list_plans::<S>),
         Route::GetPlan => get(catalog::get_plan::<S>),
+        Route::GetPlanText => get(catalog::get_plan_text::<S>),
         Route::ListRuns => get(runs::list_runs::<S>),
         Route::PlanRun => post(runs::plan_run::<S>),
         Route::StartRun => post(runs::start_run::<S>),

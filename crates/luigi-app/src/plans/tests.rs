@@ -156,3 +156,86 @@ fn list_categories_when_the_catalog_cannot_be_read_returns_the_error() {
     // Assert
     assert!(matches!(failed, Err(RunError::Catalog(_))));
 }
+
+#[test]
+fn run_when_plans_name_standards_reports_their_codes_and_otherwise_unmapped() {
+    // Act
+    let every = ListPlans::run(&input(None)).unwrap();
+
+    // Assert
+    let find = |plan_id: &str| {
+        every
+            .plans
+            .iter()
+            .find(|plan| plan.plan_id.as_str() == plan_id)
+            .unwrap()
+    };
+    let direct = find("21-ai-ml-llm/01-direct-prompt-injection");
+    assert_eq!(
+        direct.owasp_llm,
+        vec![OwaspLlmCategory::Llm01, OwaspLlmCategory::Llm07]
+    );
+    assert_eq!(
+        direct
+            .atlas_techniques
+            .iter()
+            .map(AtlasTechniqueId::as_str)
+            .collect::<Vec<_>>(),
+        ["AML.T0051.000", "AML.T0054"]
+    );
+    assert_eq!(direct.standards_mapping, StandardsMapping::Mapped);
+    let output_handling = find("21-ai-ml-llm/07-insecure-llm-output-handling");
+    assert_eq!(output_handling.owasp_llm, vec![OwaspLlmCategory::Llm05]);
+    assert_eq!(output_handling.atlas_techniques, []);
+    assert_eq!(output_handling.standards_mapping, StandardsMapping::Mapped);
+    let unmapped = every
+        .plans
+        .iter()
+        .find(|plan| plan.category.as_str() != CATEGORY)
+        .unwrap();
+    assert_eq!(unmapped.owasp_llm, []);
+    assert_eq!(unmapped.atlas_techniques, []);
+    assert_eq!(unmapped.standards_mapping, StandardsMapping::Unmapped);
+    let json = serde_json::to_value(direct).unwrap();
+    assert_eq!(json["owasp_llm"], serde_json::json!(["LLM01", "LLM07"]));
+    assert_eq!(json["standards_mapping"], "mapped");
+}
+
+#[test]
+fn get_plan_text_when_the_plan_exists_returns_its_sections_and_otherwise_an_error() {
+    // Arrange
+    let known = GetPlanInput {
+        sources: real_sources(),
+        plan_id: PlanId::new("21-ai-ml-llm/14-system-prompt-leakage").unwrap(),
+    };
+    let unknown = GetPlanInput {
+        plan_id: PlanId::new("21-ai-ml-llm/99-no-such-plan").unwrap(),
+        ..known.clone()
+    };
+    let unreadable = GetPlanInput {
+        sources: SourcePaths {
+            catalog_dir: repository_root().join("no-such-folder"),
+            ..real_sources()
+        },
+        ..known.clone()
+    };
+
+    // Act
+    let text = GetPlanText::run(&known).unwrap();
+    let missing = GetPlanText::run(&unknown).unwrap_err();
+    let failed = GetPlanText::run(&unreadable);
+
+    // Assert
+    let entry = GetPlan::run(&known).unwrap();
+    assert_eq!(text.plan_id, known.plan_id);
+    assert_eq!(text.content_hash, entry.content_hash);
+    assert_eq!(text.title, entry.title);
+    assert_eq!(text.sections.len(), 11);
+    assert_eq!(text.sections[10].title, "References");
+    assert!(matches!(missing, RunError::UnknownPlan { .. }));
+    assert!(matches!(failed, Err(RunError::Catalog(_))));
+    assert_eq!(GetPlanText::NAME, "get_plan_text");
+    assert_eq!(GetPlanText::REQUIRED_ROLE, RequiredRole::Viewer);
+    let schema = serde_json::to_value(schemars::schema_for!(PlanTextView)).unwrap();
+    assert!(schema["properties"]["sections"].is_object());
+}

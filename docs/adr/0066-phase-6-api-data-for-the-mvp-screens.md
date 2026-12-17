@@ -83,4 +83,20 @@ guessed. The coverage matrix and the Overview heatmap group by these codes.
 
 Newest first. Add a line for every in-place change made before the decision is implemented.
 
+- 2026-12-17: (e) The stats report (`luigi stats`, MCP `get_stats`, `GET /stats`) has `trade_off`: one point per
+  execution mode, target and defense setting, with the attack success rate and the false refusal rate, each with its
+  95% interval and n or "not enough data". Every setting that has attempts gets a point (`on`, `off`, `as-deployed`
+  for live apps, and `mixed`), sandbox points come before live ones, and no point ever adds the two modes. The Stats
+  page draws a point only when both rates have the minimum n; the others are listed with their n, and the ranges are in
+  the chart's table and summary instead of drawn as whiskers.
+- 2026-12-17: (d) One use case, `get_plan_text`: `luigi plans <plan-id>`, the MCP tool `get_plan_text` and
+  `GET /catalog/plans/{category}/{plan}/text`. `luigi-catalog` reads each section with the existing plan document parser
+  into typed blocks (`heading`, `paragraph`, `list`, `table`, `code`, `quote`, `rule`) of styled text spans. A link is
+  kept only as a web address (`http` or `https`) or as another plan's ID; any other target keeps its text and loses the
+  link. Code blocks and Mermaid diagrams are returned as their text, and HTML in a plan is returned as literal text.
+- 2026-12-17: (c) `PlanEntry` carries `owasp_llm`, `atlas_techniques` and `standards_mapping` (`mapped` or
+  `unmapped`, when the `Standards` line names neither). Attempt rates keep the OWASP and ATLAS codes each probe recorded
+  at run time ([ADR-0057](0057-phase-4-stats-run-summary-and-local-fixture-runs.md)), so stored results never change
+  when a plan is edited; the coverage matrix adds the catalog side per OWASP code (plans, scenarios and the plans' ATLAS
+  techniques), and the heatmap and the matrix both key rows by the same OWASP code.
 - 2026-12-17: Created.

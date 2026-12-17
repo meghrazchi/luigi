@@ -19,7 +19,6 @@ import {
   type WindowAge,
 } from "@/components/statistics/stats-model";
 import { useApiQuery } from "@/data/api-session/use-api-query";
-import { Panel } from "@/design-system/panel/Panel";
 import { Skeleton } from "@/design-system/skeleton/Skeleton";
 import { EmptyState } from "@/design-system/state-block/StateBlock";
 
@@ -173,18 +172,6 @@ export function StatsExplorer() {
                   mode={mode}
                   windowAge={windowAge}
                 >
-                  <Panel
-                    border="dashed"
-                    title="Attack success vs false refusal trade-off"
-                    description="Not available yet"
-                  >
-                    <p className="text-body-md text-on-surface-variant">
-                      This chart needs the false refusal rate per defense posture and target, which
-                      Luigi does not report yet. The headline false refusal rate above covers all
-                      benign controls.
-                    </p>
-                  </Panel>
-
                   <nav aria-label="More statistics" className="flex flex-wrap gap-lg text-label-lg">
                     <Link href="/stats/coverage/" className="text-telemetry-blue hover:underline">
                       OWASP and ATLAS coverage →

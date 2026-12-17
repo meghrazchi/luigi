@@ -26,7 +26,7 @@ use luigi_app::{
         onboarding::prepare_check,
         run::{AbortStoreAudit, LivePorts, PlanLiveRun},
     },
-    plans::ListPlans,
+    plans::{GetPlanText, ListPlans},
     reading::{ReadError, now},
     report::ExportRunReport,
     resume_run::{PlanResume, ResumeRun},
@@ -67,9 +67,9 @@ use crate::{
     },
     parameters::{
         AbortRunParameters, CheckTargetParameters, CompareRunsParameters,
-        ExportRunReportParameters, GetAttemptEvidenceParameters, GetRunParameters,
-        GetRunSummaryParameters, GetStatsParameters, ListFindingsParameters, ListPlansParameters,
-        ParameterError, ResumeRunParameters, RunScenariosParameters,
+        ExportRunReportParameters, GetAttemptEvidenceParameters, GetPlanTextParameters,
+        GetRunParameters, GetRunSummaryParameters, GetStatsParameters, ListFindingsParameters,
+        ListPlansParameters, ParameterError, ResumeRunParameters, RunScenariosParameters,
     },
     results::{failure, success},
     stores::{SharedEnvironment, Stores},
@@ -230,6 +230,8 @@ fn start_result(tool: Tool, outcome: StartOutcome, sends_progress: bool) -> Call
 enum ToolCall {
     /// `list_plans`.
     ListPlans(ListPlansParameters),
+    /// `get_plan_text`.
+    GetPlanText(GetPlanTextParameters),
     /// `run_scenarios`.
     RunScenarios(RunScenariosParameters),
     /// `get_run`.
@@ -259,6 +261,7 @@ impl ToolCall {
     fn read(tool: Tool, arguments: Option<JsonObject>) -> Result<Self, ErrorData> {
         match tool {
             Tool::ListPlans => parameters(arguments).map(Self::ListPlans),
+            Tool::GetPlanText => parameters(arguments).map(Self::GetPlanText),
             Tool::RunScenarios => parameters(arguments).map(Self::RunScenarios),
             Tool::GetRun => parameters(arguments).map(Self::GetRun),
             Tool::GetRunSummary => parameters(arguments).map(Self::GetRunSummary),
@@ -366,6 +369,10 @@ impl<S: Stores> LuigiServer<S> {
         };
         let result = match call {
             ToolCall::ListPlans(parameters) => self.list_plans(parameters),
+            ToolCall::GetPlanText(parameters) => run_result(
+                Tool::GetPlanText,
+                GetPlanText::run(&parameters.input(&self.state.sources)),
+            ),
             ToolCall::RunScenarios(parameters) => self.run_scenarios(parameters, context).await,
             ToolCall::GetRun(parameters) => {
                 self.read(tool, Ok(ReadRequest::Run(parameters.input())))

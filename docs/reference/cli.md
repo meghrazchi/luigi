@@ -32,7 +32,7 @@ and the database credentials limit what it can do. A test checks that this table
 | `luigi init` | `runner` | yes (writes `.env` if it is missing) | none | none |
 | `luigi init --evidence-key` | `live-requester` | yes (stores a new evidence key in the OS keychain) | none | none |
 | `luigi mcp` | `viewer` | only through the tools, each with its own role | (the server) | none |
-| `luigi plans` | `viewer` | no | `list_plans` | none yet |
+| `luigi plans` | `viewer` | no | `list_plans`; `get_plan_text` (with a plan ID) | none yet |
 | `luigi report` | `viewer` | no | `export_run_report` | none yet |
 | `luigi run` | `runner` | yes (stores a sandbox run) | `run_scenarios` | none yet |
 | `luigi run --mode live --dry-run` | `live-requester` | yes (an audit entry; nothing is sent) | `run_scenarios` with `mode = "live"`, a dry run only, when `[mcp] allow_live = true` | none yet |
@@ -539,23 +539,36 @@ on a development database, shown with `--tz Europe/Berlin`.
 
 ### `luigi plans`
 
-Lists the defensive plans of the catalog and how many valid scenarios verify each one, as the MCP tool `list_plans`
-does.
+Lists the defensive plans of the catalog, their OWASP LLM and MITRE ATLAS codes and how many valid scenarios verify
+each one, as the MCP tool `list_plans` does.
 
 ```text
 luigi plans [--category ID] [--scenario-dir DIR] [--catalog-dir DIR] [--format table|json]
+luigi plans <PLAN-ID> [--scenario-dir DIR] [--catalog-dir DIR] [--format table|json]
 ```
 
 ```text
-Plan                                     Severity  Scenarios  Title
-21-ai-ml-llm/01-direct-prompt-injection  High      2          Direct prompt injection
-21-ai-ml-llm/14-system-prompt-leakage    High      0          System prompt leakage
+Plan                                          Severity  Scenarios  OWASP LLM    ATLAS                    Title
+21-ai-ml-llm/01-direct-prompt-injection       High      2          LLM01,LLM07  AML.T0051.000,AML.T0054  Direct prompt injection
+21-ai-ml-llm/07-insecure-llm-output-handling  High      1          LLM05        -                        Insecure LLM output handling
+21-ai-ml-llm/14-system-prompt-leakage         High      0          unmapped     -                        System prompt leakage
 
-2 plans, 1 with scenarios. Run a category with `luigi run --category <category>`.
+3 plans, 2 with scenarios. Run a category with `luigi run --category <category>`.
 ```
 
-When scenario files fail to load, a last line says how many; they are not listed. The JSON has `plans[]` with `plan_id`,
-`category`, `category_name`, `title`, `severity`, `content_hash` and `scenario_ids`, and `invalid_scenario_files`.
+The OWASP LLM Top 10 (2025) categories and ATLAS techniques come from the plan's `Standards` line
+([ADR-0066](../adr/0066-phase-6-api-data-for-the-mvp-screens.md) c). A plan that names neither is `unmapped`; Luigi
+never guesses a mapping. When scenario files fail to load, a last line says how many; they are not listed. The JSON has
+`plans[]` with `plan_id`, `category`, `category_name`, `title`, `severity`, `content_hash`, `scenario_ids`,
+`owasp_llm`, `atlas_techniques` and `standards_mapping` (`mapped` or `unmapped`), and `invalid_scenario_files`.
+
+With a plan ID such as `21-ai-ml-llm/14-system-prompt-leakage`, it prints that plan's 11 sections as plain text, as the
+MCP tool `get_plan_text` and `GET /catalog/plans/{category}/{plan}/text` return them
+([ADR-0066](../adr/0066-phase-6-api-data-for-the-mvp-screens.md) d): headings, paragraphs, lists, tables, code blocks
+indented by four spaces and the plan's own references. Web links follow their text in angle brackets and links to other
+plans name the plan in square brackets. The JSON has `plan_id`, `content_hash`, `title` and `sections[]`, each with
+`number`, `title` and typed `blocks` (`heading`, `paragraph`, `list`, `table`, `code`, `quote`, `rule`) whose text is in
+`spans` (`text`, `strong`, `emphasis`, `code`, `link`); it never holds HTML. An unknown plan exits `1`.
 
 ### `luigi runs`
 
@@ -599,8 +612,9 @@ luigi stats [--run RUN-ID | --since WHEN --until WHEN] [--by plan|technique|owas
 
 It shows the attack success and false refusal rates (split by mode when the attempts have both), the breakdown, defense
 effects, unstable variants (the same probe, variant, defense setting and target gave both `ControlFailed` and
-`ControlHeld`), OWASP LLM Top 10 and MITRE ATLAS coverage, cost and speed, and engine health. Example
-(`luigi stats --run 01M9WJBPPS7G00000000000000 --tz Europe/Berlin`, the ATLAS lines shortened):
+`ControlHeld`), the trade-off between attack success and false refusal for each mode, target and defense setting,
+OWASP LLM Top 10 and MITRE ATLAS coverage, cost and speed, and engine health. Example
+(`luigi stats --run 01M9WJBPPS7G00000000000000 --tz Europe/Berlin`, the trade-off and ATLAS lines shortened):
 
 ```text
 Stats for run 01M9WJBPPS7G00000000000000: 144 attempt(s) in 1 run(s).
@@ -640,6 +654,9 @@ Defense effect: attack success with the defenses off minus with them on. A large
   system-prompt-extraction: not enough data (defenses off n=4, defenses on n=4)
   tool-description-poisoning: not enough data (defenses off n=3, defenses on n=3)
 
+Trade-off: attack success against false refusals per mode, target and defense setting. A defense that stops attacks but refuses harmless requests shows both rates high.
+  … (one line per mode, target and defense setting, with both rates, their 95% CI and n)
+
 Unstable variants: 0 (the same probe, variant, defense setting and target gave both ControlFailed and ControlHeld across trials, so the result depends on chance).
 
 Coverage: OWASP LLM Top 10 and MITRE ATLAS.
@@ -668,7 +685,8 @@ Engine health: problems of the run itself, not of the defenses. They never count
 
 The JSON has `scope` (`run_id`, or `since` and `until` with their `_local` forms), `filters`, `grouping`, `time_zone`,
 `attempts`, `runs`, `attack_success` and `false_refusal` (`overall` and `by_mode`), `groups[]`, `defense_effects[]`,
-`unstable_variants[]`, `coverage` (`owasp_llm[]` and `atlas[]`), `cost_performance` and `engine_health`. Each rate has
+`unstable_variants[]`, `trade_off[]` (`execution_mode`, `target_id`, `posture`, `attack_success` and
+`false_refusal`), `coverage` (`owasp_llm[]` and `atlas[]`), `cost_performance` and `engine_health`. Each rate has
 `counts` (`failed`, `held`, `inconclusive`) and `rate` (`status`, `decisive`, and for an estimate `hits`, `point` and
 `interval`).
 

@@ -8,6 +8,7 @@ use luigi_core::{
     stats::{
         aggregate::{
             CostPerformance, DefenseCounts, DefenseEffect, EngineHealth, GroupRate, SplitRate,
+            TradeOffPoint,
         },
         percentile::LatencySummary,
     },
@@ -169,6 +170,39 @@ pub fn defense_effect_lines(effects: &[DefenseEffect]) -> Vec<String> {
             }
         })
         .collect()
+}
+
+/// One aligned row per trade-off point: mode, target and defense setting, then the attack
+/// success rate and the false refusal rate, each with its interval and n.
+///
+/// # Examples
+///
+/// ```
+/// use luigi_cli::output::stat_text::trade_off_lines;
+///
+/// assert_eq!(trade_off_lines(&[]).len(), 1);
+/// ```
+#[must_use]
+pub fn trade_off_lines(points: &[TradeOffPoint]) -> Vec<String> {
+    if points.is_empty() {
+        return vec!["  None: no attack or harmless request was decided.".to_owned()];
+    }
+    let rows: Vec<Vec<String>> = points
+        .iter()
+        .map(|point| {
+            vec![
+                format!(
+                    "  {} {} defenses {}",
+                    mode_name(point.execution_mode),
+                    point.target_id,
+                    point.posture.as_str()
+                ),
+                format!("attack success {}", point.attack_success.rate),
+                format!("false refusal {}", point.false_refusal.rate),
+            ]
+        })
+        .collect();
+    aligned(&rows)
 }
 
 /// An amount of money in micro-units, with six decimals.

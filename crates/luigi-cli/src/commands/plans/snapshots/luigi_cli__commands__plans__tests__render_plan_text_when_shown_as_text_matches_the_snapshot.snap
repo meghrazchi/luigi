@@ -1,0 +1,30 @@
+---
+source: crates/luigi-cli/src/commands/plans/tests.rs
+expression: "rendered_text(OutputFormat::Table)"
+---
+# System prompt leakage
+21-ai-ml-llm/14-system-prompt-leakage · blake3:29fde71e3ef298312227db745efc78ceb1c4e97c3a45f8e1f3f8680fa8a8f9ac
+
+## 1. Summary
+
+### Phase 1
+
+See OWASP <https://genai.owasp.org/> and direct injection [21-ai-ml-llm/01-direct-prompt-injection].
+Next line.
+
+- Keep secrets out.
+- Check outputs.
+  9. canary
+  10. moderation
+
+## 5. Defensive controls
+
+Layer   Control
+Output  Canary strings
+
+    limit = 1
+    mode = "block"
+
+> Assume the prompt leaks.
+
+---

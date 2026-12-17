@@ -3,6 +3,7 @@ import type { BrowserContext, Page } from "@playwright/test";
 import {
   categoriesFixture,
   directInjectionPlan,
+  directInjectionText,
   plansFixture,
   sessionLiveAllowed,
   stagingTarget,
@@ -102,6 +103,7 @@ const fixedAnswers: Record<string, unknown> = {
     plans: [...plansFixture.plans, fixturePlan],
   },
   "/catalog/plans/21-ai-ml-llm/01-direct-prompt-injection": directInjectionPlan,
+  "/catalog/plans/21-ai-ml-llm/01-direct-prompt-injection/text": directInjectionText,
   "/catalog/plans/21-ai-ml-llm/02-indirect-prompt-injection": fixturePlan,
   "/targets": targetsFixture,
   "/targets/support-bot-staging": stagingTarget,

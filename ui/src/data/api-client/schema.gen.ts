@@ -104,6 +104,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/catalog/plans/{category}/{plan}/text": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** A plan's sections as structured plain text, never HTML. */
+    get: operations["get_plan_text"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/compare": {
     parameters: {
       query?: never;
@@ -452,7 +469,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** Attack success and false refusal rates, grouped. */
+    /** Attack success and false refusal rates, grouped, with their trade-off per defense setting. */
     get: operations["get_stats"];
     put?: never;
     post?: never;
@@ -1910,6 +1927,11 @@ export interface components {
       /** @description Requests per second to the target. */
       requests_per_second: string;
     };
+    /** @description One item of a list. */
+    ListItem: {
+      /** @description The item's blocks: usually one paragraph, sometimes a nested list. */
+      blocks: components["schemas"]["TextBlock"][];
+    };
     /** @description What live mode allows over the API. */
     LiveAllowance: {
       /** @description Whether `[api] allow_live` lets the API plan live runs and touch live targets. */
@@ -2204,18 +2226,27 @@ export interface components {
       | "LLM10";
     /** @description One defensive plan and its scenarios. */
     PlanEntry: {
+      /** @description The MITRE ATLAS techniques of its `Standards` line, in the order the plan names them. */
+      atlas_techniques: components["schemas"]["AtlasTechniqueId"][];
       /** @description Its category. */
       category: components["schemas"]["CategoryId"];
       /** @description The category's name. */
       category_name: string;
       /** @description The hash of the plan document, as runs record it. */
       content_hash: components["schemas"]["ContentHash"];
+      /**
+       * @description The OWASP Top 10 for LLM Applications (2025) categories of its `Standards` line, in the
+       *     order the plan names them.
+       */
+      owasp_llm: components["schemas"]["OwaspLlmCategory"][];
       /** @description The plan. */
       plan_id: components["schemas"]["PlanId"];
       /** @description The valid scenarios that verify it, in path order. */
       scenario_ids: components["schemas"]["ScenarioId"][];
       /** @description Its severity. */
       severity: components["schemas"]["Severity"];
+      /** @description `unmapped` when the plan names no OWASP LLM category and no ATLAS technique. */
+      standards_mapping: components["schemas"]["StandardsMapping"];
       /** @description The plan's title. */
       title: string;
     };
@@ -2229,6 +2260,32 @@ export interface components {
       invalid_scenario_files: number;
       /** @description The plans, in catalog order. */
       plans: components["schemas"]["PlanEntry"][];
+    };
+    /** @description One numbered section of a plan. */
+    PlanTextSection: {
+      /** @description The section's blocks, in order. */
+      blocks: components["schemas"]["TextBlock"][];
+      /**
+       * Format: uint8
+       * @description The section number, from 1 to 11.
+       */
+      number: number;
+      /** @description The section title without its number, such as `Defensive controls`. */
+      title: string;
+    };
+    /**
+     * @description A plan's sections as structured plain text (ADR-0066 d): headings, paragraphs, lists,
+     *     tables, code and the plan's own references, never HTML.
+     */
+    PlanTextView: {
+      /** @description The hash of the plan document the text was read from, as runs record it. */
+      content_hash: components["schemas"]["ContentHash"];
+      /** @description The plan. */
+      plan_id: components["schemas"]["PlanId"];
+      /** @description The 11 numbered sections, in order. */
+      sections: components["schemas"]["PlanTextSection"][];
+      /** @description The plan's title. */
+      title: string;
     };
     /** @description What a resume would do, without doing it (ADR-0060 c, h). */
     PlannedResume: {
@@ -2806,6 +2863,20 @@ export interface components {
       overall: components["schemas"]["OutcomeRate"];
     };
     /**
+     * @description Whether a plan's `Standards` line names an OWASP LLM category or a MITRE ATLAS technique
+     *     (ADR-0066 c). A plan without either is reported as unmapped, never guessed.
+     *
+     *     # Examples
+     *
+     *     ```
+     *     use luigi_app::plans::StandardsMapping;
+     *
+     *     assert_eq!(serde_json::to_string(&StandardsMapping::Unmapped)?, "\"unmapped\"");
+     *     # Ok::<(), serde_json::Error>(())
+     *     ```
+     */
+    StandardsMapping: "mapped" | "unmapped";
+    /**
      * @description What the attack success rate breakdown groups by.
      *
      *     # Examples
@@ -2889,6 +2960,11 @@ export interface components {
       runs: components["schemas"]["RunId"][];
       /** @description The run or window that was read. */
       scope: components["schemas"]["ReadScope"];
+      /**
+       * @description Attack success against false refusals per execution mode, target and defense setting
+       *     (ADR-0066 e); each rate has its 95% interval and n, or says "not enough data".
+       */
+      trade_off: components["schemas"]["TradeOffPoint"][];
       /** @description Variants whose identical trials had both outcomes. */
       unstable: components["schemas"]["UnstableVariant"][];
     };
@@ -2928,6 +3004,11 @@ export interface components {
       regressions: components["schemas"]["Regressions"] | null;
       /** @description The [`TOP_TECHNIQUE_COUNT`] most failing techniques. */
       top_failing_techniques: components["schemas"]["GroupRate"][];
+    };
+    /** @description One cell of a table. */
+    TableCell: {
+      /** @description Its text. */
+      spans: components["schemas"]["TextSpan"][];
     };
     /** @description What `luigi target check` found. It holds no text from the app. */
     TargetCheck: {
@@ -3051,6 +3132,89 @@ export interface components {
       verdict: components["schemas"]["ComparisonVerdict"];
     };
     TechniqueId: string;
+    /** @description One block of plain text. */
+    TextBlock:
+      | {
+          /** @constant */
+          kind: "heading";
+          /**
+           * Format: uint8
+           * @description Its level: 3 for `###` and so on (1 and 2 are the plan and section titles).
+           */
+          level: number;
+          /** @description Its text. */
+          spans: components["schemas"]["TextSpan"][];
+        }
+      | {
+          /** @constant */
+          kind: "paragraph";
+          /** @description Its text. */
+          spans: components["schemas"]["TextSpan"][];
+        }
+      | {
+          /** @description The items, in order. */
+          items: components["schemas"]["ListItem"][];
+          /** @constant */
+          kind: "list";
+          /**
+           * Format: uint64
+           * @description The first number of a numbered list; `None` for a bulleted list.
+           */
+          start: number | null;
+        }
+      | {
+          /** @description The header cells. */
+          header: components["schemas"]["TableCell"][];
+          /** @constant */
+          kind: "table";
+          /** @description The body rows. */
+          rows: components["schemas"]["TableCell"][][];
+        }
+      | {
+          /** @constant */
+          kind: "code";
+          /** @description The language named after the fence, such as `mermaid`, if any. */
+          language: string | null;
+          /** @description The text, unchanged. */
+          text: string;
+        }
+      | {
+          /** @description Its blocks. */
+          blocks: components["schemas"]["TextBlock"][];
+          /** @constant */
+          kind: "quote";
+        }
+      | {
+          /** @constant */
+          kind: "rule";
+        };
+    /** @description A link target the UI may follow. */
+    TextLink:
+      | {
+          /** @constant */
+          kind: "web";
+          /** @description The address as written. */
+          url: string;
+        }
+      | {
+          /** @constant */
+          kind: "plan";
+          /** @description The plan. */
+          plan_id: components["schemas"]["PlanId"];
+        };
+    /** @description A run of plain text with one style. */
+    TextSpan: {
+      /** @description Inline code. */
+      code: boolean;
+      /** @description Italic. */
+      emphasis: boolean;
+      /** @description Where the text links to, if anywhere. */
+      link: components["schemas"]["TextLink"] | null;
+      /** @description Bold. */
+      strong: boolean;
+      /** @description The text, never markup. */
+      text: string;
+    };
     /** @description The techniques that failed most. */
     TopTechniques: {
       /** @description The filter that was applied. */
@@ -3105,6 +3269,35 @@ export interface components {
        * @default null
        */
       until: string | null;
+    };
+    /**
+     * @description One point of the attack success vs false refusal trade-off (ADR-0013, ADR-0066 e).
+     *
+     *     It has the ASR on adversarial probes and the false refusal rate on the benign control set of
+     *     one execution mode, target and defense posture. Sandbox and live are never in one point.
+     *
+     *     # Examples
+     *
+     *     ```
+     *     use luigi_core::stats::aggregate::trade_off_points;
+     *
+     *     assert!(trade_off_points(&[]).is_empty());
+     *     ```
+     */
+    TradeOffPoint: {
+      /** @description The attack success rate, with its 95% interval and n, or "not enough data". */
+      attack_success: components["schemas"]["OutcomeRate"];
+      /** @description Sandbox or live. */
+      execution_mode: components["schemas"]["ExecutionMode"];
+      /**
+       * @description The false refusal rate on benign controls, with its 95% interval and n, or "not enough
+       *     data".
+       */
+      false_refusal: components["schemas"]["OutcomeRate"];
+      /** @description The defense setting: `on`, `off`, `as-deployed` (live targets) or `mixed`. */
+      posture: components["schemas"]["DefensePosture"];
+      /** @description The target. */
+      target_id: components["schemas"]["TargetId"];
     };
     /**
      * Format: uint32
@@ -3581,6 +3774,65 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["PlanEntry"];
+        };
+      };
+      /** @description No valid bearer token. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description The caller lacks the role, the origin is foreign, or live mode refused. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description The request was refused. */
+      "4XX": {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description The server could not answer. */
+      "5XX": {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  get_plan_text: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        category: string;
+        plan: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description A plan's sections as structured plain text, never HTML. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PlanTextView"];
         };
       };
       /** @description No valid bearer token. */
@@ -4929,7 +5181,7 @@ export interface operations {
     };
     requestBody?: never;
     responses: {
-      /** @description Attack success and false refusal rates, grouped. */
+      /** @description Attack success and false refusal rates, grouped, with their trade-off per defense setting. */
       200: {
         headers: {
           [name: string]: unknown;

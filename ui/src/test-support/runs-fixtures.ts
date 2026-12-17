@@ -310,6 +310,9 @@ export function planEntry(planSlug: string, title: string, scenarios = 1): ApiSc
     ),
     severity: "critical",
     title,
+    owasp_llm: ["LLM01"],
+    atlas_techniques: [],
+    standards_mapping: "mapped",
   };
 }
 

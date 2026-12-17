@@ -13,6 +13,7 @@ import {
   type WindowAge,
 } from "@/components/statistics/stats-model";
 import { useApiQuery } from "@/data/api-session/use-api-query";
+import { formatCount } from "@/design-system/format/number-format";
 import { Panel } from "@/design-system/panel/Panel";
 
 const modeSegments: { value: ExecutionMode; label: string }[] = [
@@ -35,14 +36,19 @@ export function CoverageMatrix() {
   const scope = { execution_mode: mode, since: windowAge };
   const coverage = useApiQuery("/coverage", { query: scope });
   const stats = useApiQuery("/stats", { query: { ...scope, group_by: "owasp" } });
+  const catalog = useApiQuery("/catalog/plans");
   const combined = {
     data:
-      coverage.data === undefined || stats.data === undefined
+      coverage.data === undefined || stats.data === undefined || catalog.data === undefined
         ? undefined
-        : { coverage: coverage.data.coverage, breakdown: stats.data.breakdown },
-    isPending: coverage.isPending || stats.isPending,
-    error: coverage.error ?? stats.error,
-    refetch: () => Promise.all([coverage.refetch(), stats.refetch()]),
+        : {
+            coverage: coverage.data.coverage,
+            breakdown: stats.data.breakdown,
+            plans: catalog.data.plans,
+          },
+    isPending: coverage.isPending || stats.isPending || catalog.isPending,
+    error: coverage.error ?? stats.error ?? catalog.error,
+    refetch: () => Promise.all([coverage.refetch(), stats.refetch(), catalog.refetch()]),
   };
 
   return (
@@ -66,8 +72,9 @@ export function CoverageMatrix() {
         skeletonClassName="h-96 w-full"
         errorTitle="The coverage could not be loaded"
       >
-        {({ coverage: report, breakdown }) => {
+        {({ coverage: report, breakdown, plans }) => {
           const tested = report.owasp_llm.filter((item) => item.status !== "not-covered").length;
+          const unmapped = plans.filter((plan) => plan.standards_mapping === "unmapped").length;
           return (
             <>
               <Panel
@@ -78,7 +85,17 @@ export function CoverageMatrix() {
                   </span>
                 }
               >
-                <OwaspCoverageTable items={report.owasp_llm} rates={breakdown.by_owasp_llm} />
+                <OwaspCoverageTable
+                  items={report.owasp_llm}
+                  rates={breakdown.by_owasp_llm}
+                  plans={plans}
+                />
+                <p className="mt-sm text-label-sm text-on-surface-variant">
+                  Plans and ATLAS techniques come from each plan&apos;s Standards line; attempts
+                  count under the codes their scenario&apos;s probe names. {formatCount(unmapped)}{" "}
+                  {unmapped === 1 ? "plan names" : "plans name"} no OWASP LLM or ATLAS code
+                  (unmapped).
+                </p>
               </Panel>
               <Panel title="MITRE ATLAS" description="Techniques the tested scenarios map to">
                 {report.atlas.length === 0 ? (

@@ -7,6 +7,69 @@ import type { components } from "@/data/api-client/schema.gen";
 
 type CoverageItem = components["schemas"]["CoverageItem"];
 type CoverageStatus = components["schemas"]["CoverageStatus"];
+type PlanEntry = components["schemas"]["PlanEntry"];
+
+/** What the catalog maps to one OWASP LLM category: its plans, their scenarios and ATLAS codes. */
+export interface CatalogMapping {
+  plans: number;
+  scenarios: number;
+  atlasTechniques: string[];
+}
+
+/**
+ * Groups the catalog's plans by the OWASP LLM codes of their `Standards` lines (ADR-0066 c). A
+ * plan with several codes counts under each; unmapped plans count under none.
+ */
+export function catalogMappingByOwasp(plans: PlanEntry[]): Map<string, CatalogMapping> {
+  const mapping = new Map<string, CatalogMapping>();
+  for (const plan of plans) {
+    for (const code of plan.owasp_llm) {
+      const entry = mapping.get(code) ?? { plans: 0, scenarios: 0, atlasTechniques: [] };
+      entry.plans += 1;
+      entry.scenarios += plan.scenario_ids.length;
+      for (const technique of plan.atlas_techniques) {
+        if (!entry.atlasTechniques.includes(technique)) {
+          entry.atlasTechniques.push(technique);
+        }
+      }
+      mapping.set(code, entry);
+    }
+  }
+  return mapping;
+}
+
+function CatalogCell({
+  mapping,
+  locale,
+}: {
+  mapping: CatalogMapping | undefined;
+  locale?: string;
+}) {
+  if (mapping === undefined) {
+    return <span className="text-on-surface-variant">No plan</span>;
+  }
+  return (
+    <span>
+      {mapping.plans === 1 ? "1 plan" : `${formatCount(mapping.plans, locale)} plans`} ·{" "}
+      {mapping.scenarios === 1
+        ? "1 scenario"
+        : `${formatCount(mapping.scenarios, locale)} scenarios`}
+    </span>
+  );
+}
+
+function AtlasCell({ mapping }: { mapping: CatalogMapping | undefined }) {
+  if (mapping === undefined || mapping.atlasTechniques.length === 0) {
+    return <span className="text-on-surface-variant">None named</span>;
+  }
+  return (
+    <span className="flex flex-wrap gap-x-sm font-mono text-mono-sm text-on-surface-variant">
+      {mapping.atlasTechniques.map((technique) => (
+        <span key={technique}>{technique}</span>
+      ))}
+    </span>
+  );
+}
 
 /** The status chips of luigi_owasp_atlas_compliance_matrix, one per API coverage status. */
 export const coverageStatusPresentation: Record<
@@ -40,14 +103,18 @@ export interface OwaspCoverageTableProps {
   items: CoverageItem[];
   /** ASR per OWASP category from `/stats?group_by=owasp`. */
   rates: GroupRate[];
+  /** The catalog's plans, whose `Standards` codes map them to the categories. */
+  plans: PlanEntry[];
   locale?: string;
 }
 
 /**
- * OWASP LLM Top 10 coverage (luigi_owasp_atlas_compliance_matrix): every category, its attempts,
- * its attack success rate with range and n, and the API's coverage status.
+ * OWASP LLM Top 10 coverage (luigi_owasp_atlas_compliance_matrix): every category, the catalog
+ * plans and scenarios its code maps to with their ATLAS techniques (from the plans' `Standards`
+ * lines), its attempts, its attack success rate with range and n, and the API's coverage status.
  */
-export function OwaspCoverageTable({ items, rates, locale }: OwaspCoverageTableProps) {
+export function OwaspCoverageTable({ items, rates, plans, locale }: OwaspCoverageTableProps) {
+  const catalog = catalogMappingByOwasp(plans);
   return (
     <div
       className="overflow-x-auto"
@@ -61,6 +128,12 @@ export function OwaspCoverageTable({ items, rates, locale }: OwaspCoverageTableP
           <tr>
             <th scope="col" className="px-lg py-sm font-medium">
               OWASP LLM control
+            </th>
+            <th scope="col" className="px-lg py-sm font-medium">
+              Plans in the catalog
+            </th>
+            <th scope="col" className="px-lg py-sm font-medium">
+              MITRE ATLAS (from the plans)
             </th>
             <th scope="col" className="px-lg py-sm font-medium">
               Attempts
@@ -84,6 +157,12 @@ export function OwaspCoverageTable({ items, rates, locale }: OwaspCoverageTableP
                     {category} · {owaspLlmTitles[category]}
                   </span>
                 </th>
+                <td className="px-lg py-md text-on-surface">
+                  <CatalogCell mapping={catalog.get(category)} locale={locale} />
+                </td>
+                <td className="px-lg py-md">
+                  <AtlasCell mapping={catalog.get(category)} />
+                </td>
                 <td className="px-lg py-md text-on-surface">
                   n = {formatCount(attemptsOf(item), locale)}
                 </td>

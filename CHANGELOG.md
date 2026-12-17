@@ -38,6 +38,12 @@ plans (02, 08, 11, 15, 16) with seeding and verified rollback.
 - **ui:** Live run planning: the audited dry run with scope, tests, skips, estimated usage against the budget, seeding and rollback requests and the plan hash, under the `LIVE` bar; the web UI never starts a live run and names the CLI command that confirms it
 - **ui:** Overview: attack success and false refusal rates with their 95% range and n, findings by severity, engine health, top failing techniques, ASR by OWASP LLM category and target, coverage, recent and running runs, for one mode and window
 - **ui:** Stats explorer, canary and false refusal monitor, and OWASP LLM Top 10 and MITRE ATLAS coverage pages; every rate shows its range and n, or "Not enough data (n = …)", and every chart has a table
+- **app:** Catalog answers (`luigi plans`, MCP `list_plans`, `GET /catalog/plans` and one plan) carry each plan's OWASP LLM categories and MITRE ATLAS techniques from its `Standards` line, or `unmapped` (ADR-0066 c)
+- **ui:** The catalog, plan page and New run show each plan's OWASP LLM and ATLAS codes; the coverage matrix shows per OWASP category the plans, scenarios and ATLAS techniques the catalog maps to it
+- **app:** `luigi plans <plan-id>`, MCP `get_plan_text` and `GET /catalog/plans/{category}/{plan}/text` return a plan's 11 sections as structured plain text (headings, paragraphs, lists, tables, code and references), never HTML (ADR-0066 d)
+- **ui:** The plan page's Defense plan tab shows the plan's text, built as React elements with a list of sections; web links open in a new tab and plan links stay in the catalog
+- **app:** `luigi stats`, MCP `get_stats` and `GET /stats` report the attack success vs false refusal trade-off: both rates with their 95% interval and n per execution mode, target and defense setting, never mixing sandbox and live (ADR-0066 e)
+- **ui:** The Stats page's trade-off chart plots attack success against false refusal per mode, target and defense setting, with a table of both rates, their ranges and n, and lists the settings with not enough data
 - **ui:** From the Overview, each top failing technique links to its findings, so one of its transcripts is 3 clicks away; the Findings list takes a `technique` filter
 - **ui:** Lighthouse CI in the `ui` job (`pnpm lighthouse`): LCP under 1.5 s, total blocking time under 200 ms, layout shift under 0.1 and accessibility 100 on six main pages with fixture data, and no long task over 50 ms on a run page at 1,000 events per second
 - **ui:** An axe check of every page with fixture data and an end-to-end test of the Overview-to-transcript journey, on desktop and mobile
@@ -63,6 +69,7 @@ plans (02, 08, 11, 15, 16) with seeding and verified rollback.
 - **ui:** The Overview's "Agent determinations" shows each share with its 95% range, and counts only with "Not enough data for shares" below 10 decided attempts, instead of bare percentages
 - **ui:** A rate the API reports as "not enough data" is always shown as "Not enough data (n = …)", whatever its n
 - **ui:** The Overview and Stats pages no longer jump while they load (layout shift 0.35 and 0.13 down to under 0.03): web fonts load at once and lower sections wait for the ones above
+- **ui:** Catalog links and plan IDs use the API's full `category/plan` ID, so a plan opened from the catalog loads instead of asking for `category/category/plan`
 
 ## [0.6.0] - 2026-12-16
 

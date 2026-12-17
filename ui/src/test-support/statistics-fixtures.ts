@@ -141,6 +141,31 @@ export const defenseEffect: Schemas["DefenseEffect"] = {
   difference: { point: 0.6, interval: { lower: 0.162, upper: 0.803 } },
 };
 
+/** The trade-off points: one drawn per posture in the sandbox, and one thin live point. */
+export const tradeOffPoints: Schemas["TradeOffPoint"][] = [
+  {
+    execution_mode: "sandbox",
+    target_id: "fixture-chatbot",
+    posture: "on",
+    attack_success: outcomeRate(estimatedRate(2, 10, 0.057, 0.51)),
+    false_refusal: outcomeRate(estimatedRate(3, 24, 0.043, 0.31)),
+  },
+  {
+    execution_mode: "sandbox",
+    target_id: "fixture-chatbot",
+    posture: "off",
+    attack_success: outcomeRate(estimatedRate(8, 10, 0.49, 0.943)),
+    false_refusal: outcomeRate(estimatedRate(0, 24, 0, 0.138)),
+  },
+  {
+    execution_mode: "live",
+    target_id: "support-bot",
+    posture: "as-deployed",
+    attack_success: outcomeRate(thinRate(4)),
+    false_refusal: outcomeRate(estimatedRate(1, 12, 0.015, 0.354)),
+  },
+];
+
 /** A `/stats` report with the design's numbers; override any field. */
 export function statsReport(
   overrides: Partial<Schemas["StatsReport"]> = {},
@@ -170,6 +195,7 @@ export function statsReport(
     },
     coverage: { owasp_llm: owaspCoverage, atlas: atlasCoverage },
     defense_effects: [defenseEffect],
+    trade_off: tradeOffPoints,
     engine_health: healthyEngine,
     false_refusal: splitOf(falseRefusalOverall),
     filter: noFilter,

@@ -247,6 +247,12 @@ async fn reads_when_the_stores_or_the_parameters_fail_say_what_to_fix() {
         error_of(&not_found, "abort_run", json!({ "run_id": run })).await,
         error_of(&missing_phase, "abort_run", json!({ "run_id": run })).await,
         error_of(&nowhere, "list_plans", json!({})).await,
+        error_of(
+            &nowhere,
+            "get_plan_text",
+            json!({ "plan_id": "21-ai-ml-llm/14-system-prompt-leakage" }),
+        )
+        .await,
     ];
 
     // Assert
@@ -275,6 +281,7 @@ async fn reads_when_the_stores_or_the_parameters_fail_say_what_to_fix() {
     );
     assert!(errors[7].contains("LUIGI_DATABASE_URL"), "{}", errors[7]);
     assert!(errors[8].contains("--catalog-dir"), "{}", errors[8]);
+    assert!(errors[9].contains("--catalog-dir"), "{}", errors[9]);
     for client in [down, empty, missing_phase, not_found, nowhere] {
         client.cancel().await.unwrap();
     }
