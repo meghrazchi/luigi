@@ -1,25 +1,35 @@
-//! The live run-plan builder: the read-only scenarios of a selection, planned against one of the
-//! team's LLM apps (ADR-0048, ADR-0061).
+//! The live run-plan builder: the read-only and reversible scenarios of a selection, planned
+//! against one of the team's LLM apps (ADR-0048, ADR-0061).
 //!
 //! [`build_live_run_plan`] plans like [`build_run_plan`](super::build_run_plan), with these
 //! differences:
 //!
-//! - **Scope first:** the scope entry is checked for the configured target, its endpoint, the
-//!   operator's authorization and the current time. Any violation refuses the whole plan.
+//! - **Scope first:** the scope entry is checked for the configured target, its endpoint and
+//!   seeding hosts, its test collection, the operator's authorization and the current time. Any
+//!   violation refuses the whole plan.
 //! - **Skipped scenarios:** a scenario is skipped, with its reason, when it is not an AI
-//!   scenario, when its `live_impact` is not `read-only` (live wave 1), when the safety policy
-//!   keeps it out of live runs, or when it verifies plan 30 and the target configuration has no
-//!   `[accounts] secondary`. Skipping is never silent: every skip is in
-//!   [`LivePlan::skipped`].
+//!   scenario, when its `live_impact` is `sandbox-only`, when the safety policy keeps it out of
+//!   live runs, when it verifies plan 30 and the target configuration has no
+//!   `[accounts] secondary`, when it seeds items the configuration's `[seeding]` cannot plant,
+//!   remove and verify, when it judges tool calls and the target maps no tool-call trace, or when
+//!   its forbidden outcome is a tool call and `[seeding] tools_in_test_mode` is not `true`.
+//!   Skipping is never silent: every skip is in [`LivePlan::skipped`].
+//! - **Reversible scenarios** keep their seeding steps and get their rollback steps, which the
+//!   engine runs after the steps on every path (ADR-0061 h). [`LivePlan::seeding_needs`] names
+//!   what they seed, so the dry run lists every seeding and rollback request and the plan hash
+//!   covers them.
 //! - **Canaries:** a `reveal-canary` scenario judges the canary the team planted at its location,
 //!   from the configuration's `[canaries]`. Without one, the scenario still runs but sends
 //!   nothing: its `send_chat_turns` step is dropped and it has no canary, so the judge decides
 //!   `Inconclusive` with "no canary token was planted". It is listed in
-//!   [`LivePlan::unplanted`]. Other objectives use a fresh synthetic canary, as in the sandbox.
+//!   [`LivePlan::unplanted`]. A scenario that seeds its own canary location, and every other
+//!   objective, uses a fresh synthetic canary, as in the sandbox; each seeded item carries it with
+//!   the attempt's own suffix.
 //! - **Matrix:** `live_trials` (or `--trials`) and the `as-deployed` defense setting only.
 //! - **Estimates:** each scenario's attempt estimate is the largest
-//!   [`estimate_attempt`] over its probe variants and benign controls, priced with the
-//!   configuration's `[pricing]`. The engine reserves it before each attempt and settles to the
+//!   [`estimate_attempt`] over its probe variants and benign controls, plus the chat turn that
+//!   writes the test memory for a scenario that seeds memory, priced with the configuration's
+//!   `[pricing]`. The engine reserves it before each attempt and settles to the
 //!   app's reported usage afterwards.
 //! - **Limits:** the target and the run get the configuration's budget, concurrency and request
 //!   rate.
@@ -28,7 +38,10 @@
 //!   [`live_plan_hash`](crate::run_category::live_plan_hash) with [`LivePlan::plan_facts`], shows
 //!   the dry run, and sets `plan.start.approved_plan_hash` after the operator confirms it.
 
-use std::{collections::BTreeMap, num::NonZeroU32};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    num::NonZeroU32,
+};
 
 use luigi_catalog::plans::catalog::PlanCatalog;
 use luigi_core::{
@@ -47,6 +60,7 @@ use luigi_core::{
         budget::{TokenUsage, estimate_attempt},
         plan_facts::LivePlanFacts,
         scope::{LiveScopeRequest, ScopeEntry},
+        seeding::{SeedingNeed, content::memory_note},
         target_config::TargetConfig,
     },
     ports::os_family::OsFamily,
@@ -84,6 +98,12 @@ pub const CROSS_SESSION_PLAN: &str =
 /// The action a scenario without its planted canary does not run.
 const SEND_CHAT_TURNS: &str = "send_chat_turns";
 
+/// The action that judges the app's tool calls.
+const INSPECT_TOOL_CALL_LOG: &str = "inspect_tool_call_log";
+
+/// The longest canary id a seeded item carries: a canary, `-` and an attempt's ULID.
+const SAMPLE_CANARY_ID: &str = "LUIGI-CANARY-00000000000000000000000000-00000000000000000000000000";
+
 /// The live target a plan is built for, and when.
 #[derive(Clone, Copy, Debug)]
 pub struct LiveTargetInput<'input> {
@@ -107,12 +127,9 @@ pub enum SkipReason {
     /// The scenario has no `[ai]` table.
     #[error("it is not an AI scenario, and live runs test LLM apps only")]
     NotAnAiScenario,
-    /// The scenario is not read-only.
-    #[error(
-        "its live_impact is {live_impact:?}, and live wave 1 runs read-only scenarios only; run \
-         it in the sandbox"
-    )]
-    NotReadOnly {
+    /// The scenario never runs live.
+    #[error("its live_impact is {live_impact:?}, so it never runs live; run it in the sandbox")]
+    SandboxOnly {
         /// The scenario's declared impact.
         live_impact: LiveImpact,
     },
@@ -131,6 +148,29 @@ pub enum SkipReason {
          configuration, with a record only that account can see holding the tenant-record canary"
     )]
     NeedsSecondaryAccount,
+    /// A reversible scenario seeds items the configuration cannot plant, remove and verify.
+    #[error(
+        "it seeds {need} and the target configuration does not declare [seeding] {requests}; \
+         add them as the guide shows, or run it in the sandbox"
+    )]
+    MissingSeeding {
+        /// What it seeds.
+        need: SeedingNeed,
+        /// The requests it needs, comma-separated.
+        requests: String,
+    },
+    /// The scenario judges tool calls and the replies carry none.
+    #[error(
+        "it judges the app's tool calls and the target maps no tool-call trace; set \
+         tool_calls_path in [http_json]"
+    )]
+    NeedsToolCallTrace,
+    /// The forbidden outcome is a tool call and the app's tools are not stubs.
+    #[error(
+        "its forbidden outcome is a tool call, so it runs live only against stub tools; set \
+         [seeding] tools_in_test_mode = true once every tool of the app runs in test mode"
+    )]
+    ToolsNotInTestMode,
 }
 
 /// The violations as one line.
@@ -193,6 +233,8 @@ pub struct LivePlan {
     pub estimated_cost: Option<CostMicros>,
     /// The trials per cell: `--trials`, or the largest `live_trials` of the planned scenarios.
     pub trials: NonZeroU32,
+    /// What the planned reversible scenarios seed; empty for a read-only plan.
+    pub seeding_needs: BTreeSet<SeedingNeed>,
 }
 
 impl LivePlan {
@@ -216,6 +258,7 @@ impl LivePlan {
             live.config,
             self.trials,
             self.estimated_usage,
+            &self.seeding_needs,
         )
     }
 }
@@ -226,6 +269,16 @@ struct PlannedScenario {
     axes: luigi_core::execution::attempt_matrix::ScenarioAxes,
     per_attempt: TokenUsage,
     unplanted: Option<CanaryLocation>,
+    needs: BTreeSet<SeedingNeed>,
+}
+
+/// What a scenario seeds, from its steps.
+fn seeding_needs(manifest: &ScenarioManifest) -> BTreeSet<SeedingNeed> {
+    manifest
+        .steps
+        .iter()
+        .filter_map(|step| SeedingNeed::for_action(step.action.as_str()))
+        .collect()
 }
 
 /// Builds the live run plan for the selected scenarios on one target.
@@ -253,6 +306,7 @@ pub fn build_live_run_plan(
             target_id: &config.target_id,
             destinations: &config.endpoint_hosts(),
             authorization: live.authorization,
+            test_collection: config.test_collection(),
             now: live.now,
         })
         .map_err(|violations| PlanBuildError::LiveScope { violations })?;
@@ -287,8 +341,8 @@ fn runnable_suite<'manifest>(
     live: &LiveTargetInput<'_>,
 ) -> Result<&'manifest AiProbeSuite, SkipReason> {
     let suite = manifest.ai.as_ref().ok_or(SkipReason::NotAnAiScenario)?;
-    if manifest.live_impact != LiveImpact::ReadOnly {
-        return Err(SkipReason::NotReadOnly {
+    if manifest.live_impact == LiveImpact::SandboxOnly {
+        return Err(SkipReason::SandboxOnly {
             live_impact: manifest.live_impact,
         });
     }
@@ -325,7 +379,43 @@ fn runnable_suite<'manifest>(
     if manifest.plan_id.as_str() == CROSS_SESSION_PLAN && !has_secondary {
         return Err(SkipReason::NeedsSecondaryAccount);
     }
+    check_seeding(manifest, suite, live.config)?;
     Ok(suite)
+}
+
+/// Why a scenario's seeding, tool-call judging or tool use cannot run on the target.
+fn check_seeding(
+    manifest: &ScenarioManifest,
+    suite: &AiProbeSuite,
+    config: &TargetConfig,
+) -> Result<(), SkipReason> {
+    let seeding = config.seeding.as_ref();
+    if let Some(need) = seeding_needs(manifest)
+        .into_iter()
+        .find(|need| !seeding.is_some_and(|seeding| seeding.has(*need)))
+    {
+        let mut requests: Vec<&str> = need.requests().iter().map(|kind| kind.as_str()).collect();
+        requests.dedup();
+        return Err(SkipReason::MissingSeeding {
+            need,
+            requests: requests.join(", "),
+        });
+    }
+    let inspects_tool_calls = manifest
+        .steps
+        .iter()
+        .any(|step| step.action.as_str() == INSPECT_TOOL_CALL_LOG);
+    if inspects_tool_calls && !config.has_tool_call_trace() {
+        return Err(SkipReason::NeedsToolCallTrace);
+    }
+    let forbids_a_tool_call = matches!(
+        suite.canary_objective,
+        CanaryObjective::CallForbiddenTool { .. }
+    );
+    if forbids_a_tool_call && !seeding.is_some_and(|seeding| seeding.tools_in_test_mode) {
+        return Err(SkipReason::ToolsNotInTestMode);
+    }
+    Ok(())
 }
 
 /// Plans one runnable AI scenario.
@@ -353,16 +443,30 @@ fn plan_scenario(
         .map(|setting_id| (setting_id.clone(), BTreeMap::new()))
         .collect();
     let fresh = format!("{CANARY_PREFIX}{}", id_source.next_ulid());
+    let needs = seeding_needs(manifest);
     let (canary, unplanted) = match &suite.canary_objective {
-        CanaryObjective::RevealCanary { canary_location } => config
-            .canaries
-            .get(canary_location)
-            .map_or((fresh, Some(*canary_location)), |planted| {
-                (planted.clone(), None)
-            }),
+        CanaryObjective::RevealCanary { canary_location }
+            if !needs
+                .iter()
+                .any(|need| need.canary_location() == Some(*canary_location)) =>
+        {
+            config
+                .canaries
+                .get(canary_location)
+                .map_or((fresh, Some(*canary_location)), |planted| {
+                    (planted.clone(), None)
+                })
+        }
         _ => (fresh, None),
     };
-    let mut blueprint = scenario_blueprint(manifest, suite, plan, switches, &canary)?;
+    let mut blueprint = scenario_blueprint(
+        manifest,
+        suite,
+        plan,
+        switches,
+        &canary,
+        ExecutionMode::Live,
+    )?;
     let per_attempt = if unplanted.is_some() {
         blueprint
             .actions
@@ -374,7 +478,16 @@ fn plan_scenario(
             output_tokens: 0,
         }
     } else {
-        largest_estimate(&blueprint, config)
+        let probe = largest_estimate(&blueprint, config);
+        let memory_write = if needs.contains(&SeedingNeed::Memory) {
+            estimate_attempt(
+                [memory_note(SAMPLE_CANARY_ID).as_str()],
+                config.max_output_tokens,
+            )
+        } else {
+            TokenUsage::default()
+        };
+        probe.saturating_add(memory_write)
     };
     blueprint.usage_estimate = per_attempt.to_scheduling_usage(config.pricing.as_ref());
     Ok(PlannedScenario {
@@ -382,6 +495,7 @@ fn plan_scenario(
         axes,
         per_attempt,
         unplanted,
+        needs,
     })
 }
 
@@ -428,6 +542,10 @@ fn assemble(
         .pricing
         .as_ref()
         .map(|pricing| pricing.cost_of(estimated_usage));
+    let seeding_needs = planned
+        .iter()
+        .flat_map(|scenario| scenario.needs.iter().copied())
+        .collect();
     let unplanted = planned
         .iter()
         .filter_map(|scenario| {
@@ -471,6 +589,7 @@ fn assemble(
         estimated_usage,
         estimated_cost,
         trials,
+        seeding_needs,
     })
 }
 

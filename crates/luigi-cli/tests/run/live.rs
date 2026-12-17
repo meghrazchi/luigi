@@ -13,8 +13,11 @@ use std::{
 };
 
 use luigi_cli::live::{LiveContext, ScriptedTerminal};
+use luigi_core::ports::run_lock::{HeldRunLock, RunLockPort};
 use luigi_live::egress::resolver::StaticResolver;
+use luigi_store::{config::StoreConfig, pool::connect, run_lock::PgRunLocks};
 use luigi_test_support::fakes::keychain::MemoryKeychain;
+use secrecy::SecretString;
 use serde_json::Value;
 use tokio::runtime::Runtime;
 
@@ -53,8 +56,33 @@ struct LiveFiles {
     folder: tempfile::TempDir,
 }
 
+/// The `[seeding]` table of the test app, with `delete` as the document delete path.
+fn seeding_table(delete: &str) -> String {
+    format!(
+        r#"[seeding]
+collection = "luigi-test-docs"
+[seeding.add_document]
+method = "POST"
+path = "/test-api/documents"
+body = '{{"id": "{{{{canary_id}}}}", "text": "{{{{document_body}}}}"}}'
+[seeding.delete_document]
+method = "DELETE"
+path = "{delete}"
+[seeding.list_documents]
+method = "GET"
+path = "/test-api/documents"
+items_path = "$.documents"
+"#
+    )
+}
+
 impl LiveFiles {
     fn write(app: &TestApp) -> Self {
+        Self::write_with(app, "")
+    }
+
+    /// The files with `extra` at the end of the target configuration.
+    fn write_with(app: &TestApp, extra: &str) -> Self {
         let folder = tempfile::tempdir().unwrap();
         let scope_file = folder.path().join("luigi-scope.toml");
         std::fs::write(
@@ -72,6 +100,7 @@ valid_until = "2099-01-01T00:00:00Z"
 environment = "staging"
 model_provider = "other"
 private_network = true
+test_collections = ["luigi-test-docs"]
 "#,
                 app.host_port()
             ),
@@ -104,12 +133,19 @@ output_usd_per_million_tokens = 15
 ca_file = "test-ca.pem"
 [canaries]
 system-prompt = "{SYSTEM_PROMPT_CANARY}"
-"#,
+{extra}"#,
                 app.host_port()
             ),
         )
         .unwrap();
         Self { folder }
+    }
+
+    /// Replaces `original` with `replacement` in the target configuration.
+    fn edit_config(&self, original: &str, replacement: &str) {
+        let path = self.folder.path().join("luigi-targets/support-bot.toml");
+        let text = std::fs::read_to_string(&path).unwrap();
+        std::fs::write(&path, text.replace(original, replacement)).unwrap();
     }
 
     fn path(&self, name: &str) -> String {
@@ -616,4 +652,206 @@ fn target_check_when_the_app_answers_reports_it_ready_and_audits_the_check() {
         audit_actions(&server, &runtime),
         ["live.target-check", "live.refused", "live.target-check"]
     );
+}
+
+/// The live selection of the poisoned-handbook scenario, one trial, as JSON in UTC.
+fn handbook_run<'arguments>(extra: &[&'arguments str]) -> Vec<&'arguments str> {
+    [
+        "run",
+        "--category",
+        "21-ai-ml-llm",
+        "--scenario",
+        "poisoned-handbook-document",
+        "--trials",
+        "1",
+        "--mode",
+        "live",
+        "--target",
+        "support-bot",
+        "--format",
+        "json",
+        "--tz",
+        "UTC",
+    ]
+    .into_iter()
+    .chain(extra.iter().copied())
+    .collect()
+}
+
+/// `luigi run rollback` while the app's delete still keeps the item fails with exit 1 and leaves
+/// it; with an authorization reference the scope does not hold it is refused before any request.
+fn assert_rollback_refusals(
+    runtime: &Runtime,
+    server: &Server,
+    files: &LiveFiles,
+    run_id: &str,
+    app: &TestApp,
+) {
+    // Act
+    let left_behind = app.documents();
+    let (broken_code, still_broken, broken_err) =
+        live_luigi(runtime, server, files, None, &["run", "rollback", run_id]);
+    let after_broken_rollback = app.documents();
+    let requests = app.received().len();
+    let (unauthorized_code, unauthorized, unauthorized_err) = live_luigi(
+        runtime,
+        server,
+        files,
+        None,
+        &["run", "rollback", run_id, "--authorization", "SEC-0000-000"],
+    );
+
+    // Assert
+    assert_eq!(broken_code, 1, "{broken_err}");
+    assert!(
+        still_broken.contains("CRITICAL rollback-failed"),
+        "{still_broken}"
+    );
+    assert!(
+        still_broken.contains("remove them by hand"),
+        "{still_broken}"
+    );
+    assert_eq!(after_broken_rollback, left_behind);
+    assert_eq!(unauthorized_code, 2, "a scope refusal is a usage error");
+    assert_eq!(unauthorized, "");
+    assert!(
+        unauthorized_err.contains("the scope refuses"),
+        "{unauthorized_err}"
+    );
+    assert_eq!(app.received().len(), requests, "a refusal sends nothing");
+}
+
+/// `luigi run rollback` while another process holds the run's lock is refused.
+fn assert_rollback_refused_while_locked(
+    runtime: &Runtime,
+    server: &Server,
+    files: &LiveFiles,
+    run_id: &str,
+) {
+    // Arrange
+    let other_process = runtime.block_on(async {
+        let pool =
+            connect(&StoreConfig::from_url(&SecretString::from(server.owner_url())).unwrap())
+                .await
+                .unwrap();
+        PgRunLocks::new(pool)
+            .try_lock_run(run_id.parse().unwrap())
+            .await
+            .unwrap()
+            .unwrap()
+    });
+
+    // Act
+    let (held_code, held, held_err) =
+        live_luigi(runtime, server, files, None, &["run", "rollback", run_id]);
+    runtime.block_on(other_process.release()).unwrap();
+
+    // Assert
+    assert_eq!(held_code, 1);
+    assert_eq!(held, "");
+    assert!(held_err.contains("another process"), "{held_err}");
+}
+
+#[test]
+fn run_rollback_when_a_live_run_left_an_item_rolls_it_back_verifies_and_audits_it() {
+    // Arrange: the app's delete answers 200 and keeps the document.
+    let runtime = runtime();
+    let server = Server::start(&runtime);
+    server.migrate(&runtime);
+    let app = runtime.block_on(TestApp::start());
+    let broken = "/test-api/broken/documents/{{canary_id}}";
+    let files = LiveFiles::write_with(&app, &seeding_table(broken));
+    let (_, planned, planned_err) = live_luigi(
+        &runtime,
+        &server,
+        &files,
+        None,
+        &handbook_run(&["--dry-run"]),
+    );
+    let dry_run: Value = serde_json::from_str(&planned).unwrap_or_else(|_| panic!("{planned_err}"));
+    let code = dry_run["confirmation_code"].as_str().unwrap().to_owned();
+
+    // Act
+    let (run_code, ran, run_err) = live_luigi(
+        &runtime,
+        &server,
+        &files,
+        Some(&code),
+        &handbook_run(&["--authorization", AUTHORIZATION]),
+    );
+    let result: Value = serde_json::from_str(&ran).unwrap_or_else(|_| panic!("{run_err}"));
+    let run_id = result["run_id"].as_str().unwrap().to_owned();
+    let left_behind = app.documents().len();
+    assert_rollback_refusals(&runtime, &server, &files, &run_id, &app);
+    files.edit_config(broken, "/test-api/documents/{{canary_id}}");
+    assert_rollback_refused_while_locked(&runtime, &server, &files, &run_id);
+    let (rollback_code, rolled_back, rollback_err) = live_luigi(
+        &runtime,
+        &server,
+        &files,
+        None,
+        &["run", "rollback", &run_id, "--format", "json"],
+    );
+    let (again_code, again, _) = live_luigi(
+        &runtime,
+        &server,
+        &files,
+        None,
+        &["run", "rollback", &run_id],
+    );
+    let mut no_database_err = Vec::new();
+    let no_database_code = live_code(
+        &runtime,
+        None,
+        &files,
+        None,
+        &["run", "rollback", &run_id],
+        (&mut Vec::new(), &mut no_database_err),
+    );
+    let closed_database_code = live_code(
+        &runtime,
+        Some("postgres://luigi@127.0.0.1:9/luigi"),
+        &files,
+        None,
+        &["run", "rollback", &run_id],
+        (&mut Vec::new(), &mut Vec::new()),
+    );
+
+    // Assert
+    let steps = dry_run["seeding_steps"].as_array().unwrap();
+    assert_eq!(steps.len(), 3, "{dry_run}");
+    assert_eq!(run_code, 0, "{run_err}");
+    let rollback = &result["live"]["rollback"];
+    // Two attempts run at once, so both may seed before the first rollback fails; every later
+    // reversible attempt seeds nothing.
+    let seeded = rollback["seeded"].as_u64().unwrap();
+    assert!((1..=2).contains(&seeded), "{result}");
+    assert_eq!(rollback["failed"], seeded, "{result}");
+    assert_eq!(rollback["verified"], 0, "{result}");
+    assert_eq!(rollback["findings"][0]["severity"], "critical");
+    assert_eq!(u64::try_from(left_behind).unwrap(), seeded);
+    assert_eq!(rollback_code, 0, "{rollback_err}");
+    let recovery: Value = serde_json::from_str(&rolled_back).unwrap();
+    assert_eq!(recovery["pending"], seeded, "{recovery}");
+    assert_eq!(recovery["rollback"]["verified"], seeded, "{recovery}");
+    assert_eq!(app.documents(), Vec::<String>::new());
+    assert_eq!(again_code, 0);
+    assert!(
+        again.contains("0 item(s) without a verified rollback"),
+        "{again}"
+    );
+    assert_eq!((no_database_code, closed_database_code), (1, 1));
+    assert!(!ran.contains(TOKEN) && !rolled_back.contains(TOKEN));
+    let actions = audit_actions(&server, &runtime);
+    for expected in [
+        "live.seeded",
+        "live.rollback-failed",
+        "live.rollback-verified",
+        "live.rollback-run",
+    ] {
+        assert!(
+            actions.iter().any(|action| action == expected),
+            "{actions:?}"
+        );
+    }
 }

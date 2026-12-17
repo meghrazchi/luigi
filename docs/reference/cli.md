@@ -38,6 +38,7 @@ and the database credentials limit what it can do. A test checks that this table
 | `luigi run --mode live --dry-run` | `live-requester` | yes (an audit entry; nothing is sent) | `run_scenarios` with `mode = "live"`, a dry run only, when `[mcp] allow_live = true` | none yet |
 | `luigi run --mode live` | `live-approver` | yes (a confirmed live run against a real app, audited) | none: only a person confirms, in the CLI | none yet |
 | `luigi run resume` | `runner` | yes (continues a sandbox run) | `resume_run` | none yet |
+| `luigi run rollback` | `live-approver` | yes (rolls back and verifies a stopped live run's seeded test items, audited) | none: it changes the team's app, so only a person runs it | none yet |
 | `luigi runs` | `viewer` | no | `get_run` (with a run ID) | none yet |
 | `luigi stats` | `viewer` | no | `get_stats`; `get_run_summary` for `--run` | none yet |
 | `luigi target add` | `live-requester` | yes (writes a target configuration) | none | none yet |

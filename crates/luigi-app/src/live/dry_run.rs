@@ -11,6 +11,7 @@ use luigi_core::{
         budget::{LiveBudget, format_usd},
         plan_facts::LivePlanFacts,
         scope::{ModelProvider, ScopeEntry},
+        seeding::SeedingStep,
         target_config::TargetConfig,
     },
     primitives::{
@@ -131,6 +132,41 @@ pub struct UnplantedCanaryView {
     pub location: CanaryLocation,
 }
 
+/// One seeding, rollback or verification request of the reversible scenarios (ADR-0061 h, i).
+/// It names the credential reference, never its value.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, JsonSchema)]
+pub struct SeedingStepView {
+    /// What is seeded: `documents`, `memory` or `tools`.
+    pub need: &'static str,
+    /// `seed` (after the write-ahead record), `rollback` (after the attempt, and on abort,
+    /// timeout or error) or `verify` (checks that no item with the canary id remains).
+    pub phase: &'static str,
+    /// The `[seeding]` request, or `write_memory` for the chat turn that writes the memory.
+    pub request: String,
+    /// The HTTP method.
+    pub method: &'static str,
+    /// The host and port.
+    pub host_port: String,
+    /// The path, with its placeholders.
+    pub path: String,
+    /// The credential reference sent, if any.
+    pub credential_ref: Option<String>,
+}
+
+impl From<&SeedingStep> for SeedingStepView {
+    fn from(step: &SeedingStep) -> Self {
+        Self {
+            need: step.need.as_str(),
+            phase: step.phase.as_str(),
+            request: step.request.clone(),
+            method: step.method.as_str(),
+            host_port: step.host_port.to_string(),
+            path: step.path.clone(),
+            credential_ref: step.credential_ref.as_ref().map(ToString::to_string),
+        }
+    }
+}
+
 /// The estimated usage of the run.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct EstimateView {
@@ -211,6 +247,9 @@ pub struct LiveDryRun {
     pub skipped: Vec<SkippedScenarioView>,
     /// The scenarios that will be `Inconclusive` because their canary is not planted.
     pub unplanted_canaries: Vec<UnplantedCanaryView>,
+    /// Every seeding, rollback and verification request of the reversible scenarios; empty
+    /// when only read-only scenarios run.
+    pub seeding_steps: Vec<SeedingStepView>,
     /// Every attempt the run schedules.
     pub attempt_count: u64,
     /// Trials per probe variant.
@@ -321,6 +360,12 @@ impl LiveDryRun {
                     scenario_id: unplanted.scenario_id.clone(),
                     location: unplanted.location,
                 })
+                .collect(),
+            seeding_steps: facts
+                .facts
+                .seeding_steps
+                .iter()
+                .map(SeedingStepView::from)
                 .collect(),
             attempt_count: live_plan.plan.start.scheduled_attempt_count,
             trials: live_plan.trials,

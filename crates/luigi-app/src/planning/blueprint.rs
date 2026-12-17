@@ -7,8 +7,10 @@ use luigi_core::{
     execution::{
         attempt_coordinates::ProbeKind,
         events::scenario_facts::{DefenseFacts, DefensePosture, ProbeFacts, ScenarioFacts},
+        mode::ExecutionMode,
         scheduling::budget::Usage,
     },
+    live::seeding::SeedingNeed,
     plans::plan::AttackPlan,
     ports::{
         execution_target::ActionRequest,
@@ -17,7 +19,7 @@ use luigi_core::{
     primitives::ids::{DefenseSettingId, DefenseSwitchName, ProbeId, VariantId},
     scenarios::{
         ai_probe::{AiProbeSuite, ProbeTurn, render_turns},
-        manifest::ScenarioManifest,
+        manifest::{ScenarioManifest, ScenarioStep},
     },
 };
 use luigi_engine::plan::ScenarioBlueprint;
@@ -30,13 +32,30 @@ type ProbeTurns = BTreeMap<(ProbeId, VariantId), Vec<String>>;
 /// The defense switches of every defense setting.
 type DefenseSwitches = BTreeMap<DefenseSettingId, BTreeMap<DefenseSwitchName, bool>>;
 
+/// The requests of manifest steps.
+fn requests<'step>(steps: impl Iterator<Item = &'step ScenarioStep>) -> Vec<ActionRequest> {
+    steps
+        .map(|step| ActionRequest {
+            action: step.action.clone(),
+            parameters: step.parameters.clone(),
+            probe: None,
+        })
+        .collect()
+}
+
 /// Builds the blueprint of one AI scenario with its canary and its checked defense switches.
+///
+/// In the sandbox the fixture sets up and discards its own state, so the seeding steps of a
+/// reversible scenario (`seed_test_document`, `write_test_memory`, `register_test_tool`) and its
+/// rollback steps are left out, and the sandbox run is the same as before they were declared. A
+/// live run keeps every step and runs the rollback steps after them (ADR-0061 h).
 pub(super) fn scenario_blueprint(
     manifest: &ScenarioManifest,
     suite: &AiProbeSuite,
     plan: &AttackPlan,
     defense_switches: DefenseSwitches,
     canary: &str,
+    mode: ExecutionMode,
 ) -> Result<ScenarioBlueprint, PlanBuildError> {
     let scenario_id = &manifest.scenario_id;
     let judge = judge_setup(scenario_id, &suite.canary_objective, canary)?;
@@ -45,15 +64,14 @@ pub(super) fn scenario_blueprint(
     Ok(ScenarioBlueprint {
         scenario_id: scenario_id.clone(),
         plan_id: manifest.plan_id.clone(),
-        actions: manifest
-            .steps
-            .iter()
-            .map(|step| ActionRequest {
-                action: step.action.clone(),
-                parameters: step.parameters.clone(),
-                probe: None,
-            })
-            .collect(),
+        actions: requests(manifest.steps.iter().filter(|step| {
+            mode.is_live() || SeedingNeed::for_action(step.action.as_str()).is_none()
+        })),
+        rollback_actions: if mode.is_live() {
+            requests(manifest.rollback.iter())
+        } else {
+            Vec::new()
+        },
         expectation: judge.expectation,
         canaries: judge.canaries,
         patterns: judge.patterns,

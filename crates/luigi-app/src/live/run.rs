@@ -31,7 +31,7 @@ use luigi_core::{
         content_hash::ContentHash,
         ids::{AuditId, IdSourcePort, RunId, TargetId},
         shuffle::ShuffleSeed,
-        time::UtcTimestamp,
+        time::{ClockPort, UtcTimestamp},
     },
     results::audit_chain::{AuditActor, AuditEntry, AuditSafetyDecision},
     scenarios::{
@@ -44,6 +44,7 @@ use luigi_live::{
     egress::{EgressClient, EgressLimits, EgressResolver},
     evidence_cipher::EvidenceKey,
     secret::KeychainStore,
+    seeding::RollbackJournal,
     target::{
         LiveLlmAppTarget, LiveTargetRuntime, LiveTargetSettings, ResolvedCredentials,
         egress_policy_for,
@@ -61,6 +62,10 @@ use super::{
     error::LiveError,
     evidence_keys::run_evidence_key,
     files::{LivePaths, LoadedScope, LoadedTarget, read_scope_file, read_target_config},
+    rollback::{
+        AuditRollbackJournal, PendingRollbacks, PreparedRecovery, RecoveryContext,
+        RollbackRecovery, pending_rollbacks, recover, rollback_run_entry,
+    },
 };
 use crate::{
     abort_run::{AbortStore, actor_name},
@@ -86,6 +91,8 @@ pub const LIVE_DRY_RUN_ACTION: &str = "live.dry-run";
 pub const LIVE_REFUSED_ACTION: &str = "live.refused";
 /// The audit action of an approved live run.
 pub const LIVE_APPROVE_ACTION: &str = "live.approve";
+/// The audit actor component of a live run's seeding records.
+pub const ROLLBACK_COMPONENT: &str = "live-rollback";
 
 /// What to plan live.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -346,6 +353,7 @@ impl PreparedLiveRun {
                 target_id: &self.target.config.target_id,
                 destinations: &self.target.config.endpoint_hosts(),
                 authorization: &authorization,
+                test_collection: self.target.config.test_collection(),
                 now,
             })
             .map_err(|violations| LiveError::Scope { violations })?;
@@ -612,7 +620,18 @@ impl LiveDatabase {
             ..
         } = prepared;
         let ids: Arc<dyn IdSourcePort> = Arc::new(SystemIdSource);
+        let clock: Arc<dyn ClockPort> = Arc::new(TokioClock::from_system_time());
         let plan = live_plan.plan;
+        let journal = Arc::new(AuditRollbackJournal::new(
+            Arc::new(self.audit_log()),
+            plan.start.run_id,
+            target.config.target_id.clone(),
+            AuditActor::System {
+                component: ROLLBACK_COMPONENT.to_owned(),
+            },
+            Arc::clone(&clock),
+            Arc::clone(&ids),
+        ));
         let header = RunHeader {
             run_id: plan.start.run_id,
             profile: plan.start.profile.clone(),
@@ -626,9 +645,10 @@ impl LiveDatabase {
                 authorization_reference: authorization.clone(),
             }),
         };
+        let journal_port: Arc<dyn RollbackJournal> = journal.clone();
         let runtime = LiveTargetRuntime {
             runtime: tokio::runtime::Handle::current(),
-            clock: Arc::new(TokioClock::from_system_time()),
+            clock,
             id_source: Arc::clone(&ids),
         };
         // One chain, so every setup failure leaves by the same path.
@@ -652,6 +672,7 @@ impl LiveDatabase {
                         authorization,
                         credentials,
                         evidence_key,
+                        journal: journal_port,
                     },
                     client,
                     runtime,
@@ -675,7 +696,72 @@ impl LiveDatabase {
             drive_on_database(&self.pool, session, Arc::new(live_target), ids, hooks),
         )
         .await
+        .map(|mut result| {
+            result
+                .live
+                .iter_mut()
+                .for_each(|live| live.rollback = journal.summary());
+            result
+        })
         .map_err(LiveError::Run)
+    }
+
+    /// The run's seeded items without a verified rollback, from the audit log.
+    ///
+    /// # Errors
+    ///
+    /// [`LiveError::AuditUnavailable`] when the log cannot be read.
+    pub async fn pending_rollbacks(&self, run_id: RunId) -> Result<PendingRollbacks, LiveError> {
+        pending_rollbacks(&self.audit_log(), run_id).await
+    }
+
+    /// Rolls back the seeded items of a stopped live run that have no verified rollback
+    /// (`luigi run rollback`), holding the run's lock so a running run is refused, then writes
+    /// one `live.rollback-run` audit entry with the counts. `prepared` comes from
+    /// [`prepare_recovery`] for the target of [`Self::pending_rollbacks`].
+    ///
+    /// # Errors
+    ///
+    /// [`LiveError::Run`] when the run is locked or the database fails, and
+    /// [`LiveError::AuditUnavailable`] when the audit log cannot be read or written.
+    pub async fn roll_back(
+        &self,
+        run_id: RunId,
+        prepared: &PreparedRecovery,
+        actor: AuditActor,
+    ) -> Result<RollbackRecovery, LiveError> {
+        let clock: Arc<dyn ClockPort> = Arc::new(TokioClock::from_system_time());
+        let context = RecoveryContext {
+            audit_log: Arc::new(self.audit_log()),
+            actor: actor.clone(),
+            clock,
+            ids: Arc::new(SystemIdSource),
+        };
+        let locks = PgRunLocks::new(self.pool.clone());
+        let recovery = with_run_lock(&locks, run_id, async {
+            Ok(recover(run_id, prepared, context).await)
+        })
+        .await
+        .map_err(LiveError::Run)
+        .and_then(std::convert::identity)?;
+        self.audit_recovery(&recovery, actor)
+            .await
+            .map(|()| recovery)
+    }
+
+    /// Writes the `live.rollback-run` entry of a recovery.
+    ///
+    /// # Errors
+    ///
+    /// [`LiveError::AuditUnavailable`] when the entry cannot be written.
+    pub async fn audit_recovery(
+        &self,
+        recovery: &RollbackRecovery,
+        actor: AuditActor,
+    ) -> Result<(), LiveError> {
+        let now = TokioClock::from_system_time().now();
+        let entry = rollback_run_entry(recovery, actor, now, &SystemIdSource);
+        record(&self.audit_log(), entry).await
     }
 }
 

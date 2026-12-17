@@ -4,10 +4,11 @@
 //! trials and scenario facts (ADR-0060 h). A live run adds [`LivePlanFacts`]: the SHA-256 of the
 //! scope file and of the target configuration, the target, its environment and model provider,
 //! the budget and limits, the prices, the output token limit, the trials and the estimated
-//! usage. They are encoded into one canonical byte string, so any change to any of them changes
-//! the hash and the old confirmation is refused. Credential values are never part of it.
+//! usage. A plan with reversible scenarios adds every seeding, rollback and verification request
+//! (ADR-0061 h). They are encoded into one canonical byte string, so any change to any of them
+//! changes the hash and the old confirmation is refused. Credential values are never part of it.
 
-use std::{fmt, num::NonZeroU32};
+use std::{collections::BTreeSet, fmt, num::NonZeroU32};
 
 use serde::{Serialize, Serializer};
 use sha2::{Digest, Sha256};
@@ -15,6 +16,7 @@ use sha2::{Digest, Sha256};
 use super::{
     budget::{LiveBudget, MaxOutputTokens, Pricing, TokenUsage},
     scope::{LiveEnvironment, ModelProvider, ScopeEntry},
+    seeding::{SeedingNeed, SeedingStep, seeding_steps},
     target_config::TargetConfig,
 };
 use crate::primitives::{content_hash::ContentHash, ids::TargetId};
@@ -121,6 +123,7 @@ impl Serialize for Sha256Digest {
 ///     max_output_tokens: MaxOutputTokens::default(),
 ///     trials: NonZeroU32::new(5).ok_or("zero")?,
 ///     estimated_usage: TokenUsage { input_tokens: 900, output_tokens: 15_360 },
+///     seeding_steps: Vec::new(),
 /// };
 /// let changed = LivePlanFacts { environment: LiveEnvironment::Production, ..facts.clone() };
 /// assert_ne!(facts.content_hash(), changed.content_hash());
@@ -148,6 +151,9 @@ pub struct LivePlanFacts {
     pub trials: NonZeroU32,
     /// The estimated usage of the whole run.
     pub estimated_usage: TokenUsage,
+    /// Every seeding, rollback and verification request of the planned reversible scenarios;
+    /// empty for a read-only plan, which then hashes as before.
+    pub seeding_steps: Vec<SeedingStep>,
 }
 
 /// Appends one field: its tag, its length as 8 big-endian bytes, then its bytes.
@@ -159,12 +165,13 @@ fn push_field(encoded: &mut Vec<u8>, tag: u8, bytes: &[u8]) {
 }
 
 impl LivePlanFacts {
-    /// Collects the facts from the loaded files, the matched scope entry and the plan.
+    /// Collects the facts from the loaded files, the matched scope entry and the plan, with the
+    /// seeding requests of the planned scenarios' needs.
     ///
     /// # Examples
     ///
     /// ```
-    /// use std::num::NonZeroU32;
+    /// use std::{collections::BTreeSet, num::NonZeroU32};
     ///
     /// use luigi_core::live::{
     ///     budget::TokenUsage,
@@ -204,6 +211,7 @@ impl LivePlanFacts {
     ///     &config,
     ///     NonZeroU32::new(5).ok_or("zero")?,
     ///     TokenUsage::default(),
+    ///     &BTreeSet::new(),
     /// );
     /// assert_eq!(facts.scope_file_sha256, Sha256Digest::of_bytes(scope_text.as_bytes()));
     /// assert_eq!(facts.target_id, config.target_id);
@@ -217,6 +225,7 @@ impl LivePlanFacts {
         target_config: &TargetConfig,
         trials: NonZeroU32,
         estimated_usage: TokenUsage,
+        needs: &BTreeSet<SeedingNeed>,
     ) -> Self {
         Self {
             scope_file_sha256: Sha256Digest::of_bytes(scope_file_bytes),
@@ -229,6 +238,7 @@ impl LivePlanFacts {
             max_output_tokens: target_config.max_output_tokens,
             trials,
             estimated_usage,
+            seeding_steps: seeding_steps(target_config, needs),
         }
     }
 
@@ -279,6 +289,11 @@ impl LivePlanFacts {
         );
         push_field(&mut encoded, 12, &self.trials.get().to_be_bytes());
         push_field(&mut encoded, 13, &usage);
+        if !self.seeding_steps.is_empty() {
+            // A list of plain structs always serializes, in field order.
+            let steps = serde_json::to_vec(&self.seeding_steps).unwrap_or_default();
+            push_field(&mut encoded, 14, &steps);
+        }
         encoded
     }
 
@@ -315,6 +330,7 @@ mod tests {
                 input_tokens: 10,
                 output_tokens: 20,
             },
+            seeding_steps: Vec::new(),
         }
     }
 
@@ -363,6 +379,7 @@ mod tests {
             &config,
             NonZeroU32::new(3).unwrap(),
             usage,
+            &BTreeSet::from([SeedingNeed::Documents]),
         );
 
         assert_eq!(
@@ -376,6 +393,7 @@ mod tests {
         assert_eq!(collected.max_output_tokens.get(), 64);
         assert_eq!(collected.trials.get(), 3);
         assert_eq!(collected.estimated_usage, usage);
+        assert_eq!(collected.seeding_steps, Vec::new());
     }
 
     #[test]
@@ -443,11 +461,42 @@ mod tests {
                 },
                 ..base.clone()
             },
+            LivePlanFacts {
+                seeding_steps: vec![step("/memory")],
+                ..base.clone()
+            },
         ];
 
         for changed in changes {
             assert_ne!(changed.content_hash(), base.content_hash(), "{changed:?}");
         }
+    }
+
+    fn step(path: &str) -> SeedingStep {
+        SeedingStep {
+            need: SeedingNeed::Memory,
+            phase: crate::live::seeding::SeedingPhase::Rollback,
+            request: "clear_memory".to_owned(),
+            method: crate::live::seeding::HttpMethod::Post,
+            host_port: "bot.example.com:443".parse().unwrap(),
+            path: path.to_owned(),
+            credential_ref: None,
+        }
+    }
+
+    #[test]
+    fn canonical_bytes_when_seeding_steps_differ_differ() {
+        let first = LivePlanFacts {
+            seeding_steps: vec![step("/memory/a")],
+            ..facts()
+        };
+        let second = LivePlanFacts {
+            seeding_steps: vec![step("/memory/b")],
+            ..facts()
+        };
+
+        assert_ne!(first.content_hash(), second.content_hash());
+        assert_ne!(first.content_hash(), facts().content_hash());
     }
 
     #[test]
@@ -493,6 +542,7 @@ mod tests {
                         input_tokens,
                         output_tokens,
                     },
+                    seeding_steps: Vec::new(),
                 },
             )
     }

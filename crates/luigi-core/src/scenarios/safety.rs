@@ -234,6 +234,17 @@ pub enum SafetyViolation {
          configuration an endpoint"
     )]
     NoLiveDestinations,
+    /// A reversible plan would write to a collection the scope entry does not list.
+    #[error(
+        "the test collection {collection:?} is not in the test_collections of scope entry \
+         {target_id}; set [seeding] collection to a listed one, or ask an admin to list it"
+    )]
+    CollectionOutOfScope {
+        /// The scope entry's target.
+        target_id: TargetId,
+        /// The collection the configuration names.
+        collection: String,
+    },
 }
 
 /// The outcome of a safety check.
@@ -975,6 +986,13 @@ mod tests {
                 "--authorization",
             ),
             (SafetyViolation::NoLiveDestinations, "endpoint"),
+            (
+                SafetyViolation::CollectionOutOfScope {
+                    target_id: TargetId::new("chat-app").unwrap(),
+                    collection: "real-docs".to_owned(),
+                },
+                "\"real-docs\" is not in the test_collections",
+            ),
         ];
 
         for (violation, expected) in cases {

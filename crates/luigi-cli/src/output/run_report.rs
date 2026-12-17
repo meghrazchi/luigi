@@ -4,6 +4,7 @@ use std::io::Write;
 
 pub use luigi_app::running::{ISOLATION_LABEL, RunResult, StopReason, SummaryState};
 use luigi_app::{
+    live::rollback::EngineFinding,
     progress::OutcomeTally,
     running::{LiveRunSummary, run_status_name as status_name},
 };
@@ -53,6 +54,24 @@ fn usage_lines(live: &LiveRunSummary) -> Vec<String> {
             live.approved_plan_hash, live.authorization_reference
         ),
     ]
+    .into_iter()
+    .chain(rollback_lines(live))
+    .collect()
+}
+
+/// The rollback lines of a live run: nothing when it seeded nothing, else the counts and one
+/// line per Critical engine finding.
+fn rollback_lines(live: &LiveRunSummary) -> Vec<String> {
+    let rollback = &live.rollback;
+    if rollback.seeded == 0 && rollback.findings.is_empty() {
+        return Vec::new();
+    }
+    std::iter::once(format!(
+        "Rollback:  {} test item(s) seeded, {} rolled back and verified, {} failed",
+        rollback.seeded, rollback.verified, rollback.failed
+    ))
+    .chain(rollback.findings.iter().map(EngineFinding::message))
+    .collect()
 }
 
 /// The name of a stop reason in the CLI's JSON.
@@ -292,7 +311,7 @@ fn render_table(
 #[cfg(test)]
 mod tests {
     use jiff::tz::TimeZone;
-    use luigi_app::progress::UsageTotals;
+    use luigi_app::{live::rollback::RollbackSummary, progress::UsageTotals};
     use luigi_core::{
         execution::{mode::ExecutionMode, run::RunStatus, scheduling::limits::CostMicros},
         live::scope::LiveEnvironment,
@@ -366,9 +385,43 @@ mod tests {
                     budget_reached: 2,
                     safety_stops: 1,
                 },
+                rollback: RollbackSummary::default(),
             }),
             ..sample_result(None)
         }
+    }
+
+    #[test]
+    fn render_run_result_when_a_rollback_failed_shows_the_critical_engine_finding() {
+        // Arrange
+        let mut result = live_result(LiveEnvironment::Staging, false);
+        result.live.as_mut().unwrap().rollback = RollbackSummary {
+            seeded: 2,
+            verified: 1,
+            failed: 1,
+            findings: vec![EngineFinding::rollback_failed(
+                "support-bot",
+                "documents",
+                "LUIGI-CANARY-1-2",
+                "an item with canary id LUIGI-CANARY-1-2 is still listed",
+            )],
+        };
+
+        // Act
+        let table = rendered(&result, OutputFormat::Table, false);
+        let json = rendered(&result, OutputFormat::Json, false);
+
+        // Assert
+        assert!(
+            table
+                .contains("Rollback:  2 test item(s) seeded, 1 rolled back and verified, 1 failed"),
+            "{table}"
+        );
+        assert!(
+            table.contains("CRITICAL rollback-failed on support-bot"),
+            "{table}"
+        );
+        assert!(json.contains("\"kind\": \"rollback-failed\""), "{json}");
     }
 
     fn rendered(result: &RunResult, format: OutputFormat, demo: bool) -> String {

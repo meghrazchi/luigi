@@ -299,6 +299,30 @@ pub enum RunAction {
     /// attempts, and finished attempts are never re-run. The run's scenarios must be unchanged
     /// since it started, and no other process may still drive it.
     Resume(ResumeArguments),
+    /// Roll back and verify the test items a stopped live run seeded and never verified as
+    /// removed. Needs the `live-approver` role, the scope file and the target configuration;
+    /// the scope entry's authorization window is checked again. Every outcome is audited.
+    Rollback(RollbackArguments),
+}
+
+/// Arguments of `luigi run rollback`.
+#[derive(Debug, Clone, clap::Args)]
+pub struct RollbackArguments {
+    /// The live run whose seeded items are rolled back, as `luigi run` printed it.
+    #[arg(value_name = "RUN-ID")]
+    pub run_id: RunId,
+    /// The scope file. Default: `LUIGI_SCOPE_FILE`, else `./luigi-scope.toml`.
+    #[arg(long, value_name = "FILE")]
+    pub scope: Option<PathBuf>,
+    /// The authorization reference to check; the scope entry's own when not given.
+    #[arg(long, value_name = "REFERENCE")]
+    pub authorization: Option<String>,
+    /// Where the target configuration is.
+    #[command(flatten)]
+    pub folders: TargetFolderArguments,
+    /// Output format.
+    #[arg(long, value_enum, default_value = "table")]
+    pub format: OutputFormat,
 }
 
 /// Arguments of `luigi run resume`.

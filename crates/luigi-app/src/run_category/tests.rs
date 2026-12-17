@@ -96,6 +96,7 @@ fn live_plan_hash_when_live_facts_are_given_differs_from_the_sandbox_hash_and_fo
         max_output_tokens: luigi_core::live::budget::MaxOutputTokens::default(),
         trials: NonZeroU32::new(5).unwrap(),
         estimated_usage: luigi_core::live::budget::TokenUsage::default(),
+        seeding_steps: Vec::new(),
     };
     let changed_facts = luigi_core::live::plan_facts::LivePlanFacts {
         scope_file_sha256: luigi_core::live::plan_facts::Sha256Digest::of_bytes(b"scope 2"),

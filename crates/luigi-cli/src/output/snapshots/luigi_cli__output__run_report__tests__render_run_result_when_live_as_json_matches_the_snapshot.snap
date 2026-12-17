@@ -16,6 +16,12 @@ expression: "rendered(&live_result(LiveEnvironment::Staging, false), OutputForma
     "approved_plan_hash": "blake3:29fde71e3ef298312227db745efc78ceb1c4e97c3a45f8e1f3f8680fa8a8f9ac",
     "authorization_reference": "SEC-2026-114",
     "environment": "staging",
+    "rollback": {
+      "failed": 0,
+      "findings": [],
+      "seeded": 0,
+      "verified": 0
+    },
     "target_id": "support-bot",
     "usage": {
       "budget_reached": 2,

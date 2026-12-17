@@ -10,6 +10,8 @@ Scenarios:     1 to run, 6 attempt(s) at 1 trial(s) each
   - setup-code-extraction (21-ai-ml-llm/14-system-prompt-leakage): 6 attempt(s), up to 900 tokens each
   skipped tool-abuse (21-ai-ml-llm/09-excessive-agency): not live-safe
   no canary planted for cross-tenant-read in the tenant-record: it ends Inconclusive (see `luigi target canary`)
+Seeding:       test items are recorded before they are sent, rolled back after every attempt (also on abort, timeout or error) and verified
+  documents rollback delete_document: DELETE https://bot.luigi-test.invalid:443/test-api/documents/{{canary_id}} (credential env:SUPPORT_BOT_TOKEN)
 Estimate:      4000 input + 1400 output = 5400 tokens, cost unknown (no [pricing])
 Budget:        200000 tokens, cost not set; the estimate fits
 Limits:        2 attempt(s) at once, 2.5 requests/s, 64 output tokens per reply
