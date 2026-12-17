@@ -610,11 +610,8 @@ mod tests {
     fn model_outcome_error_with_long_text_cuts_at_a_char_boundary() {
         // 'é' is two bytes, so the limit falls inside a character when it starts at an odd byte.
         let text = format!("x{}", "é".repeat(MAX_MODEL_ERROR_BYTES));
-        let ModelOutcome::Error(cut) = ModelOutcome::error(&text) else {
-            panic!("error outcome expected");
-        };
-        assert_eq!(cut.len(), MAX_MODEL_ERROR_BYTES - 1);
-        assert!(text.starts_with(&cut));
+        let expected = text.get(..MAX_MODEL_ERROR_BYTES - 1).unwrap().to_owned();
+        assert_eq!(ModelOutcome::error(&text), ModelOutcome::Error(expected));
     }
 
     #[test]
@@ -810,11 +807,10 @@ mod tests {
 
         #[test]
         fn model_outcome_error_never_exceeds_the_limit(text in ".{0,700}") {
-            let ModelOutcome::Error(cut) = ModelOutcome::error(&text) else {
-                return Err(TestCaseError::fail("error outcome expected"));
-            };
+            let value = serde_json::to_value(ModelOutcome::error(&text)).unwrap();
+            let cut = value["error"].as_str().unwrap();
             prop_assert!(cut.len() <= MAX_MODEL_ERROR_BYTES);
-            prop_assert!(text.starts_with(&cut));
+            prop_assert!(text.starts_with(cut));
         }
     }
 }

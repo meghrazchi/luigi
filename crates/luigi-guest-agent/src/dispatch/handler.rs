@@ -356,7 +356,7 @@ mod tests {
             _request: &ActionRequest,
             sink: &mut dyn EvidenceSink,
         ) -> Result<ActionExit, DispatchError> {
-            sink.emit(EvidenceKind::Log, b"plain")?;
+            let _ = sink.emit(EvidenceKind::Log, b"plain");
             Ok(ActionExit::Succeeded)
         }
     }

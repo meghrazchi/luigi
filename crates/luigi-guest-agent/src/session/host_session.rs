@@ -908,6 +908,19 @@ mod tests {
     }
 
     #[test]
+    fn limits_after_set_limits_returns_the_new_limits() {
+        let mut session = session_with(vec![]);
+        assert_eq!(session.limits(), ActionLimits::default());
+        let limits = ActionLimits {
+            max_model_calls: 1,
+            max_model_calls_per_second: 1,
+            timeout: Some(std::time::Duration::from_secs(1)),
+        };
+        session.set_limits(limits);
+        assert_eq!(session.limits(), limits);
+    }
+
+    #[test]
     fn run_action_with_wrong_request_id_returns_mismatch_for_every_message_kind() {
         let wrong = RequestId::new(42);
         let replies = [
@@ -1075,7 +1088,7 @@ mod tests {
             _: &ActionRequest,
             sink: &mut dyn EvidenceSink,
         ) -> Result<ActionExit, DispatchError> {
-            sink.emit(EvidenceKind::Event, b"no model port")?;
+            let _ = sink.emit(EvidenceKind::Event, b"no model port");
             Ok(ActionExit::Failed { code: 9 })
         }
 
@@ -1090,7 +1103,7 @@ mod tests {
                         Ok(answer) => (EvidenceKind::Log, answer),
                         Err(error) => (EvidenceKind::Event, error.to_string().into_bytes()),
                     };
-                context.emit(kind, &evidence)?;
+                let _ = context.emit(kind, &evidence);
             }
             Ok(ActionExit::Succeeded)
         }
@@ -1391,13 +1404,11 @@ mod tests {
     }
 
     /// A broker that first waits for the guest thread to end, so the reply finds no guest.
-    struct AfterGuestEnded(Option<std::thread::JoinHandle<()>>);
+    struct AfterGuestEnded(std::sync::mpsc::Receiver<()>);
 
     impl ModelBroker for AfterGuestEnded {
         fn answer(&mut self, _: &UpcallRequest<'_>) -> Result<Vec<u8>, BrokerRefusal> {
-            if let Some(guest) = self.0.take() {
-                guest.join().unwrap();
-            }
+            self.0.recv().unwrap();
             Ok(Vec::new())
         }
     }
@@ -1405,16 +1416,19 @@ mod tests {
     #[test]
     fn run_action_with_guest_gone_before_the_reply_returns_transport_closed() {
         let (host, mut guest) = in_memory_pair();
-        let guest_thread = std::thread::spawn(move || {
+        let (ended, guest_ended) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
             guest.receive().unwrap();
             guest
                 .send(&ack(PROTOCOL_VERSION, OsFamily::Linux).remove(0))
                 .unwrap();
             guest.receive().unwrap();
             guest.send(&model_call(1, 1, 1)).unwrap();
+            drop(guest);
+            ended.send(()).unwrap();
         });
         let mut session = HostSession::connect(host, OsFamily::Linux).unwrap();
-        let mut broker = AfterGuestEnded(Some(guest_thread));
+        let mut broker = AfterGuestEnded(guest_ended);
 
         let error = session
             .run_action_with(&request("send_chat_turns"), &mut broker)

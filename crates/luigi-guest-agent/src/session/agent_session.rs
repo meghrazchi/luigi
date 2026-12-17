@@ -1044,4 +1044,365 @@ mod tests {
         ];
         assert!(errors.iter().all(|error| !error.to_string().is_empty()));
     }
+
+    // ---- Model calls (protocol version 2) ----
+
+    use crate::{dispatch::handler::ActionContext, protocol::messages::ModelOutcome};
+
+    /// Makes `calls` model calls with a body of `body_length` bytes. Answers become log evidence
+    /// and errors event evidence; emit errors are ignored.
+    struct ModelUser {
+        calls: usize,
+        body_length: usize,
+    }
+
+    impl ActionHandler for ModelUser {
+        fn run(
+            &self,
+            _: &ActionRequest,
+            sink: &mut dyn EvidenceSink,
+        ) -> Result<ActionExit, DispatchError> {
+            let _ = sink.emit(EvidenceKind::Event, b"no model port");
+            Ok(ActionExit::Failed { code: 4 })
+        }
+
+        fn run_in_context(
+            &self,
+            _: &ActionRequest,
+            context: &mut dyn ActionContext,
+        ) -> Result<ActionExit, DispatchError> {
+            for _ in 0..self.calls {
+                let (kind, evidence) = match context.model_call(&vec![b'q'; self.body_length]) {
+                    Ok(answer) => (EvidenceKind::Log, answer),
+                    Err(error) => (EvidenceKind::Event, error.to_string().into_bytes()),
+                };
+                let _ = context.emit(kind, &evidence);
+            }
+            Ok(ActionExit::Succeeded)
+        }
+    }
+
+    fn model_dispatcher(calls: usize, body_length: usize) -> ActionDispatcher {
+        let mut dispatcher = ActionDispatcher::new(ActionAllowlist::standard());
+        dispatcher
+            .register(
+                ActionName::new("send_chat_turns").unwrap(),
+                Box::new(ModelUser { calls, body_length }),
+            )
+            .unwrap();
+        dispatcher
+    }
+
+    fn reply(request: u64, call: u64, outcome: ModelOutcome) -> HostMessage {
+        HostMessage::ModelReply {
+            request_id: RequestId::new(request),
+            call_id: CallId::new(call),
+            outcome,
+        }
+    }
+
+    fn body(text: &[u8]) -> ModelOutcome {
+        ModelOutcome::Body(text.to_vec())
+    }
+
+    /// Serves the scripted host messages after a hello and one `send_chat_turns` request.
+    fn serve_script(
+        calls: usize,
+        body_length: usize,
+        after_request: Vec<HostMessage>,
+    ) -> (Result<AgentSummary, SessionError>, Vec<GuestMessage>) {
+        let mut incoming = vec![hello(), run(1, "send_chat_turns")];
+        incoming.extend(after_request);
+        let mut transport = ScriptedGuest::new(incoming, usize::MAX);
+        let result = serve_agent(
+            &mut transport,
+            &model_dispatcher(calls, body_length),
+            OsFamily::Linux,
+        );
+        (result, transport.sent)
+    }
+
+    fn evidence(sent: &[GuestMessage]) -> Vec<(EvidenceKind, String)> {
+        sent.iter()
+            .filter_map(|message| match message {
+                GuestMessage::EvidenceChunk { kind, content, .. } => {
+                    Some((*kind, String::from_utf8(content.clone()).unwrap()))
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn model_user_run_without_a_port_fails() {
+        struct Discard;
+        impl EvidenceSink for Discard {
+            fn emit(&mut self, _: EvidenceKind, _: &[u8]) -> Result<(), DispatchError> {
+                Ok(())
+            }
+        }
+        let handler = ModelUser {
+            calls: 1,
+            body_length: 1,
+        };
+        let request = ActionRequest {
+            action: ActionName::new("send_chat_turns").unwrap(),
+            parameters: BTreeMap::new(),
+            probe: None,
+        };
+        assert_eq!(
+            handler.run(&request, &mut Discard),
+            Ok(ActionExit::Failed { code: 4 })
+        );
+    }
+
+    #[test]
+    fn serve_agent_with_model_replies_sends_calls_and_hands_answers_to_the_handler() {
+        let (result, sent) = serve_script(
+            2,
+            2,
+            vec![
+                reply(1, 1, body(b"one")),
+                HostMessage::Cancel {
+                    request_id: RequestId::new(1),
+                },
+                reply(1, 2, ModelOutcome::Error("busy".to_owned())),
+                HostMessage::Shutdown,
+            ],
+        );
+
+        assert_eq!(
+            result,
+            Ok(AgentSummary {
+                actions_run: 1,
+                actions_rejected: 0
+            })
+        );
+        assert_eq!(
+            sent[2],
+            GuestMessage::ModelCall {
+                request_id: RequestId::new(1),
+                call_id: CallId::new(1),
+                body: b"qq".to_vec(),
+            }
+        );
+        assert!(matches!(
+            sent[4],
+            GuestMessage::ModelCall { call_id, .. } if call_id == CallId::new(2)
+        ));
+        assert_eq!(
+            evidence(&sent),
+            vec![
+                (EvidenceKind::Log, "one".to_owned()),
+                (
+                    EvidenceKind::Event,
+                    "the host refused the model call: busy".to_owned()
+                ),
+            ]
+        );
+        assert_eq!(
+            sent.last(),
+            Some(&GuestMessage::ActionFinished {
+                request_id: RequestId::new(1),
+                exit: ActionExit::Succeeded
+            })
+        );
+    }
+
+    #[test]
+    fn serve_agent_with_reply_to_an_unknown_call_sends_protocol_error_and_fails() {
+        let (result, sent) = serve_script(1, 1, vec![reply(1, 9, body(b"x"))]);
+
+        assert_eq!(
+            result,
+            Err(SessionError::UnexpectedCallId {
+                expected: CallId::FIRST,
+                actual: CallId::new(9)
+            })
+        );
+        assert!(matches!(
+            sent.last(),
+            Some(GuestMessage::ProtocolError { .. })
+        ));
+    }
+
+    #[test]
+    fn serve_agent_with_reply_to_another_request_fails_with_mismatch() {
+        let (result, _sent) = serve_script(1, 1, vec![reply(5, 1, body(b"x"))]);
+
+        assert_eq!(
+            result,
+            Err(SessionError::RequestIdMismatch {
+                expected: RequestId::new(1),
+                actual: RequestId::new(5)
+            })
+        );
+    }
+
+    #[test]
+    fn serve_agent_with_shutdown_during_a_model_call_ends_without_finishing() {
+        // The handler tries a second call and an emit after the shutdown; both are refused.
+        let (result, sent) = serve_script(2, 1, vec![HostMessage::Shutdown]);
+
+        assert_eq!(result, Ok(AgentSummary::default()));
+        assert!(matches!(sent.last(), Some(GuestMessage::ModelCall { .. })));
+        assert_eq!(evidence(&sent), Vec::new());
+    }
+
+    #[test]
+    fn serve_agent_with_run_action_during_a_model_call_fails_unexpected() {
+        let (result, sent) = serve_script(1, 1, vec![run(2, "send_chat_turns")]);
+
+        assert_eq!(
+            result,
+            Err(SessionError::UnexpectedMessage {
+                expected: "model-reply",
+                actual: "run-action"
+            })
+        );
+        assert!(matches!(
+            sent.last(),
+            Some(GuestMessage::ProtocolError { .. })
+        ));
+    }
+
+    #[test]
+    fn serve_agent_with_host_gone_during_a_model_call_returns_peer_closed() {
+        let (result, _sent) = serve_script(1, 1, Vec::new());
+
+        assert_eq!(result, Err(SessionError::PeerClosed));
+    }
+
+    #[test]
+    fn serve_agent_with_receive_failing_during_a_model_call_returns_transport_error() {
+        let mut transport =
+            ScriptedGuest::failing_after(vec![hello(), run(1, "send_chat_turns")], usize::MAX);
+
+        let result = serve_agent(&mut transport, &model_dispatcher(1, 1), OsFamily::Linux);
+
+        assert_eq!(result, Err(SessionError::Transport(TransportError::Closed)));
+    }
+
+    #[test]
+    fn serve_agent_when_the_model_call_cannot_be_sent_returns_transport_error() {
+        // HelloAck and ActionStarted go out; the model call does not.
+        let mut transport = ScriptedGuest::new(vec![hello(), run(1, "send_chat_turns")], 2);
+
+        let result = serve_agent(&mut transport, &model_dispatcher(1, 1), OsFamily::Linux);
+
+        assert_eq!(result, Err(SessionError::Transport(TransportError::Closed)));
+    }
+
+    #[test]
+    fn serve_agent_with_oversized_call_body_refuses_it_without_sending() {
+        let (result, sent) = serve_script(1, MAX_MODEL_BODY_BYTES + 1, vec![HostMessage::Shutdown]);
+
+        assert!(result.is_ok());
+        assert!(
+            !sent
+                .iter()
+                .any(|message| matches!(message, GuestMessage::ModelCall { .. }))
+        );
+        let refused = UpcallError::BodyTooLarge {
+            length: MAX_MODEL_BODY_BYTES + 1,
+            limit: MAX_MODEL_BODY_BYTES,
+        };
+        assert_eq!(
+            evidence(&sent),
+            vec![(EvidenceKind::Event, refused.to_string())]
+        );
+    }
+
+    #[test]
+    fn serve_agent_with_oversized_reply_body_refuses_it_for_the_handler() {
+        let huge = ModelOutcome::Body(vec![b'a'; MAX_MODEL_BODY_BYTES + 1]);
+        let (result, sent) = serve_script(1, 1, vec![reply(1, 1, huge), HostMessage::Shutdown]);
+
+        assert!(result.is_ok());
+        let refused = UpcallError::BodyTooLarge {
+            length: MAX_MODEL_BODY_BYTES + 1,
+            limit: MAX_MODEL_BODY_BYTES,
+        };
+        assert_eq!(
+            evidence(&sent),
+            vec![(EvidenceKind::Event, refused.to_string())]
+        );
+    }
+
+    #[test]
+    fn serve_agent_with_model_reply_outside_an_action_fails_unexpected() {
+        let mut transport = ScriptedGuest::new(vec![hello(), reply(1, 1, body(b"x"))], usize::MAX);
+
+        let result = serve_agent(&mut transport, &dispatcher(), OsFamily::Linux);
+
+        assert_eq!(
+            result,
+            Err(SessionError::UnexpectedMessage {
+                expected: "run-action",
+                actual: "model-reply"
+            })
+        );
+    }
+
+    #[test]
+    fn serve_agent_with_version_one_host_refuses_it() {
+        let mut transport = ScriptedGuest::new(
+            vec![HostMessage::Hello {
+                protocol_version: 1,
+                os_family: OsFamily::Linux,
+            }],
+            usize::MAX,
+        );
+
+        let result = serve_agent(&mut transport, &dispatcher(), OsFamily::Linux);
+
+        assert_eq!(
+            result,
+            Err(SessionError::VersionMismatch {
+                expected: 2,
+                actual: 1
+            })
+        );
+        assert!(matches!(
+            &transport.sent[..],
+            [GuestMessage::ProtocolError { message }] if message.contains("agent speaks 2, host sent 1")
+        ));
+    }
+
+    #[test]
+    fn serve_agent_with_host_that_never_replies_returns_the_transport_timeout() {
+        let (mut host, guest) = in_memory_pair();
+        let mut guest = guest.with_receive_timeout(std::time::Duration::from_millis(50));
+        host.send(&hello()).unwrap();
+        host.send(&run(1, "send_chat_turns")).unwrap();
+
+        let result = serve_agent(&mut guest, &model_dispatcher(1, 1), OsFamily::Linux);
+
+        assert_eq!(
+            result,
+            Err(SessionError::Transport(TransportError::TimedOut))
+        );
+        drop(host);
+    }
+
+    #[test]
+    fn session_error_display_for_model_call_variants_gives_a_next_step() {
+        let errors = [
+            SessionError::DuplicateCallId {
+                call_id: CallId::FIRST,
+            },
+            SessionError::UnexpectedCallId {
+                expected: CallId::FIRST,
+                actual: CallId::new(2),
+            },
+            SessionError::ModelBodyTooLarge {
+                length: 2,
+                limit: 1,
+            },
+            SessionError::ModelCallLimit { limit: 1 },
+            SessionError::ModelCallRate { limit: 1 },
+            SessionError::ActionTimedOut,
+        ];
+        assert!(errors.iter().all(|error| error.to_string().contains("; ")));
+    }
 }
