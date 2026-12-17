@@ -11,7 +11,8 @@
 #   Cheap independent checks (typos, taplo, markdownlint, gitleaks, dco, commitlint)
 #   run in parallel from the start and do not gate the Rust chain.
 #   ui (web UI gate, ADR-0014, ADR-0064) also runs in parallel from the start: lint, typecheck,
-#   tests with 100% coverage, static export, bundle budget, Storybook build and Playwright.
+#   generated API types up to date, tests with 100% coverage, static export, bundle budget,
+#   Storybook build and Playwright.
 #
 # Reproduce a shuffled-test failure locally with the seed printed by libtest:
 #   cargo +nightly test --workspace --lib --bins --tests --examples --locked -- -Z unstable-options --shuffle-seed <seed>
@@ -499,6 +500,8 @@ jobs:
         run: pnpm lint
       - name: Typecheck
         run: pnpm typecheck
+      - name: Generated API types match crates/luigi-api/openapi.json (ADR-0065)
+        run: pnpm api-types:check
       - name: Unit tests with 100% coverage (Vitest, Testing Library, axe)
         run: pnpm test
       - name: Static export and Content-Security-Policy manifest

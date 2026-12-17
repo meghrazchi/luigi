@@ -121,5 +121,14 @@ Owner decisions on the open questions (2026-12-17, "accept all as proposed"):
 
 Newest first. Add a line for every in-place change made before the decision is implemented.
 
+- 2026-12-17: UI client details. `pnpm api-types` writes `ui/src/data/api-client/schema.gen.ts` (types only,
+  `openapi-typescript` 7.13, Prettier-formatted, not linted); `pnpm api-types:check` fails CI when it is stale. The
+  client is a small typed `fetch` wrapper over those types rather than `openapi-fetch`, to keep the first load small
+  (about +2.6 KB gzip with the token screen). The token is checked with `GET /session` before it is kept, under the
+  `sessionStorage` key `luigi.api-token` (in memory only if storage is blocked); a 401 clears it and the query cache.
+  `EventSource` cannot send headers, so run events are read with `fetch` and a stream reader: the token goes in
+  `Authorization`, a dropped stream reconnects after 3 s (or the server's `retry:`) with `Last-Event-ID`, 429 and
+  502 to 504 are retried, a 401 or another refusal closes the stream, and `completed` or `stream-error` ends it.
+  Queries retry once on network and 5xx errors only; writes are never retried.
 - 2026-12-17: Accepted by the project owner, with the open questions answered as proposed.
 - 2026-12-16: Created.

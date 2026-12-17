@@ -20,8 +20,9 @@ pnpm storybook        # http://localhost:6006, every component in every state
 pnpm build            # static export to out/ plus out/csp-manifest.json
 ```
 
-There is no API yet, so pages are placeholders around the app shell. Design sample data appears only in stories and
-tests.
+Pages are still placeholders around the app shell; design sample data appears only in stories and tests. The pages
+talk to the API of `luigi serve` on the same origin. In `pnpm dev` there is no API: the token screen appears, and a
+token cannot be checked.
 
 ## Check it
 
@@ -29,6 +30,7 @@ The same gate runs in CI (`ui` job) and in the git hooks (`lefthook.yml`):
 
 ```sh
 pnpm typecheck                  # tsc --noEmit, strict
+pnpm api-types:check            # src/data/api-client/schema.gen.ts matches crates/luigi-api/openapi.json
 pnpm lint                       # ESLint (typescript-eslint strict, jsx-a11y strict, layers) + Prettier
 pnpm test                       # Vitest + Testing Library + axe, 100% coverage enforced
 pnpm build && pnpm bundle-size  # first load under 200 KB gzip per page, ECharts never in a first load
@@ -44,7 +46,7 @@ Playwright needs its Chromium once: `pnpm exec playwright install chromium`.
 | --- | --- | --- |
 | `src/design-system/` | 1. Tokens and generic components, no knowledge of Luigi | itself |
 | `src/components/` | 2. Luigi components (app shell, outcome chip, rates, untrusted content, …) | design system |
-| `src/data/` | Data plumbing: API client seam, Query provider, SSE hook | itself |
+| `src/data/` | Data plumbing: typed API client, API session, Query provider, SSE hooks | itself |
 | `src/app/` | 3. Pages (Next.js routes) that connect components to data hooks | everything |
 | `src/test-support/` | Test helpers (axe, fake EventSource, providers) | everything |
 
@@ -65,6 +67,25 @@ fetching lives in hooks under `src/data/`.
    coverage at 100%.
 6. Never render text from a tested app as HTML: use `<UntrustedContent>` and keep it out of titles, toasts and
    dialogs (ADR-0029). `dangerouslySetInnerHTML` and `innerHTML` fail the lint.
+
+## API client
+
+`luigi serve` serves the API under `/api/v1` on the origin that serves the UI ([API reference](../docs/reference/api.md),
+[ADR-0065](../docs/adr/0065-luigi-api-local-mode.md)).
+
+- **Types.** `src/data/api-client/schema.gen.ts` is generated from `crates/luigi-api/openapi.json` by
+  `openapi-typescript`. After an API change run `pnpm api-types` and commit the file; `pnpm api-types:check` (and CI)
+  fails when it is stale. Never edit it by hand.
+- **Calls.** `createApiClient` in `src/data/api-client/` is a small `fetch` wrapper typed by those paths:
+  `client.get("/runs/{run_id}", { path: { run_id } })` only compiles with the right parameters and returns the
+  documented answer. Errors are `ApiError` with the API's RFC 9457 `problem` (`detail`, `hint`, `kind`).
+- **Hooks.** Pages read with `useApiQuery(path, request)` (TanStack Query; the key is the path and its parameters) and
+  follow a run with `useRunEvents({ runId, onBatch })`. Both live in `src/data/api-session/`.
+- **Token.** Every call sends `Authorization: Bearer <token>`. `ApiSessionGate` asks for the token once per browser
+  tab (`TokenEntry`), checks it with `GET /session` and keeps it in `sessionStorage` only, never in `localStorage`,
+  a URL or a log. A 401 forgets it and asks again.
+- **Run events.** `EventSource` cannot send headers, so `createFetchEventSource` reads the stream with `fetch`,
+  reconnects with `Last-Event-ID` and stops after `completed` or `stream-error`.
 
 ## Design tokens
 
