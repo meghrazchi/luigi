@@ -128,6 +128,11 @@ prompts or instructions ([ADR-0029](../adr/0029-untrusted-content-and-prompt-inj
 
 ## Web UI and headers
 
+The web UI asks for the token once per browser tab and keeps it in session storage only; after a 401 it forgets it and
+asks again. It reads `GET /runs/{run_id}/events` with `fetch`, so the token stays in the `Authorization` header (a
+browser `EventSource` cannot send headers, and the token never goes in a URL). Its TypeScript types are generated from
+`openapi.json` (`ui/src/data/api-client/schema.gen.ts`).
+
 Paths outside `/api` serve the web UI built into the binary, or a "UI not built" page. Every answer carries
 `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, a same-origin
 `Content-Security-Policy` with `frame-ancestors 'none'`, and `Cache-Control: no-store` for API answers.

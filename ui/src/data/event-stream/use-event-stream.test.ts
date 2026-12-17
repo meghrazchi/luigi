@@ -104,25 +104,34 @@ describe("useEventStream", () => {
     expect(hook.result.current.status).toBe("connecting");
   });
 
-  it("event_stream_default_factory_uses_the_browser_event_source", () => {
-    const constructed: string[] = [];
-    class BrowserEventSourceStub extends FakeEventSource {
-      constructor(url: string) {
-        super(url);
-        constructed.push(url);
-      }
-    }
-    vi.stubGlobal("EventSource", BrowserEventSourceStub);
+  it("event_stream_listens_to_every_named_event_and_passes_the_name", () => {
+    const sources: FakeEventSource[] = [];
+    const scheduler = new ManualFrameScheduler();
+    const onBatch = vi.fn();
+    const parse = vi.fn((data: string, eventName: string) => `${eventName}:${data}`);
     const { unmount } = renderHook(() =>
-      useEventStream<ProgressEvent>({
-        url: "/api/events",
-        parse: parseProgress,
-        onBatch: vi.fn(),
-        eventName: "progress",
+      useEventStream<string>({
+        url: "/api/v1/runs/01/events",
+        parse,
+        onBatch,
+        scheduler,
+        eventNames: ["snapshot", "completed"],
+        createEventSource: (sourceUrl) => {
+          const source = new FakeEventSource(sourceUrl);
+          sources.push(source);
+          return source;
+        },
       }),
     );
-    expect(constructed).toStrictEqual(["/api/events"]);
+    act(() => {
+      sources[0]!.emit("snapshot", "a");
+      sources[0]!.emit("message", "ignored");
+      sources[0]!.emit("completed", "b");
+      scheduler.runFrame();
+    });
+    expect(onBatch).toHaveBeenCalledExactlyOnceWith(["snapshot:a", "completed:b"]);
     unmount();
-    vi.unstubAllGlobals();
+    expect(sources[0]!.listenerCount("snapshot")).toBe(0);
+    expect(sources[0]!.listenerCount("completed")).toBe(0);
   });
 });

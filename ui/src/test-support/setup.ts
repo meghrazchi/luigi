@@ -31,4 +31,8 @@ if (typeof window !== "undefined") {
 
 afterEach(() => {
   cleanup();
+  // The API token lives in session storage (ADR-0065); no test may see another test's token.
+  if (typeof window !== "undefined") {
+    window.sessionStorage.clear();
+  }
 });

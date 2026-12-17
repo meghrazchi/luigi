@@ -3,9 +3,11 @@
 packages:
   - "."
 # eslint-plugin-jsx-a11y 6.10.2 declares eslint up to 9 but works with eslint 10 flat config.
+# openapi-typescript 7.13.0 declares TypeScript 5 but generates the same types with TypeScript 6.
 peerDependencyRules:
   allowedVersions:
     eslint-plugin-jsx-a11y>eslint: "10"
+    openapi-typescript>typescript: "6"
 # esbuild's install script only checks its binary; the platform package already ships it.
 ignoredBuiltDependencies:
   - esbuild
