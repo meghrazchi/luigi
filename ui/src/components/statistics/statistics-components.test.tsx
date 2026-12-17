@@ -130,11 +130,48 @@ describe("statistics components", () => {
 
   it("outcome_split_bar_without_decided_attempts_says_so", () => {
     const { rerender } = render(
-      <OutcomeSplitBar counts={{ failed: 0, held: 0, inconclusive: 2 }} locale={locale} />,
+      <OutcomeSplitBar
+        outcome={{ rate: thinRate(0), counts: { failed: 0, held: 0, inconclusive: 2 } }}
+        locale={locale}
+      />,
     );
     expect(screen.getByText("No decided attempts yet (2 undecided).")).toBeInTheDocument();
-    rerender(<OutcomeSplitBar counts={{ failed: 0, held: 0, inconclusive: 0 }} locale={locale} />);
+    rerender(
+      <OutcomeSplitBar
+        outcome={{ rate: thinRate(0), counts: { failed: 0, held: 0, inconclusive: 0 } }}
+        locale={locale}
+      />,
+    );
     expect(screen.getByText("No decided attempts yet.")).toBeInTheDocument();
+  });
+
+  it("outcome_split_bar_shows_each_share_with_its_range_and_n", () => {
+    render(
+      <OutcomeSplitBar
+        outcome={outcomeRate(estimatedRate(47, 90, 0.42, 0.622), 6)}
+        locale={locale}
+      />,
+    );
+    expect(screen.getByText("Got through 47 (52.2%, 95% range 42.0–62.2%)")).toBeInTheDocument();
+    expect(screen.getByText("Held 43 (47.8%, 95% range 37.8–58.0%)")).toBeInTheDocument();
+    expect(screen.getByText("n = 90 decided · 6 undecided")).toBeInTheDocument();
+  });
+
+  it("outcome_split_bar_below_the_minimum_sample_shows_counts_and_not_enough_data", () => {
+    render(
+      <OutcomeSplitBar
+        outcome={{ rate: thinRate(7), counts: { failed: 3, held: 4, inconclusive: 1 } }}
+        locale={locale}
+      />,
+    );
+    expect(screen.getByText("Got through 3")).toBeInTheDocument();
+    expect(screen.getByText("Held 4")).toBeInTheDocument();
+    expect(screen.queryByText(/%/)).not.toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Not enough data for shares (n = 7; at least 10 decided attempts needed) · 1 undecided",
+      ),
+    ).toBeInTheDocument();
   });
 
   it("rate_bars_without_enough_data_list_groups_with_their_n_and_no_chart", () => {

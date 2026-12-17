@@ -12,6 +12,7 @@ import {
 
 import { ApiSessionGate } from "./ApiSessionGate";
 import { useActiveRunsGroup } from "./use-active-runs-group";
+import { useWarmWebFonts } from "./warm-web-fonts";
 
 /** Local mode, the only mode until the team server (design brief 3.5). */
 const localModeLabel = "Sandbox · Local";
@@ -30,6 +31,7 @@ export function ShellFrame({ children }: { children: ReactNode }) {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const activeRunsGroups = useActiveRunsGroup(paletteOpen, navigate);
   const timeZone = useTimeZonePreference() ?? browserTimeZone();
+  useWarmWebFonts();
   return (
     <AppShell
       currentSection={sectionForPath(pathname)}

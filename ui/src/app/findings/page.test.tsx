@@ -75,6 +75,40 @@ describe("FindingsPage", () => {
     expect(screen.getByRole("button", { name: "All (3)" })).toBeInTheDocument();
   });
 
+  it("findings_page_opened_for_a_technique_shows_its_findings_until_cleared", async () => {
+    navigation.search = new URLSearchParams({ technique: "indirect-document" });
+    const user = userEvent.setup();
+    renderWithApi(<FindingsPage />, {
+      "/findings": { findings: fixtureFindings, scope: windowScope },
+      "/catalog/plans": catalog,
+    });
+    const table = await screen.findByRole("table", { name: "Findings, most urgent first" });
+    expect(within(table).getAllByRole("row")).toHaveLength(2);
+    expect(within(table).getAllByRole("row")[1]).toHaveTextContent("indirect-document");
+    expect(screen.getByText("indirect-document", { selector: "span" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "All (1)" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Show every technique" }));
+    expect(within(table).getAllByRole("row")).toHaveLength(4);
+    expect(screen.queryByRole("button", { name: "Show every technique" })).toBeNull();
+  });
+
+  it("findings_page_clear_filters_also_drops_the_technique", async () => {
+    navigation.search = new URLSearchParams({ technique: "indirect-document" });
+    const user = userEvent.setup();
+    renderWithApi(<FindingsPage />, {
+      "/findings": { findings: fixtureFindings, scope: windowScope },
+      "/catalog/plans": catalog,
+    });
+    await screen.findByRole("table", { name: "Findings, most urgent first" });
+    await user.click(screen.getByRole("button", { name: "High (0)" }));
+    expect(
+      screen.getByText("Other severities, categories or techniques have findings."),
+    ).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Clear filters" }));
+    expect(screen.getByRole("button", { name: "All (3)" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.queryByRole("button", { name: "Show every technique" })).toBeNull();
+  });
+
   it("findings_page_exports_csv_and_json_from_the_loaded_answer", async () => {
     const user = userEvent.setup();
     renderWithApi(<FindingsPage />, {

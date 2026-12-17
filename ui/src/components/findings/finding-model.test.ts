@@ -52,10 +52,16 @@ describe("finding model", () => {
       minimumDecided: 10,
     });
     expect(rateDisplayProps({ decisive: 4, status: "not-enough-data" })).toEqual({
-      estimate: { ratio: 0, lower: 0, upper: 0, decided: 4 },
+      estimate: { ratio: 0, lower: 0, upper: 0, decided: 4, notEnoughData: true },
       minimumDecided: 10,
     });
-    expect(rateDisplayProps({ decisive: 40, status: "not-enough-data" }).minimumDecided).toBe(41);
+    expect(rateDisplayProps({ decisive: 40, status: "not-enough-data" }).estimate).toEqual({
+      ratio: 0,
+      lower: 0,
+      upper: 0,
+      decided: 40,
+      notEnoughData: true,
+    });
   });
 
   it("rows_sort_by_severity_then_count_then_key_and_filter", () => {
@@ -77,6 +83,16 @@ describe("finding model", () => {
     expect(filterFindingRows(rows, { severities: new Set(), category: "other" })).toHaveLength(0);
     expect(
       filterFindingRows(rows, { severities: new Set(), category: "21-ai-ml-llm" }),
+    ).toHaveLength(3);
+    expect(
+      filterFindingRows(rows, {
+        severities: new Set(),
+        category: null,
+        technique: "tool-arg-injection",
+      }).map((row) => row.techniqueId),
+    ).toEqual(["tool-arg-injection"]);
+    expect(
+      filterFindingRows(rows, { severities: new Set(), category: null, technique: null }),
     ).toHaveLength(3);
   });
 

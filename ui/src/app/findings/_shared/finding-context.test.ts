@@ -4,14 +4,27 @@ describe("finding context", () => {
   it("context_reads_key_mode_run_and_attempt_and_ignores_blank_values", () => {
     expect(
       readFindingContext(
-        new URLSearchParams({ key: " k~p~t ", mode: "live", run: "R", attempt: "" }),
+        new URLSearchParams({
+          key: " k~p~t ",
+          mode: "live",
+          run: "R",
+          attempt: "",
+          technique: "indirect-document",
+        }),
       ),
-    ).toEqual({ key: "k~p~t", mode: "live", run: "R", attempt: null });
+    ).toEqual({
+      key: "k~p~t",
+      mode: "live",
+      run: "R",
+      attempt: null,
+      technique: "indirect-document",
+    });
     expect(readFindingContext(new URLSearchParams({ mode: "other" }))).toEqual({
       key: null,
       mode: "sandbox",
       run: null,
       attempt: null,
+      technique: null,
     });
   });
 

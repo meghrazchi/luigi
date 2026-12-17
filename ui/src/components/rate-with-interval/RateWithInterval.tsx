@@ -54,7 +54,11 @@ export function RateWithInterval({
           value={`Not enough data (${display.sampleSize})`}
           valueSize="headline"
           border="dashed"
-          detail={`${String(display.decided)} decided attempts; at least ${String(minimumDecided)} needed. Run more trials.`}
+          detail={
+            display.decided < minimumDecided
+              ? `${String(display.decided)} decided attempts; at least ${String(minimumDecided)} needed. Run more trials.`
+              : `${String(display.decided)} decided attempts are too few for a rate. Run more trials.`
+          }
         />
       );
     }

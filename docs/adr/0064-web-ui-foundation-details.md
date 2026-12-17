@@ -89,6 +89,17 @@ static export.
 
 Newest first. Add a line for every in-place change made before the decision is implemented.
 
+- 2026-12-17: Lighthouse CI and the run page budget (`pnpm lighthouse`, last step of the `ui` CI job). Playwright
+  serves the export with the per-page CSP, and every Chromium page gets an API token and the fixture API of
+  `ui/e2e/all-routes-api.ts`, so Lighthouse measures six main pages with data (Overview, Runs, a run, Findings, a
+  finding, Stats), three runs each, median run asserted by `lhci assert` (`@lhci/cli` 0.17.0 with `lighthouse`
+  13.8.0). The desktop preset runs with `throttlingMethod: "provided"`, because ADR-0014 sets LCP "on the local
+  server"; under Lighthouse's simulated desktop network the same pages take 1.6–2.3 s. Lab mode cannot measure
+  interaction to next paint, so total blocking time under 200 ms is its stand-in; layout shift under 0.1 and an
+  accessibility score of 100 are asserted too. The run-page budget (no long task over 50 ms at 1,000 events per
+  second) is a Playwright test in the same suite, which runs one test at a time. To stay under the layout-shift
+  budget the shell starts loading every web font face at once, and the sections below a loading section render
+  only once it has loaded.
 - 2026-12-17: Lazy pages and the scroll-lock style. Every page is a small wrapper made with `lazyPage`
   (`ui/src/app/_shell/lazy-page.tsx`: `React.lazy` and `Suspense`, not `next/dynamic`, which adds about 2 KB per
   page) around a view that loads on demand. The app shell imports only the session context, navigation and token

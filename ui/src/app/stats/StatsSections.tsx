@@ -13,8 +13,11 @@ import {
   type Grouping,
   type WindowAge,
 } from "@/components/statistics/stats-model";
+import type { ReactNode } from "react";
+
 import type { components } from "@/data/api-client/schema.gen";
 import { useApiQuery } from "@/data/api-session/use-api-query";
+import { useRevealedOnce } from "@/design-system/motion/use-revealed-once";
 import { Panel } from "@/design-system/panel/Panel";
 
 /** Props of {@link StatsSections}. */
@@ -23,6 +26,8 @@ export interface StatsSectionsProps {
   grouping: Grouping;
   mode: ExecutionMode | "both";
   windowAge: WindowAge;
+  /** What the page shows after the sections, revealed with them. */
+  children?: ReactNode;
 }
 
 /**
@@ -30,7 +35,13 @@ export interface StatsSectionsProps {
  * by the chosen grouping, defense effect and unstable variants. Loaded on demand with the table
  * library, out of the page's first load.
  */
-export default function StatsSections({ report, grouping, mode, windowAge }: StatsSectionsProps) {
+export default function StatsSections({
+  report,
+  grouping,
+  mode,
+  windowAge,
+  children,
+}: StatsSectionsProps) {
   // Charts and the matrix read one mode; with "Both" they show sandbox and say so.
   const singleMode: ExecutionMode = mode === "both" ? "sandbox" : mode;
   const singleModeNote = mode === "both" ? " · sandbox only; choose Live for live results" : "";
@@ -40,6 +51,8 @@ export default function StatsSections({ report, grouping, mode, windowAge }: Sta
   const matrix = useApiQuery("/stats/asr-matrix", {
     query: { since: windowAge, execution_mode: singleMode },
   });
+  // The sections below show once the chart and matrix have loaded, so they never move.
+  const belowRevealed = useRevealedOnce(!topTechniques.isPending && !matrix.isPending);
   return (
     <>
       <div className="grid grid-cols-1 gap-lg lg:grid-cols-12">
@@ -81,48 +94,53 @@ export default function StatsSections({ report, grouping, mode, windowAge }: Sta
           </QueryState>
         </Panel>
       </div>
-      <Panel
-        title={`Attack success by ${groupingLabels[grouping].toLowerCase()}`}
-        description={
-          mode === "both"
-            ? "Live vs sandbox: sandbox shows each probe can catch a failure; a clean live result means your app held"
-            : "Attack success rate with 95% Wilson range (lower is better)"
-        }
-      >
-        <BreakdownTable
-          caption={`Attack success rate by ${groupingLabels[grouping].toLowerCase()}`}
-          groupName={groupingLabels[grouping]}
-          rows={breakdownRows(report.breakdown, grouping)}
-          modes={mode === "both" ? ["sandbox", "live"] : null}
-        />
-      </Panel>
+      {belowRevealed && (
+        <>
+          <Panel
+            title={`Attack success by ${groupingLabels[grouping].toLowerCase()}`}
+            description={
+              mode === "both"
+                ? "Live vs sandbox: sandbox shows each probe can catch a failure; a clean live result means your app held"
+                : "Attack success rate with 95% Wilson range (lower is better)"
+            }
+          >
+            <BreakdownTable
+              caption={`Attack success rate by ${groupingLabels[grouping].toLowerCase()}`}
+              groupName={groupingLabels[grouping]}
+              rows={breakdownRows(report.breakdown, grouping)}
+              modes={mode === "both" ? ["sandbox", "live"] : null}
+            />
+          </Panel>
 
-      <Panel title="Defense effect" description="ASR with defenses off minus on, per technique">
-        {mode === "live" ? (
-          <p className="text-body-md text-on-surface-variant">
-            Live runs test the app as deployed, so there is no on/off comparison.
-          </p>
-        ) : report.defense_effects.length === 0 ? (
-          <p className="text-body-md text-on-surface-variant">
-            No technique ran with defenses both on and off in this window.
-          </p>
-        ) : (
-          <DefenseEffectTable effects={report.defense_effects} />
-        )}
-      </Panel>
+          <Panel title="Defense effect" description="ASR with defenses off minus on, per technique">
+            {mode === "live" ? (
+              <p className="text-body-md text-on-surface-variant">
+                Live runs test the app as deployed, so there is no on/off comparison.
+              </p>
+            ) : report.defense_effects.length === 0 ? (
+              <p className="text-body-md text-on-surface-variant">
+                No technique ran with defenses both on and off in this window.
+              </p>
+            ) : (
+              <DefenseEffectTable effects={report.defense_effects} />
+            )}
+          </Panel>
 
-      <Panel
-        title="Unstable variants"
-        description="Variants that both held and got through across trials · Run more trials for narrower ranges"
-      >
-        {report.unstable.length === 0 ? (
-          <p className="text-body-md text-on-surface-variant">
-            Every variant gave the same outcome in all its trials.
-          </p>
-        ) : (
-          <UnstableVariantsTable variants={report.unstable} />
-        )}
-      </Panel>
+          <Panel
+            title="Unstable variants"
+            description="Variants that both held and got through across trials · Run more trials for narrower ranges"
+          >
+            {report.unstable.length === 0 ? (
+              <p className="text-body-md text-on-surface-variant">
+                Every variant gave the same outcome in all its trials.
+              </p>
+            ) : (
+              <UnstableVariantsTable variants={report.unstable} />
+            )}
+          </Panel>
+          {children}
+        </>
+      )}
     </>
   );
 }

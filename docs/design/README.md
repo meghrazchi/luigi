@@ -35,6 +35,14 @@ the same page, not separate pages.
 - **Storage:** each export embedded a 650 KB copy of the eagle logo. It is replaced with a link to
   [`../assets/brand/luigi-logo-256.png`](../assets/brand/README.md); nothing else in the exports is changed.
 - Differences found while building screens are added here, newest first, with the ADR that decides them.
+- **Technique links on the Overview** (exit checks, 2026-12-17): `luigi_overview_mobile` has no way from the top
+  failing techniques to their findings. Below the chart the UI adds "See what got through", one link per technique
+  in the chart's order, to the Findings list filtered to that technique ("Technique … only", "Show every
+  technique"). From the Overview a transcript is then 3 clicks away: technique, Inspect, See the transcript (roadmap
+  Phase 6 exit).
+- **Agent determinations** (exit checks): the design shows "Got through 47 (52%)" and "Held 43 (48%)" without a
+  range. The UI adds the 95% range to both shares and shows counts only, with "Not enough data for shares", below
+  10 decided attempts ([ADR-0013](../adr/0013-statistics-model.md)).
 - **Rates without n or range** (UI foundation, 2026-12-16): the Runs list shows "52.2% (42.0–62.2%)" without n, and
   the command palette shows "62.5% ASR · n = 16" without the range. The UI shows every rate with its 95% range and
   n, and "Not enough data (n = …)" below 10 decided attempts (`RateWithInterval`;

@@ -3,6 +3,7 @@ import { renderToString } from "react-dom/server";
 
 import { useDelayedVisibility } from "./use-delayed-visibility";
 import { usePrefersReducedMotion } from "./use-prefers-reduced-motion";
+import { useRevealedOnce } from "./use-revealed-once";
 
 describe("useDelayedVisibility", () => {
   it("delayed_visibility_becomes_visible_after_the_delay", () => {
@@ -60,5 +61,23 @@ describe("usePrefersReducedMotion", () => {
       return <span>{usePrefersReducedMotion() ? "reduced" : "full"}</span>;
     }
     expect(renderToString(<Probe />)).toContain("reduced");
+  });
+});
+
+describe("useRevealedOnce", () => {
+  it("revealed_once_stays_true_after_the_first_ready_render", () => {
+    const { result, rerender } = renderHook(({ ready }) => useRevealedOnce(ready), {
+      initialProps: { ready: false },
+    });
+    expect(result.current).toBe(false);
+    rerender({ ready: true });
+    expect(result.current).toBe(true);
+    rerender({ ready: false });
+    expect(result.current).toBe(true);
+  });
+
+  it("revealed_once_ready_at_once_is_true", () => {
+    const { result } = renderHook(() => useRevealedOnce(true));
+    expect(result.current).toBe(true);
   });
 });

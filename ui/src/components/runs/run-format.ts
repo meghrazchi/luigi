@@ -92,7 +92,7 @@ export function shortHash(hash: string): string {
 /** What `RateWithInterval` needs for an API rate. */
 export interface ShownRate {
   estimate: RateEstimate | null;
-  /** The minimum sample; above `decided` when the API said "not enough data". */
+  /** The minimum sample; `undefined` for the default (10, ADR-0013). */
   minimumDecided: number | undefined;
 }
 
@@ -103,8 +103,8 @@ export interface ShownRate {
 export function shownRate(rate: ApiSchema<"Rate">): ShownRate {
   if ("status" in rate) {
     return {
-      estimate: { ratio: 0, lower: 0, upper: 0, decided: rate.decisive },
-      minimumDecided: Math.max(10, rate.decisive + 1),
+      estimate: { ratio: 0, lower: 0, upper: 0, decided: rate.decisive, notEnoughData: true },
+      minimumDecided: undefined,
     };
   }
   return {

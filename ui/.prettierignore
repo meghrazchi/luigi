@@ -9,3 +9,4 @@ pnpm-lock.yaml
 next-env.d.ts
 # Markdown is checked by markdownlint (ADR-0017).
 *.md
+.lighthouseci/
