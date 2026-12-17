@@ -1,0 +1,11 @@
+.next/
+out/
+coverage/
+storybook-static/
+playwright-report/
+test-results/
+node_modules/
+pnpm-lock.yaml
+next-env.d.ts
+# Markdown is checked by markdownlint (ADR-0017).
+*.md

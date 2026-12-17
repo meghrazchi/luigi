@@ -1,0 +1,104 @@
+"use client";
+
+import { useCallback, useMemo, useState, type ReactNode } from "react";
+
+import { CommandPalette, type CommandGroup } from "../command-palette/CommandPalette";
+import { useCommandPaletteShortcut } from "../command-palette/use-command-palette-shortcut";
+import { LiveBar, type LiveBarProps } from "../live-bar/LiveBar";
+import { MobileNavigationDrawer } from "../mobile-navigation-drawer/MobileNavigationDrawer";
+import { TopNavigation } from "../top-navigation/TopNavigation";
+import type { UserMenuProps } from "../user-menu/UserMenu";
+import { navigationSections, type SectionId } from "./navigation";
+
+/** Props of {@link AppShell}. */
+export interface AppShellProps {
+  currentSection: SectionId | undefined;
+  /** The mode chip text, such as `Sandbox · Local`. */
+  modeLabel: string;
+  user: UserMenuProps;
+  /** Shows the persistent `LIVE` bar (design brief 2.7). */
+  live?: LiveBarProps;
+  /** Moves to a URL; the app passes the router so the shell stays presentational. */
+  onNavigate: (href: string) => void;
+  /** Extra palette groups, such as search results from the API. */
+  extraCommandGroups?: CommandGroup[];
+  children: ReactNode;
+}
+
+/**
+ * The frame of every page: skip link, sticky top bar, the `LIVE` bar when a live flow is open,
+ * the mobile navigation drawer, the command palette (Ctrl/Cmd+K) and the main landmark.
+ */
+export function AppShell({
+  currentSection,
+  modeLabel,
+  user,
+  live,
+  onNavigate,
+  extraCommandGroups = [],
+  children,
+}: AppShellProps) {
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const openPalette = useCallback(() => {
+    setPaletteOpen(true);
+  }, []);
+  useCommandPaletteShortcut(openPalette);
+
+  const commandGroups = useMemo<CommandGroup[]>(
+    () => [
+      {
+        label: "Go to",
+        items: navigationSections.map((section) => ({
+          id: `go-${section.id}`,
+          label: `Go to ${section.label}`,
+          icon: section.icon,
+          onSelect: () => {
+            onNavigate(section.href);
+          },
+        })),
+      },
+      ...extraCommandGroups,
+    ],
+    [extraCommandGroups, onNavigate],
+  );
+
+  return (
+    <div className="flex min-h-screen flex-col bg-surface font-body text-on-surface antialiased">
+      <a
+        href="#main-content"
+        className="sr-only z-50 rounded bg-crisp-off-white px-lg py-sm text-label-lg text-deep-slate focus:not-sr-only focus:fixed focus:left-sm focus:top-sm"
+      >
+        Skip to content
+      </a>
+      <div className="sticky top-0 z-40">
+        <TopNavigation
+          currentSection={currentSection}
+          modeLabel={modeLabel}
+          live={live !== undefined}
+          user={user}
+          onOpenSearch={openPalette}
+          onOpenNavigation={() => {
+            setDrawerOpen(true);
+          }}
+        />
+        {live !== undefined && <LiveBar {...live} />}
+      </div>
+      <MobileNavigationDrawer
+        open={drawerOpen}
+        onOpenChange={setDrawerOpen}
+        currentSection={currentSection}
+        displayName={user.displayName}
+        modeLabel={modeLabel}
+      />
+      <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} groups={commandGroups} />
+      <main
+        id="main-content"
+        tabIndex={-1}
+        className="mx-auto flex w-full max-w-[1440px] flex-1 flex-col gap-lg px-lg py-xl focus:outline-none sm:px-xl"
+      >
+        {children}
+      </main>
+    </div>
+  );
+}

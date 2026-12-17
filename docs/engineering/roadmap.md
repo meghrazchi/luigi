@@ -230,8 +230,8 @@ Wave 1 ships the six `read-only` plans live; wave 2 adds the `reversible` plans 
 ## Phase 6: Web UI, AI security dashboard (L) · `v0.7.0`
 
 - [ ] `luigi-api` (axum, OpenAPI, SSE) and generated TypeScript client; local single-user mode for the MVP.
-  - `luigi-api` and `luigi serve` are in place ([ADR-0065](../adr/0065-luigi-api-local-mode.md), proposed; [API reference](../reference/api.md)); the generated TypeScript client is still open.
-- [ ] `ui/` on Next.js (static export), React and Apache ECharts with a reusable, tested component library (Storybook) and the performance budgets of [ADR-0014](../adr/0014-web-ui-stack.md). Screens follow the [design brief](../design/web-ui-design-brief.md) and the owner's design.
+  - `luigi-api` and `luigi serve` are in place ([ADR-0065](../adr/0065-luigi-api-local-mode.md); [API reference](../reference/api.md)); the generated TypeScript client is still open.
+- [ ] `ui/` on Next.js (static export), React and Apache ECharts with a reusable, tested component library (Storybook) and the performance budgets of [ADR-0014](../adr/0014-web-ui-stack.md). Screens follow the [design brief](../design/web-ui-design-brief.md) and the [owner's screen designs](../design/README.md) ([ADR-0063](../adr/0063-web-ui-follows-the-owner-screen-designs.md)); screens for later features are built in the phase that adds them.
 - [ ] Screens:
   - **Overview:** headline ASR with CI, open findings, last run summary
   - **Run:** live parallel progress, in-flight count, throughput, abort

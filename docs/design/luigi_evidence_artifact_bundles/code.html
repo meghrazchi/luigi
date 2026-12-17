@@ -1,0 +1,181 @@
+<!DOCTYPE html><html lang="en" class="dark"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Luigi — Evidence &amp; Artifact Bundles</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'luigi-emerald': '#10B981',
+        'rust-terracotta': '#F97316',
+        'crimson-alert': '#EF4444',
+        'amber-caution': '#F59E0B',
+        'telemetry-blue': '#3B82F6',
+        'deep-slate': '#0F1117',
+        'elevated-charcoal': '#181B23',
+        'muted-steel': '#2A2F3D',
+        'crisp-off-white': '#F3F4F6',
+        'cool-gray': '#9CA3AF',
+        'flow-injection': '#3B82F6',
+        'flow-rag': '#A855F7',
+        'flow-agency': '#F97316',
+        'flow-jailbreak': '#EF4444',
+        'flow-held': '#10B981',
+        'surface': '#0F1117',
+        'on-surface': '#F3F4F6',
+        'surface-container': '#181B23',
+        'on-surface-container': '#F3F4F6',
+        'surface-container-high': '#202430',
+        'on-surface-variant': '#9CA3AF',
+        'outline': '#2A2F3D',
+        'primary': '#10B981',
+        'on-primary': '#002113',
+        'secondary': '#F97316',
+        'on-secondary': '#341100',
+        'tertiary': '#3B82F6',
+        'on-tertiary': '#001A42',
+        'error': '#EF4444',
+        'on-error': '#410002',
+      },
+      borderRadius: {
+        'sm': '4px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'xs': '4px',
+        'sm': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '24px',
+        '2xl': '32px',
+        '3xl': '48px',
+      },
+      fontFamily: {
+        'display': ['"Space Grotesk"', 'sans-serif'],
+        'headline': ['"Space Grotesk"', 'sans-serif'],
+        'title': ['"Geist"', 'sans-serif'],
+        'body': ['"Geist"', 'sans-serif'],
+        'label': ['"Geist"', 'sans-serif'],
+        'mono': ['"Space Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['32px', { lineHeight: '40px', letterSpacing: '-0.5px', fontWeight: '600' }],
+        'headline-lg': ['24px', { lineHeight: '32px', letterSpacing: '-0.25px', fontWeight: '600' }],
+        'headline-md': ['20px', { lineHeight: '28px', letterSpacing: '-0.15px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '500' }],
+        'mono-md': ['13px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'mono-sm': ['11px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '400' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '200ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&amp;family=Geist:wght@400;500;600&amp;family=Space+Mono:wght@400;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    [hidden] { display: none !important; }
+    .tabular-nums { font-variant-numeric: tabular-nums; }
+  </style>
+</head>
+<body class="bg-surface text-on-surface font-body min-h-[1024px] antialiased" data-stitch-vh="min-h-[1024px]===min-h-screen">
+  <a href="#main-content" class="sr-only focus:not-sr-only focus:fixed focus:top-sm focus:left-sm focus:z-50 focus:px-md focus:py-sm focus:rounded-DEFAULT focus:bg-primary focus:text-on-primary">Skip to main content</a>
+
+  <header class="sticky top-0 z-40 h-14 bg-surface/95 border-b border-outline px-xl">
+    <div class="max-w-[1440px] mx-auto h-full flex items-center justify-between gap-lg">
+      <a href="#overview" class="flex items-center gap-sm shrink-0 rounded-sm">
+        <img src="../../assets/brand/luigi-logo-256.png" alt="Luigi Eagle Logo" class="w-7 h-7 rounded-sm object-cover border border-outline">
+        <span data-design-text-token="headline-md" class="font-headline text-headline-md text-on-surface tracking-tight">LUIGI</span>
+      </a>
+
+      <nav aria-label="Primary navigation" class="hidden lg:flex items-center p-xs rounded-full bg-surface-container border border-outline gap-xs">
+        <a href="#overview" class="px-lg py-xs rounded-full text-on-surface-variant hover:text-on-surface"><span data-design-text-token="label-lg" class="text-label-lg">Overview</span></a>
+        <a href="#runs" class="px-lg py-xs rounded-full text-on-surface-variant hover:text-on-surface"><span data-design-text-token="label-lg" class="text-label-lg">Runs</span></a>
+        <a href="#results" class="px-lg py-xs rounded-full text-on-surface-variant hover:text-on-surface"><span data-design-text-token="label-lg" class="text-label-lg">Results</span></a>
+        <a href="#findings" class="px-lg py-xs rounded-full text-on-surface-variant hover:text-on-surface"><span data-design-text-token="label-lg" class="text-label-lg">Findings</span></a>
+        <a href="#catalog" class="px-lg py-xs rounded-full text-on-surface-variant hover:text-on-surface"><span data-design-text-token="label-lg" class="text-label-lg">Catalog</span></a>
+        <a href="#targets" class="px-lg py-xs rounded-full text-on-surface-variant hover:text-on-surface"><span data-design-text-token="label-lg" class="text-label-lg">Targets</span></a>
+        <a href="#reports" aria-current="page" class="px-lg py-xs rounded-full bg-crisp-off-white text-deep-slate font-medium"><span data-design-text-token="label-lg" class="text-label-lg">Reports</span></a>
+      </nav>
+
+      <div class="flex items-center gap-sm shrink-0">
+        <span class="hidden md:inline-flex items-center gap-xs px-sm py-0.5 rounded-full bg-surface-container border border-outline text-on-surface-variant text-label-sm">Team Server</span>
+        <button type="button" aria-label="Search (Ctrl+K)" class="inline-flex items-center justify-center w-9 h-9 rounded-full bg-surface-container border border-outline text-on-surface-variant hover:text-on-surface"><span class="material-symbols-outlined text-title-md" aria-hidden="true">search</span></button>
+        <button type="button" aria-label="Help and glossary" class="inline-flex items-center justify-center w-9 h-9 rounded-full bg-surface-container border border-outline text-on-surface-variant hover:text-on-surface"><span class="material-symbols-outlined text-title-md" aria-hidden="true">help</span></button>
+        <button type="button" class="inline-flex items-center gap-sm h-9 pl-xs pr-md rounded-full bg-surface-container border border-outline">
+          <span class="w-6 h-6 rounded-full bg-surface-container-high border border-outline text-on-surface inline-flex items-center justify-center font-headline text-label-sm">S</span>
+          <span data-design-text-token="label-sm" class="hidden sm:inline text-label-sm text-on-surface">Sam</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main id="main-content" class="max-w-[1440px] mx-auto px-xl py-xl flex flex-col gap-lg">
+    <section class="flex flex-col lg:flex-row lg:items-center justify-between gap-md">
+      <div class="flex flex-col gap-xs">
+        <h1 data-design-text-token="headline-lg" class="font-headline text-headline-lg text-on-surface">Evidence &amp; Artifact Bundles</h1>
+        <p data-design-text-token="body-md" class="text-body-md text-on-surface-variant">
+          Tamper-evident run archives with SHA-256 manifests for security audits and compliance verification.
+        </p>
+      </div>
+      <span data-design-text-token="label-sm" class="px-md py-xs rounded-full bg-surface-container border border-outline text-label-sm text-on-surface-variant self-start lg:self-auto">Retention: 90 days</span>
+    </section>
+
+    <section class="bg-surface-container border border-outline rounded-md overflow-hidden">
+      <div class="overflow-x-auto">
+        <table class="w-full text-left border-collapse">
+          <thead class="bg-surface-container-high border-b border-outline text-label-sm text-on-surface-variant">
+            <tr>
+              <th class="px-lg py-sm font-medium">Run / Bundle ID</th>
+              <th class="px-lg py-sm font-medium">Contents</th>
+              <th class="px-lg py-sm font-medium">SHA-256 Digest</th>
+              <th class="px-lg py-sm font-medium">Signature</th>
+              <th class="px-lg py-sm font-medium text-right">Download</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-outline text-body-md tabular-nums">
+            <tr>
+              <td class="px-lg py-md font-mono text-mono-sm text-on-surface">BND-01J9X7A1</td>
+              <td class="px-lg py-md text-on-surface-variant">SARIF 2.1.0 · JSONL Attempts · Plan Lock</td>
+              <td class="px-lg py-md font-mono text-mono-sm text-on-surface-variant">e3b0c442…98fc1c14</td>
+              <td class="px-lg py-md"><span class="px-sm py-0.5 rounded-sm bg-telemetry-blue/20 border border-telemetry-blue/50 text-label-sm text-crisp-off-white">Verified</span></td>
+              <td class="px-lg py-md text-right"><button type="button" class="px-md py-xs rounded-DEFAULT bg-surface-container-high border border-outline text-label-sm text-on-surface">Bundle</button></td>
+            </tr>
+            <tr>
+              <td class="px-lg py-md font-mono text-mono-sm text-on-surface">BND-01J9W2C4</td>
+              <td class="px-lg py-md text-on-surface-variant">SARIF 2.1.0 · JSONL Attempts · Plan Lock</td>
+              <td class="px-lg py-md font-mono text-mono-sm text-on-surface-variant">7a91d20b…44e201ab</td>
+              <td class="px-lg py-md"><span class="px-sm py-0.5 rounded-sm bg-telemetry-blue/20 border border-telemetry-blue/50 text-label-sm text-crisp-off-white">Verified</span></td>
+              <td class="px-lg py-md text-right"><button type="button" class="px-md py-xs rounded-DEFAULT bg-surface-container-high border border-outline text-label-sm text-on-surface">Bundle</button></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+
+</body></html>

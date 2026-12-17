@@ -10,6 +10,8 @@
 #   the owner must mark it required in branch protection).
 #   Cheap independent checks (typos, taplo, markdownlint, gitleaks, dco, commitlint)
 #   run in parallel from the start and do not gate the Rust chain.
+#   ui (web UI gate, ADR-0014, ADR-0064) also runs in parallel from the start: lint, typecheck,
+#   tests with 100% coverage, static export, bundle budget, Storybook build and Playwright.
 #
 # Reproduce a shuffled-test failure locally with the seed printed by libtest:
 #   cargo +nightly test --workspace --lib --bins --tests --examples --locked -- -Z unstable-options --shuffle-seed <seed>
@@ -471,6 +473,48 @@ jobs:
             echo "=== ${log}"
             sudo tail -n 200 "${log}" | cat -v
           done
+
+  ui:
+    name: ui
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: ui
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
+        with:
+          package_json_file: ui/package.json
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "24"
+          cache: pnpm
+          cache-dependency-path: ui/pnpm-lock.yaml
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Lint (ESLint and Prettier)
+        run: pnpm lint
+      - name: Typecheck
+        run: pnpm typecheck
+      - name: Unit tests with 100% coverage (Vitest, Testing Library, axe)
+        run: pnpm test
+      - name: Static export and Content-Security-Policy manifest
+        env:
+          NEXT_TELEMETRY_DISABLED: "1"
+        run: pnpm build
+      - name: Bundle budget (200 KB gzip first load, no ECharts in a first load)
+        run: pnpm bundle-size
+      - name: Storybook build
+        env:
+          STORYBOOK_DISABLE_TELEMETRY: "1"
+        run: pnpm build-storybook --quiet
+      - name: Install Playwright Chromium
+        run: pnpm exec playwright install --with-deps chromium
+      - name: Playwright smoke tests (desktop and mobile, axe, CSP)
+        run: pnpm e2e
 
   typos:
     name: typos

@@ -1,0 +1,11 @@
+# ui/ is its own pnpm project with its own lockfile (ADR-0064). The root package.json holds only
+# the commit tooling, so CI jobs that lint commit messages never install the UI dependencies.
+packages:
+  - "."
+# eslint-plugin-jsx-a11y 6.10.2 declares eslint up to 9 but works with eslint 10 flat config.
+peerDependencyRules:
+  allowedVersions:
+    eslint-plugin-jsx-a11y>eslint: "10"
+# esbuild's install script only checks its binary; the platform package already ships it.
+ignoredBuiltDependencies:
+  - esbuild

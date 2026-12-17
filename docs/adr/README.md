@@ -73,4 +73,6 @@ Every decision for the Luigi engine is recorded here, including the project owne
 | [ADR-0060](0060-phase-5-mcp-server.md) | Phase 5 MCP server: shared use cases, tools, roles and untrusted output | Accepted | Owner |
 | [ADR-0061](0061-phase-4b-live-llm-app-runs.md) | Phase 4b live runs against real LLM apps: scope, egress, budgets, rollback and evidence | Accepted | Owner |
 | [ADR-0062](0062-phase-4b-live-adapter-wave-1-details.md) | Phase 4b live adapter, wave 1 details | Accepted | Owner |
+| [ADR-0063](0063-web-ui-follows-the-owner-screen-designs.md) | The web UI follows the owner's screen designs | Accepted | Owner |
+| [ADR-0064](0064-web-ui-foundation-details.md) | Web UI foundation details | Accepted | Owner |
 | [ADR-0065](0065-luigi-api-local-mode.md) | The local HTTP API (`luigi-api`) and `luigi serve` | Accepted | Owner |

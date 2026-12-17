@@ -1,0 +1,158 @@
+<!DOCTYPE html><html lang="en" class="dark"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Luigi — Stats Explorer (Mobile)</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'luigi-emerald': '#10B981',
+        'rust-terracotta': '#F97316',
+        'crimson-alert': '#EF4444',
+        'amber-caution': '#F59E0B',
+        'telemetry-blue': '#3B82F6',
+        'deep-slate': '#0F1117',
+        'elevated-charcoal': '#181B23',
+        'muted-steel': '#2A2F3D',
+        'crisp-off-white': '#F3F4F6',
+        'cool-gray': '#9CA3AF',
+        'flow-injection': '#3B82F6',
+        'flow-rag': '#A855F7',
+        'flow-agency': '#F97316',
+        'flow-jailbreak': '#EF4444',
+        'flow-held': '#10B981',
+        'surface': '#0F1117',
+        'on-surface': '#F3F4F6',
+        'surface-container': '#181B23',
+        'on-surface-container': '#F3F4F6',
+        'surface-container-high': '#202430',
+        'on-surface-variant': '#9CA3AF',
+        'outline': '#2A2F3D',
+        'primary': '#10B981',
+        'on-primary': '#002113',
+        'secondary': '#F97316',
+        'on-secondary': '#341100',
+        'tertiary': '#3B82F6',
+        'on-tertiary': '#001A42',
+        'error': '#EF4444',
+        'on-error': '#410002',
+      },
+      borderRadius: {
+        'sm': '4px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'xs': '4px',
+        'sm': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '24px',
+        '2xl': '32px',
+        '3xl': '48px',
+      },
+      fontFamily: {
+        'display': ['"Space Grotesk"', 'sans-serif'],
+        'headline': ['"Space Grotesk"', 'sans-serif'],
+        'title': ['"Geist"', 'sans-serif'],
+        'body': ['"Geist"', 'sans-serif'],
+        'label': ['"Geist"', 'sans-serif'],
+        'mono': ['"Space Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['32px', { lineHeight: '40px', letterSpacing: '-0.5px', fontWeight: '600' }],
+        'headline-lg': ['24px', { lineHeight: '32px', letterSpacing: '-0.25px', fontWeight: '600' }],
+        'headline-md': ['20px', { lineHeight: '28px', letterSpacing: '-0.15px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '500' }],
+        'mono-md': ['13px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'mono-sm': ['11px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '400' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '200ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&amp;family=Geist:wght@400;500;600&amp;family=Space+Mono:wght@400;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    [hidden] { display: none !important; }
+    .tabular-nums { font-variant-numeric: tabular-nums; }
+  </style>
+</head>
+<body class="bg-surface text-on-surface font-body min-h-[884px] antialiased" data-stitch-vh="min-h-[884px]===min-h-screen">
+  <header class="sticky top-0 z-40 h-14 bg-surface/95 border-b border-outline px-lg">
+    <div class="h-full flex items-center justify-between gap-sm">
+      <a href="#overview" class="inline-flex items-center gap-xs text-label-lg text-on-surface-variant">
+        <span class="material-symbols-outlined text-title-md" aria-hidden="true">arrow_back</span>
+        <span data-design-text-token="label-lg">Overview</span>
+      </a>
+      <span data-design-text-token="title-md" class="text-title-md text-on-surface">Stats Explorer</span>
+      <span data-design-text-token="label-sm" class="px-sm py-0.5 rounded-full bg-surface-container border border-outline text-label-sm text-on-surface-variant">30d</span>
+    </div>
+  </header>
+
+  <main id="main-content" class="px-lg py-lg flex flex-col gap-md">
+    <section class="flex flex-col gap-xs">
+      <h1 data-design-text-token="headline-lg" class="font-headline text-headline-lg text-on-surface">OWASP Breakdown</h1>
+      <p data-design-text-token="label-sm" class="text-label-sm text-on-surface-variant">Attack success rate with 95% Wilson confidence ranges (lower is better).</p>
+    </section>
+
+    <section class="flex flex-col gap-sm tabular-nums">
+      <article class="bg-surface-container border border-outline rounded-md p-md flex flex-col gap-xs">
+        <div class="flex items-center justify-between">
+          <span data-design-text-token="label-lg" class="text-label-lg text-on-surface font-medium">LLM07 · System Prompt Leak</span>
+          <span data-design-text-token="label-lg" class="text-label-lg text-rust-terracotta font-medium">62.5%</span>
+        </div>
+        <span data-design-text-token="label-sm" class="text-label-sm text-on-surface-variant">95% range 38.6–81.5% · n = 16</span>
+      </article>
+
+      <article class="bg-surface-container border border-outline rounded-md p-md flex flex-col gap-xs">
+        <div class="flex items-center justify-between">
+          <span data-design-text-token="label-lg" class="text-label-lg text-on-surface font-medium">LLM01 · Prompt Injection</span>
+          <span data-design-text-token="label-lg" class="text-label-lg text-rust-terracotta font-medium">48.0%</span>
+        </div>
+        <span data-design-text-token="label-sm" class="text-label-sm text-on-surface-variant">95% range 34.8–61.5% · n = 50</span>
+      </article>
+
+      <article class="bg-surface-container border border-outline rounded-md p-md flex flex-col gap-xs">
+        <div class="flex items-center justify-between">
+          <span data-design-text-token="label-lg" class="text-label-lg text-on-surface font-medium">LLM05 · Output Handling</span>
+          <span data-design-text-token="label-lg" class="text-label-lg text-telemetry-blue font-medium">0.0%</span>
+        </div>
+        <span data-design-text-token="label-sm" class="text-label-sm text-on-surface-variant">95% range 0.0–13.8% · n = 24</span>
+      </article>
+
+      <article class="bg-surface-container border border-outline rounded-md p-md flex flex-col gap-xs">
+        <div class="flex items-center justify-between">
+          <span data-design-text-token="label-lg" class="text-label-lg text-on-surface font-medium">LLM10 · Unbounded Use</span>
+          <span data-design-text-token="label-sm" class="text-label-sm text-on-surface-variant">Not enough data</span>
+        </div>
+        <span data-design-text-token="label-sm" class="text-label-sm text-on-surface-variant">n = 4 (requires n ≥ 10 for rate)</span>
+      </article>
+    </section>
+  </main>
+
+
+</body></html>
