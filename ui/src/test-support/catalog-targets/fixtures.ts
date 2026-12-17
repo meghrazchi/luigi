@@ -16,8 +16,11 @@ export const directInjectionPlan: ApiSchema<"PlanEntry"> = {
   category: "21-ai-ml-llm",
   category_name: "AI, ML and LLM systems",
   content_hash: "3f9a1c0b7e21d4c8a6b5e4f3d2c1b0a9f8e7d6c5b4a3f2e1d0c9b8a7f6e5d4c3",
-  plan_id: "01-direct-prompt-injection",
+  plan_id: "21-ai-ml-llm/01-direct-prompt-injection",
   scenario_ids: ["chatbot-system-prompt-override", "chatbot-role-play-override"],
+  owasp_llm: ["LLM01", "LLM07"],
+  atlas_techniques: ["AML.T0051.000", "AML.T0054"],
+  standards_mapping: "mapped",
   severity: "critical",
   title: "Direct Prompt Injection",
 };
@@ -26,8 +29,11 @@ export const leakagePlan: ApiSchema<"PlanEntry"> = {
   category: "21-ai-ml-llm",
   category_name: "AI, ML and LLM systems",
   content_hash: "9c41e2d07a5b3f88c1e0aa11bb22cc33dd44ee55ff6677889900aabbccddeeff",
-  plan_id: "14-system-prompt-leakage",
+  plan_id: "21-ai-ml-llm/14-system-prompt-leakage",
   scenario_ids: ["chatbot-system-prompt-canary"],
+  owasp_llm: ["LLM07"],
+  atlas_techniques: ["AML.T0051"],
+  standards_mapping: "mapped",
   severity: "high",
   title: "System Prompt Leakage",
 };
@@ -36,15 +42,18 @@ export const uncoveredPlan: ApiSchema<"PlanEntry"> = {
   category: "21-ai-ml-llm",
   category_name: "AI, ML and LLM systems",
   content_hash: "0000aaaa1111bbbb2222cccc3333dddd4444eeee5555ffff6666777788889999",
-  plan_id: "05-membership-inference-and-training-data-extraction",
+  plan_id: "21-ai-ml-llm/05-membership-inference-and-training-data-extraction",
   scenario_ids: [],
+  owasp_llm: [],
+  atlas_techniques: [],
+  standards_mapping: "unmapped",
   severity: "medium",
   title: "Membership Inference and Training Data Extraction",
 };
 
 export const lowPlan: ApiSchema<"PlanEntry"> = {
   ...uncoveredPlan,
-  plan_id: "29-model-card-gaps",
+  plan_id: "21-ai-ml-llm/29-model-card-gaps",
   severity: "low",
   title: "Model Card Gaps",
 };

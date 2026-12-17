@@ -10,6 +10,30 @@ import { PlanSummaryCard } from "./PlanSummaryCard";
 const plans = planList.plans.slice(0, 3);
 
 describe("PlanChecklist and PlanSummaryCard", () => {
+  it("names_the_owasp_codes_of_mapped_plans_only", () => {
+    const unmapped = {
+      ...plans[0],
+      plan_id: "21-ai-ml-llm/98-unmapped",
+      title: "Unmapped plan",
+      owasp_llm: [],
+      standards_mapping: "unmapped" as const,
+    };
+    render(
+      <PlanChecklist
+        plans={[plans[0], unmapped]}
+        selected={new Set()}
+        onToggle={vi.fn()}
+        onToggleAll={vi.fn()}
+      />,
+    );
+    expect(
+      screen.getByRole("checkbox", { name: /Direct prompt injection.*OWASP LLM01/ }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("checkbox", { name: /Unmapped plan/ })).not.toHaveAccessibleName(
+      /OWASP/,
+    );
+  });
+
   it("toggles_plans_and_all_of_them", async () => {
     const onToggle = vi.fn();
     const onToggleAll = vi.fn();

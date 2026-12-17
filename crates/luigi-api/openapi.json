@@ -3147,6 +3147,13 @@
       "PlanEntry": {
         "description": "One defensive plan and its scenarios.",
         "properties": {
+          "atlas_techniques": {
+            "description": "The MITRE ATLAS techniques of its `Standards` line, in the order the plan names them.",
+            "items": {
+              "$ref": "#/components/schemas/AtlasTechniqueId"
+            },
+            "type": "array"
+          },
           "category": {
             "$ref": "#/components/schemas/CategoryId",
             "description": "Its category."
@@ -3158,6 +3165,13 @@
           "content_hash": {
             "$ref": "#/components/schemas/ContentHash",
             "description": "The hash of the plan document, as runs record it."
+          },
+          "owasp_llm": {
+            "description": "The OWASP Top 10 for LLM Applications (2025) categories of its `Standards` line, in the\norder the plan names them.",
+            "items": {
+              "$ref": "#/components/schemas/OwaspLlmCategory"
+            },
+            "type": "array"
           },
           "plan_id": {
             "$ref": "#/components/schemas/PlanId",
@@ -3174,6 +3188,10 @@
             "$ref": "#/components/schemas/Severity",
             "description": "Its severity."
           },
+          "standards_mapping": {
+            "$ref": "#/components/schemas/StandardsMapping",
+            "description": "`unmapped` when the plan names no OWASP LLM category and no ATLAS technique."
+          },
           "title": {
             "description": "The plan's title.",
             "type": "string"
@@ -3186,7 +3204,10 @@
           "title",
           "severity",
           "content_hash",
-          "scenario_ids"
+          "scenario_ids",
+          "owasp_llm",
+          "atlas_techniques",
+          "standards_mapping"
         ],
         "type": "object"
       },
@@ -4292,6 +4313,21 @@
           "by_mode"
         ],
         "type": "object"
+      },
+      "StandardsMapping": {
+        "description": "Whether a plan's `Standards` line names an OWASP LLM category or a MITRE ATLAS technique\n(ADR-0066 c). A plan without either is reported as unmapped, never guessed.\n\n# Examples\n\n```\nuse luigi_app::plans::StandardsMapping;\n\nassert_eq!(serde_json::to_string(&StandardsMapping::Unmapped)?, \"\\\"unmapped\\\"\");\n# Ok::<(), serde_json::Error>(())\n```",
+        "oneOf": [
+          {
+            "const": "mapped",
+            "description": "The plan names at least one OWASP LLM category or ATLAS technique.",
+            "type": "string"
+          },
+          {
+            "const": "unmapped",
+            "description": "The plan names neither.",
+            "type": "string"
+          }
+        ]
       },
       "StatsGrouping": {
         "description": "What the attack success rate breakdown groups by.\n\n# Examples\n\n```\nuse luigi_app::stats::StatsGrouping;\n\nassert_eq!(serde_json::to_string(&StatsGrouping::Owasp)?, \"\\\"owasp\\\"\");\nassert_eq!(serde_json::from_str::<StatsGrouping>(\"\\\"atlas\\\"\")?, StatsGrouping::Atlas);\n# Ok::<(), serde_json::Error>(())\n```",

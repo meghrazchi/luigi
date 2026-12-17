@@ -6,7 +6,7 @@
 
 use std::io::Write;
 
-use luigi_app::plans::{ListPlans, ListPlansInput, PlanList};
+use luigi_app::plans::{ListPlans, ListPlansInput, PlanEntry, PlanList, StandardsMapping};
 
 use crate::{
     arguments::{OutputFormat, PlansArguments},
@@ -37,6 +37,29 @@ pub fn run_plans(
     }
 }
 
+/// The OWASP LLM codes of a plan, `unmapped` for a plan without standards codes, or `-`.
+fn owasp_cell(plan: &PlanEntry) -> String {
+    match plan.standards_mapping {
+        StandardsMapping::Unmapped => "unmapped".to_owned(),
+        StandardsMapping::Mapped => joined_or_dash(plan.owasp_llm.iter().map(ToString::to_string)),
+    }
+}
+
+/// The MITRE ATLAS techniques of a plan, or `-`.
+fn atlas_cell(plan: &PlanEntry) -> String {
+    joined_or_dash(plan.atlas_techniques.iter().map(ToString::to_string))
+}
+
+/// The codes joined with commas, or `-` when there are none.
+fn joined_or_dash(codes: impl Iterator<Item = String>) -> String {
+    let joined = codes.collect::<Vec<_>>().join(",");
+    if joined.is_empty() {
+        "-".to_owned()
+    } else {
+        joined
+    }
+}
+
 /// Writes the plans as a table or as JSON.
 ///
 /// # Errors
@@ -54,15 +77,24 @@ pub fn render_plans(
         }
         OutputFormat::Table => {
             let mut rows = vec![
-                ["Plan", "Severity", "Scenarios", "Title"]
-                    .map(str::to_owned)
-                    .to_vec(),
+                [
+                    "Plan",
+                    "Severity",
+                    "Scenarios",
+                    "OWASP LLM",
+                    "ATLAS",
+                    "Title",
+                ]
+                .map(str::to_owned)
+                .to_vec(),
             ];
             rows.extend(list.plans.iter().map(|plan| {
                 vec![
                     plan.plan_id.to_string(),
                     plan.severity.to_string(),
                     plan.scenario_ids.len().to_string(),
+                    owasp_cell(plan),
+                    atlas_cell(plan),
                     plan.title.clone(),
                 ]
             }));

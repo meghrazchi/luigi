@@ -30,6 +30,12 @@ describe("CoverageMatrix", () => {
     expect(owasp).toHaveTextContent("Verified");
     expect(owasp).toHaveTextContent("Not enough data (n = 4)");
     expect(owasp).toHaveTextContent("Untested");
+    expect(owasp).toHaveTextContent("1 plan · 2 scenarios");
+    expect(owasp).toHaveTextContent("2 plans · 3 scenarios");
+    expect(owasp).toHaveTextContent("AML.T0051.000");
+    expect(owasp).toHaveTextContent("No plan");
+    expect(owasp).toHaveTextContent("None named");
+    expect(screen.getByText(/1 plan names no OWASP LLM or ATLAS code/)).toBeInTheDocument();
     const atlas = screen.getByRole("table", { name: "MITRE ATLAS coverage" });
     expect(atlas).toHaveTextContent("AML.T0051");
     expect(atlas).toHaveTextContent("n = 51");
@@ -40,6 +46,7 @@ describe("CoverageMatrix", () => {
     const fetchMock = fakeApiFetch(
       statisticsRoutes({
         "/coverage": { ...coverageView, coverage: { owasp_llm: [], atlas: [] } },
+        "/catalog/plans": { invalid_scenario_files: 0, plans: [] },
       }),
     );
     renderWithApi(<CoverageMatrixPage />, fetchMock);
@@ -47,6 +54,7 @@ describe("CoverageMatrix", () => {
       await screen.findByText(/No attempts in this window map to a MITRE ATLAS/),
     ).toBeInTheDocument();
     expect(screen.getByText("0 / 10 OWASP categories tested")).toBeInTheDocument();
+    expect(screen.getByText(/0 plans name no OWASP LLM or ATLAS code/)).toBeInTheDocument();
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: "Live" }));
     await user.click(screen.getByRole("button", { name: "Last 90 days" }));

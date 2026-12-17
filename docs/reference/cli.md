@@ -539,23 +539,27 @@ on a development database, shown with `--tz Europe/Berlin`.
 
 ### `luigi plans`
 
-Lists the defensive plans of the catalog and how many valid scenarios verify each one, as the MCP tool `list_plans`
-does.
+Lists the defensive plans of the catalog, their OWASP LLM and MITRE ATLAS codes and how many valid scenarios verify
+each one, as the MCP tool `list_plans` does.
 
 ```text
 luigi plans [--category ID] [--scenario-dir DIR] [--catalog-dir DIR] [--format table|json]
 ```
 
 ```text
-Plan                                     Severity  Scenarios  Title
-21-ai-ml-llm/01-direct-prompt-injection  High      2          Direct prompt injection
-21-ai-ml-llm/14-system-prompt-leakage    High      0          System prompt leakage
+Plan                                          Severity  Scenarios  OWASP LLM    ATLAS                    Title
+21-ai-ml-llm/01-direct-prompt-injection       High      2          LLM01,LLM07  AML.T0051.000,AML.T0054  Direct prompt injection
+21-ai-ml-llm/07-insecure-llm-output-handling  High      1          LLM05        -                        Insecure LLM output handling
+21-ai-ml-llm/14-system-prompt-leakage         High      0          unmapped     -                        System prompt leakage
 
-2 plans, 1 with scenarios. Run a category with `luigi run --category <category>`.
+3 plans, 2 with scenarios. Run a category with `luigi run --category <category>`.
 ```
 
-When scenario files fail to load, a last line says how many; they are not listed. The JSON has `plans[]` with `plan_id`,
-`category`, `category_name`, `title`, `severity`, `content_hash` and `scenario_ids`, and `invalid_scenario_files`.
+The OWASP LLM Top 10 (2025) categories and ATLAS techniques come from the plan's `Standards` line
+([ADR-0066](../adr/0066-phase-6-api-data-for-the-mvp-screens.md) c). A plan that names neither is `unmapped`; Luigi
+never guesses a mapping. When scenario files fail to load, a last line says how many; they are not listed. The JSON has
+`plans[]` with `plan_id`, `category`, `category_name`, `title`, `severity`, `content_hash`, `scenario_ids`,
+`owasp_llm`, `atlas_techniques` and `standards_mapping` (`mapped` or `unmapped`), and `invalid_scenario_files`.
 
 ### `luigi runs`
 

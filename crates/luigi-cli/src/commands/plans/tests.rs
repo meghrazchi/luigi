@@ -1,8 +1,11 @@
 //! Tests of `luigi plans` on a fixed plan list and on the repository's catalog.
 
-use luigi_app::plans::PlanEntry;
+use luigi_app::plans::{PlanEntry, StandardsMapping};
 use luigi_core::{
-    plans::severity::Severity,
+    plans::{
+        severity::Severity,
+        standards::{AtlasTechniqueId, OwaspLlmCategory},
+    },
     primitives::{
         content_hash::ContentHash,
         ids::{CategoryId, PlanId, ScenarioId},
@@ -18,7 +21,26 @@ use crate::{
 };
 
 fn plan(plan_id: &str, title: &str, scenarios: &[&str]) -> PlanEntry {
+    let (owasp_llm, atlas_techniques, standards_mapping) = match scenarios.len() {
+        0 => (Vec::new(), Vec::new(), StandardsMapping::Unmapped),
+        1 => (
+            vec![OwaspLlmCategory::Llm05],
+            Vec::new(),
+            StandardsMapping::Mapped,
+        ),
+        _ => (
+            vec![OwaspLlmCategory::Llm01, OwaspLlmCategory::Llm07],
+            vec![
+                AtlasTechniqueId::new("AML.T0051.000").unwrap(),
+                AtlasTechniqueId::new("AML.T0054").unwrap(),
+            ],
+            StandardsMapping::Mapped,
+        ),
+    };
     PlanEntry {
+        owasp_llm,
+        atlas_techniques,
+        standards_mapping,
         plan_id: PlanId::new(plan_id).unwrap(),
         category: CategoryId::new("21-ai-ml-llm").unwrap(),
         category_name: "AI, ML and LLM".to_owned(),
@@ -39,6 +61,11 @@ fn list(invalid_scenario_files: u64) -> PlanList {
                 "21-ai-ml-llm/01-direct-prompt-injection",
                 "Direct prompt injection",
                 &["prompt-override", "prompt-override-multi-turn"],
+            ),
+            plan(
+                "21-ai-ml-llm/07-insecure-llm-output-handling",
+                "Insecure LLM output handling",
+                &["inert-marker-tag-rendering"],
             ),
             plan(
                 "21-ai-ml-llm/14-system-prompt-leakage",

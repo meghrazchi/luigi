@@ -30,6 +30,8 @@ describe("Plan detail page", () => {
       await screen.findByRole("heading", { level: 1, name: "Direct Prompt Injection" }),
     ).toBeInTheDocument();
     expect(screen.getByText("Critical")).toBeInTheDocument();
+    expect(screen.getByText("LLM01 · Prompt Injection")).toBeInTheDocument();
+    expect(screen.getByText("AML.T0054")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Run this plan" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Run live…" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "chatbot-role-play-override" })).toBeInTheDocument();
@@ -51,7 +53,9 @@ describe("Plan detail page", () => {
   it("plan_without_scenarios_explains_and_has_no_run_button", async () => {
     navigation.search = `category=21-ai-ml-llm&plan=${uncoveredPlan.plan_id}`;
     renderPageWithApi(<PlanDetailView />, {
-      [`GET /catalog/plans/21-ai-ml-llm/${uncoveredPlan.plan_id}`]: { body: uncoveredPlan },
+      "GET /catalog/plans/21-ai-ml-llm/05-membership-inference-and-training-data-extraction": {
+        body: uncoveredPlan,
+      },
       "GET /catalog/plans?category=21-ai-ml-llm": [
         {
           status: 500,
@@ -60,6 +64,7 @@ describe("Plan detail page", () => {
       ],
     });
     expect(await screen.findByRole("heading", { name: "No scenario yet" })).toBeInTheDocument();
+    expect(screen.getByText("Unmapped")).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Run this plan" })).toBeNull();
     await userEvent.click(screen.getByRole("tab", { name: "Related plans" }));
     expect(

@@ -66,10 +66,9 @@ the same page, not separate pages.
   targets on one page. The UI keeps the routes `/catalog/` and `/targets/` and joins them with a "Catalog | Targets"
   switch, the segmented control of `luigi_catalog_targets_mobile`. On small screens the plans are cards; from `md`
   up they are a table.
-- **Catalog columns** (catalog and targets): OWASP LLM, live impact and last result are not in the catalog API
-  (`PlanEntry` has title, severity, scenario IDs and content hash), so the table shows Plan, Severity, Scenarios and
-  Run. The mobile OWASP filter chips and turn counts are left out for the same reason; a search box and a category
-  select are added (brief 4.4).
+- **Catalog columns** (catalog and targets): live impact and last result are not in the catalog API, so the table
+  shows Plan, Severity, OWASP LLM · ATLAS (the plan's `Standards` codes, or "Unmapped"), Scenarios and Run. The mobile
+  OWASP filter chips and turn counts are left out; a search box and a category select are added (brief 4.4).
 - **Plan and scenario detail** (catalog and targets): the API serves no plan document text and no scenario manifest.
   The Defense plan tab names the knowledge base file and content hash, the Results tab links to Results and Findings,
   and the scenario page shows its plan, severity and sibling scenarios with a dashed "not available yet" panel for
@@ -109,9 +108,10 @@ the same page, not separate pages.
 - **Canary monitor** (Stats): the 14-day refusal trend and per-target false refusal rates need data the API does
   not report; the trend card says "Not available yet". "Run canary suite" opens New run, and the button does not
   show n because the suite size depends on the profile.
-- **Coverage matrix** (Stats): the API maps attempts to OWASP categories and ATLAS techniques separately, so the
-  matrix shows two tables instead of one ATLAS column per OWASP row, attempts (n) instead of scenario counts, and
-  the API's three statuses (Verified, Action needed, Untested) instead of "Monitor" and "Critical gap". There is no
+- **Coverage matrix** (Stats): each OWASP row shows the catalog plans and scenarios its code maps to and their ATLAS
+  techniques, from the plans' `Standards` lines ([ADR-0066](../adr/0066-phase-6-api-data-for-the-mvp-screens.md) c);
+  attempts and rates count under the codes each probe recorded at run time. The ATLAS rates stay a second table, and
+  the API's three statuses (Verified, Action needed, Untested) replace "Monitor" and "Critical gap". There is no
   "Export evidence bundle" yet; evidence is exported per run.
 - **Findings: no triage states** (findings): the designs show states (open, acknowledged, resolved, false positive),
   a State filter, a Triage card and the mobile "Accept Risk" / "Mark Fixed" bar. The API lists findings per run or
@@ -165,8 +165,8 @@ the same page, not separate pages.
   "started by", so each row reads its run summary for the rate and the other columns are left out. The trigger,
   date and category filters of `luigi_runs_list` are not offered because `GET /runs` filters only by status and
   mode.
-- **New run** (Runs): plans are chosen per plan, not per scenario, and the plan rows show no OWASP codes or fixture
-  app (`PlanEntry` has neither). The Live segment opens Targets, where live runs are prepared and confirmed
+- **New run** (Runs): plans are chosen per plan, not per scenario, and the plan rows show their OWASP codes but no
+  fixture app (`PlanEntry` has none). The Live segment opens Targets, where live runs are prepared and confirmed
   ([ADR-0004](../adr/0004-execution-modes.md)).
 - **Run in progress** (Runs): the recent-attempts feed shows attempt, outcome and duration only, because run events
   carry no scenario, technique or defense setting. The provisional rate is reread every 5 seconds instead of per

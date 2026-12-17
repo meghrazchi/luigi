@@ -83,4 +83,9 @@ guessed. The coverage matrix and the Overview heatmap group by these codes.
 
 Newest first. Add a line for every in-place change made before the decision is implemented.
 
+- 2026-12-17: (c) `PlanEntry` carries `owasp_llm`, `atlas_techniques` and `standards_mapping` (`mapped` or
+  `unmapped`, when the `Standards` line names neither). Attempt rates keep the OWASP and ATLAS codes each probe recorded
+  at run time ([ADR-0057](0057-phase-4-stats-run-summary-and-local-fixture-runs.md)), so stored results never change
+  when a plan is edited; the coverage matrix adds the catalog side per OWASP code (plans, scenarios and the plans' ATLAS
+  techniques), and the heatmap and the matrix both key rows by the same OWASP code.
 - 2026-12-17: Created.

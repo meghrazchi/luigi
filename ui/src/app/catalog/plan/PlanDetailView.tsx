@@ -4,9 +4,15 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 
 import { ButtonLink } from "@/components/button-link/ButtonLink";
-import { newRunHref, scenarioHref } from "@/components/catalog/catalog-routes";
+import {
+  fullPlanId,
+  newRunHref,
+  planSlug,
+  scenarioHref,
+} from "@/components/catalog/catalog-routes";
 import { PlanList, type PlanEntry } from "@/components/catalog/plan-list/PlanList";
 import { SeverityChip } from "@/components/catalog/severity-chip/SeverityChip";
+import { StandardsCodes } from "@/components/catalog/standards-codes/StandardsCodes";
 import { PageHeader } from "@/components/page-header/PageHeader";
 import { useApiQuery } from "@/data/api-session/use-api-query";
 import { Panel } from "@/design-system/panel/Panel";
@@ -60,7 +66,7 @@ function DefensePlanTab({ plan }: { plan: PlanEntry }) {
         The web UI cannot show the plan document yet: the API does not serve its text. Read it in
         the knowledge base at{" "}
         <span className="font-mono text-mono-md text-on-surface">
-          docs/attacks/{plan.category}/{plan.plan_id}.md
+          docs/attacks/{fullPlanId(plan.category, plan.plan_id)}.md
         </span>
         .
       </p>
@@ -134,9 +140,13 @@ function PlanDetail({ category, planId }: { category: string; planId: string }) 
       <div className="flex flex-wrap items-center gap-sm">
         <SeverityChip severity={plan.severity} />
         <span className="font-mono text-mono-sm text-on-surface-variant">
-          {plan.category}/{plan.plan_id}
+          {fullPlanId(plan.category, plan.plan_id)}
         </span>
         <span className="text-label-sm text-on-surface-variant">· {plan.category_name}</span>
+      </div>
+      <div className="flex flex-wrap items-center gap-sm">
+        <span className="text-label-sm text-on-surface-variant">OWASP LLM · ATLAS:</span>
+        <StandardsCodes plan={plan} variant="full" />
       </div>
       <PageHeader
         title={plan.title}
@@ -193,5 +203,5 @@ export function PlanDetailView() {
       </>
     );
   }
-  return <PlanDetail category={category} planId={planId} />;
+  return <PlanDetail category={category} planId={planSlug(category, planId)} />;
 }

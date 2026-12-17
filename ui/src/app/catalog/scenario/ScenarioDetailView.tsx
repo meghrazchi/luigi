@@ -4,7 +4,12 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 
 import { ButtonLink } from "@/components/button-link/ButtonLink";
-import { newRunHref, planHref, scenarioHref } from "@/components/catalog/catalog-routes";
+import {
+  fullPlanId,
+  newRunHref,
+  planHref,
+  scenarioHref,
+} from "@/components/catalog/catalog-routes";
 import { SeverityChip } from "@/components/catalog/severity-chip/SeverityChip";
 import { PageHeader } from "@/components/page-header/PageHeader";
 import { Fact } from "@/components/targets/target-facts/TargetFacts";
@@ -73,7 +78,7 @@ function ScenarioDetail({ scenarioId }: { scenarioId: string }) {
               {plan.title}
             </Link>
             <span className="block font-mono text-mono-sm text-on-surface-variant">
-              {plan.category}/{plan.plan_id}
+              {fullPlanId(plan.category, plan.plan_id)}
             </span>
           </Fact>
           <Fact term="Severity">

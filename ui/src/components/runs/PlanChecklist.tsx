@@ -61,6 +61,7 @@ export function PlanChecklist({ plans, selected, onToggle, onToggleAll }: PlanCh
               <span className="text-label-sm text-on-surface-variant">
                 {severityLabels[plan.severity]} · {scenarioCount(plan.scenario_ids.length)} ·{" "}
                 <span className="font-mono">{plan.plan_id}</span>
+                {plan.owasp_llm.length > 0 && ` · OWASP ${plan.owasp_llm.join(", ")}`}
               </span>
             </span>
           </label>

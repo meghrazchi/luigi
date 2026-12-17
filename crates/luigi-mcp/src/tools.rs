@@ -235,8 +235,9 @@ impl Tool {
     pub const fn description(self) -> &'static str {
         match self {
             Self::ListPlans => {
-                "List the defensive plans of the catalog and the scenarios that verify them; use \
-                 it to choose a category, plan or scenario for run_scenarios."
+                "List the defensive plans of the catalog, their OWASP LLM and MITRE ATLAS codes \
+                 (or unmapped) and the scenarios that verify them; use it to choose a category, \
+                 plan or scenario for run_scenarios."
             }
             Self::RunScenarios => {
                 "Plan a sandbox run of a category on the loopback fixture targets: with dry_run \

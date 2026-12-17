@@ -11,7 +11,9 @@ use serde::{Deserialize, Serialize};
 use crate::{
     plans::{
         severity::Severity,
-        standards::{OwaspLlmCategory, StandardReference, extract_standard_references},
+        standards::{
+            AtlasTechniqueId, OwaspLlmCategory, StandardReference, extract_standard_references,
+        },
     },
     primitives::{
         content_hash::ContentHash,
@@ -532,6 +534,41 @@ impl AttackPlan {
         }
         found
     }
+
+    /// Returns the MITRE ATLAS techniques mentioned in the standards, without
+    /// duplicates, in first-seen order.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use luigi_core::{primitives::content_hash::ContentHash, primitives::ids::{CategoryId, PlanId}, plans::plan::*, plans::severity::Severity};
+    /// # let plan = AttackPlan {
+    /// #     plan_id: PlanId::new("21-ai-ml-llm/01-x")?,
+    /// #     title: String::new(),
+    /// #     category: PlanCategory { category_id: CategoryId::new("21-ai-ml-llm")?, name: String::new() },
+    /// #     part: CatalogPart::SpecializedDomains,
+    /// #     severity: Severity::Low,
+    /// #     related_plan_ids: vec![],
+    /// #     standards: vec![StandardEntry::from_text("MITRE ATLAS AML.T0051, AML.T0051")],
+    /// #     controls: vec![],
+    /// #     sections: vec![],
+    /// #     content_hash: ContentHash::of_text(""),
+    /// # };
+    /// assert_eq!(plan.atlas_techniques().len(), 1);
+    /// # Ok::<(), luigi_core::primitives::ids::IdParseError>(())
+    /// ```
+    #[must_use]
+    pub fn atlas_techniques(&self) -> Vec<AtlasTechniqueId> {
+        let mut found: Vec<AtlasTechniqueId> = Vec::new();
+        for reference in self.standards.iter().flat_map(|entry| &entry.references) {
+            if let StandardReference::Atlas(technique) = reference
+                && !found.contains(technique)
+            {
+                found.push(technique.clone());
+            }
+        }
+        found
+    }
 }
 
 /// Turns control text into a slug usable as a control identifier.
@@ -836,6 +873,30 @@ mod tests {
         assert_eq!(
             categories,
             vec![OwaspLlmCategory::Llm01, OwaspLlmCategory::Llm02]
+        );
+    }
+
+    #[test]
+    fn attack_plan_atlas_techniques_are_deduplicated_in_first_seen_order() {
+        // Arrange
+        let plan = sample_plan(
+            vec![
+                StandardEntry::from_text("MITRE ATLAS AML.T0054, AML.T0051.000 / LLM01"),
+                StandardEntry::from_text("AML.T0051.000 / CWE-79"),
+            ],
+            vec![],
+        );
+
+        // Act
+        let techniques = plan.atlas_techniques();
+
+        // Assert
+        assert_eq!(
+            techniques,
+            vec![
+                AtlasTechniqueId::new("AML.T0054").unwrap(),
+                AtlasTechniqueId::new("AML.T0051.000").unwrap(),
+            ]
         );
     }
 

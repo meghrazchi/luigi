@@ -7,6 +7,7 @@ import { storeSessionToken } from "@/data/api-session/session-token";
 import { createLuigiQueryClient } from "@/data/query-provider/QueryProvider";
 import { TooltipProvider } from "@/design-system/tooltip/Tooltip";
 
+import { plansFixture } from "./catalog-targets/fixtures";
 import {
   asrMatrix,
   completedRun,
@@ -106,6 +107,7 @@ export function statisticsRoutes(
     "/stats/asr-matrix": asrMatrix,
     "/stats/top-techniques": topTechniques,
     "/coverage": coverageView,
+    "/catalog/plans": plansFixture,
     "/findings": findingsView,
     "/runs": (url: URL) =>
       url.searchParams.get("status") === "running"

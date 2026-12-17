@@ -12,7 +12,11 @@ use luigi_catalog::{
     plans::loader::load_catalog_from_directory,
 };
 use luigi_core::{
-    plans::severity::Severity,
+    plans::{
+        plan::AttackPlan,
+        severity::Severity,
+        standards::{AtlasTechniqueId, OwaspLlmCategory},
+    },
     primitives::{
         content_hash::ContentHash,
         ids::{CategoryId, PlanId, ScenarioId},
@@ -36,6 +40,26 @@ pub struct ListPlansInput {
     pub category: Option<CategoryId>,
 }
 
+/// Whether a plan's `Standards` line names an OWASP LLM category or a MITRE ATLAS technique
+/// (ADR-0066 c). A plan without either is reported as unmapped, never guessed.
+///
+/// # Examples
+///
+/// ```
+/// use luigi_app::plans::StandardsMapping;
+///
+/// assert_eq!(serde_json::to_string(&StandardsMapping::Unmapped)?, "\"unmapped\"");
+/// # Ok::<(), serde_json::Error>(())
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum StandardsMapping {
+    /// The plan names at least one OWASP LLM category or ATLAS technique.
+    Mapped,
+    /// The plan names neither.
+    Unmapped,
+}
+
 /// One defensive plan and its scenarios.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct PlanEntry {
@@ -53,6 +77,38 @@ pub struct PlanEntry {
     pub content_hash: ContentHash,
     /// The valid scenarios that verify it, in path order.
     pub scenario_ids: Vec<ScenarioId>,
+    /// The OWASP Top 10 for LLM Applications (2025) categories of its `Standards` line, in the
+    /// order the plan names them.
+    pub owasp_llm: Vec<OwaspLlmCategory>,
+    /// The MITRE ATLAS techniques of its `Standards` line, in the order the plan names them.
+    pub atlas_techniques: Vec<AtlasTechniqueId>,
+    /// `unmapped` when the plan names no OWASP LLM category and no ATLAS technique.
+    pub standards_mapping: StandardsMapping,
+}
+
+impl PlanEntry {
+    /// The entry of a catalog plan with its scenarios.
+    fn from_plan(plan: &AttackPlan, scenario_ids: Vec<ScenarioId>) -> Self {
+        let owasp_llm = plan.owasp_llm_categories();
+        let atlas_techniques = plan.atlas_techniques();
+        let standards_mapping = if owasp_llm.is_empty() && atlas_techniques.is_empty() {
+            StandardsMapping::Unmapped
+        } else {
+            StandardsMapping::Mapped
+        };
+        Self {
+            plan_id: plan.plan_id.clone(),
+            category: plan.category.category_id.clone(),
+            category_name: plan.category.name.clone(),
+            title: plan.title.clone(),
+            severity: plan.severity,
+            content_hash: plan.content_hash,
+            scenario_ids,
+            owasp_llm,
+            atlas_techniques,
+            standards_mapping,
+        }
+    }
 }
 
 /// The listed plans.
@@ -125,14 +181,11 @@ impl ListPlans {
                     .as_ref()
                     .is_none_or(|category| &plan.category.category_id == category)
             })
-            .map(|plan| PlanEntry {
-                plan_id: plan.plan_id.clone(),
-                category: plan.category.category_id.clone(),
-                category_name: plan.category.name.clone(),
-                title: plan.title.clone(),
-                severity: plan.severity,
-                content_hash: plan.content_hash,
-                scenario_ids: scenarios.get(&plan.plan_id).cloned().unwrap_or_default(),
+            .map(|plan| {
+                PlanEntry::from_plan(
+                    plan,
+                    scenarios.get(&plan.plan_id).cloned().unwrap_or_default(),
+                )
             })
             .collect();
         Ok(PlanList {

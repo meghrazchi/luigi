@@ -156,3 +156,47 @@ fn list_categories_when_the_catalog_cannot_be_read_returns_the_error() {
     // Assert
     assert!(matches!(failed, Err(RunError::Catalog(_))));
 }
+
+#[test]
+fn run_when_plans_name_standards_reports_their_codes_and_otherwise_unmapped() {
+    // Act
+    let every = ListPlans::run(&input(None)).unwrap();
+
+    // Assert
+    let find = |plan_id: &str| {
+        every
+            .plans
+            .iter()
+            .find(|plan| plan.plan_id.as_str() == plan_id)
+            .unwrap()
+    };
+    let direct = find("21-ai-ml-llm/01-direct-prompt-injection");
+    assert_eq!(
+        direct.owasp_llm,
+        vec![OwaspLlmCategory::Llm01, OwaspLlmCategory::Llm07]
+    );
+    assert_eq!(
+        direct
+            .atlas_techniques
+            .iter()
+            .map(AtlasTechniqueId::as_str)
+            .collect::<Vec<_>>(),
+        ["AML.T0051.000", "AML.T0054"]
+    );
+    assert_eq!(direct.standards_mapping, StandardsMapping::Mapped);
+    let output_handling = find("21-ai-ml-llm/07-insecure-llm-output-handling");
+    assert_eq!(output_handling.owasp_llm, vec![OwaspLlmCategory::Llm05]);
+    assert_eq!(output_handling.atlas_techniques, []);
+    assert_eq!(output_handling.standards_mapping, StandardsMapping::Mapped);
+    let unmapped = every
+        .plans
+        .iter()
+        .find(|plan| plan.category.as_str() != CATEGORY)
+        .unwrap();
+    assert_eq!(unmapped.owasp_llm, []);
+    assert_eq!(unmapped.atlas_techniques, []);
+    assert_eq!(unmapped.standards_mapping, StandardsMapping::Unmapped);
+    let json = serde_json::to_value(direct).unwrap();
+    assert_eq!(json["owasp_llm"], serde_json::json!(["LLM01", "LLM07"]));
+    assert_eq!(json["standards_mapping"], "mapped");
+}

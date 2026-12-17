@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 
+import { plansFixture } from "@/test-support/catalog-targets/fixtures";
 import {
   atlasCoverage,
   atlasRates,
@@ -13,14 +14,14 @@ import { AtlasCoverageTable, OwaspCoverageTable } from "./CoverageTable";
 const meta = {
   title: "Luigi/Statistics/CoverageTable",
   component: OwaspCoverageTable,
-  args: { items: owaspCoverage, rates: owaspRates, locale: "en-GB" },
+  args: { items: owaspCoverage, rates: owaspRates, plans: plansFixture.plans, locale: "en-GB" },
 } satisfies Meta<typeof OwaspCoverageTable>;
 
 export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const OwaspLlmTop10: Story = {};
-export const NothingTested: Story = { args: { items: [], rates: [] } };
+export const NothingTested: Story = { args: { items: [], rates: [], plans: [] } };
 export const MitreAtlas: Story = {
   render: () => <AtlasCoverageTable items={atlasCoverage} rates={atlasRates} locale="en-GB" />,
 };

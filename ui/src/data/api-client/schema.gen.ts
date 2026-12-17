@@ -2204,18 +2204,27 @@ export interface components {
       | "LLM10";
     /** @description One defensive plan and its scenarios. */
     PlanEntry: {
+      /** @description The MITRE ATLAS techniques of its `Standards` line, in the order the plan names them. */
+      atlas_techniques: components["schemas"]["AtlasTechniqueId"][];
       /** @description Its category. */
       category: components["schemas"]["CategoryId"];
       /** @description The category's name. */
       category_name: string;
       /** @description The hash of the plan document, as runs record it. */
       content_hash: components["schemas"]["ContentHash"];
+      /**
+       * @description The OWASP Top 10 for LLM Applications (2025) categories of its `Standards` line, in the
+       *     order the plan names them.
+       */
+      owasp_llm: components["schemas"]["OwaspLlmCategory"][];
       /** @description The plan. */
       plan_id: components["schemas"]["PlanId"];
       /** @description The valid scenarios that verify it, in path order. */
       scenario_ids: components["schemas"]["ScenarioId"][];
       /** @description Its severity. */
       severity: components["schemas"]["Severity"];
+      /** @description `unmapped` when the plan names no OWASP LLM category and no ATLAS technique. */
+      standards_mapping: components["schemas"]["StandardsMapping"];
       /** @description The plan's title. */
       title: string;
     };
@@ -2805,6 +2814,20 @@ export interface components {
       /** @description Every mode together. */
       overall: components["schemas"]["OutcomeRate"];
     };
+    /**
+     * @description Whether a plan's `Standards` line names an OWASP LLM category or a MITRE ATLAS technique
+     *     (ADR-0066 c). A plan without either is reported as unmapped, never guessed.
+     *
+     *     # Examples
+     *
+     *     ```
+     *     use luigi_app::plans::StandardsMapping;
+     *
+     *     assert_eq!(serde_json::to_string(&StandardsMapping::Unmapped)?, "\"unmapped\"");
+     *     # Ok::<(), serde_json::Error>(())
+     *     ```
+     */
+    StandardsMapping: "mapped" | "unmapped";
     /**
      * @description What the attack success rate breakdown groups by.
      *
