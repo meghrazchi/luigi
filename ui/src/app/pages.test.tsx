@@ -1,18 +1,14 @@
 import { render, screen } from "@testing-library/react";
 import type { ComponentType } from "react";
 
-import HelpPage from "./help/page";
 import NotFoundPage from "./not-found";
 import ReportsPage from "./reports/page";
 import RunsPage from "./runs/page";
-import SettingsPage from "./settings/page";
 
 describe("shell pages", () => {
   it.each<[string, ComponentType]>([
     ["Runs", RunsPage],
     ["Reports", ReportsPage],
-    ["Help and glossary", HelpPage],
-    ["Settings", SettingsPage],
   ])("page_%s_is_a_titled_placeholder_without_data", (title, Page) => {
     render(<Page />);
     expect(screen.getByRole("heading", { level: 1, name: title })).toBeInTheDocument();

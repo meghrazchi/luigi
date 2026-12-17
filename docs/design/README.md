@@ -129,3 +129,29 @@ the same page, not separate pages.
   with the file's SHA-256; a dashed card says bundles are not available yet. The retention chip is not shown.
 - **Untrusted blocks on a darker backdrop** (findings): the copy button of `UntrustedContent` reaches 4.48:1 on a
   panel background; findings pages place the blocks on `bg-surface` so it passes 4.5:1 (brief 2.2).
+- **Settings (settings area, 2026-12-17):** `luigi_settings_glossary` puts the glossary on the Settings page; the UI
+  keeps it on Help and links to it. The theme select and "Show technical names" are not shown: the UI has the dark
+  theme only and nothing reads that preference yet. The mobile profile's alert channel ("Slack #ai-sec-alerts") is not
+  shown: notifications do not exist yet. Name, mode, roles and version come from `GET /session` and `GET /version`.
+  The time zone is kept in this browser (`localStorage`), and every `LocalTime` uses it.
+- **Audit log (settings area):** "Chain verified · 1,204 events" becomes "Hash links unbroken · records X–Y of N": the
+  browser checks that each record on the page names the one before it but cannot recompute the hashes, and the API
+  has no verify route. The API has no audit filters, so filters (action, interface, safety decision, text) search the
+  page shown (200 records); pages go older and newer by cursor. Added a Sequence and a Safety column and a details
+  drawer (brief 4.24). Mobile shows cards with full local times instead of "10:04 UTC" and "Yesterday" (ADR-0043).
+- **Keys, MCP and retention (settings area):** read-only. The API exposes neither the evidence key reference, nor
+  `[mcp] allow_live`, nor retention, so "Rotate key", the MCP checkbox and "Save policy" are replaced by guidance
+  pointing to `luigi init --evidence-key`, `LUIGI_EVIDENCE_KEY_REF(S)` and the configuration file. The real
+  `[api] allow_live` from `GET /session` is shown. Retention is Phase 8.
+- **Help (settings area):** title "Help and glossary" (as the top bar's help button) instead of "Glossary &
+  Statistical Guide"; six guide cards instead of four, the full section 7 glossary with search and `#term-<id>`
+  anchors, keyboard shortcuts and About.
+- **Setup wizard (settings area):** stays inside the app shell rather than full screen. Steps: terms, server and
+  database (`GET /health`, `GET /version`, `GET /runs` as the database check), this machine (the API has no doctor
+  checks, so it points to `luigi doctor`), time zone, live testing (optional, from `GET /session`), first result
+  (links to `/runs/new/`). Terms acceptance is not recorded: the API has no route for it.
+- **Command palette (settings area):** the design's "1 Running" top-bar chip and Active Runs popover with "Stop" are
+  not built; running runs appear as a palette group read when the palette opens (`GET /runs?status=running`), and
+  abort stays on the run page with its confirmation (brief 2.1). Rates next to catalog results are not shown: the
+  palette has no search API yet. The mobile drawer now shows "New sandbox run" (to `/runs/new/`); the Findings badge
+  still waits for a findings count.
