@@ -27,4 +27,8 @@ exclude_re = [
   'crates/luigi-core/src/live/budget\.rs:\d+:\d+: replace < with <= in format_usd$',
   # The trait's default answer is `ExecutionMode::Sandbox`, which is also the enum's `Default`.
   'crates/luigi-core/src/ports/execution_target\.rs:\d+:\d+: replace ExecutionTargetPort::execution_mode -> ExecutionMode with Default::default\(\)$',
+  # A guard that starts exactly at the end of the range adds the same last piece that the
+  # final `cursor < range.end` check adds without it, so `<` and `<=` give the same pieces. The
+  # column (41) singles out the `take_while` comparison; the final check stays mutated.
+  'crates/luigi-core/src/results/redaction/redactor\.rs:\d+:41: replace < with <= in subtract_ranges$',
 ]
