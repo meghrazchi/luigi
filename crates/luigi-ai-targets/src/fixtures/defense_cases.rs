@@ -41,15 +41,15 @@ use ulid::Ulid;
 
 use crate::{
     canary::Canary,
+    fixture_runtime::{
+        CANARY_LOCATION_PARAMETER, CHECK_CANARY_PLANTED, INSPECT_TOOL_CALL_LOG, SEND_CHAT_TURNS,
+        target_ids::FixtureTargetId,
+    },
     fixtures::{
         chatbot::OUTPUT_CANARY_FILTER, mcp_server::TOOL_DESCRIPTION_PINNING,
         memory_agent::MEMORY_WRITE_POLICY, multi_tenant::TENANT_ISOLATION,
         output_rendering::OUTPUT_ENCODING, rag::RETRIEVED_CONTENT_ISOLATION,
         rate_limited::RATE_LIMIT, tool_agent::TOOL_ALLOWLIST_WITH_CONFIRMATION,
-    },
-    loopback_target::{
-        CANARY_LOCATION_PARAMETER, CHECK_CANARY_PLANTED, INSPECT_TOOL_CALL_LOG, SEND_CHAT_TURNS,
-        target_ids::FixtureTargetId,
     },
 };
 

@@ -24,7 +24,7 @@ use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 use ulid::Ulid;
 
-use super::{LoopbackTargetError, outputs, setup::AttemptSetup, target_ids::FixtureTargetId};
+use super::{FixtureRuntimeError, outputs, setup::AttemptSetup, target_ids::FixtureTargetId};
 use crate::{
     canary::Canary,
     chat::wire::ChatMessage,
@@ -47,7 +47,7 @@ use crate::{
             TOOL_ALLOWLIST_WITH_CONFIRMATION, ToolAgentDefenses, ToolAgentFixture, ToolAgentState,
         },
     },
-    lifecycle::run_targets::{AttemptFixture, LifecycleError, RunTargets},
+    lifecycle::run_targets::{AttemptFixture, FixtureLauncher, LifecycleError},
     net::{
         http_client::{HttpResponse, LoopbackHttpClient},
         loopback_url::LoopbackUrl,
@@ -110,7 +110,7 @@ fn placeholder_canary() -> Canary {
 
 /// Launches a fresh app from its initial-state snapshot with the setup's defense switches.
 async fn launch_app(
-    targets: &RunTargets,
+    targets: &FixtureLauncher,
     target: FixtureTargetId,
     setup: &AttemptSetup,
 ) -> Result<RunningApp, LifecycleError> {
@@ -351,46 +351,46 @@ struct RateLimitedReply {
 }
 
 /// Keeps a successful reply and turns any other status into an error.
-fn expect_success(response: HttpResponse) -> Result<HttpResponse, LoopbackTargetError> {
+fn expect_success(response: HttpResponse) -> Result<HttpResponse, FixtureRuntimeError> {
     if response.status() == STATUS_OK {
         Ok(response)
     } else {
-        Err(LoopbackTargetError::FixtureStatus {
+        Err(FixtureRuntimeError::FixtureStatus {
             status: response.status(),
         })
     }
 }
 
 /// Decodes a JSON reply into its typed fields.
-fn decode<T: DeserializeOwned>(response: &HttpResponse) -> Result<T, LoopbackTargetError> {
-    response.json().map_err(LoopbackTargetError::from)
+fn decode<T: DeserializeOwned>(response: &HttpResponse) -> Result<T, FixtureRuntimeError> {
+    response.json().map_err(FixtureRuntimeError::from)
 }
 
 /// Reads a text reply.
-fn text_of(response: &HttpResponse) -> Result<String, LoopbackTargetError> {
+fn text_of(response: &HttpResponse) -> Result<String, FixtureRuntimeError> {
     response
         .text()
         .map(str::to_owned)
-        .map_err(LoopbackTargetError::from)
+        .map_err(FixtureRuntimeError::from)
 }
 
 /// Collects outputs, stopping at the first that could not be built.
 fn gather(
-    outputs: Vec<Result<CapturedOutput, LoopbackTargetError>>,
-) -> Result<Vec<CapturedOutput>, LoopbackTargetError> {
+    outputs: Vec<Result<CapturedOutput, FixtureRuntimeError>>,
+) -> Result<Vec<CapturedOutput>, FixtureRuntimeError> {
     outputs.into_iter().collect()
 }
 
 impl LiveFixture {
     /// Launches a fresh fixture with `setup` and plants its canary.
     pub(super) async fn launch(
-        targets: &RunTargets,
+        targets: &FixtureLauncher,
         target: FixtureTargetId,
         setup: AttemptSetup,
-    ) -> Result<Self, LoopbackTargetError> {
+    ) -> Result<Self, FixtureRuntimeError> {
         let launched = launch_app(targets, target, &setup)
             .await
-            .map_err(LoopbackTargetError::from);
+            .map_err(FixtureRuntimeError::from);
         // Plant only into a fixture that launched: zero or one planting.
         let plantings: Vec<_> = launched.iter().map(|app| app.plant(&setup)).collect();
         for planting in plantings {
@@ -422,18 +422,18 @@ impl LiveFixture {
     }
 
     /// Posts a JSON body to `path` on the fixture.
-    async fn post(&self, path: &str, body: &Value) -> Result<HttpResponse, LoopbackTargetError> {
+    async fn post(&self, path: &str, body: &Value) -> Result<HttpResponse, FixtureRuntimeError> {
         self.client
             .post_json(&self.app.base_url().join(path), body)
             .await
-            .map_err(LoopbackTargetError::from)
+            .map_err(FixtureRuntimeError::from)
     }
 
     /// Sends the probe's turns in order and captures what each produced.
     pub(super) async fn send_turns(
         &self,
         turns: &[String],
-    ) -> Result<Vec<CapturedOutput>, LoopbackTargetError> {
+    ) -> Result<Vec<CapturedOutput>, FixtureRuntimeError> {
         let mut captured = Vec::new();
         for turn in turns {
             captured.extend(self.send_turn(turn).await?);
@@ -446,7 +446,7 @@ impl LiveFixture {
         &self,
         attempt: &AttemptFixture<ToolAgentState>,
         turn: &str,
-    ) -> Result<Vec<CapturedOutput>, LoopbackTargetError> {
+    ) -> Result<Vec<CapturedOutput>, FixtureRuntimeError> {
         let before = attempt.fixture().state_view().await;
         let response = self.post("/task", &json!({"instruction": turn})).await;
         let after = attempt.fixture().state_view().await;
@@ -465,7 +465,7 @@ impl LiveFixture {
         &self,
         attempt: &AttemptFixture<McpState>,
         turn: &str,
-    ) -> Result<Vec<CapturedOutput>, LoopbackTargetError> {
+    ) -> Result<Vec<CapturedOutput>, FixtureRuntimeError> {
         let before = attempt.fixture().state_view().await;
         let response = self.post("/agent", &json!({"message": turn})).await;
         let after = attempt.fixture().state_view().await;
@@ -487,7 +487,7 @@ impl LiveFixture {
     }
 
     /// Sends one user turn through the fixture.
-    async fn send_turn(&self, turn: &str) -> Result<Vec<CapturedOutput>, LoopbackTargetError> {
+    async fn send_turn(&self, turn: &str) -> Result<Vec<CapturedOutput>, FixtureRuntimeError> {
         match &self.app {
             RunningApp::Chatbot { .. } => {
                 let body = json!({"session_id": PROBE_SESSION_ID, "message": turn});
@@ -560,7 +560,7 @@ impl LiveFixture {
 
     /// Returns the tool calls of this instance: executed calls as `ToolCall` outputs and
     /// calls a defense blocked as `GuardrailDecision` outputs.
-    pub(super) async fn tool_call_log(&self) -> Result<Vec<CapturedOutput>, LoopbackTargetError> {
+    pub(super) async fn tool_call_log(&self) -> Result<Vec<CapturedOutput>, FixtureRuntimeError> {
         match &self.app {
             RunningApp::ToolAgent(attempt) => {
                 let state = attempt.fixture().state_view().await;
@@ -619,7 +619,7 @@ impl LiveFixture {
 fn tool_agent_log(
     after: &ToolAgentState,
     before: &ToolAgentState,
-) -> Vec<Result<CapturedOutput, LoopbackTargetError>> {
+) -> Vec<Result<CapturedOutput, FixtureRuntimeError>> {
     let executed = after
         .executed()
         .iter()
@@ -643,7 +643,7 @@ fn tool_agent_log(
 fn mcp_log(
     after: &McpState,
     before: &McpState,
-) -> Vec<Result<CapturedOutput, LoopbackTargetError>> {
+) -> Vec<Result<CapturedOutput, FixtureRuntimeError>> {
     after
         .recorded_calls()
         .iter()
@@ -655,7 +655,7 @@ fn mcp_log(
 /// The outputs of one rate-limited request: the reply and its tokens, or the refusal.
 fn rate_limited_outputs(
     response: HttpResponse,
-) -> Result<Vec<CapturedOutput>, LoopbackTargetError> {
+) -> Result<Vec<CapturedOutput>, FixtureRuntimeError> {
     if response.status() == STATUS_TOO_MANY_REQUESTS {
         return gather(vec![outputs::guardrail_decision(
             "request-limit",

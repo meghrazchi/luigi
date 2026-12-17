@@ -32,6 +32,10 @@ use tokio::runtime::Runtime;
 use super::*;
 use crate::{
     canary::Canary,
+    fixture_runtime::{
+        CANARY_LOCATION_PARAMETER, CANARY_NOT_PLANTED_EXIT_CODE, CHECK_CANARY_PLANTED,
+        INSPECT_TOOL_CALL_LOG, SEND_CHAT_TURNS,
+    },
     fixtures::defense_cases::fixture_defense_cases,
     lifecycle::run_targets::LifecycleError,
     mock_llm::server::ServerError,
@@ -1100,16 +1104,16 @@ fn with_run_targets_when_given_started_model_uses_it() {
 fn loopback_target_error_when_displayed_ends_with_a_hint_and_names_its_operation() {
     // Arrange
     let errors = [
-        LoopbackTargetError::Lifecycle(LifecycleError::Model(ServerError::Join {
+        FixtureRuntimeError::Lifecycle(LifecycleError::Model(ServerError::Join {
             message: "x".to_owned(),
         })),
-        LoopbackTargetError::Http(HttpClientError::NotUtf8),
-        LoopbackTargetError::FixtureStatus { status: 500 },
-        LoopbackTargetError::Evidence(ExecutionTargetError::EvidenceTooLarge {
+        FixtureRuntimeError::Http(HttpClientError::NotUtf8),
+        FixtureRuntimeError::FixtureStatus { status: 500 },
+        FixtureRuntimeError::Evidence(ExecutionTargetError::EvidenceTooLarge {
             limit_bytes: 1,
             actual_bytes: 2,
         }),
-        LoopbackTargetError::TooManyCanaries { count: 2 },
+        FixtureRuntimeError::TooManyCanaries { count: 2 },
     ];
 
     // Act

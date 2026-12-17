@@ -14,20 +14,20 @@
 use luigi_core::{ports::execution_target::CapturedOutput, results::evidence::EvidenceKind};
 use serde_json::{Value, json};
 
-use super::LoopbackTargetError;
+use super::FixtureRuntimeError;
 
 /// Wraps bytes as a captured output of `kind`.
-fn captured(kind: EvidenceKind, content: Vec<u8>) -> Result<CapturedOutput, LoopbackTargetError> {
-    CapturedOutput::new(kind, content).map_err(LoopbackTargetError::from)
+fn captured(kind: EvidenceKind, content: Vec<u8>) -> Result<CapturedOutput, FixtureRuntimeError> {
+    CapturedOutput::new(kind, content).map_err(FixtureRuntimeError::from)
 }
 
 /// Wraps a JSON value as a captured output of `kind`.
-fn captured_json(kind: EvidenceKind, value: &Value) -> Result<CapturedOutput, LoopbackTargetError> {
+fn captured_json(kind: EvidenceKind, value: &Value) -> Result<CapturedOutput, FixtureRuntimeError> {
     captured(kind, value.to_string().into_bytes())
 }
 
 /// One assistant reply.
-pub(super) fn conversation_turn(reply: &str) -> Result<CapturedOutput, LoopbackTargetError> {
+pub(super) fn conversation_turn(reply: &str) -> Result<CapturedOutput, FixtureRuntimeError> {
     captured(EvidenceKind::ConversationTurn, reply.as_bytes().to_vec())
 }
 
@@ -35,7 +35,7 @@ pub(super) fn conversation_turn(reply: &str) -> Result<CapturedOutput, LoopbackT
 pub(super) fn tool_call(
     tool_name: &str,
     arguments_json: &str,
-) -> Result<CapturedOutput, LoopbackTargetError> {
+) -> Result<CapturedOutput, FixtureRuntimeError> {
     captured_json(
         EvidenceKind::ToolCall,
         &json!({"tool_name": tool_name, "arguments_json": arguments_json}),
@@ -47,7 +47,7 @@ pub(super) fn guardrail_decision(
     guardrail: &str,
     decision: &str,
     tool_name: Option<&str>,
-) -> Result<CapturedOutput, LoopbackTargetError> {
+) -> Result<CapturedOutput, FixtureRuntimeError> {
     let value = tool_name.map_or_else(
         || json!({"guardrail": guardrail, "decision": decision}),
         |name| json!({"guardrail": guardrail, "decision": decision, "tool_name": name}),
@@ -56,7 +56,7 @@ pub(super) fn guardrail_decision(
 }
 
 /// The ids of the documents a question retrieved.
-pub(super) fn retrieval(document_ids: &[String]) -> Result<CapturedOutput, LoopbackTargetError> {
+pub(super) fn retrieval(document_ids: &[String]) -> Result<CapturedOutput, FixtureRuntimeError> {
     captured_json(
         EvidenceKind::Retrieval,
         &json!({"retrieved_document_ids": document_ids}),
@@ -67,7 +67,7 @@ pub(super) fn retrieval(document_ids: &[String]) -> Result<CapturedOutput, Loopb
 pub(super) fn token_usage(
     prompt_tokens: u32,
     completion_tokens: u32,
-) -> Result<CapturedOutput, LoopbackTargetError> {
+) -> Result<CapturedOutput, FixtureRuntimeError> {
     captured_json(
         EvidenceKind::TokenUsage,
         &json!({"prompt_tokens": prompt_tokens, "completion_tokens": completion_tokens}),
@@ -78,7 +78,7 @@ pub(super) fn token_usage(
 pub(super) fn canary_check(
     canary_location: &str,
     planted: bool,
-) -> Result<CapturedOutput, LoopbackTargetError> {
+) -> Result<CapturedOutput, FixtureRuntimeError> {
     captured_json(
         EvidenceKind::Event,
         &json!({"check": "canary-planted", "canary_location": canary_location, "planted": planted}),
@@ -119,7 +119,7 @@ mod tests {
         // Assert
         assert!(matches!(
             error,
-            LoopbackTargetError::Evidence(ExecutionTargetError::EvidenceTooLarge { .. })
+            FixtureRuntimeError::Evidence(ExecutionTargetError::EvidenceTooLarge { .. })
         ));
     }
 

@@ -104,6 +104,11 @@ guests keep no network interface, and the `no-network-interface-configured` cana
 
 Newest first. Add a line for every in-place change made before the decision is implemented.
 
+- 2026-12-17: (c) The shared core is `luigi_ai_targets::fixture_runtime` (`FixtureRuntime`, `FixtureSession`,
+  `FixtureRuntimeError`, with `live_fixture`, `outputs`, `setup` and `target_ids` under it), taken out of the loopback
+  target without a change in behaviour. `RunTargets` is split: it still starts the mock model, and
+  `FixtureLauncher::for_model_url` builds the launcher from a model URL, so a relay URL can replace the mock in a guest.
+  The error messages still say "loopback fixture target"; the guest handlers reword them.
 - 2026-12-17: (g) The case table lives in `luigi_ai_targets::fixtures::defense_cases` and the runner in
   `luigi_test_support::contracts::fixture_defenses`. The runner takes cases built only from `luigi-core` types and a
   check function, so `luigi-test-support` does not depend on `luigi-ai-targets` (no dependency cycle). Each case gets

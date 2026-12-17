@@ -65,6 +65,7 @@ plans (02, 08, 11, 15, 16) with seeding and verified rollback.
 - **cli:** `luigi run --live` now explains how to start a live run with `--mode live` instead of pointing to Phase 8
 - **ui:** Every page's first load is under 195 KB gzip (budget 200 KB): each page's view, the command palette, the mobile menu and the token screen load on demand, and the Query observer and run-event reader load only with the pages that use them
 - **ui:** The Copy button of untrusted content is a secondary button, so it keeps a 4.5:1 contrast on every background
+- **ai-targets:** The fixture setup and the three AI actions (`send_chat_turns`, `check_canary_planted`, `inspect_tool_call_log`) moved from the loopback target into a shared core, `fixture_runtime::FixtureRuntime`, so guest handlers can reuse it (ADR-0068 c); `FixtureTargetId` is now under `fixture_runtime::target_ids` and `LoopbackTargetError` is `FixtureRuntimeError`, with the same messages. `lifecycle::run_targets::FixtureLauncher` launches fixtures against any model URL; `RunTargets` still starts the mock model
 
 ### Bug Fixes
 

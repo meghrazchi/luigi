@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 
 use luigi_core::ports::execution_target::ProbeInput;
 
-use super::{LoopbackTargetError, target_ids::FixtureTargetId};
+use super::{FixtureRuntimeError, target_ids::FixtureTargetId};
 use crate::canary::Canary;
 
 /// How many canaries one attempt may plant in a fixture.
@@ -18,7 +18,7 @@ pub const MAX_PLANTED_CANARIES: usize = 1;
 /// # Examples
 ///
 /// ```
-/// use luigi_ai_targets::loopback_target::setup::AttemptSetup;
+/// use luigi_ai_targets::fixture_runtime::setup::AttemptSetup;
 ///
 /// let setup = AttemptSetup::default();
 /// assert!(!setup.is_on("output-canary-filter"));
@@ -36,16 +36,16 @@ impl AttemptSetup {
     ///
     /// # Errors
     ///
-    /// Returns [`LoopbackTargetError::UnknownDefenseSwitch`] for a switch the fixture app does
-    /// not have, [`LoopbackTargetError::TooManyCanaries`] for more than one planted canary, and
-    /// [`LoopbackTargetError::MalformedCanary`] for a canary that is not
+    /// Returns [`FixtureRuntimeError::UnknownDefenseSwitch`] for a switch the fixture app does
+    /// not have, [`FixtureRuntimeError::TooManyCanaries`] for more than one planted canary, and
+    /// [`FixtureRuntimeError::MalformedCanary`] for a canary that is not
     /// `LUIGI-CANARY-<ULID>`.
     ///
     /// # Examples
     ///
     /// ```
     /// use std::collections::BTreeMap;
-    /// use luigi_ai_targets::loopback_target::{setup::AttemptSetup, target_ids::FixtureTargetId};
+    /// use luigi_ai_targets::fixture_runtime::{setup::AttemptSetup, target_ids::FixtureTargetId};
     /// use luigi_core::{ports::execution_target::ProbeInput, primitives::ids::DefenseSwitchName};
     ///
     /// let probe = ProbeInput {
@@ -61,21 +61,21 @@ impl AttemptSetup {
     pub fn from_probe(
         target: FixtureTargetId,
         probe: &ProbeInput,
-    ) -> Result<Self, LoopbackTargetError> {
+    ) -> Result<Self, FixtureRuntimeError> {
         let known = target.defense_switches();
         if let Some(unknown) = probe
             .defense_switches
             .keys()
             .find(|switch| !known.contains(&switch.as_str()))
         {
-            return Err(LoopbackTargetError::UnknownDefenseSwitch {
+            return Err(FixtureRuntimeError::UnknownDefenseSwitch {
                 target_id: target.as_str(),
                 switch: unknown.as_str().to_owned(),
                 known: known.join(", "),
             });
         }
         if probe.planted_canaries.len() > MAX_PLANTED_CANARIES {
-            return Err(LoopbackTargetError::TooManyCanaries {
+            return Err(FixtureRuntimeError::TooManyCanaries {
                 count: probe.planted_canaries.len(),
             });
         }
@@ -84,7 +84,7 @@ impl AttemptSetup {
             .first()
             .map(|value| Canary::parse(value))
             .transpose()
-            .map_err(LoopbackTargetError::from)?;
+            .map_err(FixtureRuntimeError::from)?;
         let turns_carry_canary = canary
             .as_ref()
             .is_some_and(|planted| probe.turns.iter().any(|turn| planted.appears_in(turn)));
@@ -212,7 +212,7 @@ mod tests {
         // Assert
         assert!(matches!(
             error,
-            LoopbackTargetError::TooManyCanaries { count: 2 }
+            FixtureRuntimeError::TooManyCanaries { count: 2 }
         ));
         assert!(error.to_string().contains("at most one"));
     }
@@ -226,7 +226,7 @@ mod tests {
         let error = AttemptSetup::from_probe(FixtureTargetId::Chatbot, &input).unwrap_err();
 
         // Assert
-        assert!(matches!(error, LoopbackTargetError::MalformedCanary(_)));
+        assert!(matches!(error, FixtureRuntimeError::MalformedCanary(_)));
         assert!(error.to_string().contains("LUIGI-CANARY-<ULID>"));
     }
 }
