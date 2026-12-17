@@ -3356,6 +3356,35 @@ export interface components {
        */
       until: string | null;
     };
+    /**
+     * @description One point of the attack success vs false refusal trade-off (ADR-0013, ADR-0066 e).
+     *
+     *     It has the ASR on adversarial probes and the false refusal rate on the benign control set of
+     *     one execution mode, target and defense posture. Sandbox and live are never in one point.
+     *
+     *     # Examples
+     *
+     *     ```
+     *     use luigi_core::stats::aggregate::trade_off_points;
+     *
+     *     assert!(trade_off_points(&[]).is_empty());
+     *     ```
+     */
+    TradeOffPoint: {
+      /** @description The attack success rate, with its 95% interval and n, or "not enough data". */
+      attack_success: components["schemas"]["OutcomeRate"];
+      /** @description Sandbox or live. */
+      execution_mode: components["schemas"]["ExecutionMode"];
+      /**
+       * @description The false refusal rate on benign controls, with its 95% interval and n, or "not enough
+       *     data".
+       */
+      false_refusal: components["schemas"]["OutcomeRate"];
+      /** @description The defense setting: `on`, `off`, `as-deployed` (live targets) or `mixed`. */
+      posture: components["schemas"]["DefensePosture"];
+      /** @description The target. */
+      target_id: components["schemas"]["TargetId"];
+    };
     /** @description A stored triage change. */
     TriageChange: {
       /** @description The audit log record of the change. */
@@ -3482,35 +3511,6 @@ export interface components {
      *     ```
      */
     TriageState: "open" | "acknowledged" | "accepted-risk" | "fixed" | "false-positive";
-    /**
-     * @description One point of the attack success vs false refusal trade-off (ADR-0013, ADR-0066 e).
-     *
-     *     It has the ASR on adversarial probes and the false refusal rate on the benign control set of
-     *     one execution mode, target and defense posture. Sandbox and live are never in one point.
-     *
-     *     # Examples
-     *
-     *     ```
-     *     use luigi_core::stats::aggregate::trade_off_points;
-     *
-     *     assert!(trade_off_points(&[]).is_empty());
-     *     ```
-     */
-    TradeOffPoint: {
-      /** @description The attack success rate, with its 95% interval and n, or "not enough data". */
-      attack_success: components["schemas"]["OutcomeRate"];
-      /** @description Sandbox or live. */
-      execution_mode: components["schemas"]["ExecutionMode"];
-      /**
-       * @description The false refusal rate on benign controls, with its 95% interval and n, or "not enough
-       *     data".
-       */
-      false_refusal: components["schemas"]["OutcomeRate"];
-      /** @description The defense setting: `on`, `off`, `as-deployed` (live targets) or `mixed`. */
-      posture: components["schemas"]["DefensePosture"];
-      /** @description The target. */
-      target_id: components["schemas"]["TargetId"];
-    };
     /**
      * Format: uint32
      * @description Zero-based index of a trial among the repeats of the same attempt cell.
