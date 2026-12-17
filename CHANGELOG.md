@@ -56,6 +56,7 @@ plans (02, 08, 11, 15, 16) with seeding and verified rollback.
 - **sandbox:** A Firecracker API read interrupted by a signal is retried instead of failing the boot with "Interrupted system call"
 - **ui:** Dialogs, drawers, menus and the command palette no longer inject a scroll-lock `<style>` that the page's Content-Security-Policy blocks; the scroll lock uses static CSS
 - **ui:** The OWASP LLM and MITRE ATLAS coverage page (`/stats/coverage/`) is in the build; a `.gitignore` rule for coverage reports had left it out
+- **engine:** An attempt blocked by the safety policy stops admission before it frees its slot, so no queued attempt can start in that slot before the run's safety stop
 
 ## [0.6.0] - 2026-12-16
 

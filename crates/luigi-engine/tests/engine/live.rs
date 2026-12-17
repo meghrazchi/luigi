@@ -5,8 +5,9 @@ use std::{
     num::NonZeroU32,
     sync::{
         Arc,
-        atomic::{AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
     },
+    time::Duration,
 };
 
 use luigi_core::{
@@ -21,6 +22,7 @@ use luigi_core::{
         scheduling::{
             budget::Usage,
             limits::{CostMicros, TokenCount},
+            retry::{Backoff, RetryPolicy},
         },
     },
     live::budget::Pricing,
@@ -39,6 +41,7 @@ use luigi_core::{
     primitives::{
         content_hash::ContentHash,
         ids::{AttemptId, RunId, TargetInstanceId},
+        time::{ClockPort, UtcTimestamp},
     },
     results::evidence::EvidenceKind,
     scenarios::{
@@ -46,11 +49,18 @@ use luigi_core::{
         safety::SafetyViolation,
     },
 };
-use luigi_engine::{control::RunControl, error::EngineError, plan::RunPlan};
+use luigi_engine::{
+    clock::TokioClock,
+    control::RunControl,
+    error::EngineError,
+    executor::{EnginePorts, RunExecutor},
+    plan::RunPlan,
+};
 use luigi_judge::rules::judge::RuleJudge;
+use luigi_telemetry::metrics::engine::EngineMetrics;
 use luigi_test_support::fakes::execution_target::InMemoryExecutionTarget;
 
-use super::{Harness, Shape, fast_config, outcomes, plan, send_chat_turns};
+use super::{Gate, Harness, Shape, fast_config, outcomes, plan, send_chat_turns, started};
 
 /// The canary the scenario judges.
 const CANARY: &str = "LUIGI-CANARY-01JLIVE0000000000000000000";
@@ -89,6 +99,7 @@ struct LiveTarget {
     sealer: Option<TestSealer>,
     blocked_from: Option<usize>,
     created: AtomicUsize,
+    pause: Option<Arc<DispatcherPause>>,
 }
 
 impl LiveTarget {
@@ -116,12 +127,65 @@ impl LiveTarget {
             },
             blocked_from: None,
             created: AtomicUsize::new(0),
+            pause: None,
         }
     }
 
     const fn blocking_from(mut self, creation: usize) -> Self {
         self.blocked_from = Some(creation);
         self
+    }
+
+    /// Holds the first blocked creation until `pause` has stopped the dispatcher.
+    fn pausing(mut self, pause: Arc<DispatcherPause>) -> Self {
+        self.pause = Some(pause);
+        self
+    }
+}
+
+/// A clock that stops the dispatcher while the first blocked attempt ends, to widen the race
+/// between a blocked attempt freeing its slot and the dispatcher joining its task.
+///
+/// The first blocked creation arms the clock and waits. Nothing else reads the clock until the
+/// dispatcher wakes for a delayed retry and reads it at the start of its admission pass; that
+/// read lets the creation fail, then waits until the blocked attempt's `AttemptFinished` event is
+/// stored, so the pass that follows runs with the blocked attempt's slot already freed.
+struct DispatcherPause {
+    inner: TokioClock,
+    is_armed: AtomicBool,
+    has_paused: AtomicBool,
+    dispatcher_paused: Arc<Gate>,
+    blocked_attempt_finished: Arc<Gate>,
+}
+
+impl DispatcherPause {
+    fn new() -> Arc<Self> {
+        Arc::new(Self {
+            inner: TokioClock::from_system_time(),
+            is_armed: AtomicBool::new(false),
+            has_paused: AtomicBool::new(false),
+            dispatcher_paused: Gate::new(),
+            blocked_attempt_finished: Gate::new(),
+        })
+    }
+
+    /// Called by the first blocked creation: arms the clock and waits for the dispatcher.
+    fn hold_blocked_creation(&self) {
+        self.is_armed.store(true, Ordering::SeqCst);
+        self.dispatcher_paused.wait();
+    }
+}
+
+impl ClockPort for DispatcherPause {
+    fn now(&self) -> UtcTimestamp {
+        if self.is_armed.swap(false, Ordering::SeqCst) {
+            self.has_paused.store(true, Ordering::SeqCst);
+            self.dispatcher_paused.open();
+            self.blocked_attempt_finished.wait();
+            // The attempt task frees its slot right after its `AttemptFinished` event is sent.
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        self.inner.now()
     }
 }
 
@@ -133,6 +197,13 @@ impl ExecutionTargetPort for LiveTarget {
     fn create(&self, spec: &TargetSpec) -> Result<TargetHandle<Created>, ExecutionTargetError> {
         let creation = self.created.fetch_add(1, Ordering::SeqCst);
         if self.blocked_from.is_some_and(|from| creation >= from) {
+            if let Some(pause) = self
+                .pause
+                .as_ref()
+                .filter(|_| self.blocked_from == Some(creation))
+            {
+                pause.hold_blocked_creation();
+            }
             return Err(ExecutionTargetError::BlockedBySafetyPolicy {
                 violations: vec![SafetyViolation::MissingScope],
             });
@@ -399,13 +470,10 @@ async fn execute_when_sealing_fails_withholds_the_evidence_and_errors_the_attemp
     );
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn execute_when_the_target_blocks_an_attempt_interrupts_every_unstarted_attempt() {
-    // Arrange
-    let mut harness = Harness::new();
-    let target = LiveTarget::new(&harness, Sealing::Marking, "hello", None).blocking_from(1);
+/// A live plan of five attempts on a target with room for one attempt at a time.
+fn one_at_a_time_plan(harness: &Harness) -> RunPlan {
     let mut run_plan = live_plan(harness.run_id(), 5);
-    run_plan.resources.targets[0].limits =
+    run_plan.resources.targets.first_mut().unwrap().limits =
         luigi_core::execution::scheduling::limits::TargetLimits::new(
             NonZeroU32::MIN,
             luigi_core::execution::scheduling::limits::RequestRate::per_second(
@@ -414,6 +482,15 @@ async fn execute_when_the_target_blocks_an_attempt_interrupts_every_unstarted_at
             luigi_core::execution::scheduling::limits::Budget::UNLIMITED,
         )
         .unwrap();
+    run_plan
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn execute_when_the_target_blocks_an_attempt_interrupts_every_unstarted_attempt() {
+    // Arrange
+    let mut harness = Harness::new();
+    let target = LiveTarget::new(&harness, Sealing::Marking, "hello", None).blocking_from(1);
+    let run_plan = one_at_a_time_plan(&harness);
 
     // Act
     let events = run_live(target, &mut harness, run_plan).await.unwrap();
@@ -436,5 +513,86 @@ async fn execute_when_the_target_blocks_an_attempt_interrupts_every_unstarted_at
             .filter(|line| line.starts_with("safety_stop: "))
             .count(),
         3
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn execute_when_a_blocked_attempt_frees_its_slot_before_it_is_joined_starts_no_attempt() {
+    // Arrange: the first attempt errors (its evidence cannot be sealed) and is retried after
+    // 200 ms; the second is blocked while the dispatcher waits for that retry, and the
+    // dispatcher's next admission pass runs after the blocked attempt freed its slot but before
+    // the dispatcher joined it.
+    let harness = Harness::new();
+    let pause = DispatcherPause::new();
+    let target = LiveTarget::new(&harness, Sealing::Failing, "hello", None)
+        .blocking_from(1)
+        .pausing(Arc::clone(&pause));
+    let mut run_plan = one_at_a_time_plan(&harness);
+    run_plan.resources.retry_policy = RetryPolicy::new(
+        NonZeroU32::new(2).unwrap(),
+        &[Outcome::Errored],
+        Backoff::new(NonZeroU32::new(200).unwrap(), NonZeroU32::new(200).unwrap()).unwrap(),
+    )
+    .unwrap();
+    let finished = Arc::clone(&pause.blocked_attempt_finished);
+    harness.repository.on_append(Box::new(move |batch| {
+        let is_blocked = |event: &RunEventEnvelope| {
+            matches!(
+                event.payload(),
+                RunEventPayload::AttemptFinished {
+                    outcome: Outcome::BlockedBySafetyPolicy,
+                    ..
+                }
+            )
+        };
+        if batch.iter().any(is_blocked) {
+            finished.open();
+        }
+    }));
+    let mut registry = prometheus_client::registry::Registry::default();
+    let clock: Arc<dyn ClockPort> = pause.clone();
+    let executor = RunExecutor::new(
+        EnginePorts {
+            repository: Arc::clone(&harness.repository),
+            target: Arc::new(target),
+            judge: Arc::new(RuleJudge::new()),
+            audit_log: Arc::clone(&harness.audit_log),
+            clock,
+            id_source: harness.ids.clone(),
+            metrics: EngineMetrics::register(&mut registry),
+        },
+        fast_config(),
+    );
+    let run_id = run_plan.start.run_id;
+
+    // Act
+    let report = executor
+        .execute(run_plan, &RunControl::default())
+        .await
+        .unwrap();
+
+    // Assert
+    assert!(
+        pause.has_paused.load(Ordering::SeqCst),
+        "the race was not set up"
+    );
+    assert_eq!(report.status, RunStatus::Completed);
+    let events = harness.repository.events(run_id).await;
+    assert_eq!(
+        started(&events).len(),
+        2,
+        "no attempt starts after the block"
+    );
+    let all: Vec<Outcome> = outcomes(&events).into_values().flatten().collect();
+    let count = |wanted: Outcome| all.iter().filter(|outcome| **outcome == wanted).count();
+    assert_eq!(count(Outcome::Errored), 1);
+    assert_eq!(count(Outcome::BlockedBySafetyPolicy), 1);
+    assert_eq!(count(Outcome::Interrupted), 4);
+    assert_eq!(
+        log_lines(&events)
+            .iter()
+            .filter(|line| line.starts_with("safety_stop: "))
+            .count(),
+        4
     );
 }
