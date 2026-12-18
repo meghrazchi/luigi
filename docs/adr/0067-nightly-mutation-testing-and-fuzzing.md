@@ -42,8 +42,8 @@ workflow (`.github/workflows/nightly.yml`) splits the mutants with `--shard k/n`
   the same caps and at most 2 jobs.
 
 **(b) A weekly 24-hour fuzz campaign and a short nightly run (owner's choice).** Every Saturday (and on a manual run
-with `campaign=long`) each fuzz target (`guest_frame`, `plan_markdown`, `scenario_manifest`) runs in 5 parallel
-shards of 5 hours, so each target gets 25 hours (75 runner-hours in all), within the 6-hour job limit. Sunday to
+with `campaign=long`) each fuzz target (`guest_frame`, `guest_frames`, `plan_markdown`, `scenario_manifest`) runs in 5
+parallel shards of 5 hours, so each target gets 25 hours (100 runner-hours in all), within the 6-hour job limit. Sunday to
 Friday each target gets one 20-minute shard, so a fuzz regression still shows up the next morning. The owner chose
 this over a nightly 24-hour campaign so GitHub's free runners stay available for pull requests. "24 h fuzzing" in the
 MVP gate means at least 24 hours of fuzzing time **per target** in one campaign (owner's reading).
@@ -126,6 +126,10 @@ out (allowed).
 
 Newest first. Add a line for every in-place change made before the decision is implemented.
 
+- 2026-12-18: The first long campaign found that `guest_frame` no longer compiled after a framing API change,
+  because only the nightly workflow built the fuzz targets. CI's `clippy` job now checks that every fuzz target
+  compiles, and the protocol v2 target `guest_frames`, which no campaign ran, joins the matrix (four targets, 100
+  runner-hours per long campaign).
 - 2026-12-18: GitHub runs `schedule` and `workflow_dispatch` only from the default branch (`main`), where this
   workflow arrives with the MVP release. Until then, and for runs on demand from `develop`, pushing to
   `ci/run-nightly` runs the short campaign and to `ci/run-nightly-long` the 24-hour campaign; a failed push run also

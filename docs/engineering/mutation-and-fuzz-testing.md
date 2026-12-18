@@ -47,13 +47,16 @@ that says why.
 
 ## Fuzzing (`cargo-fuzz`)
 
-The fuzz crate is in `fuzz/` with its own `Cargo.lock`. It has three targets, each must never panic:
+The fuzz crate is in `fuzz/` with its own `Cargo.lock`. It has four targets, each must never panic:
 
 | Target | Input |
 | --- | --- |
 | `plan_markdown` | a plan file for the markdown parser |
 | `scenario_manifest` | a scenario manifest for the TOML parser and the validation |
 | `guest_frame` | a guest-agent protocol frame, the `serve_model_completion` request it carries and the model guest's `llama-server` launch file |
+| `guest_frames` | a stream of protocol v2 frames that must round-trip and drive a host session and an agent session with model calls |
+
+The `clippy` job of `ci.yml` checks on every pull request that all four targets still compile.
 
 It needs the nightly toolchain that CI pins (`NIGHTLY` in `ci.yml` and `nightly.yml`) and `cargo-fuzz`:
 
