@@ -235,6 +235,22 @@ mod tests {
     }
 
     #[test]
+    fn run_model_from_run_profile_with_local_model_profile_is_local() {
+        assert_eq!(
+            RunModel::from_run_profile(LOCAL_MODEL_RUN_PROFILE),
+            RunModel::Local
+        );
+    }
+
+    #[test]
+    fn run_model_from_run_profile_without_local_prefix_is_mock() {
+        assert_eq!(
+            RunModel::from_run_profile("firecracker: fixture targets in Firecracker guests"),
+            RunModel::Mock
+        );
+    }
+
+    #[test]
     fn local_model_profile_records_the_backend_the_model_and_its_hash() {
         assert!(LOCAL_MODEL_RUN_PROFILE.starts_with(LOCAL_MODEL_PROFILE_PREFIX));
         assert!(LOCAL_MODEL_RUN_PROFILE.contains("microVM isolation"));
