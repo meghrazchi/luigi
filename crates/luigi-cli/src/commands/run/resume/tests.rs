@@ -7,7 +7,7 @@ use clap::Parser;
 use luigi_app::{
     planning::resume::RebuildError,
     progress::RunTally,
-    running::{TargetStart, session::RunAnnouncement},
+    running::{TargetChoice, TargetStart, session::RunAnnouncement},
 };
 use luigi_core::{
     execution::{
@@ -215,7 +215,7 @@ fn run_run_command_when_resume_is_parsed_runs_the_resume() {
 #[test]
 fn resume_and_run_when_the_fixtures_do_not_start_reports_why() {
     // Arrange
-    let failing_start = |_backend: SandboxBackend, _ids: Arc<dyn IdSourcePort>| -> TargetStart {
+    let failing_start = |_choice: TargetChoice, _ids: Arc<dyn IdSourcePort>| -> TargetStart {
         Box::pin(std::future::ready(Err(RunCommandError::NotReady {
             fixes: "fixtures refused".to_owned(),
         })))

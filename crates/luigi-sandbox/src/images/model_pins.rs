@@ -320,6 +320,23 @@ impl LlamaServerSettings {
 mod tests {
     use super::*;
 
+    #[test]
+    fn bundled_pins_match_the_local_model_the_run_profile_records() {
+        use luigi_core::execution::run_model::{
+            LOCAL_MODEL_ID, LOCAL_MODEL_PARALLEL_ATTEMPTS, LOCAL_MODEL_SHA256,
+        };
+
+        let pins = ModelPins::bundled().unwrap();
+        let settings = LlamaServerSettings::bundled().unwrap();
+
+        assert_eq!(pins.model.id, LOCAL_MODEL_ID);
+        assert_eq!(pins.model.sha256.to_hex(), LOCAL_MODEL_SHA256);
+        assert_eq!(
+            u32::from(settings.parallel),
+            LOCAL_MODEL_PARALLEL_ATTEMPTS.get()
+        );
+    }
+
     const PINS: &str = r#"
 schema_version = 1
 [llama_cpp]

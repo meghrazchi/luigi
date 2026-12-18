@@ -15,6 +15,7 @@ use luigi_ai_targets::loopback_target::LoopbackFixtureTarget;
 use luigi_core::{
     execution::{
         mode::ExecutionMode,
+        run_model::RunModel,
         sandbox_backend::{
             BackendAvailability, BackendProbes, BackendRequest, BackendSelectionError,
             SANDBOX_BACKEND_VARIABLE, SandboxBackend, select_sandbox_backend,
@@ -173,8 +174,43 @@ impl ExecutionTargetPort for RunTarget {
 /// A started run target, or why it did not start.
 pub type TargetStart = Pin<Box<dyn Future<Output = Result<RunTarget, RunError>> + Send>>;
 
-/// Starts the run target of a backend; tests pass one that fails or a fake-backed one.
-pub type TargetStarter = dyn Fn(SandboxBackend, Arc<dyn IdSourcePort>) -> TargetStart + Sync;
+/// What a run target runs on: the sandbox backend and the model behind the fixtures.
+///
+/// # Examples
+///
+/// ```
+/// use luigi_app::running::run_target::TargetChoice;
+/// use luigi_core::execution::{run_model::RunModel, sandbox_backend::SandboxBackend};
+///
+/// let choice = TargetChoice::mock(SandboxBackend::Loopback);
+/// assert_eq!(choice.model, RunModel::Mock);
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TargetChoice {
+    /// The sandbox backend.
+    pub backend: SandboxBackend,
+    /// The model that answers the fixtures (ADR-0069 e).
+    pub model: RunModel,
+}
+
+impl TargetChoice {
+    /// `backend` with the mock model, as every resume and demo uses.
+    ///
+    /// # Examples
+    ///
+    /// See [`TargetChoice`].
+    #[must_use]
+    pub const fn mock(backend: SandboxBackend) -> Self {
+        Self {
+            backend,
+            model: RunModel::Mock,
+        }
+    }
+}
+
+/// Starts the run target of a backend and model; tests pass one that fails or a fake-backed
+/// one.
+pub type TargetStarter = dyn Fn(TargetChoice, Arc<dyn IdSourcePort>) -> TargetStart + Sync;
 
 /// What the host offers: Firecracker when `luigi doctor` finds sandbox runs ready.
 ///
@@ -279,21 +315,30 @@ fn sandbox_target<T: ExecutionTargetPort + 'static>(
 }
 
 /// Starts the Firecracker target: its guests run the fixtures, each attempt in a fresh guest
-/// restored from its fixture target's snapshot (ADR-0068 c). Checking the host and the images
-/// reads files, so it runs on a blocking thread.
+/// restored from its fixture target's snapshot (ADR-0068 c). With the local model, the run's
+/// model guest starts first and brokers the fixtures' model calls (ADR-0068 d). Checking the
+/// host and the images reads files and the model guest boots, so it runs on a blocking thread.
 #[cfg(target_os = "linux")]
-async fn start_firecracker() -> Result<RunTarget, RunError> {
-    use luigi_sandbox::firecracker::adapter::FirecrackerTarget;
+async fn start_firecracker(
+    model: RunModel,
+    ids: Arc<dyn IdSourcePort>,
+) -> Result<RunTarget, RunError> {
+    use luigi_sandbox::firecracker::{adapter::FirecrackerTarget, local_model::with_run_model};
 
-    tokio::task::spawn_blocking(FirecrackerTarget::from_environment)
-        .await
-        .map_err(RunError::TargetThread)
-        .and_then(|built| sandbox_target(SandboxBackend::Firecracker, built))
+    tokio::task::spawn_blocking(move || {
+        with_run_model(FirecrackerTarget::from_environment(), model, ids.as_ref())
+    })
+    .await
+    .map_err(RunError::TargetThread)
+    .and_then(|built| sandbox_target(SandboxBackend::Firecracker, built))
 }
 
 /// Firecracker needs Linux with KVM, so it never starts on this host.
 #[cfg(not(target_os = "linux"))]
-fn start_firecracker() -> std::future::Ready<Result<RunTarget, RunError>> {
+fn start_firecracker(
+    _model: RunModel,
+    _ids: Arc<dyn IdSourcePort>,
+) -> std::future::Ready<Result<RunTarget, RunError>> {
     std::future::ready(sandbox_target::<RunTarget>(
         SandboxBackend::Firecracker,
         Err(ExecutionTargetError::Unavailable {
@@ -302,27 +347,31 @@ fn start_firecracker() -> std::future::Ready<Result<RunTarget, RunError>> {
     ))
 }
 
-/// The production [`TargetStarter`]: starts the fixtures of `backend`. The loopback fixtures
-/// start on a blocking thread, as they require. Call it inside the runtime.
+/// The production [`TargetStarter`]: starts the fixtures of the chosen backend and model. The
+/// loopback fixtures start on a blocking thread, as they require. Call it inside the runtime.
 ///
 /// A backend that cannot start fails with [`RunError::Backend`] and is never replaced by
 /// another; gVisor is not wired yet, which [`select_backend`] already refuses, so that arm
-/// only guards a caller that skipped it.
-pub fn start_run_target(backend: SandboxBackend, ids: Arc<dyn IdSourcePort>) -> TargetStart {
+/// only guards a caller that skipped it. The local model runs on Firecracker only
+/// ([`RunError::LocalModelNeedsFirecracker`]), which planning already checks.
+pub fn start_run_target(choice: TargetChoice, ids: Arc<dyn IdSourcePort>) -> TargetStart {
     let handle = tokio::runtime::Handle::current();
     Box::pin(async move {
-        match backend {
-            SandboxBackend::Loopback => {
+        match (choice.backend, choice.model) {
+            (SandboxBackend::Firecracker, model) => start_firecracker(model, ids).await,
+            (SandboxBackend::Gvisor, _) => {
+                Err(RunError::Backend(BackendSelectionError::NotWired {
+                    backend: choice.backend,
+                }))
+            }
+            (selected, RunModel::Local) => Err(RunError::LocalModelNeedsFirecracker { selected }),
+            (SandboxBackend::Loopback, RunModel::Mock) => {
                 tokio::task::spawn_blocking(move || LoopbackFixtureTarget::start(&handle, ids))
                     .await
                     .map_err(RunError::TargetThread)
                     .and_then(|started| started.map_err(RunError::Target))
                     .map(|target| RunTarget::Loopback(Box::new(target)))
             }
-            SandboxBackend::Firecracker => start_firecracker().await,
-            SandboxBackend::Gvisor => Err(RunError::Backend(BackendSelectionError::NotWired {
-                backend,
-            })),
         }
     })
 }

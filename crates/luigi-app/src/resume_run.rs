@@ -33,6 +33,7 @@ use luigi_core::{
         },
         mode::ExecutionMode,
         run::{Run, RunStatus},
+        run_model::RunModel,
         sandbox_backend::SandboxBackend,
     },
     ports::{audit_log::AuditLogPort, run_lock::RunLockPort, run_repository::RunRepositoryPort},
@@ -58,8 +59,8 @@ use crate::{
     progress::RunTally,
     roles::{RequiredRole, UseCase},
     running::{
-        DriveSession, RunError, RunHeader, RunHooks, RunResult, SourcePaths, TargetStarter,
-        drive_on_database, load_sources,
+        DriveSession, RunError, RunHeader, RunHooks, RunResult, SourcePaths, TargetChoice,
+        TargetStarter, drive_on_database, load_sources,
         run_target::{RunTarget, select_backend, stop_target},
         session::{RunAnnouncement, SessionWork},
         with_run_lock,
@@ -139,8 +140,9 @@ impl RecordedRun {
     ///
     /// # Errors
     ///
-    /// [`RunError::LiveRun`], [`RunError::RunFinished`], [`RunError::BackendChanged`] when the
-    /// run's profile records another backend, [`RunError::Rebuild`], and the errors of loading
+    /// [`RunError::LiveRun`], [`RunError::RunFinished`], [`RunError::LocalModelResume`] for a
+    /// local-model run, [`RunError::BackendChanged`] when the run's profile records another
+    /// backend, [`RunError::Rebuild`], and the errors of loading
     /// the sources.
     pub(crate) fn check_resumable(
         &self,
@@ -156,6 +158,9 @@ impl RecordedRun {
                 run_id,
                 status: self.status,
             });
+        }
+        if RunModel::from_run_profile(self.run.profile()) == RunModel::Local {
+            return Err(RunError::LocalModelResume { run_id });
         }
         if let Some(recorded) = SandboxBackend::from_run_profile(self.run.profile())
             && recorded != selected
@@ -261,7 +266,7 @@ impl PreparedResume {
             actor,
             ids,
         } = self;
-        let target = Arc::new(start_target(backend, Arc::clone(&ids)).await?);
+        let target = Arc::new(start_target(TargetChoice::mock(backend), Arc::clone(&ids)).await?);
         let resumed = ResumeOnDatabase {
             input: &input,
             backend,

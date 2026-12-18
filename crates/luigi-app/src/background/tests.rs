@@ -5,7 +5,7 @@ use std::{
 };
 
 use luigi_core::{
-    execution::{run::RunTrigger, sandbox_backend::SandboxBackend},
+    execution::{run::RunTrigger, run_model::RunModel},
     primitives::ids::{CategoryId, IdSourcePort, PlanId, RunId},
 };
 use ulid::Ulid;
@@ -16,7 +16,7 @@ use crate::{
     progress::ResumeCounts,
     resume_run::{ResumeRun, ResumeRunInput},
     run_category::{RunCategory, RunCategoryInput, RunPurpose},
-    running::{SourcePaths, TargetStart},
+    running::{SourcePaths, TargetChoice, TargetStart},
 };
 
 /// Settings of a database on a closed port: they read, and nothing ever connects.
@@ -37,7 +37,7 @@ fn run_id() -> RunId {
 }
 
 /// A fixture starter that waits a moment and fails, so no run reaches the database.
-fn failing_target(_backend: SandboxBackend, _ids: Arc<dyn IdSourcePort>) -> TargetStart {
+fn failing_target(_choice: TargetChoice, _ids: Arc<dyn IdSourcePort>) -> TargetStart {
     Box::pin(async {
         tokio::time::sleep(Duration::from_millis(50)).await;
         Err(RunError::NotReady {
@@ -47,7 +47,7 @@ fn failing_target(_backend: SandboxBackend, _ids: Arc<dyn IdSourcePort>) -> Targ
 }
 
 /// A fixture starter whose task panics, so the run ends without a result.
-fn panicking_target(_backend: SandboxBackend, _ids: Arc<dyn IdSourcePort>) -> TargetStart {
+fn panicking_target(_choice: TargetChoice, _ids: Arc<dyn IdSourcePort>) -> TargetStart {
     panic!("the fixtures panicked in this test")
 }
 
@@ -60,6 +60,7 @@ fn prepared_run() -> PreparedWork {
         seed: None,
         sources: sources(),
         purpose: RunPurpose::Standard,
+        model: RunModel::Mock,
         trigger: RunTrigger::WebUi,
     };
     PreparedWork::Run(Box::new(
