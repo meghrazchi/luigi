@@ -12,6 +12,10 @@ pub const JAILER_BIN_ENV: &str = "LUIGI_JAILER_BIN";
 pub const SUDO_BIN_ENV: &str = "LUIGI_SUDO_BIN";
 /// Environment variable naming the guest image directory.
 pub const GUEST_IMAGE_DIR_ENV: &str = "LUIGI_GUEST_IMAGE_DIR";
+/// Environment variable naming the AI guest image directory (ADR-0068 c).
+pub const AI_GUEST_IMAGE_DIR_ENV: &str = "LUIGI_AI_GUEST_IMAGE_DIR";
+/// Environment variable naming the model image directory (ADR-0069).
+pub const MODEL_IMAGE_DIR_ENV: &str = "LUIGI_MODEL_IMAGE_DIR";
 /// Environment variable naming the parent cgroup of every jailed instance.
 pub const JAILER_CGROUP_PARENT_ENV: &str = "LUIGI_JAILER_CGROUP_PARENT";
 
@@ -27,6 +31,10 @@ pub const DEFAULT_SUDO_BIN: &str = "/usr/bin/sudo";
 pub const DEFAULT_CGROUP_PARENT: &str = "luigi";
 /// Guest image directory below the sandbox root when none is configured.
 const DEFAULT_IMAGE_SUBDIRECTORY: &str = "images/luigi-guest-agent";
+/// AI guest image directory below the sandbox root when none is configured.
+const DEFAULT_AI_GUEST_IMAGE_SUBDIRECTORY: &str = "images/luigi-ai-guest";
+/// Model image directory below the sandbox root when none is configured.
+const DEFAULT_MODEL_IMAGE_SUBDIRECTORY: &str = "images/luigi-model-server";
 /// Longest accepted cgroup parent name.
 const MAX_CGROUP_PARENT_LEN: usize = 32;
 
@@ -85,6 +93,10 @@ pub struct SandboxConfig {
     pub sudo_binary: PathBuf,
     /// Directory holding the kernel, root file system and manifest.
     pub guest_image_dir: PathBuf,
+    /// The AI guest image directory (`LUIGI_AI_GUEST_IMAGE_DIR`).
+    pub ai_guest_image_dir: PathBuf,
+    /// The model image directory (`LUIGI_MODEL_IMAGE_DIR`).
+    pub model_image_dir: PathBuf,
     /// Parent cgroup of every jailed instance.
     pub parent_cgroup: String,
     /// User id the jailed process runs as (never 0).
@@ -122,10 +134,24 @@ impl SandboxConfig {
             path_setting(lookup, FIRECRACKER_BIN_ENV, DEFAULT_FIRECRACKER_BIN)?;
         let jailer_binary = path_setting(lookup, JAILER_BIN_ENV, DEFAULT_JAILER_BIN)?;
         let sudo_binary = path_setting(lookup, SUDO_BIN_ENV, DEFAULT_SUDO_BIN)?;
-        let guest_image_dir = match lookup(GUEST_IMAGE_DIR_ENV) {
-            Some(value) => absolute(GUEST_IMAGE_DIR_ENV, value)?,
-            None => sandbox_root.join(DEFAULT_IMAGE_SUBDIRECTORY),
-        };
+        let guest_image_dir = image_setting(
+            lookup,
+            GUEST_IMAGE_DIR_ENV,
+            &sandbox_root,
+            DEFAULT_IMAGE_SUBDIRECTORY,
+        )?;
+        let ai_guest_image_dir = image_setting(
+            lookup,
+            AI_GUEST_IMAGE_DIR_ENV,
+            &sandbox_root,
+            DEFAULT_AI_GUEST_IMAGE_SUBDIRECTORY,
+        )?;
+        let model_image_dir = image_setting(
+            lookup,
+            MODEL_IMAGE_DIR_ENV,
+            &sandbox_root,
+            DEFAULT_MODEL_IMAGE_SUBDIRECTORY,
+        )?;
         let parent_cgroup =
             lookup(JAILER_CGROUP_PARENT_ENV).unwrap_or_else(|| DEFAULT_CGROUP_PARENT.to_owned());
         if !valid_cgroup_parent(&parent_cgroup) {
@@ -139,6 +165,8 @@ impl SandboxConfig {
             jailer_binary,
             sudo_binary,
             guest_image_dir,
+            ai_guest_image_dir,
+            model_image_dir,
             parent_cgroup,
             jail_uid: uid,
             jail_gid: gid,
@@ -225,6 +253,19 @@ fn path_setting(
 }
 
 /// Accepts the value only when it is an absolute path.
+/// An image directory: the variable's absolute path, or `subdirectory` below the sandbox root.
+fn image_setting(
+    lookup: &dyn Fn(&str) -> Option<String>,
+    setting: &'static str,
+    sandbox_root: &Path,
+    subdirectory: &str,
+) -> Result<PathBuf, SandboxConfigError> {
+    lookup(setting).map_or_else(
+        || Ok(sandbox_root.join(subdirectory)),
+        |value| absolute(setting, value),
+    )
+}
+
 fn absolute(setting: &'static str, value: String) -> Result<PathBuf, SandboxConfigError> {
     if Path::new(&value).is_absolute() {
         Ok(PathBuf::from(value))
@@ -273,6 +314,14 @@ mod tests {
             config.guest_image_dir,
             PathBuf::from("/srv/luigi/images/luigi-guest-agent")
         );
+        assert_eq!(
+            config.ai_guest_image_dir,
+            PathBuf::from("/srv/luigi/images/luigi-ai-guest")
+        );
+        assert_eq!(
+            config.model_image_dir,
+            PathBuf::from("/srv/luigi/images/luigi-model-server")
+        );
         assert_eq!(config.parent_cgroup, "luigi");
         assert_eq!((config.jail_uid, config.jail_gid), (1000, 1001));
     }
@@ -286,6 +335,8 @@ mod tests {
             ("LUIGI_JAILER_BIN", "/opt/jl"),
             ("LUIGI_SUDO_BIN", "/opt/sudo"),
             ("LUIGI_GUEST_IMAGE_DIR", "/data/img"),
+            ("LUIGI_AI_GUEST_IMAGE_DIR", "/data/ai"),
+            ("LUIGI_MODEL_IMAGE_DIR", "/data/model"),
             ("LUIGI_JAILER_CGROUP_PARENT", "ci_1-a"),
         ])
         .unwrap();
@@ -295,6 +346,8 @@ mod tests {
         assert_eq!(config.snapshot_dir(), PathBuf::from("/data/sb/snapshots"));
         assert_eq!(config.work_dir(), PathBuf::from("/data/sb/work"));
         assert_eq!(config.guest_image_dir, PathBuf::from("/data/img"));
+        assert_eq!(config.ai_guest_image_dir, PathBuf::from("/data/ai"));
+        assert_eq!(config.model_image_dir, PathBuf::from("/data/model"));
         assert_eq!(config.firecracker_binary, PathBuf::from("/opt/fc"));
         assert_eq!(config.parent_cgroup, "ci_1-a");
     }
@@ -320,18 +373,20 @@ mod tests {
     }
 
     #[test]
-    fn from_lookup_when_image_dir_is_relative_returns_not_absolute() {
-        // Act
-        let error = config_with(&[("LUIGI_GUEST_IMAGE_DIR", "img")]).unwrap_err();
+    fn from_lookup_when_an_image_dir_is_relative_returns_not_absolute() {
+        for setting in [
+            "LUIGI_GUEST_IMAGE_DIR",
+            "LUIGI_AI_GUEST_IMAGE_DIR",
+            "LUIGI_MODEL_IMAGE_DIR",
+        ] {
+            // Act
+            let error = config_with(&[(setting, "img")]).unwrap_err();
 
-        // Assert
-        assert!(matches!(
-            error,
-            SandboxConfigError::NotAbsolute {
-                setting: "LUIGI_GUEST_IMAGE_DIR",
-                ..
-            }
-        ));
+            // Assert
+            assert!(
+                matches!(&error, SandboxConfigError::NotAbsolute { setting: name, .. } if *name == setting)
+            );
+        }
     }
 
     #[test]

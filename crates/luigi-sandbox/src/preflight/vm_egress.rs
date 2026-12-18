@@ -507,43 +507,24 @@ mod tests {
 
     #[test]
     fn boxed_target_when_given_a_firecracker_target_exposes_the_linux_family() {
-        use luigi_core::scenarios::actions::ActionAllowlist;
+        use luigi_core::{
+            execution::guest_routing::GuestImage, scenarios::actions::ActionAllowlist,
+        };
 
         use crate::{
             firecracker::{adapter::FirecrackerSettings, launcher::CommandLauncher},
             host::{instance_ids::SystemIdSource, sandbox_config::SandboxConfig},
-            images::{
-                manifest::{GuestImageManifest, ManifestAgent, ManifestFile, VerifiedImage},
-                pins::bundled_pins_sha256,
-                sha256::sha256_bytes,
-            },
+            images::catalog::{BootImage, ImageCatalog},
         };
 
         let config = SandboxConfig::from_lookup(&|_| None, 1000, 1000).unwrap();
-        let file = |name: &str| ManifestFile {
-            file: name.to_owned(),
-            sha256: sha256_bytes(name.as_bytes()),
-        };
-        let image = VerifiedImage {
-            image_dir: "/images".into(),
-            kernel_path: "/images/vmlinux".into(),
-            rootfs_path: "/images/rootfs.ext4".into(),
-            manifest: GuestImageManifest {
-                format_version: 1,
-                image_name: "luigi-guest-agent".to_owned(),
-                arch: "x86_64".to_owned(),
-                firecracker_version: "1.18.0".to_owned(),
-                pins_sha256: bundled_pins_sha256(),
-                kernel: file("vmlinux"),
-                rootfs: file("rootfs.ext4"),
-                agent: ManifestAgent {
-                    sha256: sha256_bytes(b"agent"),
-                    protocol_version: luigi_guest_agent::protocol::messages::PROTOCOL_VERSION,
-                },
-            },
-        };
+        let images = ImageCatalog::with_probe(BootImage::new(
+            GuestImage::Probe,
+            "/images/vmlinux".into(),
+            "/images/rootfs.ext4".into(),
+        ));
         let target = FirecrackerTarget::new(
-            FirecrackerSettings::from_config(&config, image),
+            FirecrackerSettings::from_config(&config, images),
             Arc::new(CommandLauncher),
             Arc::new(SystemIdSource),
             ActionAllowlist::standard(),

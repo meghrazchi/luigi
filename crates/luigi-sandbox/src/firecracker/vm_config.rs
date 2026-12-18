@@ -2,8 +2,10 @@
 //!
 //! Network isolation is by construction (ADR-0003, ADR-0054): this module has no type, constant
 //! or request path for network interfaces or MMDS, so a guest cannot be given a network device.
-//! The root drive is read-only and cannot be made writable.
+//! The root drive is read-only and cannot be made writable. The only other drive kind is the
+//! read-only data drive of the model image (ADR-0068 e); no type can express a writable drive.
 
+use luigi_core::execution::guest_routing::GuestImage;
 use luigi_guest_agent::transport::GUEST_CID;
 use serde::Serialize;
 
@@ -11,6 +13,8 @@ use super::api_client::{ApiError, ApiMethod, ApiRequest};
 
 /// Kernel command line of the guest. The agent is PID 1 (`init`) and there is no shell.
 pub const GUEST_BOOT_ARGS: &str = "console=ttyS0 reboot=k panic=1 pci=off ro root=/dev/vda rootfstype=ext4 quiet init=/sbin/luigi-guest-agent -- init";
+/// Data drive (the model weights) path inside the jail.
+pub const JAIL_DATA_DRIVE_PATH: &str = "/data.ext4";
 /// Kernel path inside the jail.
 pub const JAIL_KERNEL_PATH: &str = "/vmlinux";
 /// Root file system path inside the jail.
@@ -83,6 +87,35 @@ impl BootSource {
             boot_args: GUEST_BOOT_ARGS.to_owned(),
         }
     }
+
+    /// The kernel and command line of a guest image: the probe image boots as before; the AI
+    /// guest passes `--role ai-fixture` to its init, and the model guest `--role model-server`
+    /// and its session count. Every value comes from fixed host code, never from a scenario.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use luigi_core::execution::guest_routing::GuestImage;
+    /// use luigi_sandbox::firecracker::vm_config::{BootSource, GUEST_BOOT_ARGS};
+    ///
+    /// assert_eq!(BootSource::for_image(GuestImage::Probe, 1).boot_args, GUEST_BOOT_ARGS);
+    /// assert!(BootSource::for_image(GuestImage::ModelServer, 4).boot_args.ends_with("--sessions 4"));
+    /// ```
+    #[must_use]
+    pub fn for_image(image: GuestImage, agent_sessions: u8) -> Self {
+        let boot_args = match image {
+            GuestImage::Probe => GUEST_BOOT_ARGS.to_owned(),
+            GuestImage::AiGuest => format!("{GUEST_BOOT_ARGS} --role {}", image.agent_role()),
+            GuestImage::ModelServer => format!(
+                "{GUEST_BOOT_ARGS} --role {} --sessions {agent_sessions}",
+                image.agent_role()
+            ),
+        };
+        Self {
+            kernel_image_path: JAIL_KERNEL_PATH.to_owned(),
+            boot_args,
+        }
+    }
 }
 
 /// The root drive (`PUT /drives/rootfs`). It is always the read-only root device.
@@ -116,6 +149,58 @@ impl Drive {
             identifier: "rootfs".to_owned(),
             path_on_host: path_on_host.to_owned(),
             is_root_device: true,
+            is_read_only: true,
+        }
+    }
+
+    /// Whether the drive is read-only (always true).
+    #[must_use]
+    pub const fn is_read_only(&self) -> bool {
+        self.is_read_only
+    }
+
+    /// The image path inside the jail.
+    #[must_use]
+    pub fn path_on_host(&self) -> &str {
+        &self.path_on_host
+    }
+}
+
+/// The read-only data drive (`PUT /drives/data`): the model weights (ADR-0068 e, ADR-0069 d).
+///
+/// It is never the root device and always read-only. Its fields are private and its only
+/// constructor makes a read-only drive, so a writable drive cannot be expressed.
+///
+/// # Examples
+///
+/// ```
+/// use luigi_sandbox::firecracker::vm_config::ReadOnlyDataDrive;
+///
+/// let drive = ReadOnlyDataDrive::new("/data.ext4");
+/// assert!(drive.is_read_only());
+/// assert_eq!(drive.path_on_host(), "/data.ext4");
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ReadOnlyDataDrive {
+    /// Drive identifier.
+    #[serde(rename = "drive_id")]
+    identifier: String,
+    /// Image path inside the jail.
+    path_on_host: String,
+    /// Always false.
+    is_root_device: bool,
+    /// Always true.
+    is_read_only: bool,
+}
+
+impl ReadOnlyDataDrive {
+    /// Creates the read-only data drive. There is no way to create a writable one.
+    #[must_use]
+    pub fn new(path_on_host: &str) -> Self {
+        Self {
+            identifier: "data".to_owned(),
+            path_on_host: path_on_host.to_owned(),
+            is_root_device: false,
             is_read_only: true,
         }
     }
@@ -254,6 +339,8 @@ pub struct VmPlan {
     pub boot_source: BootSource,
     /// Read-only root drive.
     pub root_drive: Drive,
+    /// Read-only data drive, for the model image only.
+    pub data_drive: Option<ReadOnlyDataDrive>,
     /// Agent vsock device.
     pub vsock: VsockDevice,
 }
@@ -266,7 +353,37 @@ impl VmPlan {
             machine: MachineConfiguration::new(vcpu_count, mem_size_mib),
             boot_source: BootSource::guest_default(),
             root_drive: Drive::read_only_root(JAIL_ROOTFS_PATH),
+            data_drive: None,
             vsock: VsockDevice::guest_default(),
+        }
+    }
+
+    /// A plan for a guest image: its boot arguments and, for the model image, the read-only
+    /// data drive.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use luigi_core::execution::guest_routing::GuestImage;
+    /// use luigi_sandbox::firecracker::vm_config::{cold_boot_requests, VmPlan};
+    ///
+    /// let plan = VmPlan::for_image(4, 1536, GuestImage::ModelServer, 4);
+    /// assert!(plan.data_drive.is_some());
+    /// assert_eq!(cold_boot_requests(&plan).unwrap().len(), 6);
+    /// ```
+    #[must_use]
+    pub fn for_image(
+        vcpu_count: u8,
+        mem_size_mib: u32,
+        image: GuestImage,
+        agent_sessions: u8,
+    ) -> Self {
+        Self {
+            boot_source: BootSource::for_image(image, agent_sessions),
+            data_drive: image
+                .has_data_drive()
+                .then(|| ReadOnlyDataDrive::new(JAIL_DATA_DRIVE_PATH)),
+            ..Self::new(vcpu_count, mem_size_mib)
         }
     }
 }
@@ -277,10 +394,18 @@ impl VmPlan {
 ///
 /// Returns [`ApiError::Encode`] when a body cannot be serialised.
 pub fn cold_boot_requests(plan: &VmPlan) -> Result<Vec<ApiRequest>, ApiError> {
-    collect_requests([
+    let data_drive = plan
+        .data_drive
+        .as_ref()
+        .map(|drive| ApiRequest::json(ApiMethod::Put, "/drives/data", drive));
+    [
         ApiRequest::json(ApiMethod::Put, "/machine-config", &plan.machine),
         ApiRequest::json(ApiMethod::Put, "/boot-source", &plan.boot_source),
         ApiRequest::json(ApiMethod::Put, "/drives/rootfs", &plan.root_drive),
+    ]
+    .into_iter()
+    .chain(data_drive)
+    .chain([
         ApiRequest::json(ApiMethod::Put, "/vsock", &plan.vsock),
         ApiRequest::json(
             ApiMethod::Put,
@@ -290,6 +415,7 @@ pub fn cold_boot_requests(plan: &VmPlan) -> Result<Vec<ApiRequest>, ApiError> {
             },
         ),
     ])
+    .collect()
 }
 
 /// Stops at the first request that could not be built.
@@ -469,6 +595,66 @@ mod tests {
         let body = serde_json::to_value(&plan.root_drive).unwrap();
         assert_eq!(body["is_read_only"], json!(true));
         assert_eq!(body["is_root_device"], json!(true));
+    }
+
+    #[test]
+    fn cold_boot_requests_for_the_model_image_attach_the_data_drive_read_only_after_the_root() {
+        let plan = VmPlan::for_image(4, 1536, GuestImage::ModelServer, 4);
+
+        let requests = cold_boot_requests(&plan).unwrap();
+
+        let steps: Vec<_> = requests
+            .iter()
+            .map(|request| request.path.as_str())
+            .collect();
+        assert_eq!(
+            steps,
+            [
+                "/machine-config",
+                "/boot-source",
+                "/drives/rootfs",
+                "/drives/data",
+                "/vsock",
+                "/actions"
+            ]
+        );
+        assert_eq!(
+            requests[3].body,
+            Some(json!({
+                "drive_id": "data", "path_on_host": "/data.ext4",
+                "is_root_device": false, "is_read_only": true
+            }))
+        );
+        assert_eq!(
+            requests[1].body.as_ref().unwrap()["boot_args"],
+            json!(format!(
+                "{GUEST_BOOT_ARGS} --role model-server --sessions 4"
+            ))
+        );
+    }
+
+    #[test]
+    fn plans_for_probe_and_ai_guest_have_no_data_drive_and_their_own_role() {
+        let probe = VmPlan::for_image(1, 128, GuestImage::Probe, 1);
+        let ai_guest = VmPlan::for_image(1, 256, GuestImage::AiGuest, 1);
+
+        assert_eq!(probe, VmPlan::new(1, 128));
+        assert_eq!(ai_guest.data_drive, None);
+        assert_eq!(
+            ai_guest.boot_source.boot_args,
+            format!("{GUEST_BOOT_ARGS} --role ai-fixture")
+        );
+        assert_eq!(cold_boot_requests(&ai_guest).unwrap().len(), 5);
+    }
+
+    #[test]
+    fn data_drive_is_read_only_and_never_the_root() {
+        let drive = ReadOnlyDataDrive::new(JAIL_DATA_DRIVE_PATH);
+
+        assert!(drive.is_read_only());
+        assert_eq!(drive.path_on_host(), "/data.ext4");
+        let body = serde_json::to_value(&drive).unwrap();
+        assert_eq!(body["is_root_device"], json!(false));
     }
 
     #[test]

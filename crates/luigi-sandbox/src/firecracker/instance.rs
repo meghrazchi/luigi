@@ -34,6 +34,7 @@ use super::{
     limits::{LimitsError, SandboxLimits},
     snapshot_store::{LinkMode, SnapshotError},
 };
+use crate::images::{catalog::BootImage, manifest::ImageError};
 
 /// Name of the console log file in the working directory.
 pub const CONSOLE_LOG_NAME: &str = "console.log";
@@ -115,6 +116,7 @@ failed_from!(
     JailerError,
     LimitsError,
     CleanupError,
+    ImageError,
     serde_json::Error,
 );
 
@@ -290,6 +292,8 @@ pub struct InstanceRecord {
     pub work_dir: PathBuf,
     /// The limits of the profile.
     pub limits: SandboxLimits,
+    /// The routed guest image: kernel, root file system and optional read-only data drive.
+    pub boot: BootImage,
     /// The snapshot this instance restores from.
     pub snapshot: Option<ContentHash>,
     /// How the image and snapshot files reached the jail.
@@ -353,6 +357,11 @@ mod tests {
                 .unwrap(),
             work_dir: PathBuf::from("/srv/luigi/work/x"),
             limits: default_limits(),
+            boot: BootImage::new(
+                luigi_core::execution::guest_routing::GuestImage::Probe,
+                PathBuf::from("/img/vmlinux"),
+                PathBuf::from("/img/rootfs.ext4"),
+            ),
             snapshot: None,
             link_mode: LinkMode::HardLinked,
             launched: false,

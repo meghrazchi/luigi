@@ -18,6 +18,7 @@ use std::{
 };
 
 use luigi_core::{
+    execution::guest_routing::{LimitsProfile, route_target},
     ports::{
         execution_target::{
             ActionReport, ActionRequest, CollectedTarget, DestroyOutcome, ExecutionTargetError,
@@ -28,7 +29,7 @@ use luigi_core::{
     },
     primitives::{
         content_hash::ContentHash,
-        ids::{IdSourcePort, SandboxProfileName, TargetInstanceId},
+        ids::{IdSourcePort, TargetInstanceId},
     },
     scenarios::actions::ActionAllowlist,
 };
@@ -48,11 +49,12 @@ use super::{
     },
     jailer::{JailPaths, JailerSettings, jailer_command},
     launcher::{CommandLauncher, VmmLauncher, VmmProcess},
-    limits::{LimitsError, SandboxLimits, limits_for_profile},
+    limits::{LimitsError, SandboxLimits},
     snapshot_store::{LinkMode, SnapshotStore},
     vm_config::{
-        JAIL_KERNEL_PATH, JAIL_ROOTFS_PATH, JAIL_SNAPSHOT_MEMORY_PATH, JAIL_SNAPSHOT_STATE_PATH,
-        VmPlan, cold_boot_requests, snapshot_create_requests, snapshot_restore_requests,
+        JAIL_DATA_DRIVE_PATH, JAIL_KERNEL_PATH, JAIL_ROOTFS_PATH, JAIL_SNAPSHOT_MEMORY_PATH,
+        JAIL_SNAPSHOT_STATE_PATH, VmPlan, cold_boot_requests, snapshot_create_requests,
+        snapshot_restore_requests,
     },
 };
 use crate::{
@@ -61,8 +63,8 @@ use crate::{
         sandbox_config::{SandboxConfig, SandboxConfigError},
     },
     images::{
-        manifest::{VerifiedImage, verify_guest_image},
-        pins::{ArtifactPins, PinsError, bundled_pins_sha256},
+        catalog::{CatalogExpectations, ImageCatalog, ImageDirs},
+        pins::{ArtifactPins, PinsError},
     },
     preflight::kvm::{KVM_DEVICE_PATH, KvmStatus, probe_kvm_device},
 };
@@ -91,8 +93,8 @@ pub struct FirecrackerSettings {
     pub jailer: JailerSettings,
     /// The sandbox root (`jail/`, `snapshots/` and `work/` live below it).
     pub sandbox_root: PathBuf,
-    /// The verified guest image.
-    pub image: VerifiedImage,
+    /// The verified guest images (ADR-0068 e).
+    pub images: ImageCatalog,
 }
 
 impl FirecrackerSettings {
@@ -105,13 +107,13 @@ impl FirecrackerSettings {
     ///     firecracker::adapter::FirecrackerSettings, host::sandbox_config::SandboxConfig,
     /// };
     ///
-    /// fn settings(config: &SandboxConfig, image: luigi_sandbox::images::manifest::VerifiedImage) -> FirecrackerSettings {
-    ///     FirecrackerSettings::from_config(config, image)
+    /// fn settings(config: &SandboxConfig, images: luigi_sandbox::images::catalog::ImageCatalog) -> FirecrackerSettings {
+    ///     FirecrackerSettings::from_config(config, images)
     /// }
     /// # let _ = settings;
     /// ```
     #[must_use]
-    pub fn from_config(config: &SandboxConfig, image: VerifiedImage) -> Self {
+    pub fn from_config(config: &SandboxConfig, images: ImageCatalog) -> Self {
         Self {
             jailer: JailerSettings {
                 jailer_binary: config.jailer_binary.clone(),
@@ -123,7 +125,7 @@ impl FirecrackerSettings {
                 parent_cgroup: config.parent_cgroup.clone(),
             },
             sandbox_root: config.sandbox_root.clone(),
-            image,
+            images,
         }
     }
 }
@@ -152,9 +154,8 @@ pub struct InstanceDiagnostics {
     pub api_socket: PathBuf,
 }
 
-/// Resolves a sandbox profile to its limits.
-type LimitsResolver =
-    Arc<dyn Fn(&SandboxProfileName) -> Result<SandboxLimits, LimitsError> + Send + Sync>;
+/// Resolves a routed limits profile to its limits.
+type LimitsResolver = Arc<dyn Fn(LimitsProfile) -> SandboxLimits + Send + Sync>;
 
 /// The shared, per-instance record slot.
 type RecordSlot = Arc<Mutex<InstanceRecord>>;
@@ -215,22 +216,21 @@ fn kvm_problem(status: &KvmStatus) -> Option<String> {
 }
 
 /// Checks everything a sandbox run needs from the host, in order: the configuration, the pins,
-/// the guest image and KVM. The first problem is returned as a short message.
+/// the guest images (the probe image must verify; the AI guest and model images are verified
+/// when present) and KVM. The first problem is returned as a short message.
 fn check_host(
     config: Result<SandboxConfig, SandboxConfigError>,
     pins: Result<ArtifactPins, PinsError>,
     kvm: &KvmStatus,
-) -> Result<(SandboxConfig, VerifiedImage), String> {
+) -> Result<(SandboxConfig, ImageCatalog), String> {
     let config = config.map_err(|error| error.to_string())?;
     let pins = pins.map_err(|error| error.to_string())?;
-    let image = verify_guest_image(
-        &config.guest_image_dir,
-        &pins,
-        &bundled_pins_sha256(),
-        PROTOCOL_VERSION,
+    let images = ImageCatalog::verify(
+        &ImageDirs::from_config(&config),
+        &CatalogExpectations::bundled(&pins, PROTOCOL_VERSION),
     )
     .map_err(|error| error.to_string())?;
-    kvm_problem(kvm).map_or(Ok((config, image)), Err)
+    kvm_problem(kvm).map_or(Ok((config, images)), Err)
 }
 
 impl FirecrackerTarget {
@@ -269,7 +269,7 @@ impl FirecrackerTarget {
             id_source,
             allowlist,
             snapshots,
-            limits_resolver: Arc::new(limits_for_profile),
+            limits_resolver: Arc::new(LimitsProfile::limits),
             instances: Mutex::new(BTreeMap::new()),
             failed_console_dir: None,
         }
@@ -332,11 +332,11 @@ impl FirecrackerTarget {
         .map_err(unavailable)
     }
 
-    /// Builds the real target from a checked configuration and image.
-    fn from_checked(checked: (SandboxConfig, VerifiedImage)) -> Self {
-        let (config, image) = checked;
+    /// Builds the real target from a checked configuration and images.
+    fn from_checked(checked: (SandboxConfig, ImageCatalog)) -> Self {
+        let (config, images) = checked;
         Self::new(
-            FirecrackerSettings::from_config(&config, image),
+            FirecrackerSettings::from_config(&config, images),
             Arc::new(CommandLauncher),
             Arc::new(SystemIdSource),
             ActionAllowlist::standard(),
@@ -347,7 +347,7 @@ impl FirecrackerTarget {
     #[cfg(test)]
     #[must_use]
     pub fn with_limits(mut self, limits: SandboxLimits) -> Self {
-        self.limits_resolver = Arc::new(move |_| Ok(limits.clone()));
+        self.limits_resolver = Arc::new(move |_| limits.clone());
         self
     }
 
@@ -366,7 +366,10 @@ impl FirecrackerTarget {
         spec: &TargetSpec,
     ) -> Result<InstanceRecord, StepError> {
         let started = Instant::now();
-        let limits = (self.limits_resolver)(&spec.sandbox_profile)?;
+        let route =
+            route_target(&spec.target_id, &spec.sandbox_profile).map_err(LimitsError::from)?;
+        let boot = self.settings.images.image(route.image)?.clone();
+        let limits = (self.limits_resolver)(route.profile);
         let jail_id = instance_id.to_string();
         let paths = JailPaths::new(&self.settings.jailer.jail_base, &jail_id)?;
         let work_dir = self.settings.sandbox_root.join("work").join(&jail_id);
@@ -379,6 +382,7 @@ impl FirecrackerTarget {
             paths,
             work_dir,
             limits,
+            boot,
             snapshot: spec.snapshot,
             link_mode: LinkMode::HardLinked,
             launched: false,
@@ -406,14 +410,15 @@ impl FirecrackerTarget {
     fn populate(&self, record: &InstanceRecord) -> Result<(), StepError> {
         fs::create_dir_all(&record.work_dir)
             .map_err(io_at("create the working directory", &record.work_dir))?;
+        let boot = &record.boot;
         for (action, path) in [
-            ("read the kernel", &self.settings.image.kernel_path),
-            (
-                "read the root file system",
-                &self.settings.image.rootfs_path,
-            ),
+            ("read the kernel", Some(&boot.kernel_path)),
+            ("read the root file system", Some(&boot.rootfs_path)),
+            ("read the data drive", boot.read_only_data_drive.as_ref()),
         ] {
-            fs::metadata(path).map_err(io_at(action, path))?;
+            if let Some(path) = path {
+                fs::metadata(path).map_err(io_at(action, path))?;
+            }
         }
         if let Some(snapshot) = &record.snapshot {
             self.snapshots.lookup(snapshot)?;
@@ -428,18 +433,27 @@ impl FirecrackerTarget {
     fn place_files(&self, record: &mut InstanceRecord) -> Result<(), StepError> {
         let root = record.paths.root().to_path_buf();
         let kernel = link_or_copy(
-            &self.settings.image.kernel_path,
+            &record.boot.kernel_path,
             &host_path(&root, JAIL_KERNEL_PATH),
             hard_link_files,
         )
         .map_err(io_at("place the kernel in", &root))?;
         let rootfs = link_or_copy(
-            &self.settings.image.rootfs_path,
+            &record.boot.rootfs_path,
             &host_path(&root, JAIL_ROOTFS_PATH),
             hard_link_files,
         )
         .map_err(io_at("place the root file system in", &root))?;
         record.link_mode = combine_link_modes(kernel, rootfs);
+        if let Some(data_drive) = &record.boot.read_only_data_drive {
+            let mode = link_or_copy(
+                data_drive,
+                &host_path(&root, JAIL_DATA_DRIVE_PATH),
+                hard_link_files,
+            )
+            .map_err(io_at("place the data drive in", &root))?;
+            record.link_mode = combine_link_modes(record.link_mode, mode);
+        }
         if let Some(snapshot) = &record.snapshot {
             let files = self.snapshots.lookup(snapshot)?;
             let mode = self.snapshots.link_into(&files, &root)?;
@@ -473,9 +487,11 @@ impl FirecrackerTarget {
         let plan = if restoring {
             snapshot_restore_requests()
         } else {
-            cold_boot_requests(&VmPlan::new(
+            cold_boot_requests(&VmPlan::for_image(
                 record.limits.vcpu_count,
                 record.limits.memory_mib,
+                record.boot.image,
+                record.boot.agent_sessions,
             ))
         };
         plan.map_err(StepError::from)
@@ -878,6 +894,7 @@ mod tests {
     use std::{collections::BTreeMap, path::Path, sync::Arc, time::Duration};
 
     use luigi_core::{
+        execution::guest_routing::GuestImage,
         ports::{
             execution_target::{ActionExit, ActionRequest, DestroyOutcome, ExecutionTargetError},
             os_family::OsFamily,
@@ -898,7 +915,7 @@ mod tests {
         limits::cgroup_settings,
         testing::{
             FakeVmmLauncher, LaunchMode, VMM_PID, breached_dispatcher, slow_dispatcher,
-            test_settings,
+            test_manifest, test_settings,
         },
     };
 
@@ -915,7 +932,7 @@ mod tests {
     }
 
     fn default_limits() -> SandboxLimits {
-        limits_for_profile(&profile("default")).unwrap()
+        LimitsProfile::Default.limits()
     }
 
     fn profile(name: &str) -> SandboxProfileName {
@@ -1219,6 +1236,169 @@ mod tests {
             .join("root");
         assert_eq!(std::fs::read(root.join("vmlinux")).unwrap(), b"kernel");
         assert_eq!(std::fs::read(root.join("rootfs.ext4")).unwrap(), b"rootfs");
+    }
+
+    // --- routing, images and the data drive (ADR-0068 e) ----------------------------------
+
+    fn routed_spec(target: &str, profile_name: &str) -> TargetSpec {
+        TargetSpec {
+            target_id: TargetId::new(target).unwrap(),
+            ..spec(profile_name, None)
+        }
+    }
+
+    fn request_body(sandbox: &Fixture, jail_id: &str, path: &str) -> serde_json::Value {
+        sandbox
+            .launcher
+            .requests()
+            .into_iter()
+            .find(|(jail, request)| jail == jail_id && request.path == path)
+            .and_then(|(_, request)| request.body)
+            .unwrap()
+    }
+
+    fn launched_arguments(sandbox: &Fixture) -> Vec<String> {
+        sandbox
+            .launcher
+            .launched_commands()
+            .remove(0)
+            .arguments
+            .iter()
+            .map(|argument| argument.to_string_lossy().into_owned())
+            .collect()
+    }
+
+    #[test]
+    fn create_of_a_fixture_target_boots_the_ai_guest_with_the_ai_fixture_limits() {
+        let sandbox = fixture();
+        let created = sandbox
+            .target
+            .create(&routed_spec("fixture-chatbot", "fixture-chatbot"))
+            .unwrap();
+        let jail_id = created.instance_id().to_string();
+
+        let _running = sandbox
+            .target
+            .start(sandbox.target.boot(created).unwrap())
+            .unwrap();
+
+        let boot = request_body(&sandbox, &jail_id, "/boot-source");
+        assert!(
+            boot["boot_args"]
+                .as_str()
+                .unwrap()
+                .ends_with("-- init --role ai-fixture")
+        );
+        let machine = request_body(&sandbox, &jail_id, "/machine-config");
+        assert_eq!(machine["mem_size_mib"], 256);
+        assert!(launched_arguments(&sandbox).contains(&"memory.max=335544320".to_owned()));
+        let root = sandbox
+            .directory
+            .path()
+            .join("jail/firecracker")
+            .join(&jail_id)
+            .join("root");
+        assert!(!root.join("data.ext4").exists());
+    }
+
+    #[test]
+    fn create_of_the_model_server_attaches_the_weights_read_only_and_gets_four_vcpus() {
+        let sandbox = fixture();
+        let created = sandbox
+            .target
+            .create(&routed_spec("model-server", "default"))
+            .unwrap();
+        let jail_id = created.instance_id().to_string();
+
+        let _booted = sandbox.target.boot(created).unwrap();
+
+        assert_eq!(
+            paths_of(&sandbox.launcher, &jail_id),
+            [
+                "PUT /machine-config",
+                "PUT /boot-source",
+                "PUT /drives/rootfs",
+                "PUT /drives/data",
+                "PUT /vsock",
+                "PUT /actions"
+            ]
+        );
+        let drive = request_body(&sandbox, &jail_id, "/drives/data");
+        assert_eq!(drive["is_read_only"], true);
+        assert_eq!(drive["is_root_device"], false);
+        let machine = request_body(&sandbox, &jail_id, "/machine-config");
+        assert_eq!(machine["vcpu_count"], 4);
+        assert!(launched_arguments(&sandbox).contains(&"cpu.max=400000 100000".to_owned()));
+        let root = sandbox
+            .directory
+            .path()
+            .join("jail/firecracker")
+            .join(&jail_id)
+            .join("root");
+        assert_eq!(std::fs::read(root.join("data.ext4")).unwrap(), b"weights");
+    }
+
+    #[test]
+    fn create_of_a_probe_target_naming_a_route_only_profile_is_refused() {
+        let sandbox = fixture();
+
+        let error = sandbox
+            .target
+            .create(&routed_spec("demo", "model-server"))
+            .unwrap_err();
+
+        assert_adapter_failure(&error, LifecycleStage::Created, "only AI fixture and model");
+        assert_eq!(sandbox.launcher.launched_commands().len(), 0);
+    }
+
+    #[test]
+    fn create_when_the_routed_image_is_not_in_the_catalog_fails_with_a_build_hint() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut settings = test_settings(directory.path());
+        settings.images = settings.images.clone().with_entry(
+            GuestImage::AiGuest,
+            Err(crate::images::manifest::ImageError::NotInCatalog { image: "ai-guest" }),
+        );
+        let target = FirecrackerTarget::new(
+            settings,
+            Arc::new(FakeVmmLauncher::new()),
+            Arc::new(SequentialIdSource::new(1)),
+            ActionAllowlist::standard(),
+        );
+
+        let error = target
+            .create(&routed_spec("fixture-rag.local", "fixture-rag"))
+            .unwrap_err();
+
+        assert_adapter_failure(&error, LifecycleStage::Created, "build-guest-image.py");
+    }
+
+    #[test]
+    fn create_when_the_data_drive_is_missing_fails_and_names_it() {
+        let sandbox = fixture();
+        std::fs::remove_file(sandbox.directory.path().join("model-images/weights.ext4")).unwrap();
+
+        let error = sandbox
+            .target
+            .create(&routed_spec("model-server", "default"))
+            .unwrap_err();
+
+        assert_adapter_failure(&error, LifecycleStage::Created, "read the data drive");
+    }
+
+    #[test]
+    fn boot_when_the_data_drive_cannot_be_placed_fails_and_cleans_up() {
+        let sandbox = fixture();
+        let created = sandbox
+            .target
+            .create(&routed_spec("model-server", "default"))
+            .unwrap();
+        std::fs::remove_file(sandbox.directory.path().join("model-images/weights.ext4")).unwrap();
+
+        let error = sandbox.target.boot(created).unwrap_err();
+
+        assert_adapter_failure(&error, LifecycleStage::Booted, "place the data drive");
+        assert_eq!(sandbox.launcher.live_count(), 0);
     }
 
     #[test]
@@ -2058,8 +2238,8 @@ mod tests {
     // --- host checks and construction --------------------------------------------------------
 
     fn valid_config(base: &Path) -> SandboxConfig {
-        let settings = test_settings(base);
-        let manifest = serde_json::to_string(&settings.image.manifest).unwrap();
+        let _images = test_settings(base);
+        let manifest = serde_json::to_string(&test_manifest()).unwrap();
         std::fs::write(base.join("images/guest-image.json"), manifest).unwrap();
         let root = base.to_string_lossy().into_owned();
         let images = base.join("images").to_string_lossy().into_owned();
@@ -2080,11 +2260,13 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let config = valid_config(directory.path());
 
-        let (checked_config, image) =
+        let (checked_config, images) =
             check_host(Ok(config), ArtifactPins::bundled(), &KvmStatus::Available).unwrap();
 
         assert_eq!(checked_config.jail_uid, 1000);
-        assert!(image.kernel_path.ends_with("images/vmlinux"));
+        let probe = images.image(GuestImage::Probe).unwrap();
+        assert!(probe.kernel_path.ends_with("images/vmlinux"));
+        assert!(images.image(GuestImage::AiGuest).is_err());
     }
 
     #[test]
@@ -2152,9 +2334,9 @@ mod tests {
     fn from_checked_builds_a_linux_target_over_the_real_launcher() {
         let directory = tempfile::tempdir().unwrap();
         let config = valid_config(directory.path());
-        let image = test_settings(directory.path()).image;
+        let images = test_settings(directory.path()).images;
 
-        let target = FirecrackerTarget::from_checked((config, image));
+        let target = FirecrackerTarget::from_checked((config, images));
 
         assert_eq!(target.supported_os_families(), &[OsFamily::Linux]);
         assert_eq!(
@@ -2167,14 +2349,14 @@ mod tests {
     fn from_config_copies_the_host_configuration_into_the_jailer_settings() {
         let directory = tempfile::tempdir().unwrap();
         let config = valid_config(directory.path());
-        let image = test_settings(directory.path()).image;
+        let images = test_settings(directory.path()).images;
 
-        let settings = FirecrackerSettings::from_config(&config, image.clone());
+        let settings = FirecrackerSettings::from_config(&config, images.clone());
 
         assert_eq!(settings.jailer.uid, 1000);
         assert_eq!(settings.jailer.parent_cgroup, "luigi");
         assert_eq!(settings.jailer.jail_base, config.jail_base());
         assert_eq!(settings.sandbox_root, config.sandbox_root);
-        assert_eq!(settings.image, image);
+        assert_eq!(settings.images, images);
     }
 }
