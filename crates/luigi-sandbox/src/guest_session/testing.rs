@@ -20,6 +20,9 @@ use luigi_guest_agent::{
         dispatcher::ActionDispatcher,
         handler::{ActionContext, ActionHandler, DispatchError, EvidenceSink, NoModelCalls},
     },
+    serving::model_completion::{
+        COMPLETION_REPLY_KIND, SERVE_MODEL_COMPLETION, parse_model_completion_request,
+    },
     session::agent_session::{AgentSummary, SessionError, serve_agent},
     transport::{
         hybrid_vsock::{HostVsockTransport, host_vsock_transport},
@@ -67,6 +70,59 @@ impl ActionHandler for SlowHandler {
         thread::sleep(Duration::from_millis(400));
         Ok(ActionExit::Succeeded)
     }
+}
+
+/// How the test model guest answers `serve_model_completion`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum ModelAnswer {
+    /// It replies `reply:` and the call body.
+    Echo,
+    /// It ends the action with code 1 and no reply.
+    Fails,
+    /// It takes 400 ms, then replies like [`ModelAnswer::Echo`].
+    Slow,
+}
+
+/// A test `serve_model_completion` handler.
+struct ModelHandler(ModelAnswer);
+
+impl ActionHandler for ModelHandler {
+    fn run(
+        &self,
+        request: &ActionRequest,
+        sink: &mut dyn EvidenceSink,
+    ) -> Result<ActionExit, DispatchError> {
+        if self.0 == ModelAnswer::Fails {
+            return Ok(ActionExit::Failed { code: 1 });
+        }
+        if self.0 == ModelAnswer::Slow {
+            thread::sleep(Duration::from_millis(400));
+        }
+        let body = parse_model_completion_request(request).unwrap_or_default();
+        sink.emit(
+            COMPLETION_REPLY_KIND,
+            &[b"reply:".as_slice(), &body].concat(),
+        )
+        .map(|()| ActionExit::Succeeded)
+    }
+}
+
+/// Serves one model guest session on `guest` in a background thread.
+pub(super) fn serve_model(
+    guest: UnixStream,
+    answer: ModelAnswer,
+) -> JoinHandle<Result<AgentSummary, SessionError>> {
+    thread::spawn(move || {
+        let mut dispatcher = ActionDispatcher::new(ActionAllowlist::standard());
+        dispatcher
+            .register(
+                ActionName::new(SERVE_MODEL_COMPLETION).unwrap(),
+                Box::new(ModelHandler(answer)),
+            )
+            .unwrap();
+        let mut transport = StreamTransport::new(guest);
+        serve_agent(&mut transport, &dispatcher, OsFamily::Linux)
+    })
 }
 
 /// The `send_chat_turns` request the test handlers serve.
