@@ -303,6 +303,12 @@ fn lifecycle_when_handle_is_unknown_or_at_another_stage_is_refused() {
             &chat(&["hi"]),
         )
         .unwrap_err();
+    let unknown_start = target
+        .start(forged_created(unknown).into_booted())
+        .unwrap_err();
+    let unknown_collect = target
+        .collect(forged_created(unknown).into_booted().into_running())
+        .unwrap_err();
     let early_start = target
         .start(forged_created(instance_id).into_booted())
         .unwrap_err();
@@ -315,16 +321,30 @@ fn lifecycle_when_handle_is_unknown_or_at_another_stage_is_refused() {
     let early_collect = target
         .collect(forged_created(instance_id).into_booted().into_running())
         .unwrap_err();
+    let collected = target
+        .collect(running(&target, FixtureTargetId::Chatbot))
+        .unwrap()
+        .handle;
+    let late_execute = target
+        .execute(
+            &forged_created(collected.instance_id())
+                .into_booted()
+                .into_running(),
+            &chat(&["hi"]),
+        )
+        .unwrap_err();
 
     // Assert
     assert!(matches!(
         unknown_boot,
         ExecutionTargetError::UnknownInstance { .. }
     ));
-    assert!(matches!(
-        unknown_execute,
-        ExecutionTargetError::UnknownInstance { .. }
-    ));
+    for error in [unknown_execute, unknown_start, unknown_collect] {
+        assert!(matches!(
+            error,
+            ExecutionTargetError::UnknownInstance { .. }
+        ));
+    }
     for (error, expected) in [
         (early_start, LifecycleStage::Booted),
         (early_execute, LifecycleStage::Running),
@@ -334,6 +354,11 @@ fn lifecycle_when_handle_is_unknown_or_at_another_stage_is_refused() {
         assert_eq!(operation, expected);
         assert!(message.contains("is created"), "{message}");
     }
+    assert!(adapter_message(late_execute).1.contains("is collected"));
+    let late_boot = target
+        .boot(forged_created(collected.instance_id()))
+        .unwrap_err();
+    assert_eq!(adapter_message(late_boot).0, LifecycleStage::Created);
     target.destroy(&created.instance_id()).unwrap();
 }
 

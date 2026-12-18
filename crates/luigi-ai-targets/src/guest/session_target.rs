@@ -241,24 +241,30 @@ impl AgentSessionTarget {
     /// Starts a fresh guest of `fixture` and connects a host session to it.
     fn boot_guest(&self, fixture: FixtureTargetId) -> Result<GuestLink, ExecutionTargetError> {
         let booted = LifecycleStage::Booted;
-        let guest = AiFixtureGuest::start(&self.runtime, fixture, &self.model)
-            .map_err(adapter_failure(booted))?;
         let mut dispatcher = ActionDispatcher::new(ActionAllowlist::standard());
-        dispatcher
-            .register_all(guest.handlers())
-            .map_err(adapter_failure(booted))?;
-        let (host_end, mut guest_end) = in_memory_pair();
-        let agent = thread::spawn(move || {
-            // The session's outcome reaches the host as its messages; nothing else to report.
-            drop(serve_agent(&mut guest_end, &dispatcher, OsFamily::Linux));
-        });
-        let session =
-            HostSession::connect(host_end, OsFamily::Linux).map_err(adapter_failure(booted))?;
-        Ok(GuestLink {
-            session,
-            agent,
-            guest,
-        })
+        AiFixtureGuest::start(&self.runtime, fixture, &self.model)
+            .map_err(adapter_failure(booted))
+            .and_then(|guest| {
+                dispatcher
+                    .register_all(guest.handlers())
+                    .map_err(adapter_failure(booted))
+                    .map(|()| guest)
+            })
+            .and_then(move |guest| {
+                let (host_end, mut guest_end) = in_memory_pair();
+                let agent = thread::spawn(move || {
+                    // The session's outcome reaches the host as its messages; nothing else to
+                    // report.
+                    drop(serve_agent(&mut guest_end, &dispatcher, OsFamily::Linux));
+                });
+                HostSession::connect(host_end, OsFamily::Linux)
+                    .map_err(adapter_failure(booted))
+                    .map(|session| GuestLink {
+                        session,
+                        agent,
+                        guest,
+                    })
+            })
     }
 
     /// Stops an instance's guest, keeps a tombstone and reports what was destroyed.

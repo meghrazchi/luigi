@@ -242,33 +242,36 @@ impl AiFixtureGuest {
         fixture: FixtureTargetId,
         model: &GuestModel,
     ) -> Result<Self, GuestError> {
-        let (launcher, model_server, relay) = match model {
-            GuestModel::InGuestMock => {
-                let targets = runtime
-                    .block_on(RunTargets::start())
-                    .map_err(FixtureRuntimeError::from)?;
-                (
-                    targets.launcher(),
-                    ModelServer::Mock(Box::new(targets)),
-                    None,
-                )
-            }
-            GuestModel::Brokered { model } => {
-                let relay = runtime.block_on(start_model_relay())?;
-                let launcher = FixtureLauncher::for_model_url(relay.base_url(), model.clone());
-                let slot = relay.slot();
-                (launcher, ModelServer::Relay(relay), Some(slot))
-            }
+        let endpoint = match model {
+            GuestModel::InGuestMock => runtime
+                .block_on(RunTargets::start())
+                .map_err(FixtureRuntimeError::from)
+                .map_err(GuestError::from)
+                .map(|targets| {
+                    let launcher = targets.launcher();
+                    (launcher, ModelServer::Mock(Box::new(targets)), None)
+                }),
+            GuestModel::Brokered { model } => runtime
+                .block_on(start_model_relay())
+                .map_err(GuestError::from)
+                .map(|relay| {
+                    let launcher = FixtureLauncher::for_model_url(relay.base_url(), model.clone());
+                    let slot = relay.slot();
+                    (launcher, ModelServer::Relay(relay), Some(slot))
+                }),
         };
-        let core = FixtureRuntime::new(runtime.clone(), launcher);
-        let session = core.launch(fixture)?;
-        Ok(Self {
-            state: Arc::new(GuestState {
-                core,
-                session: Mutex::new(Some(session)),
-                model_server: Mutex::new(Some(model_server)),
-                relay,
-            }),
+        endpoint.and_then(|(launcher, model_server, relay)| {
+            let core = FixtureRuntime::new(runtime.clone(), launcher);
+            core.launch(fixture)
+                .map_err(GuestError::from)
+                .map(|session| Self {
+                    state: Arc::new(GuestState {
+                        core,
+                        session: Mutex::new(Some(session)),
+                        model_server: Mutex::new(Some(model_server)),
+                        relay,
+                    }),
+                })
         })
     }
 
@@ -295,9 +298,7 @@ impl AiFixtureGuest {
     /// every action with [`GuestError::Stopped`].
     pub fn shutdown(self) {
         let session = lock(&self.state.session).take();
-        if let Some(session) = session {
-            self.state.core.stop(session);
-        }
+        let () = session.map_or((), |session| self.state.core.stop(session));
         // Dropping a server signals its shutdown; the guest is going away, so nobody waits.
         drop(lock(&self.state.model_server).take());
     }
