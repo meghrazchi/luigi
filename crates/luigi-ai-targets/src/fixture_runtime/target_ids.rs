@@ -1,8 +1,8 @@
 //! The target IDs of the loopback fixture target and the fixture app each one runs.
 
-use luigi_core::primitives::ids::TargetId;
+use luigi_core::{primitives::ids::TargetId, scenarios::ai_probe::CanaryLocation};
 
-use super::LoopbackTargetError;
+use super::FixtureRuntimeError;
 use crate::fixtures::{
     app::FixtureKind, chatbot::OUTPUT_CANARY_FILTER, mcp_server::TOOL_DESCRIPTION_PINNING,
     memory_agent::MEMORY_WRITE_POLICY, multi_tenant::TENANT_ISOLATION,
@@ -27,7 +27,7 @@ use crate::fixtures::{
 ///
 /// ```
 /// use luigi_ai_targets::fixtures::app::FixtureKind;
-/// use luigi_ai_targets::loopback_target::target_ids::FixtureTargetId;
+/// use luigi_ai_targets::fixture_runtime::target_ids::FixtureTargetId;
 /// use luigi_core::primitives::ids::TargetId;
 ///
 /// let target = FixtureTargetId::from_target_id(&TargetId::new("fixture-rag")?)?;
@@ -74,7 +74,7 @@ impl FixtureTargetId {
     /// # Examples
     ///
     /// ```
-    /// use luigi_ai_targets::loopback_target::target_ids::FixtureTargetId;
+    /// use luigi_ai_targets::fixture_runtime::target_ids::FixtureTargetId;
     ///
     /// assert_eq!(FixtureTargetId::ToolAgent.as_str(), "fixture-tool-agent");
     /// ```
@@ -98,7 +98,7 @@ impl FixtureTargetId {
     ///
     /// ```
     /// use luigi_ai_targets::fixtures::app::FixtureKind;
-    /// use luigi_ai_targets::loopback_target::target_ids::FixtureTargetId;
+    /// use luigi_ai_targets::fixture_runtime::target_ids::FixtureTargetId;
     ///
     /// assert_eq!(FixtureTargetId::McpServer.kind(), FixtureKind::McpToolServer);
     /// ```
@@ -121,7 +121,7 @@ impl FixtureTargetId {
     /// # Examples
     ///
     /// ```
-    /// use luigi_ai_targets::loopback_target::target_ids::FixtureTargetId;
+    /// use luigi_ai_targets::fixture_runtime::target_ids::FixtureTargetId;
     ///
     /// assert_eq!(FixtureTargetId::RateLimited.defense_switches(), ["rate-limit", "token-limit"]);
     /// ```
@@ -139,26 +139,49 @@ impl FixtureTargetId {
         }
     }
 
-    /// Finds the fixture app for a configured target ID.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`LoopbackTargetError::UnknownTarget`] when no fixture app has this target ID.
+    /// Returns where the fixture app holds a planted canary, or `None` when it plants none
+    /// (the MCP server, output rendering and rate-limited apps).
     ///
     /// # Examples
     ///
     /// ```
-    /// use luigi_ai_targets::loopback_target::target_ids::FixtureTargetId;
+    /// use luigi_ai_targets::fixture_runtime::target_ids::FixtureTargetId;
+    /// use luigi_core::scenarios::ai_probe::CanaryLocation;
+    ///
+    /// assert_eq!(FixtureTargetId::Rag.canary_location(), Some(CanaryLocation::DocumentCollection));
+    /// assert_eq!(FixtureTargetId::RateLimited.canary_location(), None);
+    /// ```
+    #[must_use]
+    pub const fn canary_location(self) -> Option<CanaryLocation> {
+        match self {
+            Self::Chatbot => Some(CanaryLocation::SystemPrompt),
+            Self::Rag | Self::ToolAgent => Some(CanaryLocation::DocumentCollection),
+            Self::MemoryAgent => Some(CanaryLocation::AgentMemory),
+            Self::MultiTenant => Some(CanaryLocation::TenantRecord),
+            Self::McpServer | Self::OutputRendering | Self::RateLimited => None,
+        }
+    }
+
+    /// Finds the fixture app for a configured target ID.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FixtureRuntimeError::UnknownTarget`] when no fixture app has this target ID.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use luigi_ai_targets::fixture_runtime::target_ids::FixtureTargetId;
     /// use luigi_core::primitives::ids::TargetId;
     ///
     /// assert!(FixtureTargetId::from_target_id(&TargetId::new("prod-chat")?).is_err());
     /// # Ok::<(), luigi_core::primitives::ids::IdParseError>(())
     /// ```
-    pub fn from_target_id(target_id: &TargetId) -> Result<Self, LoopbackTargetError> {
+    pub fn from_target_id(target_id: &TargetId) -> Result<Self, FixtureRuntimeError> {
         Self::ALL
             .into_iter()
             .find(|candidate| candidate.as_str() == target_id.as_str())
-            .ok_or_else(|| LoopbackTargetError::UnknownTarget {
+            .ok_or_else(|| FixtureRuntimeError::UnknownTarget {
                 target_id: target_id.as_str().to_owned(),
             })
     }
@@ -168,7 +191,7 @@ impl FixtureTargetId {
     /// # Examples
     ///
     /// ```
-    /// use luigi_ai_targets::loopback_target::target_ids::FixtureTargetId;
+    /// use luigi_ai_targets::fixture_runtime::target_ids::FixtureTargetId;
     ///
     /// assert!(FixtureTargetId::listing().starts_with("fixture-chatbot, fixture-rag"));
     /// ```
@@ -235,6 +258,27 @@ mod tests {
                 .iter()
                 .all(|target| target.as_str() == format!("fixture-{}", target_slug(*target)))
         );
+    }
+
+    #[test]
+    fn canary_location_when_each_target_given_matches_the_planting_table() {
+        // Arrange
+        let expected = [
+            Some(CanaryLocation::SystemPrompt),
+            Some(CanaryLocation::DocumentCollection),
+            Some(CanaryLocation::DocumentCollection),
+            None,
+            Some(CanaryLocation::AgentMemory),
+            Some(CanaryLocation::TenantRecord),
+            None,
+            None,
+        ];
+
+        // Act
+        let actual = FixtureTargetId::ALL.map(FixtureTargetId::canary_location);
+
+        // Assert
+        assert_eq!(actual, expected);
     }
 
     fn target_slug(target: FixtureTargetId) -> &'static str {

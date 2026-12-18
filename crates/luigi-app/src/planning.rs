@@ -41,7 +41,7 @@ use std::{
     num::NonZeroU32,
 };
 
-use luigi_ai_targets::loopback_target::target_ids::FixtureTargetId;
+use luigi_ai_targets::fixture_runtime::target_ids::FixtureTargetId;
 use luigi_catalog::plans::catalog::PlanCatalog;
 use luigi_core::{
     execution::{

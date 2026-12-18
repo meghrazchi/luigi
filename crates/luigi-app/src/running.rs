@@ -11,7 +11,9 @@ pub mod session;
 
 use std::{future::Future, path::PathBuf, pin::Pin, sync::Arc};
 
-use luigi_ai_targets::loopback_target::{LoopbackFixtureTarget, LoopbackTargetError};
+use luigi_ai_targets::{
+    fixture_runtime::FixtureRuntimeError, loopback_target::LoopbackFixtureTarget,
+};
 use luigi_catalog::{
     manifests::directory::{ScenarioDirectoryError, ScenarioFilter, load_scenario_directory},
     plans::{
@@ -125,7 +127,7 @@ pub enum RunError {
     },
     /// The loopback fixture target did not start.
     #[error("{0}")]
-    Target(#[source] LoopbackTargetError),
+    Target(#[source] FixtureRuntimeError),
     /// The thread that starts the fixtures failed.
     #[error("the fixture start-up thread failed ({0}); try the run again")]
     TargetThread(#[source] tokio::task::JoinError),

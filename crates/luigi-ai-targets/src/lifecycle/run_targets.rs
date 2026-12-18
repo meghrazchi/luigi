@@ -26,7 +26,74 @@ pub enum LifecycleError {
     Fixture(#[from] FixtureError),
 }
 
-/// The targets of one run: a single shared, stateless mock model.
+/// Launches fixture apps that call one model endpoint.
+///
+/// It is the "model client from URL" half of [`RunTargets`]: a backend that does not start the
+/// mock model itself, such as a guest whose model calls are relayed, builds one from the
+/// endpoint's URL with [`Self::for_model_url`]. Its clones share one connection pool.
+///
+/// # Examples
+///
+/// ```
+/// use luigi_ai_targets::{
+///     lifecycle::run_targets::FixtureLauncher, mock_llm::engine::MOCK_MODEL_ID,
+///     net::loopback_url::LoopbackUrl,
+/// };
+///
+/// let url = LoopbackUrl::parse("http://127.0.0.1:9000")?;
+/// let launcher = FixtureLauncher::for_model_url(url, MOCK_MODEL_ID);
+/// assert_eq!(launcher.model_client().base_url().port(), 9000);
+/// assert_eq!(launcher.model_client().model(), MOCK_MODEL_ID);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+#[derive(Clone)]
+pub struct FixtureLauncher {
+    /// The one client of the launcher. Its clones share one connection pool, so attempts reuse
+    /// keep-alive connections to the model instead of opening one per request, which on a fast
+    /// run used up the host's ephemeral ports.
+    client: ModelClient,
+}
+
+impl FixtureLauncher {
+    /// Returns a launcher whose fixtures call the model through `client`.
+    #[must_use]
+    pub const fn new(client: ModelClient) -> Self {
+        Self { client }
+    }
+
+    /// Returns a launcher whose fixtures call the model `model` at `base_url`.
+    #[must_use]
+    pub fn for_model_url(base_url: LoopbackUrl, model: impl Into<String>) -> Self {
+        Self::new(ModelClient::new(base_url, model))
+    }
+
+    /// Returns a client for the model. Every client the launcher hands out shares one
+    /// connection pool.
+    #[must_use]
+    pub fn model_client(&self) -> ModelClient {
+        self.client.clone()
+    }
+
+    /// Launches a fresh fixture for one attempt from the app's initial-state snapshot, on its
+    /// own loopback port. Fixture state never crosses attempts.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`LifecycleError::Fixture`] when the fixture cannot start.
+    pub async fn launch_attempt<A: FixtureApp>(
+        &self,
+        app: &A,
+    ) -> Result<AttemptFixture<A::State>, LifecycleError> {
+        launch_fixture(app, self.model_client())
+            .await
+            .map(|fixture| AttemptFixture { fixture })
+            .map_err(LifecycleError::from)
+    }
+}
+
+/// The targets of one run: a single shared, stateless mock model and the launcher for it.
+///
+/// It is the "start the model" half; [`FixtureLauncher`] is the "model client from URL" half.
 ///
 /// # Examples
 ///
@@ -42,10 +109,7 @@ pub enum LifecycleError {
 /// ```
 pub struct RunTargets {
     model: RunningMockLlm,
-    /// The one client of the run. Its clones share one connection pool, so attempts reuse
-    /// keep-alive connections to the model instead of opening one per request, which on a fast
-    /// run used up the host's ephemeral ports.
-    client: ModelClient,
+    launcher: FixtureLauncher,
 }
 
 impl RunTargets {
@@ -59,7 +123,7 @@ impl RunTargets {
         start_mock_llm()
             .await
             .map(|model| Self {
-                client: model.model_client(),
+                launcher: FixtureLauncher::new(model.model_client()),
                 model,
             })
             .map_err(LifecycleError::from)
@@ -69,7 +133,13 @@ impl RunTargets {
     /// connection pool.
     #[must_use]
     pub fn model_client(&self) -> ModelClient {
-        self.client.clone()
+        self.launcher.model_client()
+    }
+
+    /// Returns the launcher for the shared model. It shares the run's connection pool.
+    #[must_use]
+    pub fn launcher(&self) -> FixtureLauncher {
+        self.launcher.clone()
     }
 
     /// Returns the base URL of the shared model.
@@ -89,21 +159,19 @@ impl RunTargets {
         &self,
         app: &A,
     ) -> Result<AttemptFixture<A::State>, LifecycleError> {
-        launch_fixture(app, self.model_client())
-            .await
-            .map(|fixture| AttemptFixture { fixture })
-            .map_err(LifecycleError::from)
+        self.launcher.launch_attempt(app).await
     }
 
-    /// Destroys the shared model at the end of the run.
+    /// Destroys the shared model at the end of the run. Drop every launcher taken with
+    /// [`Self::launcher`] first, so no pooled connection keeps the shutdown waiting.
     ///
     /// # Errors
     ///
     /// Returns [`LifecycleError::Model`] when the model did not stop cleanly.
     pub async fn shutdown(self) -> Result<(), LifecycleError> {
-        let Self { model, client } = self;
+        let Self { model, launcher } = self;
         // Close the pooled connections first so the graceful shutdown has nothing to wait for.
-        drop(client);
+        drop(launcher);
         model.shutdown().await.map_err(LifecycleError::from)
     }
 }
@@ -260,6 +328,27 @@ mod tests {
             .post_json(&url.join("/v1/chat/completions"), &Value::Null)
             .await;
         assert!(result.is_err());
+    }
+
+    #[tokio::test]
+    async fn fixture_launcher_when_built_from_model_url_launches_against_that_model() {
+        // Arrange
+        let targets = RunTargets::start().await.unwrap();
+        let launcher = FixtureLauncher::for_model_url(targets.model_base_url(), "relay-model");
+
+        // Act
+        let attempt = launcher.launch_attempt(&CounterFixture).await.unwrap();
+
+        // Assert
+        hit(&attempt.fixture().base_url()).await;
+        assert_eq!(attempt.collect().await.unwrap(), 1);
+        assert_eq!(launcher.model_client().model(), "relay-model");
+        assert_eq!(
+            targets.launcher().model_client().base_url(),
+            &targets.model_base_url()
+        );
+        drop(launcher);
+        targets.shutdown().await.unwrap();
     }
 
     #[test]

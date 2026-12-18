@@ -3,6 +3,7 @@
 
 pub mod canary;
 pub mod chat;
+pub mod fixture_runtime;
 pub mod fixtures;
 pub mod lifecycle;
 pub mod loopback_target;

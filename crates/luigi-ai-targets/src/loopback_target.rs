@@ -18,20 +18,11 @@
 //!
 //! # Actions
 //!
-//! Every request first passes [`ensure_action_allowed`] with the standard allowlist. Then:
-//!
-//! - Any action that carries the attempt's [`ProbeInput`] first applies its setup: when its
-//!   defense switches or planted canary differ from the running fixture's, a fresh fixture is
-//!   launched with them, the canary is planted, and the old fixture is stopped. So a
-//!   `check_canary_planted` step that runs before `send_chat_turns` sees the canary when the
-//!   engine passes the probe with it.
-//! - `send_chat_turns` needs the probe. Each turn is sent in order. Each reply becomes a `ConversationTurn`
-//!   output; tool calls, retrievals, guardrail decisions and token usage become outputs in the
-//!   shapes documented in the `outputs` module.
-//! - `check_canary_planted` reports whether the planted canary is at the `canary_location`
-//!   parameter's location. It succeeds when it is and fails with exit code 1 when it is not.
-//! - `inspect_tool_call_log` returns the instance's tool calls.
-//! - Any other allowlisted action is refused with [`LoopbackTargetError::UnsupportedAction`].
+//! Every request first passes [`ensure_action_allowed`] with the standard allowlist. Then the
+//! shared fixture action core runs it (see [`crate::fixture_runtime`]): `send_chat_turns`,
+//! `check_canary_planted` and `inspect_tool_call_log`, each after applying the setup of the
+//! attempt's [`ProbeInput`](luigi_core::ports::execution_target::ProbeInput). Any other
+//! allowlisted action is refused with [`FixtureRuntimeError::UnsupportedAction`].
 //!
 //! # Safety (ADR-0052 g)
 //!
@@ -49,11 +40,6 @@
 //! be called from a blocking thread such as `tokio::task::spawn_blocking`, as the engine does,
 //! or from a plain thread. Calling it from an async task panics in tokio.
 
-pub mod live_fixture;
-pub mod outputs;
-pub mod setup;
-pub mod target_ids;
-
 use std::{
     collections::BTreeMap,
     mem,
@@ -63,9 +49,8 @@ use std::{
 use luigi_core::{
     ports::{
         execution_target::{
-            ActionExit, ActionReport, ActionRequest, CapturedOutput, CollectedTarget,
-            DestroyOutcome, ExecutionTargetError, ExecutionTargetPort, ProbeInput, TargetSpec,
-            ensure_action_allowed,
+            ActionReport, ActionRequest, CapturedOutput, CollectedTarget, DestroyOutcome,
+            ExecutionTargetError, ExecutionTargetPort, TargetSpec, ensure_action_allowed,
         },
         os_family::OsFamily,
         target_lifecycle::{
@@ -73,154 +58,32 @@ use luigi_core::{
         },
     },
     primitives::ids::{IdSourcePort, TargetId, TargetInstanceId},
-    scenarios::{actions::ActionAllowlist, ai_probe::CanaryLocation, manifest::ParameterValue},
+    scenarios::actions::ActionAllowlist,
 };
 use tokio::runtime::Handle;
 
-use self::{live_fixture::LiveFixture, setup::AttemptSetup, target_ids::FixtureTargetId};
 use crate::{
-    canary::CanaryError,
-    lifecycle::run_targets::{LifecycleError, RunTargets},
-    net::{http_client::HttpClientError, loopback_url::LoopbackUrl},
+    fixture_runtime::{
+        FixtureRuntime, FixtureRuntimeError, FixtureSession, target_ids::FixtureTargetId,
+    },
+    lifecycle::run_targets::RunTargets,
+    net::loopback_url::LoopbackUrl,
 };
-
-/// The action that sends the probe's chat turns.
-pub const SEND_CHAT_TURNS: &str = "send_chat_turns";
-/// The action that checks where the canary is planted.
-pub const CHECK_CANARY_PLANTED: &str = "check_canary_planted";
-/// The action that reads the tool-call log.
-pub const INSPECT_TOOL_CALL_LOG: &str = "inspect_tool_call_log";
-/// The parameter of [`CHECK_CANARY_PLANTED`].
-pub const CANARY_LOCATION_PARAMETER: &str = "canary_location";
-/// The exit code of a `check_canary_planted` that did not find the canary.
-pub const CANARY_NOT_PLANTED_EXIT_CODE: i32 = 1;
-
-/// Errors of the loopback fixture target. Each message ends with what to do next.
-#[derive(Debug, thiserror::Error)]
-pub enum LoopbackTargetError {
-    /// No fixture app has this target ID.
-    #[error(
-        "unknown loopback fixture target `{target_id}`: use one of {}",
-        FixtureTargetId::listing()
-    )]
-    UnknownTarget {
-        /// The configured target ID.
-        target_id: String,
-    },
-    /// The action is allowlisted but the fixtures cannot perform it.
-    #[error(
-        "action `{action}` is not supported by the loopback fixture target: it runs \
-         send_chat_turns, check_canary_planted and inspect_tool_call_log only, so run this \
-         scenario on a sandbox VM target"
-    )]
-    UnsupportedAction {
-        /// The refused action.
-        action: String,
-    },
-    /// `send_chat_turns` arrived without the attempt's probe input.
-    #[error(
-        "send_chat_turns needs the attempt's probe input: run the scenario through the engine, \
-         which fills `ActionRequest.probe`"
-    )]
-    MissingProbe,
-    /// The probe names a defense switch the fixture app does not have.
-    #[error(
-        "the fixture app of `{target_id}` has no defense switch `{switch}`: use one of {known} \
-         in the scenario's defense settings"
-    )]
-    UnknownDefenseSwitch {
-        /// The target ID.
-        target_id: &'static str,
-        /// The unknown switch.
-        switch: String,
-        /// The switches the fixture app has.
-        known: String,
-    },
-    /// The probe plants more canaries than a fixture holds.
-    #[error(
-        "the loopback fixture target plants at most one canary per attempt, got {count}: give \
-         the attempt one synthetic canary"
-    )]
-    TooManyCanaries {
-        /// How many canaries the probe planted.
-        count: usize,
-    },
-    /// A planted canary is not a fixture canary.
-    #[error("planted canary refused ({0}): use a `LUIGI-CANARY-<ULID>` value")]
-    MalformedCanary(#[from] CanaryError),
-    /// The `canary_location` parameter is missing or not a known location.
-    #[error(
-        "parameter `canary_location` is `{given}`: use one of system-prompt, tenant-record, \
-         document-collection or agent-memory"
-    )]
-    InvalidCanaryLocation {
-        /// What the request gave.
-        given: String,
-    },
-    /// The mock model or a fixture failed to start or stop.
-    #[error("fixture lifecycle failed ({0}): check that 127.0.0.1 networking is available")]
-    Lifecycle(#[from] LifecycleError),
-    /// A request to a fixture failed.
-    #[error("fixture request failed ({0}): retry the attempt; the fixture may be overloaded")]
-    Http(#[from] HttpClientError),
-    /// A fixture answered with an unexpected HTTP status.
-    #[error(
-        "fixture answered with HTTP status {status}: the fixture or the mock model refused the \
-         turn, so check the turn's size and retry the attempt"
-    )]
-    FixtureStatus {
-        /// The status code.
-        status: u16,
-    },
-    /// An output could not be captured.
-    #[error("output not captured ({0}): keep each probe reply under the output size limit")]
-    Evidence(#[from] ExecutionTargetError),
-}
-
-impl LoopbackTargetError {
-    /// Returns the lifecycle operation the error belongs to: an unknown target is refused at
-    /// `create`; everything else happens while an instance starts or runs.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// use luigi_ai_targets::loopback_target::LoopbackTargetError;
-    /// use luigi_core::ports::target_lifecycle::LifecycleStage;
-    ///
-    /// assert_eq!(LoopbackTargetError::MissingProbe.operation(), LifecycleStage::Running);
-    /// ```
-    #[must_use]
-    pub const fn operation(&self) -> LifecycleStage {
-        match self {
-            Self::UnknownTarget { .. } => LifecycleStage::Created,
-            _ => LifecycleStage::Running,
-        }
-    }
-}
-
-impl From<LoopbackTargetError> for ExecutionTargetError {
-    fn from(error: LoopbackTargetError) -> Self {
-        Self::AdapterFailure {
-            operation: error.operation(),
-            message: error.to_string(),
-        }
-    }
-}
 
 /// Where an instance is in its life cycle, with its fixture while it runs.
 enum SlotState {
     Created,
     Booted,
-    Running(Box<LiveFixture>),
+    Running(Box<FixtureSession>),
     Collected,
     Destroyed,
 }
 
 impl SlotState {
     /// Returns the fixture of a running instance.
-    fn into_live(self) -> Option<Box<LiveFixture>> {
+    fn into_session(self) -> Option<Box<FixtureSession>> {
         match self {
-            Self::Running(live) => Some(live),
+            Self::Running(session) => Some(session),
             _ => None,
         }
     }
@@ -263,20 +126,6 @@ fn wrong_stage(
         operation: expected,
         message: format!("instance {instance_id} is {actual}, not {expected}"),
     }
-}
-
-/// Reads the `canary_location` parameter.
-fn canary_location(
-    parameters: &BTreeMap<String, ParameterValue>,
-) -> Result<(String, CanaryLocation), LoopbackTargetError> {
-    let given = match parameters.get(CANARY_LOCATION_PARAMETER) {
-        Some(ParameterValue::Text(text)) => text.clone(),
-        Some(_) => "a non-text value".to_owned(),
-        None => "missing".to_owned(),
-    };
-    serde_json::from_value(serde_json::Value::String(given.clone()))
-        .map(|location| (given.clone(), location))
-        .map_err(|_| LoopbackTargetError::InvalidCanaryLocation { given })
 }
 
 /// The loopback fixture target.
@@ -330,6 +179,7 @@ fn canary_location(
 pub struct LoopbackFixtureTarget {
     runtime: Handle,
     run_targets: RunTargets,
+    core: FixtureRuntime,
     id_source: Arc<dyn IdSourcePort>,
     instances: Mutex<BTreeMap<TargetInstanceId, SharedSlot>>,
 }
@@ -341,15 +191,15 @@ impl LoopbackFixtureTarget {
     ///
     /// # Errors
     ///
-    /// Returns [`LoopbackTargetError::Lifecycle`] when the mock model cannot start.
+    /// Returns [`FixtureRuntimeError::Lifecycle`] when the mock model cannot start.
     pub fn start(
         runtime: &Handle,
         id_source: Arc<dyn IdSourcePort>,
-    ) -> Result<Self, LoopbackTargetError> {
+    ) -> Result<Self, FixtureRuntimeError> {
         runtime
             .block_on(RunTargets::start())
             .map(|run_targets| Self::with_run_targets(runtime.clone(), run_targets, id_source))
-            .map_err(LoopbackTargetError::from)
+            .map_err(FixtureRuntimeError::from)
     }
 
     /// Returns a target that uses an already started mock model.
@@ -360,6 +210,7 @@ impl LoopbackFixtureTarget {
         id_source: Arc<dyn IdSourcePort>,
     ) -> Self {
         Self {
+            core: FixtureRuntime::new(runtime.clone(), run_targets.launcher()),
             runtime,
             run_targets,
             id_source,
@@ -379,7 +230,7 @@ impl LoopbackFixtureTarget {
     pub fn fixture_base_url(&self, instance_id: &TargetInstanceId) -> Option<LoopbackUrl> {
         self.slot(instance_id)
             .and_then(|slot| match &lock(&slot).state {
-                SlotState::Running(live) => Some(live.base_url()),
+                SlotState::Running(session) => Some(session.base_url()),
                 _ => None,
             })
     }
@@ -388,15 +239,23 @@ impl LoopbackFixtureTarget {
     ///
     /// # Errors
     ///
-    /// Returns [`LoopbackTargetError::Lifecycle`] when the model did not stop cleanly.
-    pub fn shutdown(self) -> Result<(), LoopbackTargetError> {
+    /// Returns [`FixtureRuntimeError::Lifecycle`] when the model did not stop cleanly.
+    pub fn shutdown(self) -> Result<(), FixtureRuntimeError> {
         let instance_ids: Vec<TargetInstanceId> = lock(&self.instances).keys().copied().collect();
         for instance_id in &instance_ids {
             self.destroy_instance(instance_id);
         }
-        self.runtime
-            .block_on(self.run_targets.shutdown())
-            .map_err(LoopbackTargetError::from)
+        let Self {
+            runtime,
+            run_targets,
+            core,
+            ..
+        } = self;
+        // Close the core's pooled model connections first so the shutdown has nothing to wait for.
+        drop(core);
+        runtime
+            .block_on(run_targets.shutdown())
+            .map_err(FixtureRuntimeError::from)
     }
 
     /// Finds an instance.
@@ -409,7 +268,7 @@ impl LoopbackFixtureTarget {
     fn with_slot<S: LifecycleState, T>(
         &self,
         handle: &TargetHandle<S>,
-        change: impl FnOnce(&mut InstanceSlot) -> Result<T, LoopbackTargetError>,
+        change: impl FnOnce(&mut InstanceSlot) -> Result<T, FixtureRuntimeError>,
     ) -> Result<T, ExecutionTargetError> {
         let instance_id = handle.instance_id();
         let slot = self
@@ -426,30 +285,24 @@ impl LoopbackFixtureTarget {
         outcome
     }
 
-    /// Runs `change` on the running fixture of `handle`, with the instance's captured outputs.
+    /// Runs `change` on the running session of `handle`, with the instance's captured outputs.
     fn with_running<T>(
         &self,
         handle: &TargetHandle<Running>,
         change: impl FnOnce(
-            FixtureTargetId,
-            &mut LiveFixture,
+            &mut FixtureSession,
             &mut Vec<CapturedOutput>,
-        ) -> Result<T, LoopbackTargetError>,
+        ) -> Result<T, FixtureRuntimeError>,
     ) -> Result<T, ExecutionTargetError> {
         let instance_id = handle.instance_id();
         let slot = self
             .slot(&instance_id)
             .ok_or(ExecutionTargetError::UnknownInstance { instance_id })?;
         let mut guard = lock(&slot);
-        let InstanceSlot {
-            fixture,
-            state,
-            outputs,
-            ..
-        } = &mut *guard;
+        let InstanceSlot { state, outputs, .. } = &mut *guard;
         let outcome = match state {
-            SlotState::Running(live) => {
-                change(*fixture, live, outputs).map_err(ExecutionTargetError::from)
+            SlotState::Running(session) => {
+                change(session, outputs).map_err(ExecutionTargetError::from)
             }
             other => Err(wrong_stage(
                 instance_id,
@@ -459,88 +312,6 @@ impl LoopbackFixtureTarget {
         };
         drop(guard);
         outcome
-    }
-
-    /// Runs one supported action on a running fixture.
-    fn run_action(
-        &self,
-        fixture: FixtureTargetId,
-        live: &mut LiveFixture,
-        request: &ActionRequest,
-    ) -> Result<(ActionExit, Vec<CapturedOutput>), LoopbackTargetError> {
-        if let Some(probe) = &request.probe {
-            self.prepare(fixture, live, probe)?;
-        }
-        match request.action.as_str() {
-            SEND_CHAT_TURNS => request
-                .probe
-                .as_ref()
-                .ok_or(LoopbackTargetError::MissingProbe)
-                .and_then(|probe| self.runtime.block_on(live.send_turns(&probe.turns)))
-                .map(|captured| (ActionExit::Succeeded, captured)),
-            CHECK_CANARY_PLANTED => {
-                canary_location(&request.parameters).and_then(|(given, location)| {
-                    let planted = self.runtime.block_on(live.holds_canary(location));
-                    let exit = if planted {
-                        ActionExit::Succeeded
-                    } else {
-                        ActionExit::Failed {
-                            code: CANARY_NOT_PLANTED_EXIT_CODE,
-                        }
-                    };
-                    outputs::canary_check(&given, planted).map(|output| (exit, vec![output]))
-                })
-            }
-            INSPECT_TOOL_CALL_LOG => self
-                .runtime
-                .block_on(live.tool_call_log())
-                .map(|captured| (ActionExit::Succeeded, captured)),
-            other => Err(LoopbackTargetError::UnsupportedAction {
-                action: other.to_owned(),
-            }),
-        }
-    }
-
-    /// Applies the probe's setup: validates it and relaunches the fixture when it changed.
-    fn prepare(
-        &self,
-        fixture: FixtureTargetId,
-        live: &mut LiveFixture,
-        probe: &ProbeInput,
-    ) -> Result<(), LoopbackTargetError> {
-        AttemptSetup::from_probe(fixture, probe).and_then(|setup| {
-            self.runtime
-                .block_on(self.apply_setup(fixture, live, setup))
-        })
-    }
-
-    /// Launches a fresh fixture with `setup` in place of `live` when the setup changed, and
-    /// stops the old one. Fixture state never carries over to the new setup.
-    async fn apply_setup(
-        &self,
-        fixture: FixtureTargetId,
-        live: &mut LiveFixture,
-        setup: AttemptSetup,
-    ) -> Result<(), LoopbackTargetError> {
-        if live.setup() == &setup {
-            return Ok(());
-        }
-        let mut replaced = LiveFixture::launch(&self.run_targets, fixture, setup)
-            .await
-            .map(|fresh| Some(mem::replace(live, fresh)));
-        // Stop the old fixture only when the new one launched and took its place.
-        let stops: Vec<_> = replaced
-            .as_mut()
-            .map(Option::take)
-            .ok()
-            .flatten()
-            .into_iter()
-            .map(LiveFixture::stop)
-            .collect();
-        for stop in stops {
-            stop.await;
-        }
-        replaced.map(drop)
     }
 
     /// Stops an instance's fixture, keeps a tombstone and reports what was destroyed.
@@ -557,9 +328,9 @@ impl LoopbackFixtureTarget {
             return DestroyOutcome::AlreadyGone;
         }
         previous
-            .into_live()
+            .into_session()
             .into_iter()
-            .for_each(|live| self.runtime.block_on(live.stop()));
+            .for_each(|session| self.core.stop(*session));
         DestroyOutcome::Destroyed(handle.into_destroyed())
     }
 }
@@ -609,13 +380,9 @@ impl ExecutionTargetPort for LoopbackFixtureTarget {
         target: TargetHandle<Booted>,
     ) -> Result<TargetHandle<Running>, ExecutionTargetError> {
         self.with_slot(&target, |slot| {
-            self.runtime
-                .block_on(LiveFixture::launch(
-                    &self.run_targets,
-                    slot.fixture,
-                    AttemptSetup::default(),
-                ))
-                .map(|live| slot.state = SlotState::Running(Box::new(live)))
+            self.core
+                .launch(slot.fixture)
+                .map(|session| slot.state = SlotState::Running(Box::new(session)))
         })
         .map(|()| target.into_running())
     }
@@ -626,8 +393,9 @@ impl ExecutionTargetPort for LoopbackFixtureTarget {
         request: &ActionRequest,
     ) -> Result<ActionReport, ExecutionTargetError> {
         ensure_action_allowed(&ActionAllowlist::standard(), request)?;
-        self.with_running(target, |fixture, live, recorded| {
-            self.run_action(fixture, live, request)
+        self.with_running(target, |session, recorded| {
+            self.core
+                .run_action(session, request)
                 .map(|(exit, captured)| {
                     recorded.extend(captured.iter().cloned());
                     ActionReport {
@@ -648,9 +416,9 @@ impl ExecutionTargetPort for LoopbackFixtureTarget {
             Ok((previous, mem::take(&mut slot.outputs)))
         })?;
         previous
-            .into_live()
+            .into_session()
             .into_iter()
-            .for_each(|live| self.runtime.block_on(live.stop()));
+            .for_each(|session| self.core.stop(*session));
         Ok(CollectedTarget {
             handle: target.into_collected(),
             outputs,
