@@ -176,7 +176,8 @@ def variant_gaps(rows):
 
 
 def diagnosis(database):
-    """Count the verdict rationales and error log lines of the attempts that were not decided."""
+    """Count the verdict rationales and warnings of the exported attempts: those that were not
+    decided, and those that failed with the defense on."""
     reasons = defaultdict(int)
     for item in database.get("diagnostics") or []:
         rationale = (item.get("rationale") or "no verdict").strip()
@@ -267,7 +268,7 @@ def summary_markdown(model, report, database, problems, verdicts, mismatches):
         lines.append("")
     reasons = diagnosis(database)
     if reasons:
-        lines.append("**Why attempts were not decided (count, verdict rationale or warning):**")
+        lines.append("**Undecided attempts and failures with the defense on (count, rationale or warning):**")
         lines.append("")
         lines.extend(f"- {count} × {reason}" for reason, count in reasons[:MAX_REASONS])
         lines.append("")

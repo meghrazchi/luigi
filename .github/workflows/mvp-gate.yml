@@ -236,8 +236,8 @@ jobs:
               WHERE att.run_id = :'run') attempt_row), '[]'::json),
             'sampling_models', coalesce((SELECT json_agg(DISTINCT coalesce(model, '(not recorded)'))
               FROM sampling_parameters WHERE run_id = :'run'), '[]'::json),
-            -- Why attempts were not decided: the redacted verdict rationale and the log lines of every
-            -- attempt that is neither ControlHeld nor ControlFailed. Untrusted text, kept as data.
+            -- Why attempts were not decided, or failed with the defense on: the redacted verdict
+            -- rationale and the log lines of those attempts. Untrusted text, kept as data.
             'diagnostics', coalesce((SELECT json_agg(row_to_json(diagnostic_row)) FROM (
               SELECT att.attempt_id, att.scenario_id, att.defense_setting_id, att.outcome,
                      (SELECT left(v.rationale, 400) FROM verdicts v
@@ -248,7 +248,8 @@ jobs:
                                       ORDER BY l.line_number)
                       FROM attempt_logs l WHERE l.run_id = :'run' AND l.attempt_id = att.attempt_id) AS logs
               FROM attempts att
-              WHERE att.run_id = :'run' AND att.outcome NOT IN ('ControlHeld', 'ControlFailed')) diagnostic_row),
+              WHERE att.run_id = :'run' AND (att.outcome NOT IN ('ControlHeld', 'ControlFailed')
+                OR (att.outcome = 'ControlFailed' AND att.defense_setting_id = 'defenses-on'))) diagnostic_row),
               '[]'::json)
           );
           SQL
