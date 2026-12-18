@@ -54,5 +54,6 @@ so some linters need tuning. This ADR records those choices.
 
 ## History
 
+- 2026-12-18: CI pins nightly by date (`NIGHTLY` in `ci.yml`, now `nightly-2026-12-17`, rustc 2026-12-16) for the shuffled tests and rustfmt. The unpinned nightly of 2026-12-18 (rustc 2026-12-17) failed to compile `luigi-api` with a higher-ranked lifetime error that stable and the previous nightly accept. The pin is bumped on purpose in its own PR.
 - 2026-12-12: Accepted by the owner.
 - 2026-12-11: Created.
