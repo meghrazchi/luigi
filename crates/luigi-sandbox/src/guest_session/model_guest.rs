@@ -299,7 +299,6 @@ impl<M: GuestMachine> ModelBroker for LocalModelBroker<M> {
 /// ) -> usize {
 ///     brokers.sessions()
 /// }
-/// # let _ = sessions::<luigi_sandbox::firecracker::machine::FirecrackerMachine>;
 /// ```
 pub struct LocalModelBrokers<M: GuestMachine> {
     guest: Arc<ModelGuest<M>>,

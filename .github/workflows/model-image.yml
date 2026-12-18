@@ -13,11 +13,12 @@ on:
   schedule:
     - cron: "41 3 * * *"
   workflow_dispatch:
-  # TEMPORARY, remove before merging: workflow_dispatch only works once this file is on the default
-  # branch, so the first runs of the local-model job start from pushes to its feature branch.
+  # schedule and workflow_dispatch only run workflows that are on the default branch (main). Until
+  # this file reaches main, a run is started by pushing a commit to the reserved branch
+  # ci/run-model-image (never a pull request).
   push:
     branches:
-      - feature/2c-model-guest
+      - ci/run-model-image
 
 permissions:
   contents: read

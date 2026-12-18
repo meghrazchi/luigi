@@ -66,6 +66,9 @@ AI category run with this model (Phase 2c-2, [ADR-0068](0068-phase-2c-split-and-
 
 Newest first. Add a line for every in-place change made before the decision is implemented.
 
+- 2026-12-18: The `Model image` workflow also runs on a push to the reserved branch `ci/run-model-image`
+  (`git push --force origin HEAD:ci/run-model-image`), because GitHub runs `schedule` and `workflow_dispatch` only for
+  workflows on the default branch, and this one is not on `main` yet. It still never runs on pull requests.
 - 2026-12-18: (e) The local-model profile is `firecracker-local-model: fixture targets in Firecracker guests, microVM
   isolation, model qwen2.5-0.5b-instruct-q4_k_m sha256:<weights hash>`; a test checks the model ID and hash against
   the bundled `model-pins.toml`, so a new pin changes the profile. The same `--model mock|local` is the `model` field of

@@ -101,17 +101,17 @@ pub enum ModelCompletionError {
 /// ```
 pub fn model_completion_request(body: &[u8]) -> Result<ActionRequest, ModelCompletionError> {
     check_size("request", body.len())?;
-    let action = ActionName::new(SERVE_MODEL_COMPLETION)
+    ActionName::new(SERVE_MODEL_COMPLETION)
         .ok()
-        .ok_or(ModelCompletionError::MalformedRequest)?;
-    Ok(ActionRequest {
-        action,
-        parameters: BTreeMap::from([(
-            REQUEST_HEX_PARAMETER.to_owned(),
-            ParameterValue::Text(encode_hex(body)),
-        )]),
-        probe: None,
-    })
+        .map(|action| ActionRequest {
+            action,
+            parameters: BTreeMap::from([(
+                REQUEST_HEX_PARAMETER.to_owned(),
+                ParameterValue::Text(encode_hex(body)),
+            )]),
+            probe: None,
+        })
+        .ok_or(ModelCompletionError::MalformedRequest)
 }
 
 /// Reads the call body back from a request (in the model guest).
