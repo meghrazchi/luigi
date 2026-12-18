@@ -1,0 +1,67 @@
+[package]
+name = "luigi-ai-guest-bin"
+description = "The static musl AI guest: the guest agent with the AI fixture apps and the mock LLM inside the guest. Built for Linux guests only."
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.100.1"
+license = "MIT"
+publish = false
+
+# Outside the root workspace like guest-agent/ (ADR-0054 (k), ADR-0068 (c)): only OS glue and the
+# wiring of the ai-fixture role live here. The handlers and the fixture core are in
+# `luigi-ai-targets` and the agent logic in `luigi-guest-agent`, both at 100% coverage.
+[workspace]
+members = ["."]
+
+[[bin]]
+name = "luigi-ai-guest"
+path = "src/main.rs"
+
+[dependencies]
+luigi-guest-agent = { path = "../../crates/luigi-guest-agent" }
+luigi-ai-targets = { path = "../../crates/luigi-ai-targets" }
+# The fixtures, the mock LLM and their handlers run on one multi-thread runtime (ADR-0068 c).
+tokio = { version = "1", default-features = false, features = ["rt-multi-thread"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+vsock = "0.5"
+rustix = { version = "1", default-features = false, features = [
+  "std",
+  "process",
+  "mount",
+  "net",
+  "system",
+] }
+
+[lints.rust]
+unsafe_code = "forbid"
+missing_docs = "deny"
+unused_must_use = "deny"
+unreachable_pub = "deny"
+
+[lints.clippy]
+pedantic = { level = "deny", priority = -1 }
+nursery = { level = "warn", priority = -1 }
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
+dbg_macro = "deny"
+print_stdout = "deny"                        # output goes through the CLI renderer only
+min_ident_chars = "deny"
+many_single_char_names = "deny"
+disallowed_names = "deny"
+indexing_slicing = "deny"
+arithmetic_side_effects = "deny"
+as_conversions = "deny"
+large_futures = "deny"
+missing_errors_doc = "deny"
+redundant_pub_crate = "allow"                # conflicts with unreachable_pub in this binary crate
+mod_module_files = "deny"                    # folder modules use `name.rs` + `name/`, never `mod.rs` (ADR-0051)
+
+[profile.release]
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
