@@ -75,13 +75,13 @@ The read commands declare `viewer`, except `evidence show`, which shows full tra
 | `USER` | `run`, `abort`, `demo`, `mcp`, `target check` | The account name recorded in the audit log until `luigi login` exists. |
 | `LUIGI_CONFIG_FILE` | `run`, `mcp`, `serve` | The configuration file; else `$XDG_CONFIG_HOME/luigi/config.toml` or `~/.config/luigi/config.toml`. A named file must exist; unknown keys are errors. It knows `execution_mode` (only `sandbox`), `[mcp] allow_live` and `[api] allow_live` (both default `false`). |
 | `LUIGI_EXECUTION_MODE` | `run` | Only `sandbox`. `live` is refused with exit code `2`: live mode is chosen per run with `--mode live`, never by default. |
-| `LUIGI_SANDBOX_BACKEND` | `run`, `run resume`, `demo`, `mcp`, `serve` | The sandbox backend: `auto` (default), `firecracker`, `gvisor` or `loopback` ([ADR-0068](../adr/0068-phase-2c-split-and-ai-targets-in-guests.md) f). `auto` takes Firecracker when KVM works, else gVisor, else loopback. Firecracker and gVisor are not wired into runs yet, so `auto` takes loopback today, and naming either of them is an error (exit code `1`) that says so: a backend you name is never replaced by another. An unknown value is an error too. |
+| `LUIGI_SANDBOX_BACKEND` | `run`, `run resume`, `demo`, `mcp`, `serve` | The sandbox backend: `auto` (default), `firecracker`, `gvisor` or `loopback` ([ADR-0068](../adr/0068-phase-2c-split-and-ai-targets-in-guests.md) f). `auto` takes Firecracker when `luigi doctor` finds sandbox runs ready (Linux with KVM, the pinned `firecracker` and `jailer`, the verified guest and AI guest images and sudo), else loopback. gVisor is not wired into runs yet. A backend you name that is not available is an error (exit code `1`) that says why: it is never replaced by another. An unknown value is an error too. |
 | `LUIGI_SCOPE_FILE` | `run --mode live`, `target check`, `mcp` | The scope file when `--scope` is not given; default `./luigi-scope.toml`. On Unix it must not be writable by group or others and must belong to the user. |
 | `LUIGI_TARGETS_DIR` | `run --mode live`, `target`, `mcp` | The folder of target configurations (`<TARGET-ID>.toml`) when `--targets-dir` is not given; default `./luigi-targets/`. |
 | `LUIGI_EVIDENCE_KEY_REF` | `run --mode live`, `evidence show`, `mcp` | The reference (`keychain:…` or `env:…`) of the key that encrypts live evidence, as `init --evidence-key` prints it. Required for a live run. Never printed as a value. |
 | `LUIGI_EVIDENCE_KEY_REFS` | `evidence show`, `mcp` | Comma-separated references of older evidence keys, to read the evidence of earlier live runs after a key change. |
 | `XDG_STATE_HOME`, `HOME` | `mcp --http` | Where the token file goes: `$XDG_STATE_HOME/luigi/mcp-token`, or `~/.local/state/luigi/mcp-token`. |
-| `LUIGI_SANDBOX_ROOT` and the other sandbox settings | `doctor` | See [system requirements](../guides/system-requirements.md#settings). |
+| `LUIGI_SANDBOX_ROOT` and the other sandbox settings | `doctor`, and `run`, `run resume`, `demo`, `mcp` and `serve` on Firecracker | See [system requirements](../guides/system-requirements.md#settings). |
 
 The config file has no `database.url` yet, so the environment is the only source of the database settings for now.
 `luigi init` writes a starter `.env` with `LUIGI_DATABASE_URL`; load it into the shell before the other commands.
@@ -137,10 +137,14 @@ To change keys, create a new one, set it as `LUIGI_EVIDENCE_KEY_REF`, and move t
 ## `luigi run`
 
 Runs the AI scenarios of a category in sandbox mode on the fixture targets of the selected sandbox backend
-(`LUIGI_SANDBOX_BACKEND`, [ADR-0068](../adr/0068-phase-2c-split-and-ai-targets-in-guests.md) f). Today that is the
-loopback backend: a mock model and small fixture apps on `127.0.0.1`
+(`LUIGI_SANDBOX_BACKEND`, [ADR-0068](../adr/0068-phase-2c-split-and-ai-targets-in-guests.md) f). On Linux with KVM,
+when `luigi doctor` finds sandbox runs ready, that is Firecracker: every attempt runs in a fresh microVM restored from
+its fixture target's snapshot, with the fixture apps and the mock model inside the guest. Elsewhere it is the loopback
+backend: a mock model and small fixture apps on `127.0.0.1`
 ([ADR-0057](../adr/0057-phase-4-stats-run-summary-and-local-fixture-runs.md)), on the host without VM isolation. The
-run record's profile records the backend, and every result shows it: on loopback the profile is
+run record's profile records the backend, and every result shows it: on Firecracker the profile is
+`firecracker-fixtures: fixture targets in Firecracker guests, microVM isolation` and the result says
+`Backend:   Firecracker (microVM isolation)`; on loopback the profile is
 `loopback-fixtures: fixture targets on host loopback, no VM isolation` and the result says
 `Backend:   Loopback (no VM isolation)`.
 
@@ -428,6 +432,17 @@ luigi doctor [--format table|json] [--boot-canary]
   `requirement`, `fix`), `capabilities[]` and `has_failures`.
 - `--boot-canary` (Linux with KVM only) starts one short-lived canary sandbox to check that sandboxes cannot reach the
   network.
+
+The image checks verify each guest image against the pins of this Luigi: `guest-image` (the probe image),
+`ai-guest-image` (the fixture apps and the mock model; `luigi run` needs it for Firecracker, so without it runs take the
+loopback backend) and `model-image` (only `luigi run --model local` needs it). A missing image is a warning; an image
+that does not verify fails. The `Sandbox runs` capability is `ready` when every sandbox check passes, and then
+`LUIGI_SANDBOX_BACKEND=auto` takes Firecracker:
+
+```text
+PASS  ai-guest-image  AI guest image verified
+WARN  model-image     model image not found in /srv/luigi/images/luigi-model-server (only `--model local` needs it)
+```
 
 The last check, `database`, reads the server version (17 or newer), the migration level, the roles `luigi_app`,
 `luigi_migrator` and `luigi_readonly`, and whether TLS is on. It is a warning when no database is configured, so a

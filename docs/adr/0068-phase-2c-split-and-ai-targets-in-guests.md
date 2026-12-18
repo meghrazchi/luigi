@@ -104,6 +104,22 @@ guests keep no network interface, and the `no-network-interface-configured` cana
 
 Newest first. Add a line for every in-place change made before the decision is implemented.
 
+- 2026-12-18: (c), (f), (g) 2c-1 wiring. `FirecrackerTarget::with_fixture_snapshots` (always on in
+  `from_environment`) restores every instance of a target routed to the AI guest from that target's one snapshot: the
+  first instance of the target cold-boots, starts (the agent answers once the fixture runs), snapshots and destroys one
+  guest; first instances of one target that arrive together wait on that target's own lock; a failed take is not
+  kept, so the next instance tries again; a spec that names a snapshot keeps it; dropping the target reaps its guests
+  first and then removes its snapshots (`SnapshotStore::remove`). Firecracker is available to runs exactly when the
+  `luigi doctor` capability `sandbox-runs` is ready, which is now `ready` instead of "not in this version": non-root,
+  kvm, firecracker, jailer, guest-image, ai-guest-image and sudo pass, and disk-space and egress-deny do not fail.
+  `doctor` adds the checks `ai-guest-image` and `model-image` from the catalog's `OptionalImages` (missing warns, not
+  verifying fails; only `--model local` needs the model image). `LUIGI_SANDBOX_BACKEND=loopback` skips the host probe.
+  A Firecracker target that cannot be built, and Firecracker on a host other than Linux, is
+  `BackendSelectionError::Unavailable`, never a fallback. CI: `sandbox-kvm-suite fixture-contract` runs the 16
+  fixture-defense cases, the execution-target contract on all 8 fixture targets and the `fixture-rate-limited` cases
+  again after a 20 s wait (guest clock behind the host's after restore); then a `luigi run --category 21-ai-ml-llm
+  --trials 1` with `LUIGI_SANDBOX_BACKEND=firecracker` and a PostgreSQL service container must complete with every
+  attempt finished and logged and none errored or timed out.
 - 2026-12-18: (c) AI guest image details. The guest learns its fixture from a new boot argument `--fixture <target-id>`
   next to `--role`; `init` passes it on to `serve` like `--role`. It is required for `ai-fixture` (the guest refuses
   that role without it) and refused for every other role; `ai-fixture` also refuses `--sessions` above 1, because
