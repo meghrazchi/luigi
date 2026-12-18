@@ -180,7 +180,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [guest_frame, plan_markdown, scenario_manifest]
+        target: [guest_frame, guest_frames, plan_markdown, scenario_manifest]
         shard: ${{ fromJSON(needs.plan.outputs.shards) }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -245,7 +245,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [guest_frame, plan_markdown, scenario_manifest]
+        target: [guest_frame, guest_frames, plan_markdown, scenario_manifest]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:

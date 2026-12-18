@@ -84,6 +84,12 @@ jobs:
           for manifest in fuzz/Cargo.toml sandbox-images/guest-agent/Cargo.toml sandbox-images/ai-guest/Cargo.toml sandbox-images/model-guest/Cargo.toml sandbox-tests/Cargo.toml; do
             cargo metadata --manifest-path "${manifest}" --locked --format-version 1 > /dev/null
           done
+      # The fuzz targets build only in the nightly workflow, so an API change could break them unseen
+      # until the next campaign (2026-12-18). Check that every target still compiles.
+      - name: Install the pinned nightly (fuzz targets)
+        run: rustup toolchain install "${NIGHTLY}" --profile minimal
+      - name: Fuzz targets compile
+        run: cargo "+${NIGHTLY}" check --manifest-path fuzz/Cargo.toml --locked --bins
 
   deny:
     name: deny

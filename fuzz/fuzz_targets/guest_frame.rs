@@ -13,7 +13,7 @@ use luigi_guest_agent::{
 };
 
 libfuzzer_sys::fuzz_target!(|input: &[u8]| {
-    if let Ok(HostMessage::RunAction { request, .. }) = decode_frame::<HostMessage>(input) {
+    if let Ok((HostMessage::RunAction { request, .. }, _)) = decode_frame::<HostMessage>(input) {
         let _ = parse_model_completion_request(&request);
     }
     let _ = decode_frame::<GuestMessage>(input);
