@@ -77,7 +77,10 @@ pub enum ImageError {
     #[error("the guest image was built from other pins; rebuild the image")]
     BuiltFromOtherPins,
     /// The agent in the image speaks another protocol version.
-    #[error("the guest agent speaks protocol {found}, but this Luigi needs {expected}")]
+    #[error(
+        "the guest agent speaks protocol {found}, but this Luigi needs {expected}; rebuild the \
+         guest image with sandbox-images/build-guest-image.py"
+    )]
     ProtocolMismatch {
         /// Version this Luigi needs.
         expected: u16,
@@ -301,7 +304,7 @@ mod tests {
         sha256::sha256_bytes,
     };
 
-    const PROTOCOL: u16 = 1;
+    const PROTOCOL: u16 = luigi_guest_agent::protocol::messages::PROTOCOL_VERSION;
 
     fn pins() -> ArtifactPins {
         ArtifactPins::bundled().unwrap()
@@ -519,6 +522,27 @@ mod tests {
                 found: 9
             }
         );
+    }
+
+    #[test]
+    fn verify_guest_image_when_the_image_has_a_version_one_agent_refuses_it() {
+        // Arrange: an image built before protocol version 2 (ADR-0068 (d)).
+        let mut manifest = good_manifest(&pins());
+        manifest.agent.protocol_version = 1;
+        let dir = image_dir(&manifest);
+
+        // Act
+        let error = verify(dir.path()).unwrap_err();
+
+        // Assert
+        assert_eq!(
+            error,
+            ImageError::ProtocolMismatch {
+                expected: 2,
+                found: 1
+            }
+        );
+        assert!(error.to_string().contains("rebuild the guest image"));
     }
 
     #[test]

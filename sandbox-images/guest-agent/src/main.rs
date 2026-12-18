@@ -25,6 +25,7 @@ use luigi_guest_agent::{
         entry::{GuestPlatform, run_entry},
         guest_init::InitOps,
     },
+    transport::joined_stream::{AgentStream, JoinedStream},
 };
 
 /// The real Linux guest: `LinuxInitOps`, a vsock listener and system facts.
@@ -48,6 +49,17 @@ impl GuestPlatform for LinuxGuestPlatform {
     fn guest_facts(&self) -> Box<dyn GuestFacts> {
         Box::new(SystemGuestFacts::new(Box::new(
             vsock_connector::VsockPeerConnector,
+        )))
+    }
+
+    // This build serves only the probe role (the default `role_handlers`); the AI guest binary
+    // adds the handlers of its roles.
+
+    fn stdio(&self) -> std::io::Result<Box<dyn AgentStream>> {
+        // `serve --stdio` (the gVisor backend, ADR-0070): frames on standard input and output.
+        Ok(Box::new(JoinedStream::new(
+            std::io::stdin(),
+            std::io::stdout(),
         )))
     }
 }

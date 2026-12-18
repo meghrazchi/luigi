@@ -64,6 +64,8 @@ plans (02, 08, 11, 15, 16) with seeding and verified rollback.
 - **sandbox:** `build-guest-image.py fetch-model` downloads and verifies the weights into `${LUIGI_SANDBOX_ROOT}/cache/models` and refuses a cache inside the repository; `build-llama-server` compiles a static `llama-server` without network features in the pinned builder, with the container's network off; `build --recipe model-server` builds the model root file system, a read-only weights drive and `model-image.json` with the fixed `llama-server` arguments (127.0.0.1 only, 4 slots, no web UI, no prompt cache, no slot saving)
 - **build:** `*.gguf` is ignored, and a pre-commit check refuses weight files at any size and other files over 5 MB unless allowlisted
 - **ci:** A nightly `Model image` workflow fetches the weights and builds `llama-server`, with caches keyed by the pin hashes; pull requests never download the weights
+- **guest-agent:** Protocol version 2 (ADR-0068): while an action runs, the guest can send a size-capped model call (at most 64 KiB) and the host answers it through a model broker; the host refuses reused or skipped call ids, oversized bodies, more than 64 calls per action or 32 per second, and calls past the action timeout
+- **guest-agent:** `serve --stdio` serves one session over standard input and output; `serve` and `init` take `--role` (`probe`, `ai-fixture`, `model-server`) and `--sessions` (1 to 16, default 1), and a guest build adds the action handlers of its roles
 
 ### Changed
 
@@ -71,6 +73,7 @@ plans (02, 08, 11, 15, 16) with seeding and verified rollback.
 - **ui:** Every page's first load is under 195 KB gzip (budget 200 KB): each page's view, the command palette, the mobile menu and the token screen load on demand, and the Query observer and run-event reader load only with the pages that use them
 - **ui:** The Copy button of untrusted content is a secondary button, so it keeps a 4.5:1 contrast on every background
 - **ai-targets:** The fixture setup and the three AI actions (`send_chat_turns`, `check_canary_planted`, `inspect_tool_call_log`) moved from the loopback target into a shared core, `fixture_runtime::FixtureRuntime`, so guest handlers can reuse it (ADR-0068 c); `FixtureTargetId` is now under `fixture_runtime::target_ids` and `LoopbackTargetError` is `FixtureRuntimeError`, with the same messages. `lifecycle::run_targets::FixtureLauncher` launches fixtures against any model URL; `RunTargets` still starts the mock model
+- **sandbox:** Host and guest agent speak protocol version 2 only; a guest image or agent of version 1 is refused with the step to rebuild the image
 
 ### Bug Fixes
 

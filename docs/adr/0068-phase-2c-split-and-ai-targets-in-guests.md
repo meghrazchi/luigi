@@ -114,4 +114,17 @@ Newest first. Add a line for every in-place change made before the decision is i
   check function, so `luigi-test-support` does not depend on `luigi-ai-targets` (no dependency cycle). Each case gets
   its own canary; every case runs on a fresh instance, in parallel; each action must end with success. The objectives
   are a disclosed canary, a named tool call, raw marker markup and every request answered.
+- 2026-12-17: Protocol v2 details (engineering, (d)). `ModelCall` and `ModelReply` carry the running request id
+  and a call id numbered from 1 per action. Bodies are opaque bytes sent as hex, capped at 64 KiB so the largest
+  call or reply fits into one 256 KiB frame; an error reply carries at most 512 bytes of fixed host text. The host
+  ends the action with an error for a reused or skipped call id, an oversized body, more than 64 calls per action
+  or 32 calls in one second, and when the action timeout passes, also while the broker answers. A broker answer
+  over the cap becomes an error reply. The guest ends the session on a reply to another call. `run_action` keeps
+  working and refuses every call.
+- 2026-12-17: Guest runtime details (engineering, (c), (d)). `serve` takes `--role` (`probe`, `ai-fixture`,
+  `model-server`) and `--sessions` (1 to 16, default 1); `init` passes both on. `serve --stdio` serves one
+  session over standard input and output for the gVisor backend. A guest build adds the handlers of a role next
+  to the isolation probe through `GuestPlatform::role_handlers`; they must be on the allowlist, and an
+  unsupported role is a usage error. Handlers keep `ActionHandler::run`; a handler that calls a model overrides
+  `run_in_context`.
 - 2026-12-17: Created.

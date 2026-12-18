@@ -1,7 +1,10 @@
 //! A transport over in-process channels that carry encoded frames, so tests exercise the real
 //! codec without a socket.
 
-use std::sync::mpsc::{Receiver, Sender, channel};
+use std::{
+    sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel},
+    time::Duration,
+};
 
 use serde::{Serialize, de::DeserializeOwned};
 
@@ -24,7 +27,30 @@ use crate::protocol::{
 pub struct InMemoryEnd<Outgoing, Incoming> {
     sender: Sender<Vec<u8>>,
     receiver: Receiver<Vec<u8>>,
+    receive_timeout: Option<Duration>,
     message_types: std::marker::PhantomData<fn(Outgoing) -> Incoming>,
+}
+
+impl<Outgoing, Incoming> InMemoryEnd<Outgoing, Incoming> {
+    /// Makes [`FrameTransport::receive`] return [`TransportError::TimedOut`] when no message
+    /// arrives within `timeout`, like a socket read timeout.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use std::time::Duration;
+    /// use luigi_guest_agent::transport::frame_transport::{FrameTransport, TransportError};
+    /// use luigi_guest_agent::transport::in_memory::in_memory_pair;
+    ///
+    /// let (host, _guest) = in_memory_pair();
+    /// let mut host = host.with_receive_timeout(Duration::from_millis(1));
+    /// assert_eq!(host.receive(), Err(TransportError::TimedOut));
+    /// ```
+    #[must_use]
+    pub const fn with_receive_timeout(mut self, timeout: Duration) -> Self {
+        self.receive_timeout = Some(timeout);
+        self
+    }
 }
 
 /// The host end: sends [`HostMessage`] and receives [`GuestMessage`].
@@ -54,11 +80,13 @@ pub fn in_memory_pair() -> (InMemoryHostEnd, InMemoryGuestEnd) {
         InMemoryEnd {
             sender: to_guest,
             receiver: host_inbox,
+            receive_timeout: None,
             message_types: std::marker::PhantomData,
         },
         InMemoryEnd {
             sender: to_host,
             receiver: guest_inbox,
+            receive_timeout: None,
             message_types: std::marker::PhantomData,
         },
     )
@@ -73,9 +101,17 @@ impl<Outgoing: Serialize, Incoming: DeserializeOwned> FrameTransport<Outgoing, I
     }
 
     fn receive(&mut self) -> Result<Option<Incoming>, TransportError> {
-        match self.receiver.recv() {
+        let received = match self.receive_timeout {
+            Some(timeout) => self.receiver.recv_timeout(timeout),
+            None => self
+                .receiver
+                .recv()
+                .map_err(|_| RecvTimeoutError::Disconnected),
+        };
+        match received {
             Ok(frame) => Ok(Some(decode_frame(&frame)?.0)),
-            Err(_) => Ok(None),
+            Err(RecvTimeoutError::Timeout) => Err(TransportError::TimedOut),
+            Err(RecvTimeoutError::Disconnected) => Ok(None),
         }
     }
 }
@@ -134,6 +170,21 @@ mod tests {
             message: String::new(),
         };
         assert_eq!(guest.send(&message), Err(TransportError::Closed));
+    }
+
+    #[test]
+    fn receive_with_timeout_returns_message_timed_out_or_closed() {
+        let (host, mut guest) = in_memory_pair();
+        let mut host = host.with_receive_timeout(std::time::Duration::from_millis(5));
+        guest
+            .send(&GuestMessage::ProtocolError {
+                message: String::new(),
+            })
+            .unwrap();
+        assert!(host.receive().unwrap().is_some());
+        assert_eq!(host.receive(), Err(TransportError::TimedOut));
+        drop(guest);
+        assert_eq!(host.receive(), Ok(None));
     }
 
     #[test]

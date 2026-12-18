@@ -318,6 +318,7 @@ dependencies = [
  "luigi-catalog",
  "luigi-core",
  "luigi-guest-agent",
+ "serde",
 ]
 
 [[package]]
