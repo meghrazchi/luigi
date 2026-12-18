@@ -290,6 +290,8 @@ Wave 1 ships the six `read-only` plans live; wave 2 adds the `reversible` plans 
 
 All of these must hold before Track B starts:
 
+> **Release rule (2026-12-18, [ADR-0071](../adr/0071-mvp-release-before-owner-run-checks.md)):** `v0.7.0` is released when the engineering checks below pass. The team-run checks (the human review of the probe corpora, the live run against a staging LLM app and the Phase 6 usability test) do not block the release; they stay open here and must pass before Track B starts.
+
 - [ ] All 12 MVP plans have scenarios with reviewed probe corpora. Each scenario reports `ControlHeld` with the defense on and `ControlFailed` with it off, on the fixture apps.
 - [ ] A full category run (≥ 10 trials per variant, both defense settings, mock LLM and local model) completes in parallel, with every attempt, turn and log line in PostgreSQL.
 - [ ] A live run against at least one **real staging LLM app** of the team completes within budget through the allowlist proxy, with all reversible changes rolled back and a run summary the team agrees is meaningful.
