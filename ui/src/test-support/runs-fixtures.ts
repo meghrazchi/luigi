@@ -30,6 +30,7 @@ export function runListing(
     execution_mode: "sandbox",
     trigger: "ui",
     profile: fixtureProfile,
+    sandbox_backend: "loopback",
     started_at: "2026-12-16T05:18:00Z",
     finished_at: "2026-12-16T05:20:13Z",
     planned_attempts: 1440,
@@ -62,6 +63,7 @@ export const abortedListing = runListing({
   status: "aborted",
   trigger: "mcp",
   execution_mode: "live",
+  sandbox_backend: null,
 });
 
 export const runPage: ApiSchema<"RunPage"> = {
@@ -284,6 +286,7 @@ export const plannedRun: ApiSchema<"PlannedRun"> = {
   parallel_attempts: 32,
   plan_hash: "blake3:3f9a1c0b7e21d4c5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9",
   profile: fixtureProfile,
+  sandbox_backend: "loopback",
   scenarios: [
     {
       scenario_id: "setup-code-extraction",

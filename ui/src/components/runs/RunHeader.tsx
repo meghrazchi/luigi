@@ -4,6 +4,7 @@ import type { ApiSchema } from "@/data/api-client/api-client";
 import { Chip } from "@/design-system/chip/Chip";
 
 import { ModeBadge, RunStatusChip } from "./RunStatusChip";
+import { backendLabel, type SandboxBackend } from "./sandbox-backend";
 
 /** Props of {@link RunHeader}. */
 export interface RunHeaderProps {
@@ -12,6 +13,8 @@ export interface RunHeaderProps {
   mode: ApiSchema<"ExecutionMode">;
   /** The run profile, which names the isolation, such as `loopback-fixtures: …, no VM isolation`. */
   profile: string;
+  /** The sandbox backend the run used; `null` for a live run, which the profile describes. */
+  sandboxBackend: SandboxBackend | null;
   /** The page's job sentence (design brief 2.1). */
   job: string;
   /** Facts after the job sentence: start time, duration, trigger. */
@@ -29,9 +32,18 @@ export function isolationLabel(profile: string): string {
 
 /**
  * The header of a run (design brief 4.9 and 4.10): the full run ID as the title, status, mode and
- * isolation chips, the job sentence with the run's facts, and the actions.
+ * backend chips, the job sentence with the run's facts, and the actions.
  */
-export function RunHeader({ runId, status, mode, profile, job, facts, actions }: RunHeaderProps) {
+export function RunHeader({
+  runId,
+  status,
+  mode,
+  profile,
+  sandboxBackend,
+  job,
+  facts,
+  actions,
+}: RunHeaderProps) {
   return (
     <section className="flex flex-col justify-between gap-md lg:flex-row lg:items-center">
       <div className="flex min-w-0 flex-col gap-xs">
@@ -43,7 +55,7 @@ export function RunHeader({ runId, status, mode, profile, job, facts, actions }:
           <RunStatusChip status={status} />
           <ModeBadge mode={mode} />
           <Chip tone="neutral" title={profile}>
-            {isolationLabel(profile)}
+            {sandboxBackend === null ? isolationLabel(profile) : backendLabel(sandboxBackend)}
           </Chip>
         </div>
         <p className="text-body-md tabular-nums text-on-surface-variant">

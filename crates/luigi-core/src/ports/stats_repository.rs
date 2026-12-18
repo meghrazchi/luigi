@@ -20,6 +20,7 @@ use crate::{
         events::{envelope::RunEventEnvelope, payload::RunEventPayload},
         mode::ExecutionMode,
         run::{RunStatus, RunTrigger},
+        sandbox_backend::SandboxBackend,
     },
     primitives::{
         ids::{AttemptId, RunId},
@@ -84,6 +85,7 @@ impl Default for RunListFilter {
 ///     status: RunStatus::Running,
 ///     execution_mode: ExecutionMode::Sandbox,
 ///     profile: "default".to_owned(),
+///     sandbox_backend: None,
 ///     trigger: RunTrigger::Cli,
 ///     started_at: UtcTimestamp::from_unix_milliseconds(0)?,
 ///     finished_at: None,
@@ -104,6 +106,9 @@ pub struct RunListing {
     pub execution_mode: ExecutionMode,
     /// The profile it ran with.
     pub profile: String,
+    /// The sandbox backend its profile records (ADR-0068 f); `None` for a live run or a profile
+    /// that names no backend.
+    pub sandbox_backend: Option<SandboxBackend>,
     /// What started it.
     pub trigger: RunTrigger,
     /// When it started, from its run record, in UTC.
@@ -185,6 +190,7 @@ impl RunListing {
             status,
             execution_mode: record.execution_mode(),
             profile: record.profile().to_owned(),
+            sandbox_backend: SandboxBackend::from_run_profile(record.profile()),
             trigger: record.trigger(),
             started_at: record.started_at().rounded_to_microseconds(),
             finished_at,
@@ -591,6 +597,7 @@ mod tests {
             status: RunStatus::Completed,
             execution_mode: ExecutionMode::Sandbox,
             profile: "default".to_owned(),
+            sandbox_backend: None,
             trigger: RunTrigger::Cli,
             started_at: timestamp_at(0),
             finished_at: Some(timestamp_at(1)),

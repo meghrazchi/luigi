@@ -10,7 +10,7 @@ import { PlanChecklist } from "@/components/runs/PlanChecklist";
 import { PlanSummaryCard } from "@/components/runs/PlanSummaryCard";
 import { runHref } from "@/components/runs/RunsTable";
 import { SegmentedControl } from "@/components/runs/SegmentedControl";
-import { isolationLabel } from "@/components/runs/RunHeader";
+import { backendLabel } from "@/components/runs/sandbox-backend";
 import type { ApiError, ApiSchema } from "@/data/api-client/api-client";
 import { useApiSession } from "@/data/api-session/ApiSessionProvider";
 import { useApiQuery } from "@/data/api-session/use-api-query";
@@ -266,7 +266,7 @@ export function NewRunContent() {
           >
             <p className="text-body-md text-on-surface-variant">
               Nothing has run yet. This is exactly what will run
-              {dryRun.data === undefined ? "." : `: ${isolationLabel(dryRun.data.profile)}.`}
+              {dryRun.data === undefined ? "." : `: ${backendLabel(dryRun.data.sandbox_backend)}.`}
             </p>
             {dryRun.data !== undefined && (
               <ul

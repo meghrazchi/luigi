@@ -80,11 +80,12 @@ fields are those of the CLI's `--format json` output of the same use case. An er
 
 **Dry runs.** `run_scenarios` and `resume_run` change nothing unless `dry_run` is `false`:
 
-- The `run_scenarios` dry run returns the plan: `category`, `execution_mode` (`sandbox`; the live plan is under [Live inputs](#live-inputs)), `profile`, the
+- The `run_scenarios` dry run returns the plan: `category`, `execution_mode` (`sandbox`; the live plan is under [Live inputs](#live-inputs)), `profile`,
+  `sandbox_backend` (the backend `LUIGI_SANDBOX_BACKEND` selects, [ADR-0068](../adr/0068-phase-2c-split-and-ai-targets-in-guests.md) f), the
   `scenarios` with their attempt counts, `attempt_count`, `parallel_attempts` and `plan_hash`. It has no duration
   estimate yet ([ADR-0060](../adr/0060-phase-5-mcp-server.md) h).
 - The `resume_run` dry run runs every check of a resume and returns `run_id`, `execution_mode`, `status`, `profile`,
-  `scenarios`, `kept_attempts`, `requeued_attempts` and `parallel_attempts`. A run that cannot be resumed is an error
+  `sandbox_backend`, `scenarios`, `kept_attempts`, `requeued_attempts` and `parallel_attempts`. A run that cannot be resumed is an error
   that says why, as the resume itself would refuse it.
 
 **Started runs.** With `dry_run = false` the tool answers as soon as the run's start is stored:
@@ -95,6 +96,7 @@ fields are those of the CLI's `--format json` output of the same use case. An er
   "session": "started",
   "status": "running",
   "execution_mode": "sandbox",
+  "sandbox_backend": "loopback",
   "isolation": "fixture targets on host loopback, no VM isolation",
   "scheduled_attempts": 12,
   "kept_attempts": null,
@@ -104,7 +106,11 @@ fields are those of the CLI's `--format json` output of the same use case. An er
 }
 ```
 
-For a resume, `session` is `resumed` and `kept_attempts` and `requeued_attempts` are set. The run goes on in the
+For a resume, `session` is `resumed` and `kept_attempts` and `requeued_attempts` are set. `sandbox_backend` is
+`firecracker`, `gvisor` or `loopback`; loopback is always labelled "no VM isolation". A backend named in
+`LUIGI_SANDBOX_BACKEND` that is not available (Firecracker and gVisor are not wired into runs yet) is an error, never
+replaced by another; `get_run` shows the backend of a stored run as `sandbox_backend` (`null` for a
+live run). The run goes on in the
 background:
 
 - **Progress.** When the request carries a progress token, the server sends `notifications/progress` on it about once a

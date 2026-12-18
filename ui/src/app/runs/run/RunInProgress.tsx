@@ -90,6 +90,7 @@ export function RunInProgress({ run }: RunInProgressProps) {
         status={run.status}
         mode={run.execution_mode}
         profile={run.profile}
+        sandboxBackend={run.sandbox_backend}
         job="Watch the run, and stop it at once if needed."
         facts={[
           <>

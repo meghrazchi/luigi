@@ -635,6 +635,7 @@ impl LiveDatabase {
         let header = RunHeader {
             run_id: plan.start.run_id,
             profile: plan.start.profile.clone(),
+            sandbox_backend: None,
             started_at: plan.start.started_at,
             seed: plan.start.shuffle_seed,
             execution_mode: ExecutionMode::Live,

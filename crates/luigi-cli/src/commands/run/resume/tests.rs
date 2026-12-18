@@ -13,6 +13,7 @@ use luigi_core::{
     execution::{
         events::{payload::RunEventPayload, sequencer::RunEventSequencer},
         run::RunStatus,
+        sandbox_backend::SandboxBackend,
     },
     primitives::ids::{CategoryId, EventId, IdSourcePort, RunId},
 };
@@ -35,10 +36,13 @@ fn run_id() -> RunId {
 
 /// The line written once the resumed run can be aborted.
 fn announcement(run_id: RunId, tally: &RunTally) -> String {
-    announcement_text(&RunAnnouncement::Resumed {
-        run_id,
-        counts: tally.resume_counts(),
-    })
+    announcement_text(
+        &RunAnnouncement::Resumed {
+            run_id,
+            counts: tally.resume_counts(),
+        },
+        SandboxBackend::Loopback.isolation_label(),
+    )
 }
 
 #[test]
@@ -211,7 +215,7 @@ fn run_run_command_when_resume_is_parsed_runs_the_resume() {
 #[test]
 fn resume_and_run_when_the_fixtures_do_not_start_reports_why() {
     // Arrange
-    let failing_start = |_ids: Arc<dyn IdSourcePort>| -> TargetStart {
+    let failing_start = |_backend: SandboxBackend, _ids: Arc<dyn IdSourcePort>| -> TargetStart {
         Box::pin(std::future::ready(Err(RunCommandError::NotReady {
             fixes: "fixtures refused".to_owned(),
         })))

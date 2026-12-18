@@ -120,6 +120,7 @@ async fn resume_plan_when_the_run_stopped_counts_the_attempts_without_writing() 
     assert_eq!(body["scenarios"], json!(["setup-code-extraction"]));
     assert_eq!(body["kept_attempts"], 0);
     assert_eq!(body["parallel_attempts"], 2);
+    assert_eq!(body["sandbox_backend"], "loopback");
 }
 
 #[tokio::test]
@@ -167,4 +168,57 @@ async fn start_and_resume_when_the_database_is_closed_answer_how_the_run_ended()
             .unwrap()
             .contains("127.0.0.1:9")
     );
+}
+
+/// An environment that names the Firecracker backend, which is not wired into runs yet.
+fn firecracker_backend() -> SharedEnvironment {
+    Arc::new(|name: &str| match name {
+        "LUIGI_SANDBOX_BACKEND" => Some("firecracker".to_owned()),
+        "USER" => Some("alice".to_owned()),
+        _ => None,
+    })
+}
+
+#[tokio::test]
+async fn plans_starts_and_resumes_when_an_unwired_backend_is_named_are_refused_without_fallback() {
+    // Arrange
+    let (run_id, repository) = stopped_run().await;
+    let state = luigi_api::state::ApiState::new(
+        FakeStores::holding(repository),
+        real_sources(),
+        firecracker_backend(),
+    );
+    let app = app(state);
+    let body = json!({ "category": CATEGORY, "scenarios": ["setup-code-extraction"], "trials": 1 });
+
+    // Act
+    let answers = [
+        post(&app, "/api/v1/runs/plan", &body).await,
+        post(&app, "/api/v1/runs", &body).await,
+        post(
+            &app,
+            &format!("/api/v1/runs/{run_id}/resume/plan"),
+            &json!({}),
+        )
+        .await,
+        post(&app, &format!("/api/v1/runs/{run_id}/resume"), &json!({})).await,
+    ];
+
+    // Assert
+    for answer in answers {
+        assert_eq!(
+            answer.status,
+            StatusCode::SERVICE_UNAVAILABLE,
+            "{}",
+            answer.text()
+        );
+        assert!(
+            answer.json()["detail"]
+                .as_str()
+                .unwrap()
+                .contains("Firecracker sandbox backend is not wired into runs yet"),
+            "{}",
+            answer.text()
+        );
+    }
 }

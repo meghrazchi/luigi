@@ -14,6 +14,7 @@ describe("RunHeader", () => {
         status="completed"
         mode="sandbox"
         profile={fixtureProfile}
+        sandboxBackend="loopback"
         job="What happened in this run?"
         facts={["2 m 13 s", "Trigger ui"]}
         actions={
@@ -24,9 +25,7 @@ describe("RunHeader", () => {
       />,
     );
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(`Run ${runIds.completed}`);
-    expect(
-      screen.getByText("Fixture targets on host loopback, no VM isolation"),
-    ).toBeInTheDocument();
+    expect(screen.getByText("Backend: Loopback — no VM isolation")).toBeInTheDocument();
     expect(screen.getByText(/What happened in this run\?/)).toHaveTextContent(
       "· 2 m 13 s · Trigger ui",
     );
@@ -38,6 +37,7 @@ describe("RunHeader", () => {
         status="running"
         mode="live"
         profile="custom"
+        sandboxBackend={null}
         job="Watch."
         facts={[]}
       />,

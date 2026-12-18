@@ -2370,6 +2370,8 @@ export interface components {
       requeued_attempts: number;
       /** @description The run. */
       run_id: components["schemas"]["RunId"];
+      /** @description The sandbox backend the resume would use: the one the run recorded (ADR-0068 f). */
+      sandbox_backend: components["schemas"]["SandboxBackend"];
       /** @description The run's scenarios, unchanged since it started, in recorded order. */
       scenarios: components["schemas"]["ScenarioId"][];
       /** @description Its stored status: `running` after a crash, or `interrupted`. */
@@ -2395,6 +2397,8 @@ export interface components {
       plan_hash: components["schemas"]["ContentHash"];
       /** @description The run profile. */
       profile: string;
+      /** @description The sandbox backend the run would use (ADR-0068 f). */
+      sandbox_backend: components["schemas"]["SandboxBackend"];
       /** @description The selected scenarios, in plan order. */
       scenarios: components["schemas"]["PlannedScenario"][];
     };
@@ -2651,6 +2655,7 @@ export interface components {
      *         status: RunStatus::Running,
      *         execution_mode: ExecutionMode::Sandbox,
      *         profile: "default".to_owned(),
+     *         sandbox_backend: None,
      *         trigger: RunTrigger::Cli,
      *         started_at: UtcTimestamp::from_unix_milliseconds(0)?,
      *         finished_at: None,
@@ -2681,6 +2686,11 @@ export interface components {
       profile: string;
       /** @description The run. */
       run_id: components["schemas"]["RunId"];
+      /**
+       * @description The sandbox backend its profile records (ADR-0068 f); `None` for a live run or a profile
+       *     that names no backend.
+       */
+      sandbox_backend: components["schemas"]["SandboxBackend"] | null;
       /**
        * Format: uint64
        * @description The attempts scheduled so far, retries included.
@@ -2785,6 +2795,8 @@ export interface components {
       requeued_attempts: number | null;
       /** @description The run. */
       run_id: components["schemas"]["RunId"];
+      /** @description The sandbox backend the targets run on (ADR-0068 f). */
+      sandbox_backend: components["schemas"]["SandboxBackend"];
       /**
        * Format: uint64
        * @description For a new run: the attempts its plan schedules.
@@ -2845,6 +2857,21 @@ export interface components {
        */
       status: components["schemas"]["RunStatus"] | null;
     };
+    /**
+     * @description Where the fixture targets of a sandbox run execute.
+     *
+     *     # Examples
+     *
+     *     ```
+     *     use luigi_core::execution::sandbox_backend::SandboxBackend;
+     *
+     *     let backend = SandboxBackend::Loopback;
+     *     assert_eq!(backend.as_str(), "loopback");
+     *     assert_eq!(backend.isolation_note(), "no VM isolation");
+     *     assert_eq!(SandboxBackend::from_run_profile(backend.run_profile()), Some(backend));
+     *     ```
+     */
+    SandboxBackend: "firecracker" | "gvisor" | "loopback";
     ScenarioId: string;
     /**
      * @description One seeding, rollback or verification request of the reversible scenarios (ADR-0061 h, i).

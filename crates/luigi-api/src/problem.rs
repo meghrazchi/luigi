@@ -225,6 +225,7 @@ impl Problem {
             RunError::StillDriven { .. }
             | RunError::LiveRun { .. }
             | RunError::RunFinished { .. }
+            | RunError::BackendChanged { .. }
             | RunError::Rebuild { .. } => CONFLICT,
             RunError::Plan(_) | RunError::Policy(_) => UNPROCESSABLE,
             RunError::Catalog(_)
@@ -233,6 +234,7 @@ impl Problem {
             | RunError::Store(_)
             | RunError::NotReady { .. }
             | RunError::Lock(_)
+            | RunError::Backend(_)
             | RunError::Repository(_) => UNAVAILABLE,
             RunError::Target(_) | RunError::TargetThread(_) | RunError::Engine(_) => {
                 INTERNAL_PROBLEM

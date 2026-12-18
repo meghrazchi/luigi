@@ -7,7 +7,7 @@ use luigi_app::{
     background::RunSupervisor,
     live::{config_file::LuigiConfig, evidence_keys::EvidenceKeyRing, files::LivePaths},
     roles::Caller,
-    running::{SourcePaths, TargetStarter, start_loopback_target},
+    running::{SourcePaths, TargetStarter, start_run_target},
     stores::{SharedEnvironment, Stores},
 };
 use luigi_core::results::audit_chain::AuditActor;
@@ -121,7 +121,7 @@ pub struct ApiState<S> {
     pub live: ApiLive,
     /// The background runs.
     pub supervisor: RunSupervisor,
-    /// How runs start the loopback fixtures.
+    /// How runs start the run target of the selected backend.
     pub start_target: &'static TargetStarter,
     /// Who the server acts for.
     pub caller: Caller,
@@ -137,7 +137,7 @@ pub struct ApiState<S> {
 
 impl<S: Stores> ApiState<S> {
     /// The state of a server for the local user, who holds every role, on `stores` and the
-    /// folders of `sources`. Live mode is off; runs start the real loopback fixtures.
+    /// folders of `sources`. Live mode is off; runs start the real run target of the selected backend.
     #[must_use]
     pub fn new(stores: S, sources: SourcePaths, environment: SharedEnvironment) -> Self {
         Self {
@@ -146,7 +146,7 @@ impl<S: Stores> ApiState<S> {
             environment,
             live: ApiLive::disabled(),
             supervisor: RunSupervisor::default(),
-            start_target: &start_loopback_target,
+            start_target: &start_run_target,
             caller: Caller::local_user(),
             metrics: ApiMetrics::default(),
             streams: Arc::new(Semaphore::new(MAX_EVENT_STREAMS)),

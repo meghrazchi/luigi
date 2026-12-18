@@ -34,6 +34,7 @@ use luigi_core::{
         mode::ExecutionMode,
         outcome::Outcome,
         run::{RunStatus, RunTrigger},
+        sandbox_backend::SandboxBackend,
     },
     ports::stats_repository::{
         RunListFilter, RunListing, StatsRepositoryError, StatsRepositoryPort,
@@ -245,6 +246,7 @@ fn run_listing(run_id: Uuid, row: ListingRow) -> RunListing {
         run_id: RunId::from_ulid(to_ulid(run_id)),
         status: row.status,
         execution_mode: row.execution_mode,
+        sandbox_backend: SandboxBackend::from_run_profile(&row.profile),
         profile: row.profile,
         trigger: row.trigger,
         started_at: row.started_at,

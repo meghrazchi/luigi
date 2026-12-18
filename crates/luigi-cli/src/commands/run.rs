@@ -34,12 +34,12 @@ use luigi_app::{
         config_file::{LuigiConfig, resolve_mode},
         error::LiveError,
     },
-    run_category::{RunCategory, RunCategoryInput},
-    running::{RunHooks, RunResult, TargetStarter, session::RunObserver, start_loopback_target},
+    run_category::{RunCategory, RunCategoryInput, RunPurpose},
+    running::{RunHooks, RunResult, TargetStarter, session::RunObserver, start_run_target},
 };
 pub use luigi_app::{running::RunError as RunCommandError, setup::UNKNOWN_USER};
 use luigi_core::{
-    execution::{mode::ExecutionMode, run::RunStatus},
+    execution::{mode::ExecutionMode, run::RunStatus, sandbox_backend::SandboxBackend},
     primitives::shuffle::ShuffleSeed,
 };
 
@@ -54,7 +54,7 @@ use crate::{
     },
     commands::{CHECK_FAILED, CliContext, ExitStatusCode, SUCCESS, USAGE_ERROR},
     output::{OutputError, run_report::render_run_result},
-    planning::{LOOPBACK_PROFILE, PlanSelection},
+    planning::PlanSelection,
     progress::ProgressPrinter,
 };
 
@@ -111,9 +111,8 @@ pub struct RunSettings<'settings> {
     pub sources: &'settings SourceArguments,
     /// How the result is shown.
     pub display: &'settings DisplayArguments,
-    /// The run profile that labels the run.
-    pub profile: &'static str,
-    /// Whether to add the demo explanation.
+    /// Whether this is `luigi demo`: it records the demo profile and adds the demo
+    /// explanation.
     pub is_demo: bool,
 }
 /// Runs `luigi run`, `luigi run resume` or `luigi run rollback`, whichever was parsed.
@@ -220,7 +219,6 @@ pub fn run_run(
         seed: arguments.seed,
         sources: &arguments.sources,
         display: &arguments.display,
-        profile: LOOPBACK_PROFILE,
         is_demo: false,
     };
     execute_local_run(&settings, context, out, err)
@@ -237,7 +235,7 @@ pub(crate) fn execute_local_run(
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<ExitStatusCode, OutputError> {
-    let outcome = plan_and_run(settings, context, &start_loopback_target);
+    let outcome = plan_and_run(settings, context, &start_run_target);
     report_outcome(outcome, settings.display, settings.is_demo, out, err)
 }
 
@@ -283,27 +281,37 @@ fn plan_and_run(
         selection: settings.selection.clone(),
         seed: settings.seed,
         sources: settings.sources.paths(),
-        profile: settings.profile,
+        purpose: if settings.is_demo {
+            RunPurpose::Demo
+        } else {
+            RunPurpose::Standard
+        },
         trigger: luigi_core::execution::run::RunTrigger::Cli,
     };
     let prepared = RunCategory::prepare(&input, context.environment)?;
+    let backend = prepared.sandbox_backend();
     context.runtime.block_on(async {
-        let hooks = run_hooks(context, settings.display);
+        let hooks = run_hooks(context, settings.display, backend);
         prepared.execute(start_target, hooks).await
     })
 }
 
 /// Ctrl-C, and progress in table format only. Call it inside the runtime.
-pub(crate) fn run_hooks(context: &CliContext<'_>, display: &DisplayArguments) -> RunHooks {
+pub(crate) fn run_hooks(
+    context: &CliContext<'_>,
+    display: &DisplayArguments,
+    backend: SandboxBackend,
+) -> RunHooks {
     RunHooks {
         interrupt: (context.interrupt)(),
-        observer: (display.format == OutputFormat::Table).then(|| progress_printer(context)),
+        observer: (display.format == OutputFormat::Table)
+            .then(|| progress_printer(context, backend)),
     }
 }
 
-/// The progress printer on the context's sink.
-fn progress_printer(context: &CliContext<'_>) -> Box<dyn RunObserver> {
-    Box::new(ProgressPrinter::new((context.progress_sink)()))
+/// The progress printer on the context's sink, for a run on `backend`.
+fn progress_printer(context: &CliContext<'_>, backend: SandboxBackend) -> Box<dyn RunObserver> {
+    Box::new(ProgressPrinter::new((context.progress_sink)()).with_backend(backend))
 }
 
 #[cfg(test)]

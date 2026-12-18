@@ -1,8 +1,8 @@
 //! Runs and their attempts: the list, planning and starting sandbox runs, a run's reads,
 //! abort and resume, and the attempts with their evidence.
 //!
-//! A run started here is a sandbox run on the loopback fixtures, planned exactly as `luigi run`
-//! plans it, and recorded with the trigger `ui`. It goes on in the background: the answer comes
+//! A run started here is a sandbox run on the selected backend (ADR-0068 f), planned exactly as
+//! `luigi run` plans it, and recorded with the trigger `ui`. It goes on in the background: the answer comes
 //! once its start is stored, and `GET /runs/{run_id}/events` follows it.
 #![expect(
     clippy::missing_errors_doc,
@@ -20,12 +20,12 @@ use luigi_app::{
     resume_run::{PlanResume, ResumeRun},
     run_category::{PlanRun, RunCategory},
     run_summary::{GetRunSummary, GetRunSummaryInput},
-    running::{ISOLATION_LABEL, session::RunAnnouncement},
+    running::{run_target::select_backend, session::RunAnnouncement},
     runs::{GetRun, GetRunInput, ListRuns},
     stores::Stores,
 };
 use luigi_core::{
-    execution::mode::ExecutionMode,
+    execution::{mode::ExecutionMode, sandbox_backend::SandboxBackend},
     ports::stats_repository::RunListing,
     primitives::ids::{AttemptId, RunId},
 };
@@ -61,6 +61,8 @@ pub struct RunStarted {
     pub status: &'static str,
     /// Always `sandbox`.
     pub execution_mode: ExecutionMode,
+    /// The sandbox backend the targets run on (ADR-0068 f).
+    pub sandbox_backend: SandboxBackend,
     /// How targets run.
     pub isolation: &'static str,
     /// For a new run: the attempts its plan schedules.
@@ -74,15 +76,16 @@ pub struct RunStarted {
 }
 
 impl RunStarted {
-    /// The answer for an announced run.
-    fn announced(announcement: RunAnnouncement) -> Self {
+    /// The answer for an announced run on `backend`.
+    fn announced(announcement: RunAnnouncement, backend: SandboxBackend) -> Self {
         let run_id = announcement.run_id();
         let started = Self {
             run_id,
             session: "started",
             status: "running",
             execution_mode: ExecutionMode::Sandbox,
-            isolation: ISOLATION_LABEL,
+            sandbox_backend: backend,
+            isolation: backend.isolation_label(),
             scheduled_attempts: None,
             kept_attempts: None,
             requeued_attempts: None,
@@ -105,12 +108,14 @@ impl RunStarted {
     }
 }
 
-/// The answer of a start: 202 once the start is stored, or how the run ended before that.
-fn start_answer(outcome: StartOutcome) -> Answer {
+/// The answer of a start on `backend`: 202 once the start is stored, or how the run ended
+/// before that.
+fn start_answer(outcome: StartOutcome, backend: SandboxBackend) -> Answer {
     match outcome {
-        StartOutcome::Started(announcement) => {
-            json(StatusCode::ACCEPTED, &RunStarted::announced(announcement))
-        }
+        StartOutcome::Started(announcement) => json(
+            StatusCode::ACCEPTED,
+            &RunStarted::announced(announcement, backend),
+        ),
         StartOutcome::Ended(Some(ended)) => match *ended {
             Ok(result) => ok(&result),
             Err(error) => Err(Problem::from_run(&error)),
@@ -126,6 +131,7 @@ fn start_answer(outcome: StartOutcome) -> Answer {
 /// request is dropped first (the client left, or the request timed out), the run is aborted.
 async fn start<S: Stores>(state: &Shared<S>, work: PreparedWork) -> Answer {
     let supervisor = &state.supervisor;
+    let backend = work.sandbox_backend();
     let run_token = supervisor.run_token();
     let abort_on_drop = run_token.clone().drop_guard();
     let outcome = supervisor
@@ -138,7 +144,7 @@ async fn start<S: Stores>(state: &Shared<S>, work: PreparedWork) -> Answer {
         })
         .await;
     abort_on_drop.disarm();
-    start_answer(outcome)
+    start_answer(outcome, backend)
 }
 
 /// `GET /runs`.
@@ -253,11 +259,18 @@ pub async fn plan_resume<S: Stores>(
     ApiJson(request): ApiJson<ResumeRequest>,
 ) -> Answer {
     let input = request.input(run_id, &state.sources);
+    let backend = select_backend(&*state.environment).map_err(Problem::from)?;
     let connected = connect(&state).await?;
-    PlanResume::run(connected.runs, connected.locks, &input, &SystemIdSource)
-        .await
-        .map_err(Problem::from)
-        .and_then(|planned| ok(&planned))
+    PlanResume::run(
+        connected.runs,
+        connected.locks,
+        &input,
+        backend,
+        &SystemIdSource,
+    )
+    .await
+    .map_err(Problem::from)
+    .and_then(|planned| ok(&planned))
 }
 
 /// `POST /runs/{run_id}/resume`.

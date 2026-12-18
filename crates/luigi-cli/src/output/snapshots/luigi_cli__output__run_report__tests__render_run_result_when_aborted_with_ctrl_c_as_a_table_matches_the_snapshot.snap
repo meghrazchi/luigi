@@ -5,6 +5,7 @@ expression: "rendered(&sample_result(Some(StopReason::Interrupt)), OutputFormat:
 Run 01KCGQ7Q80000000000000001A: aborted
 Stopped:   aborted with Ctrl-C
 Targets:   fixture targets on host loopback, no VM isolation
+Backend:   Loopback (no VM isolation)
 Profile:   loopback-fixtures: fixture targets on host loopback, no VM isolation
 Started:   2026-12-15 11:00:00 +01:00 (Europe/Berlin)
 Duration:  12.3 s

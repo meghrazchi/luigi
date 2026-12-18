@@ -27,7 +27,7 @@ use std::io::Write;
 
 use luigi_app::{
     resume_run::{ResumeRun, ResumeRunInput},
-    running::{RunResult, TargetStarter, start_loopback_target},
+    running::{RunResult, TargetStarter, start_run_target},
 };
 
 use super::{RunCommandError, report_outcome, run_hooks};
@@ -84,7 +84,7 @@ pub fn run_resume(
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<ExitStatusCode, OutputError> {
-    let outcome = resume_and_run(arguments, context, &start_loopback_target);
+    let outcome = resume_and_run(arguments, context, &start_run_target);
     report_outcome(outcome, &arguments.display, false, out, err)
 }
 
@@ -101,8 +101,9 @@ fn resume_and_run(
         sources: arguments.sources.paths(),
     };
     let prepared = ResumeRun::prepare(input, context.environment)?;
+    let backend = prepared.sandbox_backend();
     context.runtime.block_on(async {
-        let hooks = run_hooks(context, &arguments.display);
+        let hooks = run_hooks(context, &arguments.display, backend);
         prepared.execute(start_target, hooks).await
     })
 }

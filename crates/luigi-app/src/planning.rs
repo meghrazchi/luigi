@@ -50,6 +50,7 @@ use luigi_core::{
         },
         mode::ExecutionMode,
         run::{RunStart, RunTrigger},
+        sandbox_backend::SandboxBackend,
         scheduling::{
             limits::{Budget, GlobalLimits, LimitsError, TargetLimits},
             retry::RetryPolicy,
@@ -81,13 +82,13 @@ use self::blueprint::scenario_blueprint;
 /// The prefix of every synthetic canary the builder makes (ADR-0045).
 pub const CANARY_PREFIX: &str = "LUIGI-CANARY-";
 
-/// The run profile of `luigi run`: it labels the run record, because the fixtures run on host
-/// loopback without VM isolation (ADR-0057 f).
-pub const LOOPBACK_PROFILE: &str =
-    "loopback-fixtures: fixture targets on host loopback, no VM isolation";
+/// The run profile of `luigi run` on the loopback backend: it records the backend in the run,
+/// because the fixtures run on host loopback without VM isolation (ADR-0057 f, ADR-0068 f).
+pub const LOOPBACK_PROFILE: &str = SandboxBackend::Loopback.run_profile();
 
-/// The run profile of `luigi demo`, so demo runs are never compared with other runs.
-pub const DEMO_PROFILE: &str = "demo: fixture targets on host loopback, no VM isolation";
+/// The run profile of `luigi demo` on the loopback backend, so demo runs are never compared
+/// with other runs.
+pub const DEMO_PROFILE: &str = SandboxBackend::Loopback.demo_profile();
 
 /// The default number of attempts that run at once across the whole run.
 pub const DEFAULT_PARALLEL_ATTEMPTS: NonZeroU32 = NonZeroU32::MIN.saturating_add(31);

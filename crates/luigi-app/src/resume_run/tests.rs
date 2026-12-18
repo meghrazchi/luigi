@@ -167,7 +167,9 @@ fn check_resumable_when_the_run_is_live_is_refused_before_anything_else() {
     );
 
     // Act
-    let error = run.check_resumable(&unreachable_rebuild).unwrap_err();
+    let error = run
+        .check_resumable(SandboxBackend::Loopback, &unreachable_rebuild)
+        .unwrap_err();
 
     // Assert
     assert!(matches!(error, RunError::LiveRun { .. }), "{error}");
@@ -184,7 +186,9 @@ fn check_resumable_when_the_run_completed_or_was_aborted_is_refused() {
         );
 
         // Act
-        let error = run.check_resumable(&unreachable_rebuild).unwrap_err();
+        let error = run
+            .check_resumable(SandboxBackend::Loopback, &unreachable_rebuild)
+            .unwrap_err();
 
         // Assert
         assert!(
@@ -195,13 +199,46 @@ fn check_resumable_when_the_run_completed_or_was_aborted_is_refused() {
 }
 
 #[test]
+fn check_resumable_when_another_backend_is_selected_is_refused_with_the_recorded_one() {
+    // Arrange
+    let start = sandbox_start();
+    let run = recorded_run(&start, vec![started(&start), recorded(facts())]);
+
+    // Act
+    let error = run
+        .check_resumable(SandboxBackend::Firecracker, &unreachable_rebuild)
+        .unwrap_err();
+
+    // Assert
+    assert!(
+        matches!(
+            error,
+            RunError::BackendChanged {
+                recorded: SandboxBackend::Loopback,
+                selected: SandboxBackend::Firecracker,
+                ..
+            }
+        ),
+        "{error}"
+    );
+    assert!(
+        error
+            .to_string()
+            .contains("set LUIGI_SANDBOX_BACKEND=loopback to resume it"),
+        "{error}"
+    );
+}
+
+#[test]
 fn check_resumable_when_no_scenario_was_recorded_is_refused() {
     // Arrange
     let start = sandbox_start();
     let run = recorded_run(&start, vec![started(&start)]);
 
     // Act
-    let error = run.check_resumable(&unreachable_rebuild).unwrap_err();
+    let error = run
+        .check_resumable(SandboxBackend::Loopback, &unreachable_rebuild)
+        .unwrap_err();
 
     // Assert
     assert!(
@@ -223,7 +260,7 @@ fn check_resumable_when_interrupted_or_running_rebuilds_from_the_recorded_catego
         let resources = plan().resources;
 
         // Act
-        let rebuilt = run.check_resumable(&|category, scenarios| {
+        let rebuilt = run.check_resumable(SandboxBackend::Loopback, &|category, scenarios| {
             assert_eq!(category.as_str(), "21-ai-ml-llm");
             assert_eq!(scenarios, [facts()]);
             Ok(resources.clone())
@@ -327,7 +364,10 @@ impl Fakes {
         let result = run_async(prepare_resume(
             &self.stores(),
             partitions,
-            input,
+            ResumeSelection {
+                input,
+                backend: SandboxBackend::Loopback,
+            },
             AuditActor::CliUser {
                 user: "alice".to_owned(),
             },
@@ -476,11 +516,12 @@ fn prepare_when_no_database_is_configured_reports_it() {
 fn execute_when_the_fixtures_do_not_start_reports_why() {
     // Arrange
     let prepared = ResumeRun::prepare(resume_input(), &closed_database).unwrap();
-    let failing_start = |_ids: Arc<dyn IdSourcePort>| -> crate::running::TargetStart {
-        Box::pin(std::future::ready(Err(RunError::NotReady {
-            fixes: "fixtures refused".to_owned(),
-        })))
-    };
+    let failing_start =
+        |_backend: SandboxBackend, _ids: Arc<dyn IdSourcePort>| -> crate::running::TargetStart {
+            Box::pin(std::future::ready(Err(RunError::NotReady {
+                fixes: "fixtures refused".to_owned(),
+            })))
+        };
     let hooks = RunHooks {
         interrupt: never_interrupted(),
         observer: None,
@@ -503,7 +544,7 @@ fn execute_when_the_database_does_not_listen_reports_it_and_stops_the_fixtures()
     };
 
     // Act
-    let result = run_async(prepared.execute(&crate::running::start_loopback_target, hooks));
+    let result = run_async(prepared.execute(&crate::running::start_run_target, hooks));
 
     // Assert
     let error = result.unwrap_err();
@@ -532,6 +573,7 @@ fn plan_resume(
         &fakes.repository,
         locks,
         input,
+        SandboxBackend::Loopback,
         &SequentialIdSource::new(700),
     ))
 }
@@ -550,6 +592,7 @@ fn plan_resume_when_a_crash_left_the_run_running_counts_without_writing() {
     assert_eq!(planned.execution_mode, ExecutionMode::Sandbox);
     assert_eq!(planned.status, RunStatus::Running);
     assert_eq!(planned.profile, plan().start.profile);
+    assert_eq!(planned.sandbox_backend, SandboxBackend::Loopback);
     assert_eq!(planned.scenarios, [facts().scenario_id]);
     assert_eq!(planned.kept_attempts, 1);
     assert!(planned.requeued_attempts > 0);

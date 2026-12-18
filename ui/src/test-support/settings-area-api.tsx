@@ -82,6 +82,7 @@ export const runningRunsFixture: ApiSchema<"RunPage"> = {
       status: "running",
       execution_mode: "sandbox",
       profile: "loopback-fixtures",
+      sandbox_backend: "loopback",
       trigger: "ui",
       started_at: "2026-12-16T09:00:00Z",
       finished_at: null,

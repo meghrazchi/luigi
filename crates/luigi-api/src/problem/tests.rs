@@ -3,7 +3,11 @@ use luigi_app::{
     planning::PlanBuildError, reading::ReadError, running::RunError, triage::TriageChangeError,
 };
 use luigi_core::{
-    execution::{mode::ExecutionMode, run::RunStatus},
+    execution::{
+        mode::ExecutionMode,
+        run::RunStatus,
+        sandbox_backend::{BackendSelectionError, SandboxBackend},
+    },
     ports::{
         audit_log::AuditLogError, finding_triage::FindingTriageError, run_lock::RunLockError,
         run_repository::RunRepositoryError, stats_repository::StatsRepositoryError,
@@ -136,6 +140,20 @@ async fn from_run_when_each_error_is_mapped_picks_its_status() {
             503,
         ),
         (RunError::TargetThread(join_error().await), 500),
+        (
+            RunError::Backend(BackendSelectionError::NotWired {
+                backend: SandboxBackend::Firecracker,
+            }),
+            503,
+        ),
+        (
+            RunError::BackendChanged {
+                run_id: run_id(),
+                recorded: SandboxBackend::Loopback,
+                selected: SandboxBackend::Gvisor,
+            },
+            409,
+        ),
     ];
     for (error, expected) in cases {
         let problem = Problem::from_run(&error);

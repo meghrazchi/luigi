@@ -2,7 +2,7 @@
 
 use std::io::Write;
 
-pub use luigi_app::running::{ISOLATION_LABEL, RunResult, StopReason, SummaryState};
+pub use luigi_app::running::{LIVE_ISOLATION_LABEL, RunResult, StopReason, SummaryState};
 use luigi_app::{
     live::rollback::EngineFinding,
     progress::OutcomeTally,
@@ -19,10 +19,6 @@ use crate::{
     output::{OutputError, live_dry_run::live_banner_for, summary::SummaryText},
     time_zone::DisplayZone,
 };
-
-/// How a live run's targets are described: a real system, not a fixture.
-pub const LIVE_ISOLATION_LABEL: &str = "LIVE: a real app inside its scope file entry, through the \
-     egress allowlist";
 
 /// The banner line of a live run, such as `LIVE run against support-bot (staging)`; a production
 /// target is flagged.
@@ -147,6 +143,7 @@ pub const DEMO_EXPLANATION: [&str; 8] = [
 ///     status: RunStatus::Completed,
 ///     execution_mode: ExecutionMode::Sandbox,
 ///     profile: "loopback-fixtures".to_owned(),
+///     sandbox_backend: Some(luigi_core::execution::sandbox_backend::SandboxBackend::Loopback),
 ///     started_at: "2026-12-15T10:00:00Z".parse()?,
 ///     duration_milliseconds: 1_500,
 ///     seed: ShuffleSeed::new(255),
@@ -187,7 +184,8 @@ fn result_json(result: &RunResult, zone: &DisplayZone, demo: bool) -> Value {
         "status": status_name(result.status),
         "execution_mode": result.execution_mode.as_str(),
         "profile": result.profile,
-        "isolation": result.live.as_ref().map_or(ISOLATION_LABEL, |_| LIVE_ISOLATION_LABEL),
+        "sandbox_backend": result.sandbox_backend,
+        "isolation": result.isolation(),
         "started_at": result.started_at.to_string(),
         "started_at_local": zone.format(result.started_at),
         "time_zone": zone.label(),
@@ -262,12 +260,17 @@ fn render_table(
     if let Some(reason) = result.stopped_by {
         writeln!(out, "Stopped:   {}", stop_reason_description(reason))?;
     }
-    match &result.live {
-        Some(live) => {
-            writeln!(out, "Targets:   {LIVE_ISOLATION_LABEL}")?;
-            writeln!(out, "{}", usage_lines(live).join("\n"))?;
-        }
-        None => writeln!(out, "Targets:   {ISOLATION_LABEL}")?,
+    writeln!(out, "Targets:   {}", result.isolation())?;
+    if let Some(backend) = result.sandbox_backend {
+        writeln!(
+            out,
+            "Backend:   {} ({})",
+            backend.display_name(),
+            backend.isolation_note()
+        )?;
+    }
+    if let Some(live) = &result.live {
+        writeln!(out, "{}", usage_lines(live).join("\n"))?;
     }
     writeln!(out, "Profile:   {}", result.profile)?;
     writeln!(out, "Started:   {}", zone.format(result.started_at))?;
@@ -313,7 +316,10 @@ mod tests {
     use jiff::tz::TimeZone;
     use luigi_app::{live::rollback::RollbackSummary, progress::UsageTotals};
     use luigi_core::{
-        execution::{mode::ExecutionMode, run::RunStatus, scheduling::limits::CostMicros},
+        execution::{
+            mode::ExecutionMode, run::RunStatus, sandbox_backend::SandboxBackend,
+            scheduling::limits::CostMicros,
+        },
         live::scope::LiveEnvironment,
         primitives::{content_hash::ContentHash, shuffle::ShuffleSeed},
         stats::aggregate::DefenseCounts,
@@ -344,6 +350,7 @@ mod tests {
             },
             execution_mode: ExecutionMode::Sandbox,
             profile: crate::planning::LOOPBACK_PROFILE.to_owned(),
+            sandbox_backend: Some(SandboxBackend::Loopback),
             started_at: "2026-12-15T10:00:00Z".parse().unwrap(),
             duration_milliseconds: 12_345,
             seed: ShuffleSeed::new(0x00c0_ffee),
@@ -371,6 +378,7 @@ mod tests {
         RunResult {
             execution_mode: ExecutionMode::Live,
             profile: "live".to_owned(),
+            sandbox_backend: None,
             live: Some(LiveRunSummary {
                 target_id: "support-bot".parse().unwrap(),
                 environment,

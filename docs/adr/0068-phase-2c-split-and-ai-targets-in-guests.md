@@ -127,4 +127,11 @@ Newest first. Add a line for every in-place change made before the decision is i
   to the isolation probe through `GuestPlatform::role_handlers`; they must be on the allowlist, and an
   unsupported role is a usage error. Handlers keep `ActionHandler::run`; a handler that calls a model overrides
   `run_in_context`.
+- 2026-12-17: (f) engineering details. `luigi-app` holds a `RunTarget` enum (`Loopback`, and `Sandbox` over any
+  `ExecutionTargetPort`), and the selection is a pure function in `luigi-core` (`select_sandbox_backend`). The backend
+  is recorded in the run's existing profile (`loopback-fixtures: …`, `firecracker-fixtures: …`,
+  `gvisor-fixtures: …`, and `demo`, `demo-firecracker`, `demo-gvisor` for `luigi demo`), so no schema change is
+  needed. Every output adds `sandbox_backend`. Until 2c-1 wires them, Firecracker and gVisor report "not wired", so
+  `auto` takes loopback and naming either of them is an error. A resume on another backend than its run's profile is
+  refused.
 - 2026-12-17: Created.
