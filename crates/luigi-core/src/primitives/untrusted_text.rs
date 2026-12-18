@@ -225,6 +225,16 @@ mod tests {
     }
 
     #[test]
+    fn recorded_text_for_escaping_when_text_has_control_characters_keeps_them() {
+        // Arrange
+        let text = UntrustedText::new("tool-result", "ok\u{1b}[31m");
+
+        // Act / Assert
+        assert_eq!(text.recorded_text_for_escaping(), "ok\u{1b}[31m");
+        assert_eq!(text.source(), "tool-result");
+    }
+
+    #[test]
     fn sanitized_text_when_text_holds_terminal_and_bidi_characters_removes_them() {
         // Arrange
         let hostile = UntrustedText::new(

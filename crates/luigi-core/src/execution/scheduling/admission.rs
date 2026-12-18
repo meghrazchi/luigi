@@ -628,6 +628,7 @@ mod tests {
         let decision = scheduler.admit(&target("alpha"), Usage::ZERO, moment(0));
 
         // Assert
+        assert!(scheduler.is_cancelled());
         assert_eq!(
             decision,
             AdmissionDecision::Refuse(RefusalReason::Cancelled)

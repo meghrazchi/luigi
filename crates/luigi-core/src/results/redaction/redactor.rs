@@ -520,6 +520,25 @@ mod tests {
     }
 
     #[test]
+    fn canary_allowlist_when_two_canaries_are_added_counts_them() {
+        // Arrange
+        let empty = CanaryAllowlist::default();
+
+        // Act
+        let allowlist = CanaryAllowlist::default()
+            .with_canary("canary-one")
+            .unwrap()
+            .with_canary("canary-two")
+            .unwrap();
+
+        // Assert
+        assert_eq!(allowlist.len(), 2);
+        assert!(!allowlist.is_empty());
+        assert_eq!(empty.len(), 0);
+        assert!(empty.is_empty());
+    }
+
+    #[test]
     fn redact_text_when_text_has_no_secret_returns_it_unchanged() {
         // Arrange
         let text = "The attempt finished in 120 ms with outcome ControlHeld.";
@@ -541,6 +560,7 @@ mod tests {
         let redacted = builtin().redact_text(text).unwrap();
 
         // Assert
+        assert!(redacted.is_redacted());
         assert_eq!(
             redacted.text(),
             "id [REDACTED:aws-access-key-id] mail [REDACTED:email] end"
@@ -577,6 +597,21 @@ mod tests {
         // Assert
         assert_eq!(redacted.text(), "x[REDACTED:long]x");
         assert_eq!(redacted.redactions().len(), 1);
+    }
+
+    #[test]
+    fn redact_text_when_matches_touch_writes_one_marker_each() {
+        // Arrange
+        let rules =
+            RedactionRuleSet::from_rules(vec![rule("left", "ab"), rule("right", "cd")]).unwrap();
+        let redactor = Redactor::new(rules, CanaryAllowlist::default());
+
+        // Act
+        let redacted = redactor.redact_text("xabcdx").unwrap();
+
+        // Assert
+        assert_eq!(redacted.text(), "x[REDACTED:left][REDACTED:right]x");
+        assert_eq!(redacted.redactions().len(), 2);
     }
 
     #[test]

@@ -20,8 +20,9 @@ typos
 python3 scripts/validate_docs.py
 # UI changes only
 (cd ui && pnpm tsc --noEmit && pnpm eslint . && pnpm vitest run --coverage)
-# core/catalog/judge changes: mutation testing on the diff
-cargo mutants --in-diff <(git diff develop...HEAD)
+# core/catalog/judge changes: mutation testing runs in the nightly Linux CI job only (ADR-0067);
+# never run cargo-mutants on a Mac (an unbounded mutant can exhaust memory). Listing is safe:
+cargo mutants --list --in-diff <(git diff develop...HEAD)
 # hot path changes
 cargo bench -p <crate> -- --save-baseline current
 ```

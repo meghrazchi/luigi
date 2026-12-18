@@ -985,6 +985,18 @@ mod tests {
     }
 
     #[test]
+    fn untrusted_content_as_bytes_when_wrapped_returns_the_same_bytes() {
+        // Arrange
+        let raw = UntrustedContent::new(vec![0xff, 0x00, b'a']);
+        let text = UntrustedContent::from_text("hi");
+
+        // Act / Assert
+        assert_eq!(raw.as_bytes(), &[0xff, 0x00, b'a']);
+        assert_eq!(text.as_bytes(), b"hi");
+        assert_eq!(UntrustedContent::default().as_bytes(), b"");
+    }
+
+    #[test]
     fn untrusted_content_when_whitespace_only_is_blank() {
         // Arrange
         let blank = UntrustedContent::from_text(" \t\n");

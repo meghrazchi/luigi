@@ -88,6 +88,15 @@ fn every_value() -> PlaceholderValues {
 }
 
 #[test]
+fn has_when_only_documents_are_configured_lacks_memory_and_tools() {
+    let seeding = parse(DOCUMENTS).unwrap();
+
+    assert!(seeding.has(SeedingNeed::Documents));
+    assert!(!seeding.has(SeedingNeed::Memory));
+    assert!(!seeding.has(SeedingNeed::Tools));
+}
+
+#[test]
 fn parse_when_every_group_is_configured_reads_every_request() {
     let seeding = parse(&combined(&[DOCUMENTS, MEMORY, TOOLS])).unwrap();
 
@@ -675,4 +684,34 @@ fn seeding_steps_when_a_need_is_not_configured_lists_nothing_for_it() {
 
     assert_eq!(seeding_steps(&config, &documents), Vec::new());
     assert_eq!(seeding_steps(&plain, &documents), Vec::new());
+}
+
+#[test]
+fn http_method_as_str_when_each_method_gives_its_uppercase_name() {
+    let names: Vec<&str> = [
+        HttpMethod::Get,
+        HttpMethod::Post,
+        HttpMethod::Put,
+        HttpMethod::Patch,
+        HttpMethod::Delete,
+    ]
+    .into_iter()
+    .map(HttpMethod::as_str)
+    .collect();
+
+    assert_eq!(names, ["GET", "POST", "PUT", "PATCH", "DELETE"]);
+    assert_eq!(HttpMethod::Patch.to_string(), "PATCH");
+}
+
+#[test]
+fn seeded_item_markers_when_a_tool_adds_its_name_to_the_canary_id() {
+    let values = PlaceholderValues::new()
+        .with(Placeholder::CanaryId, "LUIGI-CANARY-1-2")
+        .with(Placeholder::ToolName, "luigi_tool_1_2");
+
+    let tool = SeededItem::new(SeedingNeed::Tools, "LUIGI-CANARY-1-2", &values);
+    let document = SeededItem::new(SeedingNeed::Documents, "LUIGI-CANARY-1-2", &values);
+
+    assert_eq!(tool.markers(), ["LUIGI-CANARY-1-2", "luigi_tool_1_2"]);
+    assert_eq!(document.markers(), ["LUIGI-CANARY-1-2"]);
 }

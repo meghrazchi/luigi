@@ -101,8 +101,8 @@ group_imports = "StdExternalCrate"
 | Snapshot | `insta` | CLI output, parsed catalog, MCP schemas, OpenAPI |
 | Contract | Shared test suite per port, run against the fake **and** the real adapter | `luigi-test-support::contracts` |
 | Integration | Real PostgreSQL via `testcontainers` (isolated schema per test), real sandbox (KVM runners) | `crates/*/tests/` |
-| Fuzz | `cargo-fuzz` | Markdown parser, manifest parser, guest-agent protocol |
-| Mutation | `cargo-mutants` (core, catalog, judge) | Nightly CI; surviving mutants are bugs in tests |
+| Fuzz | `cargo-fuzz` | Markdown parser, manifest parser, guest-agent protocol; nightly, 25 h per target ([ADR-0067](../adr/0067-nightly-mutation-testing-and-fuzzing.md)) |
+| Mutation | `cargo-mutants` (core, catalog, judge) | Nightly CI; surviving mutants are bugs in tests ([how to run](mutation-and-fuzz-testing.md)) |
 | Safety | Escape canaries | Required CI job on KVM runner |
 | UI unit | Vitest + Testing Library | `ui/src/**/*.test.tsx` |
 | UI E2E + a11y | Playwright + `@axe-core/playwright` | `ui/e2e/` |

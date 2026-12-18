@@ -321,6 +321,18 @@ mod tests {
     }
 
     #[test]
+    fn percent_view_when_only_one_digit_is_hex_keeps_the_sequence() {
+        // Arrange
+        let text = "%g1 %1g";
+
+        // Act
+        let view = percent_view(text);
+
+        // Assert
+        assert_eq!(view, "%g1 %1g");
+    }
+
+    #[test]
     fn percent_view_when_no_percent_sign_is_empty() {
         // Arrange and Act
         let view = percent_view("plain");

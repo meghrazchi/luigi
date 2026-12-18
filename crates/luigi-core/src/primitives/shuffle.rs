@@ -359,6 +359,14 @@ mod tests {
     }
 
     #[test]
+    fn seed_schema_name_when_read_is_shuffle_seed() {
+        assert_eq!(
+            <ShuffleSeed as schemars::JsonSchema>::schema_name(),
+            "ShuffleSeed"
+        );
+    }
+
+    #[test]
     fn seed_schema_when_generated_has_hex_pattern() {
         // Arrange / Act
         let schema = schemars::schema_for!(ShuffleSeed);

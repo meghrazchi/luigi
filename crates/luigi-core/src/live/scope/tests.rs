@@ -87,6 +87,13 @@ fn parse_when_optional_flags_are_set_reads_them() {
 }
 
 #[test]
+fn is_production_when_environment_is_staging_is_false() {
+    assert!(!LiveEnvironment::Staging.is_production());
+    assert!(!LiveEnvironment::Development.is_production());
+    assert!(LiveEnvironment::Production.is_production());
+}
+
+#[test]
 fn parse_when_times_use_rfc3339_offsets_converts_them_to_utc() {
     let scope = scope_with(
         "valid_from = \"2026-12-15T08:00:00[Europe/Berlin]\"",
