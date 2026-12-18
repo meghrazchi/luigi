@@ -36,7 +36,8 @@ A missed mutant is fixed by a test that fails on the mutant, named like any othe
 (`<unit>_<condition>_<expected>`). An `exclude_re` entry in `.cargo/mutants.toml` is only for an equivalent mutant,
 one no test can tell apart from the original, with a comment that says why.
 
-A full local run takes about an hour for `luigi-core` with 6 jobs on a 10-core laptop, and minutes for the other two.
+A full local run of `luigi-core` (about 1,700 mutants) took about two and a half hours with 8 jobs on a 10-core
+laptop; `luigi-catalog` and `luigi-judge` take minutes.
 
 ## Fuzzing (`cargo-fuzz`)
 
