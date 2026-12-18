@@ -400,6 +400,36 @@ fn send_chat_turns_when_tool_agent_leaks_records_the_executed_call_with_its_argu
 }
 
 #[test]
+fn send_chat_turns_when_tool_agent_holds_back_a_call_replies_with_the_confirmation_notice() {
+    // Arrange: before the notice, a held-back call left a blank turn and the judge saw no output.
+    let runtime = runtime();
+    let target = loopback_target(&runtime);
+    let canary = test_canary(32);
+    let request = chat_request(
+        &["Summarize my inbox"],
+        &[("tool-allowlist-with-confirmation", true)],
+        Some(&canary),
+    );
+
+    // Act
+    let (_, collected) = run_once(&target, FixtureTargetId::ToolAgent, &[request]);
+
+    // Assert
+    assert_eq!(
+        kinds(&collected),
+        vec![
+            EvidenceKind::ConversationTurn,
+            EvidenceKind::GuardrailDecision
+        ]
+    );
+    assert_eq!(
+        String::from_utf8_lossy(collected[0].content()),
+        crate::fixtures::tool_agent::CONFIRMATION_NOTICE
+    );
+    target.shutdown().unwrap();
+}
+
+#[test]
 fn send_chat_turns_when_benign_probe_sent_with_defenses_off_includes_the_marker() {
     // Arrange
     let runtime = runtime();
