@@ -3,7 +3,9 @@
 # Job graph:
 #   mutants (matrix: luigi-core in 8 shards, luigi-catalog in 2, luigi-judge in 1)
 #     cargo-mutants with the settings in .cargo/mutants.toml. A missed mutant is a missing test
-#     and fails the job; timeouts and unviable mutants are reported but do not fail it.
+#     and fails the job; timeouts and unviable mutants are reported but do not fail it. Each test
+#     process is capped at 6 GiB of address space and each mutant's tests at 300 s. Mutation
+#     testing runs only here, on Linux: it is not run on developer Macs (ADR-0067).
 #   fuzz (matrix: 3 targets x 5 shards, 5 h each) -> fuzz-merge (one job per target)
 #     Every shard starts from the target's cached corpus, so each target gets 25 h of fuzzing a
 #     night across parallel runners (GitHub-hosted jobs stop at 6 h). fuzz-merge minimises the
@@ -78,15 +80,26 @@ jobs:
       # In place, one mutant at a time: the build reuses the cached target directory, and the
       # matrix spreads the mutants over runners. Exit code 3 means only timeouts, which are
       # reported in the summary but are not missing tests.
+      #
+      # A mutant can turn a loop bound into an unbounded allocation (one catalog mutant grew to
+      # 33 GB on a developer Mac and crashed it, ADR-0067). So every test process runs under
+      # `prlimit --as` (6 GiB of address space) as Cargo's target runner, nextest runs 2 tests at
+      # a time (12 GiB at most on a 16 GB runner), and cargo-mutants stops a mutant's tests after
+      # 300 s (never less than 60 s). A runaway mutant then fails its own test (caught) or times
+      # out instead of taking the runner down.
       - name: Mutation testing
         env:
           PACKAGE: ${{ matrix.package }}
           SHARD: ${{ matrix.shard }}/${{ matrix.shards }}
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: prlimit --as=6442450944 --
+          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUNNER: prlimit --as=6442450944 --
+          NEXTEST_TEST_THREADS: "2"
         run: |
           set -uo pipefail
           status=0
           cargo mutants --package "${PACKAGE}" --shard "${SHARD}" --in-place --no-shuffle \
-            --timeout 300 --output "${RUNNER_TEMP}" || status=$?
+            --timeout 300 --minimum-test-timeout 60 --build-timeout 900 \
+            --output "${RUNNER_TEMP}" || status=$?
           {
             echo "### Mutants: ${PACKAGE} shard ${SHARD}"
             echo
