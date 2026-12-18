@@ -126,6 +126,10 @@ out (allowed).
 
 Newest first. Add a line for every in-place change made before the decision is implemented.
 
+- 2026-12-18: GitHub runs `schedule` and `workflow_dispatch` only from the default branch (`main`), where this
+  workflow arrives with the MVP release. Until then, and for runs on demand from `develop`, pushing to
+  `ci/run-nightly` runs the short campaign and to `ci/run-nightly-long` the 24-hour campaign; a failed push run also
+  opens the `nightly-failure` issue.
 - 2026-12-18: Accepted by the owner with a weekly 24-hour campaign and a short nightly fuzz run, 24 hours per target,
   the first nightly run as mutant evidence for catalog and core, and a failed run blocking the next release.
 - 2026-12-18: Mutation testing runs only in Linux CI with memory and time caps, after local runs crashed a Mac;
