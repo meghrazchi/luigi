@@ -1,12 +1,33 @@
-//! What the host can run, derived from the check results (ADR-0053).
+//! What the host can run, derived from the check results (ADR-0053), and whether `luigi run`
+//! can use the Firecracker backend (ADR-0068 f).
+
+use luigi_core::execution::sandbox_backend::BackendAvailability;
 
 use super::{
     platform::PlatformSupport,
-    report::{Capability, CapabilityId, CapabilityState, CheckId, CheckStatus, PreflightCheck},
+    report::{
+        Capability, CapabilityId, CapabilityState, CheckId, CheckStatus, PreflightCheck,
+        PreflightReport,
+    },
 };
 
 /// Checks that block everything when they fail.
 const BLOCKING_FOR_ALL: [CheckId; 2] = [CheckId::NonRoot, CheckId::DiskSpace];
+
+/// Checks that must pass for sandbox runs: a warning here (a missing tool or image) also
+/// leaves them unavailable.
+const MUST_PASS_FOR_SANDBOX: [CheckId; 7] = [
+    CheckId::NonRoot,
+    CheckId::Kvm,
+    CheckId::Firecracker,
+    CheckId::Jailer,
+    CheckId::GuestImage,
+    CheckId::AiGuestImage,
+    CheckId::Sudo,
+];
+
+/// Checks that block sandbox runs only when they fail (a skipped egress check warns).
+const BLOCKING_FOR_SANDBOX: [CheckId; 2] = [CheckId::DiskSpace, CheckId::EgressDeny];
 
 /// Returns the first failed check among `ids`, if any.
 fn first_failure<'checks>(
@@ -76,27 +97,62 @@ fn sandbox_runs(support: PlatformSupport, checks: &[PreflightCheck]) -> Capabili
             reason: Some("needs Linux with KVM on x86_64 or aarch64".to_owned()),
         };
     }
-    first_failure(
-        checks,
-        &[
-            CheckId::NonRoot,
-            CheckId::DiskSpace,
-            CheckId::Kvm,
-            CheckId::Firecracker,
-            CheckId::Jailer,
-            CheckId::GuestImage,
-            CheckId::Sudo,
-            CheckId::EgressDeny,
-        ],
-    )
-    .map_or_else(
-        || Capability {
-            id,
-            state: CapabilityState::NotInThisVersion,
-            reason: Some("the sandbox runtime ships in a later version".to_owned()),
+    checks
+        .iter()
+        .find(|check| match check.status {
+            CheckStatus::Pass => false,
+            CheckStatus::Warn => MUST_PASS_FOR_SANDBOX.contains(&check.id),
+            CheckStatus::Fail => {
+                MUST_PASS_FOR_SANDBOX.contains(&check.id)
+                    || BLOCKING_FOR_SANDBOX.contains(&check.id)
+            }
+        })
+        .map_or(
+            Capability {
+                id,
+                state: CapabilityState::Ready,
+                reason: None,
+            },
+            |blocking| needs_fix(id, blocking),
+        )
+}
+
+/// Whether `luigi run` can use the Firecracker backend: exactly when the `sandbox-runs`
+/// capability is ready. Otherwise the reason names the first check that stands in the way.
+///
+/// # Examples
+///
+/// ```
+/// use luigi_core::execution::sandbox_backend::BackendAvailability;
+/// use luigi_sandbox::preflight::{
+///     capabilities::firecracker_availability,
+///     host_probe::{SystemHostProbe, run_preflight},
+/// };
+///
+/// let report = run_preflight(&SystemHostProbe::new(".".into()));
+/// if cfg!(not(target_os = "linux")) {
+///     assert!(matches!(
+///         firecracker_availability(&report),
+///         BackendAvailability::Unavailable { .. }
+///     ));
+/// }
+/// ```
+#[must_use]
+pub fn firecracker_availability(report: &PreflightReport) -> BackendAvailability {
+    let sandbox_runs = report
+        .capabilities()
+        .iter()
+        .find(|capability| capability.id == CapabilityId::SandboxRuns);
+    match sandbox_runs {
+        Some(capability) if capability.state == CapabilityState::Ready => {
+            BackendAvailability::Available
+        }
+        other => BackendAvailability::Unavailable {
+            reason: other
+                .and_then(|capability| capability.reason.clone())
+                .unwrap_or_else(|| "sandbox runs are not supported on this host".to_owned()),
         },
-        |failed| needs_fix(id, failed),
-    )
+    }
 }
 
 #[cfg(test)]
@@ -108,13 +164,14 @@ mod tests {
     }
 
     #[test]
-    fn derive_capabilities_when_linux_healthy_demo_ready_sandbox_not_in_version() {
+    fn derive_capabilities_when_linux_healthy_demo_and_sandbox_runs_are_ready() {
         let capabilities = derive_capabilities(PlatformSupport::Full, &[]);
         assert_eq!(capabilities[0].id, CapabilityId::DemoTargets);
         assert_eq!(capabilities[0].state, CapabilityState::Ready);
         assert_eq!(capabilities[0].reason, None);
         assert_eq!(capabilities[1].id, CapabilityId::SandboxRuns);
-        assert_eq!(capabilities[1].state, CapabilityState::NotInThisVersion);
+        assert_eq!(capabilities[1].state, CapabilityState::Ready);
+        assert_eq!(capabilities[1].reason, None);
     }
 
     #[test]
@@ -173,10 +230,63 @@ mod tests {
     }
 
     #[test]
-    fn derive_capabilities_when_only_warnings_ignores_them() {
+    fn derive_capabilities_when_warnings_only_a_must_pass_check_blocks_sandbox_runs() {
         let warning =
-            PreflightCheck::problem(CheckId::Kvm, CheckStatus::Warn, "limited", "needs", "fix");
-        let capabilities = derive_capabilities(PlatformSupport::Full, &[warning]);
-        assert_eq!(capabilities[1].state, CapabilityState::NotInThisVersion);
+            |id| PreflightCheck::problem(id, CheckStatus::Warn, "limited", "needs", "fix");
+
+        let skipped_egress =
+            derive_capabilities(PlatformSupport::Full, &[warning(CheckId::EgressDeny)]);
+        let missing_image =
+            derive_capabilities(PlatformSupport::Full, &[warning(CheckId::AiGuestImage)]);
+
+        assert_eq!(skipped_egress[1].state, CapabilityState::Ready);
+        assert_eq!(missing_image[0].state, CapabilityState::Ready);
+        assert_eq!(missing_image[1].state, CapabilityState::NeedsFix);
+        assert_eq!(
+            missing_image[1].reason.as_deref(),
+            Some("ai-guest-image: limited")
+        );
+    }
+
+    fn report_with(support: PlatformSupport, checks: Vec<PreflightCheck>) -> PreflightReport {
+        let capabilities = derive_capabilities(support, &checks);
+        let host = crate::preflight::report::HostSummary {
+            os: "linux".to_owned(),
+            arch: "x86_64".to_owned(),
+        };
+        PreflightReport::new(host, checks, capabilities)
+    }
+
+    #[test]
+    fn firecracker_availability_follows_the_sandbox_runs_capability() {
+        // Arrange
+        let ready = report_with(PlatformSupport::Full, Vec::new());
+        let blocked = report_with(PlatformSupport::Full, vec![failed(CheckId::Kvm)]);
+        let unsupported = report_with(PlatformSupport::DemoOnly, Vec::new());
+        let empty = PreflightReport::new(
+            crate::preflight::report::HostSummary {
+                os: "linux".to_owned(),
+                arch: "x86_64".to_owned(),
+            },
+            Vec::new(),
+            Vec::new(),
+        );
+
+        // Act
+        let availability = [&ready, &blocked, &unsupported, &empty].map(firecracker_availability);
+
+        // Assert
+        let unavailable = |reason: &str| BackendAvailability::Unavailable {
+            reason: reason.to_owned(),
+        };
+        assert_eq!(
+            availability,
+            [
+                BackendAvailability::Available,
+                unavailable("kvm: broken"),
+                unavailable("needs Linux with KVM on x86_64 or aarch64"),
+                unavailable("sandbox runs are not supported on this host"),
+            ]
+        );
     }
 }

@@ -102,55 +102,183 @@ fn start_run_target_when_loopback_starts_the_fixtures_with_the_loopback_backend(
 }
 
 #[test]
-fn start_run_target_when_the_backend_is_not_wired_refuses_without_fallback() {
+fn start_run_target_when_gvisor_is_asked_for_refuses_as_not_wired() {
     block_on(async {
-        for backend in [SandboxBackend::Firecracker, SandboxBackend::Gvisor] {
-            // Act
-            let error = start_run_target(backend, ids()).await.err().unwrap();
+        // Act
+        let error = start_run_target(SandboxBackend::Gvisor, ids())
+            .await
+            .err()
+            .unwrap();
 
-            // Assert
-            assert!(
-                matches!(
-                    &error,
-                    RunError::Backend(BackendSelectionError::NotWired { backend: refused })
-                        if *refused == backend
-                ),
-                "{error}"
-            );
-        }
+        // Assert
+        assert!(
+            matches!(
+                &error,
+                RunError::Backend(BackendSelectionError::NotWired {
+                    backend: SandboxBackend::Gvisor
+                })
+            ),
+            "{error}"
+        );
     });
 }
 
 #[test]
-fn select_backend_when_unset_auto_or_loopback_takes_loopback() {
+fn start_run_target_when_firecracker_cannot_run_here_is_unavailable_without_fallback() {
+    block_on(async {
+        // Act: no host that runs the tests has the guest images installed for Luigi.
+        let error = start_run_target(SandboxBackend::Firecracker, ids())
+            .await
+            .err()
+            .unwrap();
+
+        // Assert
+        assert!(
+            matches!(
+                &error,
+                RunError::Backend(BackendSelectionError::Unavailable {
+                    backend: SandboxBackend::Firecracker,
+                    ..
+                })
+            ),
+            "{error}"
+        );
+        assert!(error.to_string().contains("luigi doctor"), "{error}");
+    });
+}
+
+#[test]
+fn sandbox_target_when_the_target_is_built_wraps_it_with_its_backend() {
+    // Arrange
+    let built = Ok(InMemoryExecutionTarget::new(
+        ids(),
+        ActionAllowlist::standard(),
+    ));
+
+    // Act
+    let target = sandbox_target(SandboxBackend::Firecracker, built).unwrap();
+
+    // Assert
+    assert_eq!(target.backend(), SandboxBackend::Firecracker);
+    assert_eq!(target.supported_os_families(), &[OsFamily::Linux]);
+}
+
+#[test]
+fn sandbox_target_when_the_target_cannot_be_built_names_the_reason() {
+    // Arrange
+    let built: Result<InMemoryExecutionTarget, _> = Err(ExecutionTargetError::Unavailable {
+        reason: "/dev/kvm is missing".to_owned(),
+    });
+
+    // Act
+    let error = sandbox_target(SandboxBackend::Firecracker, built)
+        .err()
+        .unwrap();
+
+    // Assert
+    assert!(error.to_string().contains("/dev/kvm is missing"), "{error}");
+}
+
+fn kvm_host() -> BackendProbes {
+    BackendProbes {
+        firecracker: BackendAvailability::Available,
+        ..BackendProbes::not_wired()
+    }
+}
+
+fn host_without_kvm() -> BackendProbes {
+    BackendProbes {
+        firecracker: BackendAvailability::Unavailable {
+            reason: "kvm: KVM is not available".to_owned(),
+        },
+        ..BackendProbes::not_wired()
+    }
+}
+
+#[test]
+fn select_backend_with_when_unset_or_auto_takes_firecracker_on_a_kvm_host() {
     // Arrange
     let unset = |_: &str| None;
 
     // Act
     let selected = [
-        select_backend(&unset).unwrap(),
-        select_backend(&environment_with("auto")).unwrap(),
-        select_backend(&environment_with("loopback")).unwrap(),
+        select_backend_with(&unset, &kvm_host).unwrap(),
+        select_backend_with(&environment_with("auto"), &kvm_host).unwrap(),
+        select_backend_with(&environment_with("firecracker"), &kvm_host).unwrap(),
     ];
 
     // Assert
-    assert_eq!(selected, [SandboxBackend::Loopback; 3]);
+    assert_eq!(selected, [SandboxBackend::Firecracker; 3]);
 }
 
 #[test]
-fn select_backend_when_an_unwired_backend_is_named_refuses_with_a_hint() {
-    // Arrange / Act
-    let errors = ["firecracker", "gvisor"].map(|value| {
-        select_backend(&environment_with(value))
-            .unwrap_err()
-            .to_string()
-    });
+fn select_backend_with_when_unset_or_auto_without_kvm_takes_loopback() {
+    // Arrange
+    let unset = |_: &str| None;
+
+    // Act
+    let selected = [
+        select_backend_with(&unset, &host_without_kvm).unwrap(),
+        select_backend_with(&environment_with("auto"), &host_without_kvm).unwrap(),
+    ];
 
     // Assert
-    for message in errors {
-        assert!(message.contains("not wired into runs yet"), "{message}");
-        assert!(message.contains("LUIGI_SANDBOX_BACKEND=auto"), "{message}");
-    }
+    assert_eq!(selected, [SandboxBackend::Loopback; 2]);
+}
+
+#[test]
+fn select_backend_when_loopback_is_named_takes_it_without_probing_the_host() {
+    // Arrange
+    let probes_taken = std::cell::Cell::new(0_u32);
+    let counting = || {
+        probes_taken.set(probes_taken.get().saturating_add(1));
+        kvm_host()
+    };
+
+    // Act
+    let selected = [
+        select_backend(&environment_with("loopback")).unwrap(),
+        select_backend_with(&environment_with("loopback"), &counting).unwrap(),
+    ];
+    let probes_for_loopback = probes_taken.get();
+    let auto = select_backend_with(&environment_with("auto"), &counting).unwrap();
+
+    // Assert
+    assert_eq!(selected, [SandboxBackend::Loopback; 2]);
+    assert_eq!(probes_for_loopback, 0);
+    assert_eq!((auto, probes_taken.get()), (SandboxBackend::Firecracker, 1));
+}
+
+#[test]
+fn select_backend_with_when_a_named_backend_is_unavailable_refuses_with_a_hint() {
+    // Arrange / Act
+    let firecracker = select_backend_with(&environment_with("firecracker"), &host_without_kvm)
+        .unwrap_err()
+        .to_string();
+    let gvisor = select_backend_with(&environment_with("gvisor"), &kvm_host)
+        .unwrap_err()
+        .to_string();
+
+    // Assert
+    assert!(
+        firecracker.contains("kvm: KVM is not available"),
+        "{firecracker}"
+    );
+    assert!(
+        firecracker.contains("never replaces a backend you named"),
+        "{firecracker}"
+    );
+    assert!(gvisor.contains("not wired into runs yet"), "{gvisor}");
+    assert!(gvisor.contains("LUIGI_SANDBOX_BACKEND=auto"), "{gvisor}");
+}
+
+#[test]
+fn backend_probes_when_called_never_offers_gvisor_yet() {
+    // Act
+    let probes = backend_probes();
+
+    // Assert
+    assert_eq!(probes.gvisor, BackendAvailability::NotWired);
 }
 
 #[test]

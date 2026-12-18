@@ -1,10 +1,13 @@
 //! The target a sandbox run drives, and how its backend is chosen (ADR-0068 f, ADR-0070 b).
 //!
 //! The use cases and the adapters never name a concrete target type: they hold a
-//! [`RunTarget`], which is the loopback fixtures today, or any [`ExecutionTargetPort`] of an
-//! isolating backend. [`select_backend`] reads `LUIGI_SANDBOX_BACKEND` and asks what the host
-//! offers; Firecracker and gVisor are not wired into runs yet, so `auto` takes loopback, which
-//! every output labels "no VM isolation", and naming either of them is refused.
+//! [`RunTarget`]: the loopback fixtures, or any [`ExecutionTargetPort`] of an isolating backend.
+//! [`select_backend`] reads `LUIGI_SANDBOX_BACKEND` and asks what the host offers: Firecracker
+//! when the host preflight's `sandbox-runs` capability is ready (Linux with KVM, the pinned
+//! `firecracker` and `jailer`, the verified probe and AI guest images and sudo), so `auto`
+//! takes Firecracker there and loopback, which every output labels "no VM isolation",
+//! elsewhere. gVisor is not wired into runs yet (ADR-0070), and a named backend that is not
+//! available is refused, never replaced.
 
 use std::{future::Future, pin::Pin, sync::Arc};
 
@@ -13,8 +16,8 @@ use luigi_core::{
     execution::{
         mode::ExecutionMode,
         sandbox_backend::{
-            BackendProbes, BackendRequest, BackendSelectionError, SANDBOX_BACKEND_VARIABLE,
-            SandboxBackend, select_sandbox_backend,
+            BackendAvailability, BackendProbes, BackendRequest, BackendSelectionError,
+            SANDBOX_BACKEND_VARIABLE, SandboxBackend, select_sandbox_backend,
         },
     },
     ports::{
@@ -27,6 +30,10 @@ use luigi_core::{
         target_lifecycle::{Booted, Created, Running, TargetHandle},
     },
     primitives::ids::{IdSourcePort, TargetInstanceId},
+};
+use luigi_sandbox::preflight::{
+    capabilities::firecracker_availability,
+    host_probe::{SystemHostProbe, run_preflight},
 };
 
 use super::RunError;
@@ -169,23 +176,36 @@ pub type TargetStart = Pin<Box<dyn Future<Output = Result<RunTarget, RunError>> 
 /// Starts the run target of a backend; tests pass one that fails or a fake-backed one.
 pub type TargetStarter = dyn Fn(SandboxBackend, Arc<dyn IdSourcePort>) -> TargetStart + Sync;
 
-/// What the host offers. Firecracker and gVisor are not wired into runs yet (ADR-0068 a), so
-/// their preflights are not run.
+/// What the host offers: Firecracker when `luigi doctor` finds sandbox runs ready.
+///
+/// That is the host preflight's `sandbox-runs` capability; free space is measured in the
+/// current folder, as there. gVisor is not wired into runs yet (ADR-0070).
 ///
 /// # Examples
 ///
 /// ```
 /// use luigi_app::running::run_target::backend_probes;
-/// use luigi_core::execution::sandbox_backend::BackendProbes;
+/// use luigi_core::execution::sandbox_backend::BackendAvailability;
 ///
-/// assert_eq!(backend_probes(), BackendProbes::not_wired());
+/// let probes = backend_probes();
+/// assert_eq!(probes.gvisor, BackendAvailability::NotWired);
+/// if cfg!(not(target_os = "linux")) {
+///     assert!(!probes.firecracker.is_available());
+/// }
 /// ```
 #[must_use]
-pub const fn backend_probes() -> BackendProbes {
-    BackendProbes::not_wired()
+pub fn backend_probes() -> BackendProbes {
+    let data_directory = std::env::current_dir().unwrap_or_default();
+    BackendProbes {
+        firecracker: firecracker_availability(&run_preflight(&SystemHostProbe::new(
+            data_directory,
+        ))),
+        gvisor: BackendAvailability::NotWired,
+    }
 }
 
-/// Chooses the backend of a new run from `LUIGI_SANDBOX_BACKEND` and what the host offers.
+/// Chooses the backend of a new run from `LUIGI_SANDBOX_BACKEND` and what the host offers
+/// ([`backend_probes`]).
 ///
 /// # Errors
 ///
@@ -198,21 +218,96 @@ pub const fn backend_probes() -> BackendProbes {
 /// use luigi_app::running::run_target::select_backend;
 /// use luigi_core::execution::sandbox_backend::SandboxBackend;
 ///
-/// assert_eq!(select_backend(&|_| None)?, SandboxBackend::Loopback);
-/// assert!(select_backend(&|_| Some("firecracker".to_owned())).is_err());
+/// assert_eq!(select_backend(&|_| Some("loopback".to_owned()))?, SandboxBackend::Loopback);
+/// assert!(select_backend(&|_| Some("gvisor".to_owned())).is_err());
 /// # Ok::<(), luigi_app::running::RunError>(())
 /// ```
 pub fn select_backend(environment: Environment<'_>) -> Result<SandboxBackend, RunError> {
-    BackendRequest::from_environment_value(environment(SANDBOX_BACKEND_VARIABLE).as_deref())
-        .and_then(|request| select_sandbox_backend(request, &backend_probes()))
-        .map_err(RunError::Backend)
+    select_backend_with(environment, &backend_probes)
+}
+
+/// [`select_backend`] with the host's offer from `probes`. The host is only probed when the
+/// request can take an isolating backend: `loopback` needs no probe.
+///
+/// # Errors
+///
+/// As [`select_backend`].
+///
+/// # Examples
+///
+/// ```
+/// use luigi_app::running::run_target::select_backend_with;
+/// use luigi_core::execution::sandbox_backend::{
+///     BackendAvailability, BackendProbes, SandboxBackend,
+/// };
+///
+/// let kvm_host = || BackendProbes {
+///     firecracker: BackendAvailability::Available,
+///     ..BackendProbes::not_wired()
+/// };
+/// assert_eq!(select_backend_with(&|_| None, &kvm_host)?, SandboxBackend::Firecracker);
+/// # Ok::<(), luigi_app::running::RunError>(())
+/// ```
+pub fn select_backend_with(
+    environment: Environment<'_>,
+    probes: &dyn Fn() -> BackendProbes,
+) -> Result<SandboxBackend, RunError> {
+    let request =
+        BackendRequest::from_environment_value(environment(SANDBOX_BACKEND_VARIABLE).as_deref())
+            .map_err(RunError::Backend)?;
+    let offer = if request == BackendRequest::Named(SandboxBackend::Loopback) {
+        BackendProbes::not_wired()
+    } else {
+        probes()
+    };
+    select_sandbox_backend(request, &offer).map_err(RunError::Backend)
+}
+
+/// The run target of an isolating backend's target, or why the backend cannot run: a target
+/// that cannot be built leaves the backend unavailable, never replaced (ADR-0068 f).
+fn sandbox_target<T: ExecutionTargetPort + 'static>(
+    backend: SandboxBackend,
+    built: Result<T, ExecutionTargetError>,
+) -> Result<RunTarget, RunError> {
+    match built {
+        Ok(target) => Ok(RunTarget::sandbox(backend, Box::new(target))),
+        Err(error) => Err(RunError::Backend(BackendSelectionError::Unavailable {
+            backend,
+            reason: error.to_string(),
+        })),
+    }
+}
+
+/// Starts the Firecracker target: its guests run the fixtures, each attempt in a fresh guest
+/// restored from its fixture target's snapshot (ADR-0068 c). Checking the host and the images
+/// reads files, so it runs on a blocking thread.
+#[cfg(target_os = "linux")]
+async fn start_firecracker() -> Result<RunTarget, RunError> {
+    use luigi_sandbox::firecracker::adapter::FirecrackerTarget;
+
+    tokio::task::spawn_blocking(FirecrackerTarget::from_environment)
+        .await
+        .map_err(RunError::TargetThread)
+        .and_then(|built| sandbox_target(SandboxBackend::Firecracker, built))
+}
+
+/// Firecracker needs Linux with KVM, so it never starts on this host.
+#[cfg(not(target_os = "linux"))]
+fn start_firecracker() -> std::future::Ready<Result<RunTarget, RunError>> {
+    std::future::ready(sandbox_target::<RunTarget>(
+        SandboxBackend::Firecracker,
+        Err(ExecutionTargetError::Unavailable {
+            reason: "Firecracker sandboxes need Linux with KVM".to_owned(),
+        }),
+    ))
 }
 
 /// The production [`TargetStarter`]: starts the fixtures of `backend`. The loopback fixtures
 /// start on a blocking thread, as they require. Call it inside the runtime.
 ///
-/// Backends that are not wired yet fail with [`RunError::Backend`]; [`select_backend`]
-/// already refuses them, so this only guards a caller that skipped it.
+/// A backend that cannot start fails with [`RunError::Backend`] and is never replaced by
+/// another; gVisor is not wired yet, which [`select_backend`] already refuses, so that arm
+/// only guards a caller that skipped it.
 pub fn start_run_target(backend: SandboxBackend, ids: Arc<dyn IdSourcePort>) -> TargetStart {
     let handle = tokio::runtime::Handle::current();
     Box::pin(async move {
@@ -224,11 +319,10 @@ pub fn start_run_target(backend: SandboxBackend, ids: Arc<dyn IdSourcePort>) -> 
                     .and_then(|started| started.map_err(RunError::Target))
                     .map(|target| RunTarget::Loopback(Box::new(target)))
             }
-            SandboxBackend::Firecracker | SandboxBackend::Gvisor => {
-                Err(RunError::Backend(BackendSelectionError::NotWired {
-                    backend,
-                }))
-            }
+            SandboxBackend::Firecracker => start_firecracker().await,
+            SandboxBackend::Gvisor => Err(RunError::Backend(BackendSelectionError::NotWired {
+                backend,
+            })),
         }
     })
 }
