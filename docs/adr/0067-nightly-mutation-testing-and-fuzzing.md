@@ -45,6 +45,7 @@ fuzzing time per target in one campaign; the nightly run meets it every night.
 - A crash fails the shard and uploads the crashing input (`fuzz/artifacts/<target>`) as an artifact for 30 days. A
   crash is fixed with a regression test in the crate that owns the parser, then the input is no longer a crash.
 - The fuzz crate keeps its own lockfile; the workflow fails if `fuzz/Cargo.lock` is out of date.
+- Fuzzing uses the nightly toolchain pinned in `ci.yml` (`NIGHTLY`), so a nightly regression cannot fail the run.
 - The repository variables `FUZZ_RUNNER` and `MUTANTS_RUNNER` (like `LOAD_RUNNER` in the load workflow) can move the
   jobs to a larger or self-hosted runner. The shard count and length stay as above, so the 24-hour total holds on any
   runner; more cores only mean more executions.
@@ -52,6 +53,15 @@ fuzzing time per target in one campaign; the nightly run meets it every night.
 
 **(c) Gate evidence.** The MVP gate's "mutation testing on core" holds when a nightly run reports zero missed mutants
 on the three crates; "24 h fuzzing" holds when a nightly run completes every fuzz shard without a crash.
+
+## Open questions for the owner
+
+1. **Runner minutes.** Is 75 runner-hours of fuzzing a night acceptable (paid minutes on a private repository), or
+   should the 24-hour campaign run weekly with a short nightly run (alternative below)?
+2. **Runners.** Should `FUZZ_RUNNER` and `MUTANTS_RUNNER` point at a larger or self-hosted runner from the start?
+3. **Gate reading.** Does "24 h fuzzing" in the MVP gate mean 24 hours per target in one night (this proposal) or
+   24 hours in total across the three targets?
+4. **Required check.** Should a failed nightly run block the next release branch, or only open an issue?
 
 ## Alternatives considered
 
@@ -81,4 +91,5 @@ on the three crates; "24 h fuzzing" holds when a nightly run completes every fuz
 
 Newest first. Add a line for every in-place change made before the decision is implemented.
 
+- 2026-12-18: Fuzzing uses the pinned nightly of `ci.yml`; open questions for the owner added.
 - 2026-12-17: Created.

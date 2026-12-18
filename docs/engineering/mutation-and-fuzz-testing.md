@@ -49,18 +49,18 @@ The fuzz crate is in `fuzz/` with its own `Cargo.lock`. It has three targets, ea
 | `scenario_manifest` | a scenario manifest for the TOML parser and the validation |
 | `guest_frame` | a guest-agent protocol frame |
 
-It needs a nightly toolchain and `cargo-fuzz`:
+It needs the nightly toolchain that CI pins (`NIGHTLY` in `ci.yml` and `nightly.yml`) and `cargo-fuzz`:
 
 ```sh
-rustup toolchain install nightly --profile minimal
-cargo +nightly install --locked cargo-fuzz --version 0.13.2
-cargo +nightly fuzz run plan_markdown -- -max_total_time=300
+rustup toolchain install nightly-2026-12-17 --profile minimal
+cargo +nightly-2026-12-17 install --locked cargo-fuzz --version 0.13.2
+cargo +nightly-2026-12-17 fuzz run plan_markdown -- -max_total_time=300
 ```
 
 - Add `-fork=<cores>` to use more cores. The corpus grows in `fuzz/corpus/<target>` and is not committed.
 - A crash stops the run and writes the input to `fuzz/artifacts/<target>/`. Reproduce it with
-  `cargo +nightly fuzz run <target> fuzz/artifacts/<target>/<file>`, fix the parser and add a regression test with the
-  input in the crate that owns the parser.
+  `cargo +nightly-2026-12-17 fuzz run <target> fuzz/artifacts/<target>/<file>`, fix the parser and add a
+  regression test with the input in the crate that owns the parser.
 
 ## The nightly workflow
 
