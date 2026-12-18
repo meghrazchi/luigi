@@ -226,6 +226,7 @@ impl Problem {
             | RunError::LiveRun { .. }
             | RunError::RunFinished { .. }
             | RunError::BackendChanged { .. }
+            | RunError::LocalModelResume { .. }
             | RunError::Rebuild { .. } => CONFLICT,
             RunError::Plan(_) | RunError::Policy(_) => UNPROCESSABLE,
             RunError::Catalog(_)
@@ -235,6 +236,7 @@ impl Problem {
             | RunError::NotReady { .. }
             | RunError::Lock(_)
             | RunError::Backend(_)
+            | RunError::LocalModelNeedsFirecracker { .. }
             | RunError::Repository(_) => UNAVAILABLE,
             RunError::Target(_) | RunError::TargetThread(_) | RunError::Engine(_) => {
                 INTERNAL_PROBLEM

@@ -4,10 +4,13 @@
 //! images and limits as the run's fixture guests, opens its N agent sessions (N from the
 //! verified `model-image.json`), and returns the brokers to wire into the run's
 //! [`FirecrackerTarget`] with [`FirecrackerTarget::with_model_brokers`]. The guest is torn down
-//! when the last broker is dropped, at the latest when the target is.
+//! when the last broker is dropped, at the latest when the target is. [`with_run_model`] does
+//! both for the model a run asks for.
+
+use std::sync::Arc;
 
 use luigi_core::{
-    execution::guest_routing::GuestImage,
+    execution::{guest_routing::GuestImage, run_model::RunModel},
     ports::execution_target::ExecutionTargetError,
     primitives::ids::{IdSourcePort, TargetInstanceId},
 };
@@ -56,6 +59,40 @@ pub fn start_local_model(
     )
     .map(LocalModelBrokers::new)
     .map_err(|error| unavailable(&error))
+}
+
+/// The run target of a Firecracker run with `model`: `built` as it is for the mock model, and
+/// with the brokers of a started model guest for the local model (ADR-0069 e).
+///
+/// # Errors
+///
+/// The error of `built`, and those of [`start_local_model`].
+///
+/// # Examples
+///
+/// ```no_run
+/// use luigi_core::execution::run_model::RunModel;
+/// use luigi_sandbox::{
+///     firecracker::{adapter::FirecrackerTarget, local_model::with_run_model},
+///     host::instance_ids::SystemIdSource,
+/// };
+///
+/// let target =
+///     with_run_model(FirecrackerTarget::from_environment(), RunModel::Local, &SystemIdSource)?;
+/// # let _ = target;
+/// # Ok::<(), luigi_core::ports::execution_target::ExecutionTargetError>(())
+/// ```
+pub fn with_run_model(
+    built: Result<FirecrackerTarget, ExecutionTargetError>,
+    model: RunModel,
+    id_source: &dyn IdSourcePort,
+) -> Result<FirecrackerTarget, ExecutionTargetError> {
+    let target = built?;
+    match model {
+        RunModel::Mock => Ok(target),
+        RunModel::Local => start_local_model(&target, id_source)
+            .map(|brokers| target.with_model_brokers(Arc::new(brokers))),
+    }
 }
 
 fn unavailable(error: &dyn std::error::Error) -> ExecutionTargetError {
@@ -166,6 +203,62 @@ mod tests {
         drop(broker);
         drop(brokers);
         assert_eq!(launcher.live_count(), 0);
+    }
+
+    #[test]
+    fn with_run_model_keeps_the_target_for_the_mock_model_and_passes_errors_on() {
+        let directory = tempfile::tempdir().unwrap();
+        let launcher = Arc::new(FakeVmmLauncher::new());
+        let built = Ok(target_with(&directory, &launcher, one_session));
+        let failed = Err(ExecutionTargetError::Unavailable {
+            reason: "no KVM".to_owned(),
+        });
+
+        let mock = with_run_model(built, RunModel::Mock, &SequentialIdSource::new(90));
+        let refused = with_run_model(failed, RunModel::Local, &SequentialIdSource::new(90));
+
+        assert!(mock.is_ok());
+        assert_eq!(launcher.launched_commands().len(), 0);
+        assert_eq!(
+            refused.err().map(|error| error.to_string()),
+            Some("execution target unavailable: no KVM".to_owned())
+        );
+    }
+
+    #[test]
+    fn with_run_model_for_the_local_model_starts_the_model_guest_or_refuses() {
+        let directory = tempfile::tempdir().unwrap();
+        let launcher = Arc::new(FakeVmmLauncher::new());
+        launcher.set_dispatcher(Arc::new(|| {
+            let mut dispatcher = ActionDispatcher::new(ActionAllowlist::standard());
+            dispatcher
+                .register(
+                    ActionName::new(SERVE_MODEL_COMPLETION).unwrap(),
+                    Box::new(Answers),
+                )
+                .unwrap();
+            dispatcher
+        }));
+        let built = Ok(target_with(&directory, &launcher, one_session));
+
+        let local = with_run_model(built, RunModel::Local, &SequentialIdSource::new(90));
+
+        assert!(local.is_ok());
+        assert_eq!(launcher.live_count(), 1, "the model guest runs");
+        drop(local);
+        assert_eq!(
+            launcher.live_count(),
+            0,
+            "dropping the target ends the model guest"
+        );
+
+        launcher.set_mode(LaunchMode::SpawnFails);
+        let built = Ok(target_with(&directory, &launcher, one_session));
+        let refused = with_run_model(built, RunModel::Local, &SequentialIdSource::new(91));
+        assert!(matches!(
+            refused,
+            Err(ExecutionTargetError::Unavailable { .. })
+        ));
     }
 
     #[test]

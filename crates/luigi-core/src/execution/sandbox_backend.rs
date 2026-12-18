@@ -16,6 +16,8 @@ use std::{fmt, str::FromStr};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use super::run_model::LOCAL_MODEL_PROFILE_PREFIX;
+
 /// The environment variable that asks for a sandbox backend.
 pub const SANDBOX_BACKEND_VARIABLE: &str = "LUIGI_SANDBOX_BACKEND";
 
@@ -175,7 +177,7 @@ impl SandboxBackend {
     }
 
     /// The backend a run profile records, or `None` for a profile that names no backend,
-    /// such as a live run's.
+    /// such as a live run's. A local-model profile records Firecracker (ADR-0069 e).
     ///
     /// # Examples
     ///
@@ -186,6 +188,9 @@ impl SandboxBackend {
     /// ```
     #[must_use]
     pub fn from_run_profile(profile: &str) -> Option<Self> {
+        if profile.starts_with(LOCAL_MODEL_PROFILE_PREFIX) {
+            return Some(Self::Firecracker);
+        }
         ALL_BACKENDS
             .into_iter()
             .find(|backend| profile == backend.run_profile() || profile == backend.demo_profile())

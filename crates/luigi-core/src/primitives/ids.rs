@@ -840,6 +840,8 @@ mod tests {
         assert_eq!(DefenseSettingId::as_deployed().as_str(), "as-deployed");
         assert_eq!(VariantId::default_variant().as_str(), "default");
         assert_eq!(ProbeId::whole_scenario().as_str(), "scenario");
+        assert_eq!(TargetId::model_server().as_str(), "model-server");
+        assert_eq!(SandboxProfileName::model_server().as_str(), "model-server");
         assert_eq!(
             DefenseSettingId::new("as-deployed").unwrap(),
             DefenseSettingId::as_deployed()

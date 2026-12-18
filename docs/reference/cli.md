@@ -150,7 +150,8 @@ run record's profile records the backend, and every result shows it: on Firecrac
 
 ```text
 luigi run --category ID [--plan PLAN-ID]... [--scenario SCENARIO-ID]... [--trials N] [--seed HEX]
-          [--parallel N] [--scenario-dir DIR] [--catalog-dir DIR] [--format table|json] [--tz ZONE]
+          [--parallel N] [--model mock|local] [--scenario-dir DIR] [--catalog-dir DIR]
+          [--format table|json] [--tz ZONE]
 ```
 
 - `--category` (required), such as `21-ai-ml-llm`. Only scenarios with an AI probe suite on a loopback fixture run.
@@ -159,6 +160,16 @@ luigi run --category ID [--plan PLAN-ID]... [--scenario SCENARIO-ID]... [--trial
 - `--seed HEX` (16 lowercase hex digits) repeats the order of an earlier run. Without it a new seed is drawn and
   recorded.
 - `--parallel N` is how many attempts run at once across the run (default 32).
+- `--model mock|local` (default `mock`) picks the model behind the fixtures
+  ([ADR-0069](../adr/0069-local-model-qwen2-5-and-llama-cpp.md) e). `mock` is the mock LLM inside each fixture guest.
+  `local` is the pinned local model (Qwen2.5-0.5B-Instruct): one model guest per run serves it with `llama-server`, and
+  each fixture guest's model calls are brokered to it. It needs the Firecracker backend and the model image (`luigi
+  doctor` checks both); on any other backend the run is refused before anything starts, with a hint. A local-model run
+  plans the `.local` fixture targets (such as `fixture-chatbot.local`), runs at most 4 attempts at once (one per
+  `llama-server` slot), and records its own profile with the model ID and the SHA-256 of its weights:
+  `firecracker-local-model: fixture targets in Firecracker guests, microVM isolation, model
+  qwen2.5-0.5b-instruct-q4_k_m sha256:<hash>`, so its results are never compared with mock runs. Local-model runs cannot
+  be resumed yet. `--model local` with `--mode live` is a usage error: a live run uses its target's model.
 - `--scenario-dir` and `--catalog-dir` default to `scenarios` and `docs/attacks`, so run it from the repository root.
 - `--tz` shows times in an IANA zone such as `Europe/Berlin` instead of the local zone. Times are stored in UTC.
 - `--mode sandbox|live` (default `sandbox`). `--mode live` is described [below](#live-runs).

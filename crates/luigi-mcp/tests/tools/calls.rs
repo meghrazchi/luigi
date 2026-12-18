@@ -4,10 +4,10 @@ use std::sync::Arc;
 
 use luigi_app::{
     roles::RequiredRole,
-    running::{RunError, SourcePaths, TargetStart},
+    running::{RunError, SourcePaths, TargetChoice, TargetStart},
     stores::SharedEnvironment,
 };
-use luigi_core::{execution::sandbox_backend::SandboxBackend, primitives::ids::IdSourcePort};
+use luigi_core::primitives::ids::IdSourcePort;
 use luigi_mcp::{
     authorization::Caller,
     server::ServerState,
@@ -31,7 +31,7 @@ use crate::{
 const CLOSED_DATABASE: &str = "postgres://luigi@127.0.0.1:9/luigi";
 
 /// A fixture starter that fails at once, so no run reaches the database.
-fn failing_target(_backend: SandboxBackend, _ids: Arc<dyn IdSourcePort>) -> TargetStart {
+fn failing_target(_choice: TargetChoice, _ids: Arc<dyn IdSourcePort>) -> TargetStart {
     Box::pin(async {
         Err(RunError::NotReady {
             fixes: "the fixtures are switched off in this test".to_owned(),
@@ -243,6 +243,37 @@ async fn runs_when_an_unwired_backend_is_named_are_refused_without_fallback() {
             "{error}"
         );
     }
+    client.cancel().await.unwrap();
+}
+
+#[tokio::test]
+async fn run_scenarios_with_the_local_model_is_refused_on_loopback_and_in_live_mode() {
+    // Arrange
+    let loopback: SharedEnvironment = Arc::new(|name: &str| match name {
+        "LUIGI_SANDBOX_BACKEND" => Some("loopback".to_owned()),
+        "LUIGI_DATABASE_URL" => Some(CLOSED_DATABASE.to_owned()),
+        _ => None,
+    });
+    let server = ServerState::new(FakeStores::down(), real_sources(), loopback)
+        .with_target_starter(&failing_target);
+    let client = connect(Arc::new(server), Caller::local_user()).await;
+    let local = json!({ "category": "21-ai-ml-llm", "trials": 1, "model": "local" });
+    let started = json!({ "category": "21-ai-ml-llm", "model": "local", "dry_run": false });
+    let live = json!({ "category": "21-ai-ml-llm", "model": "local", "mode": "live" });
+
+    // Act
+    let planned = error_of(&client, "run_scenarios", local).await;
+    let refused = error_of(&client, "run_scenarios", started).await;
+    let live_refused = error_of(&client, "run_scenarios", live).await;
+
+    // Assert
+    for error in [planned, refused] {
+        assert!(
+            error.contains("--model local needs the Firecracker sandbox backend"),
+            "{error}"
+        );
+    }
+    assert_eq!(live_refused, luigi_mcp::live::MODEL_WITH_LIVE_MODE);
     client.cancel().await.unwrap();
 }
 

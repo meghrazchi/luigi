@@ -3,13 +3,19 @@
 
 use std::num::NonZeroU32;
 
-use luigi_core::primitives::ids::ScenarioId;
+use luigi_core::{
+    execution::{
+        run_model::{LOCAL_MODEL_PARALLEL_ATTEMPTS, LOCAL_MODEL_RUN_PROFILE},
+        sandbox_backend::SANDBOX_BACKEND_VARIABLE,
+    },
+    primitives::ids::ScenarioId,
+};
 use luigi_test_support::sequential_id_source::SequentialIdSource;
 
 use super::*;
 use crate::{
     planning::{DEMO_PROFILE, LOOPBACK_PROFILE},
-    running::{RunHooks, TargetStart, start_run_target},
+    running::{RunHooks, TargetChoice, TargetStart, start_run_target},
     test_harness::{
         CATEGORY, block_on, closed_database, never_interrupted, no_environment, real_sources,
         repository_root,
@@ -25,6 +31,7 @@ fn input() -> RunCategoryInput {
         seed: Some(ShuffleSeed::new(1)),
         sources: real_sources(),
         purpose: RunPurpose::Standard,
+        model: RunModel::Mock,
         trigger: luigi_core::execution::run::RunTrigger::Cli,
     }
 }
@@ -85,7 +92,7 @@ fn live_plan_hash_when_live_facts_are_given_differs_from_the_sandbox_hash_and_fo
         |ids| {
             new_identity(
                 &planned_input,
-                SandboxBackend::Loopback,
+                SandboxBackend::Loopback.run_profile(),
                 &no_environment,
                 ids,
             )
@@ -174,7 +181,7 @@ fn prepare_when_the_sources_or_the_database_settings_fail_reports_the_first_prob
 fn execute_when_the_fixtures_do_not_start_reports_why() {
     // Arrange
     let prepared = RunCategory::prepare(&input(), &closed_database).unwrap();
-    let failing_start = |_backend: SandboxBackend, _ids: Arc<dyn IdSourcePort>| -> TargetStart {
+    let failing_start = |_choice: TargetChoice, _ids: Arc<dyn IdSourcePort>| -> TargetStart {
         Box::pin(std::future::ready(Err(RunError::NotReady {
             fixes: "fixtures refused".to_owned(),
         })))
@@ -229,7 +236,7 @@ fn new_identity_without_a_seed_draws_a_fresh_one() {
     let ids = SequentialIdSource::new(1);
 
     // Act
-    let identity = new_identity(&unseeded, SandboxBackend::Loopback, &no_environment, &ids);
+    let identity = new_identity(&unseeded, LOOPBACK_PROFILE, &no_environment, &ids);
 
     // Assert
     assert_eq!(identity.profile, LOOPBACK_PROFILE);
@@ -237,23 +244,106 @@ fn new_identity_without_a_seed_draws_a_fresh_one() {
 }
 
 #[test]
-fn new_identity_when_a_demo_records_the_demo_profile_of_the_backend() {
+fn select_profile_when_a_demo_records_the_demo_profile_of_the_backend() {
     // Arrange
     let demo = RunCategoryInput {
         purpose: RunPurpose::Demo,
         ..input()
     };
-    let ids = SequentialIdSource::new(1);
+    let loopback = |name: &str| (name == SANDBOX_BACKEND_VARIABLE).then(|| "loopback".to_owned());
 
     // Act
-    let identity = new_identity(&demo, SandboxBackend::Loopback, &no_environment, &ids);
+    let selected = select_profile(&demo, &loopback).unwrap();
 
     // Assert
-    assert_eq!(identity.profile, DEMO_PROFILE);
+    assert_eq!(selected, (SandboxBackend::Loopback, DEMO_PROFILE));
     assert_eq!(
         RunPurpose::default().profile(SandboxBackend::Gvisor),
         SandboxBackend::Gvisor.run_profile()
     );
+}
+
+#[test]
+fn model_profile_of_the_local_model_is_its_own_profile_on_firecracker_only() {
+    // Act
+    let profiles = [RunPurpose::Standard, RunPurpose::Demo].map(|purpose| {
+        purpose
+            .model_profile(SandboxBackend::Firecracker, RunModel::Local)
+            .unwrap()
+    });
+    let refused = RunPurpose::Standard
+        .model_profile(SandboxBackend::Loopback, RunModel::Local)
+        .unwrap_err();
+
+    // Assert
+    assert_eq!(profiles, [LOCAL_MODEL_RUN_PROFILE; 2]);
+    assert!(matches!(
+        refused,
+        RunError::LocalModelNeedsFirecracker {
+            selected: SandboxBackend::Loopback
+        }
+    ));
+    assert!(
+        refused.to_string().contains("LUIGI_SANDBOX_BACKEND"),
+        "{refused}"
+    );
+}
+
+#[test]
+fn plan_and_prepare_with_the_local_model_on_loopback_refuse_before_planning() {
+    // Arrange
+    let local = RunCategoryInput {
+        model: RunModel::Local,
+        ..input()
+    };
+    let loopback = |name: &str| (name == SANDBOX_BACKEND_VARIABLE).then(|| "loopback".to_owned());
+
+    // Act
+    let planned = PlanRun::run(&local, &loopback, &SequentialIdSource::new(1)).unwrap_err();
+    let prepared = RunCategory::prepare(&local, &loopback).err().unwrap();
+
+    // Assert
+    for error in [planned, prepared] {
+        assert!(
+            matches!(error, RunError::LocalModelNeedsFirecracker { .. }),
+            "{error}"
+        );
+    }
+}
+
+#[test]
+fn build_plan_with_the_local_model_profile_plans_local_targets_and_caps_parallelism() {
+    // Arrange
+    let ids = SequentialIdSource::new(1);
+    let local = RunCategoryInput {
+        model: RunModel::Local,
+        selection: PlanSelection {
+            parallel_attempts: NonZeroU32::new(16).unwrap(),
+            ..input().selection
+        },
+        ..input()
+    };
+
+    // Act
+    let plan = build_plan(
+        &local,
+        |ids| new_identity(&local, LOCAL_MODEL_RUN_PROFILE, &no_environment, ids),
+        &ids,
+    )
+    .unwrap();
+    let planned = planned_run(&plan, &local.selection, SandboxBackend::Firecracker);
+
+    // Assert
+    let targets: Vec<&str> = plan
+        .resources
+        .targets
+        .iter()
+        .map(|target| target.target_id.as_str())
+        .collect();
+    assert_eq!(targets, ["fixture-chatbot.local"]);
+    assert_eq!(planned.model, RunModel::Local);
+    assert_eq!(planned.parallel_attempts, LOCAL_MODEL_PARALLEL_ATTEMPTS);
+    assert_eq!(planned.profile, LOCAL_MODEL_RUN_PROFILE);
 }
 
 #[test]

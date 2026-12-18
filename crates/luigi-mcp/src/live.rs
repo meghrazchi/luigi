@@ -32,6 +32,10 @@ pub const LIVE_START_REFUSAL: &str = "run_scenarios cannot start a live run: wit
 pub const LIVE_INPUTS_WITHOUT_LIVE_MODE: &str = "target and authorization are live inputs: set \
      mode to live to plan a live run, or leave them out for a sandbox run; nothing ran";
 
+/// What `run_scenarios` says when `mode = "live"` comes with `model = "local"`.
+pub const MODEL_WITH_LIVE_MODE: &str = "model local applies to sandbox runs only: a live run \
+     sends its probes to the model of its target; leave model out; nothing ran";
+
 /// What a person does with a live plan of `run_scenarios`.
 pub const CONFIRM_IN_CLI: &str = "a person must review this plan and confirm it in the CLI: no \
      MCP tool can confirm or start a live run; run confirm_command with the authorization \

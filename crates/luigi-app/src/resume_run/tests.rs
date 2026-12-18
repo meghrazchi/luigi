@@ -199,6 +199,31 @@ fn check_resumable_when_the_run_completed_or_was_aborted_is_refused() {
 }
 
 #[test]
+fn check_resumable_when_the_run_used_the_local_model_is_refused_with_a_hint() {
+    // Arrange
+    let start = RunStart {
+        profile: luigi_core::execution::run_model::LOCAL_MODEL_RUN_PROFILE.to_owned(),
+        ..sandbox_start()
+    };
+    let run = recorded_run(&start, vec![started(&start), recorded(facts())]);
+
+    // Act
+    let error = run
+        .check_resumable(SandboxBackend::Firecracker, &unreachable_rebuild)
+        .unwrap_err();
+
+    // Assert
+    assert!(
+        matches!(error, RunError::LocalModelResume { .. }),
+        "{error}"
+    );
+    assert!(
+        error.to_string().contains("luigi run --model local"),
+        "{error}"
+    );
+}
+
+#[test]
 fn check_resumable_when_another_backend_is_selected_is_refused_with_the_recorded_one() {
     // Arrange
     let start = sandbox_start();
@@ -517,7 +542,7 @@ fn execute_when_the_fixtures_do_not_start_reports_why() {
     // Arrange
     let prepared = ResumeRun::prepare(resume_input(), &closed_database).unwrap();
     let failing_start =
-        |_backend: SandboxBackend, _ids: Arc<dyn IdSourcePort>| -> crate::running::TargetStart {
+        |_choice: TargetChoice, _ids: Arc<dyn IdSourcePort>| -> crate::running::TargetStart {
             Box::pin(std::future::ready(Err(RunError::NotReady {
                 fixes: "fixtures refused".to_owned(),
             })))

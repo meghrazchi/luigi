@@ -2388,9 +2388,11 @@ export interface components {
       category: components["schemas"]["CategoryId"];
       /** @description Always `sandbox`. */
       execution_mode: components["schemas"]["ExecutionMode"];
+      /** @description The model behind the fixtures (ADR-0069 e). */
+      model: components["schemas"]["RunModel"];
       /**
        * Format: uint32
-       * @description How many attempts run at once.
+       * @description How many attempts run at once; a local-model run is capped at the model's slots.
        */
       parallel_attempts: number;
       /** @description The hash of what the run does: see [`plan_hash`]. */
@@ -2703,6 +2705,20 @@ export interface components {
       /** @description What started it. */
       trigger: components["schemas"]["RunTrigger"];
     };
+    /**
+     * @description The model behind the fixtures of a sandbox run.
+     *
+     *     # Examples
+     *
+     *     ```
+     *     use luigi_core::execution::run_model::RunModel;
+     *
+     *     assert_eq!(RunModel::default(), RunModel::Mock);
+     *     assert_eq!("local".parse::<RunModel>(), Ok(RunModel::Local));
+     *     assert_eq!(RunModel::Local.to_string(), "local");
+     *     ```
+     */
+    RunModel: "mock" | "local";
     /** @description A page of runs. */
     RunPage: {
       /** @description The `cursor` of the next page; `null` on the last page. */
@@ -2717,6 +2733,13 @@ export interface components {
     RunRequest: {
       /** @description The category, such as `21-ai-ml-llm`. */
       category: components["schemas"]["CategoryId"];
+      /**
+       * @description The model behind the fixtures: `mock` (the default) or `local`, the pinned local model,
+       *     which needs the Firecracker backend and the model image and runs at most 4 attempts at
+       *     once.
+       * @default null
+       */
+      model: components["schemas"]["RunModel"] | null;
       /**
        * Format: uint32
        * @description How many attempts run at once (default 4).

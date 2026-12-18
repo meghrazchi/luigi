@@ -222,3 +222,42 @@ async fn plans_starts_and_resumes_when_an_unwired_backend_is_named_are_refused_w
         );
     }
 }
+
+#[tokio::test]
+async fn plans_and_starts_with_the_local_model_off_firecracker_are_refused_with_a_hint() {
+    // Arrange
+    let (_run_id, repository) = stopped_run().await;
+    let loopback: SharedEnvironment = Arc::new(|name: &str| match name {
+        "LUIGI_SANDBOX_BACKEND" => Some("loopback".to_owned()),
+        "USER" => Some("alice".to_owned()),
+        _ => None,
+    });
+    let state =
+        luigi_api::state::ApiState::new(FakeStores::holding(repository), real_sources(), loopback);
+    let app = app(state);
+    let body = json!({ "category": CATEGORY, "trials": 1, "model": "local" });
+
+    // Act
+    let answers = [
+        post(&app, "/api/v1/runs/plan", &body).await,
+        post(&app, "/api/v1/runs", &body).await,
+    ];
+
+    // Assert
+    for answer in answers {
+        assert_eq!(
+            answer.status,
+            StatusCode::SERVICE_UNAVAILABLE,
+            "{}",
+            answer.text()
+        );
+        assert!(
+            answer.json()["detail"]
+                .as_str()
+                .unwrap()
+                .contains("--model local needs the Firecracker sandbox backend"),
+            "{}",
+            answer.text()
+        );
+    }
+}

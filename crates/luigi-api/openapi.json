@@ -3487,8 +3487,12 @@
             "$ref": "#/components/schemas/ExecutionMode",
             "description": "Always `sandbox`."
           },
+          "model": {
+            "$ref": "#/components/schemas/RunModel",
+            "description": "The model behind the fixtures (ADR-0069 e)."
+          },
           "parallel_attempts": {
-            "description": "How many attempts run at once.",
+            "description": "How many attempts run at once; a local-model run is capped at the model's slots.",
             "format": "uint32",
             "minimum": 1,
             "type": "integer"
@@ -3518,6 +3522,7 @@
           "execution_mode",
           "profile",
           "sandbox_backend",
+          "model",
           "scenarios",
           "attempt_count",
           "parallel_attempts",
@@ -4030,6 +4035,21 @@
         ],
         "type": "object"
       },
+      "RunModel": {
+        "description": "The model behind the fixtures of a sandbox run.\n\n# Examples\n\n```\nuse luigi_core::execution::run_model::RunModel;\n\nassert_eq!(RunModel::default(), RunModel::Mock);\nassert_eq!(\"local\".parse::<RunModel>(), Ok(RunModel::Local));\nassert_eq!(RunModel::Local.to_string(), \"local\");\n```",
+        "oneOf": [
+          {
+            "const": "mock",
+            "description": "The mock LLM inside each fixture guest (the default).",
+            "type": "string"
+          },
+          {
+            "const": "local",
+            "description": "The pinned local model in the run's model guest; needs Firecracker.",
+            "type": "string"
+          }
+        ]
+      },
       "RunPage": {
         "description": "A page of runs.",
         "properties": {
@@ -4065,6 +4085,18 @@
           "category": {
             "$ref": "#/components/schemas/CategoryId",
             "description": "The category, such as `21-ai-ml-llm`."
+          },
+          "model": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunModel"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The model behind the fixtures: `mock` (the default) or `local`, the pinned local model,\nwhich needs the Firecracker backend and the model image and runs at most 4 attempts at\nonce."
           },
           "parallel": {
             "default": null,

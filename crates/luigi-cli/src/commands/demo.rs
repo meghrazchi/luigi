@@ -95,6 +95,7 @@ fn run_demo_of(
                 sources: &arguments.sources,
                 display: &arguments.display,
                 is_demo: true,
+                model: luigi_core::execution::run_model::RunModel::Mock,
             };
             execute_local_run(&settings, context, out, err)
         }
