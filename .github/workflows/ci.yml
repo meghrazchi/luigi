@@ -493,6 +493,7 @@ jobs:
           run_luigi() {
             (cd "${sources}" && sudo -u luigi-ci env \
               HOME=/home/luigi-ci \
+              XDG_CONFIG_HOME=/home/luigi-ci/.config \
               LUIGI_DATABASE_URL="${DATABASE_URL}" \
               LUIGI_SANDBOX_BACKEND=firecracker \
               LUIGI_SANDBOX_ROOT=/srv/luigi \
