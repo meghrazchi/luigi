@@ -456,6 +456,22 @@ mod tests {
         ]
     }
 
+    #[test]
+    fn isolation_label_for_each_backend_names_its_isolation() {
+        assert_eq!(
+            SandboxBackend::Firecracker.isolation_label(),
+            "fixture targets in Firecracker guests, microVM isolation"
+        );
+        assert_eq!(
+            SandboxBackend::Gvisor.isolation_label(),
+            "fixture targets in gVisor sandboxes, user-space kernel isolation"
+        );
+        assert_eq!(
+            SandboxBackend::Loopback.isolation_label(),
+            "fixture targets on host loopback, no VM isolation"
+        );
+    }
+
     fn unavailable(reason: &str) -> BackendAvailability {
         BackendAvailability::Unavailable {
             reason: reason.to_owned(),
