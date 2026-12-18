@@ -16,6 +16,10 @@
 //!   network interface. On the host, [`mock_broker::MockModelBroker`] answers with the mock LLM;
 //!   the local model guest answers in 2c-2.
 //!
+//! The per-run model guest of a local-model run serves the `model-server` role:
+//! [`model_server::ModelServerGuest`] answers `serve_model_completion` with the `llama-server`
+//! its init started.
+//!
 //! # Safety (ADR-0004, ADR-0029, ADR-0045, ADR-0052 g)
 //!
 //! - Only the three AI actions get a handler, and each handler runs only its own action. The
@@ -29,4 +33,5 @@
 pub mod handlers;
 pub mod mock_broker;
 mod model_relay;
+pub mod model_server;
 pub mod session_target;

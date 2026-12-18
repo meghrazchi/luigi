@@ -182,6 +182,15 @@ class AiGuestBuildTests(unittest.TestCase):
         self.assertEqual(command[command.index("--target") + 1], "aarch64-unknown-linux-musl")
         self.assertEqual(binary, Path("/t/aarch64-unknown-linux-musl/release/luigi-ai-guest"))
 
+    def test_build_agent_for_the_model_server_builds_the_model_guest(self):
+        completed = mock.Mock(returncode=0)
+        with mock.patch.object(tool.subprocess, "run", return_value=completed) as run, \
+                mock.patch.dict(tool.os.environ, {"CARGO_TARGET_DIR": "/t"}):
+            binary = tool.build_agent("x86_64", "model-server")
+        command = run.call_args.args[0]
+        self.assertEqual(command[command.index("--manifest-path") + 1], str(tool.MODEL_GUEST_MANIFEST_PATH))
+        self.assertEqual(binary, Path("/t/x86_64-unknown-linux-musl/release/luigi-model-guest"))
+
     def test_build_agent_defaults_to_the_probe_agent(self):
         completed = mock.Mock(returncode=0)
         with mock.patch.object(tool.subprocess, "run", return_value=completed) as run, \

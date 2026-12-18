@@ -58,7 +58,7 @@ jobs:
         run: cargo "+${NIGHTLY}" fmt --all -- --check
       - name: Check formatting of the crates outside the workspace
         run: |
-          for crate_dir in fuzz sandbox-tests sandbox-images/guest-agent sandbox-images/ai-guest; do
+          for crate_dir in fuzz sandbox-tests sandbox-images/guest-agent sandbox-images/ai-guest sandbox-images/model-guest; do
             cargo "+${NIGHTLY}" fmt --all --manifest-path "$crate_dir/Cargo.toml" -- --check
           done
 
@@ -76,12 +76,12 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: Clippy
         run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
-      # The fuzz, guest-agent, ai-guest and sandbox-test crates have their own lockfiles. A dependency added
+      # The fuzz, guest-agent, ai-guest, model-guest and sandbox-test crates have their own lockfiles. A dependency added
       # to a workspace crate they use must be added there too, or later jobs fail on --locked.
       - name: Lockfiles of crates outside the workspace are current
         run: |
           set -euo pipefail
-          for manifest in fuzz/Cargo.toml sandbox-images/guest-agent/Cargo.toml sandbox-images/ai-guest/Cargo.toml sandbox-tests/Cargo.toml; do
+          for manifest in fuzz/Cargo.toml sandbox-images/guest-agent/Cargo.toml sandbox-images/ai-guest/Cargo.toml sandbox-images/model-guest/Cargo.toml sandbox-tests/Cargo.toml; do
             cargo metadata --manifest-path "${manifest}" --locked --format-version 1 > /dev/null
           done
 
@@ -317,6 +317,7 @@ jobs:
             sandbox-tests
             sandbox-images/guest-agent
             sandbox-images/ai-guest
+            sandbox-images/model-guest
       - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
         with:
           tool: cargo-deny
@@ -360,11 +361,12 @@ jobs:
       - name: Lint and test the crates outside the workspace
         run: |
           set -euo pipefail
-          for manifest in sandbox-images/guest-agent/Cargo.toml sandbox-images/ai-guest/Cargo.toml sandbox-tests/Cargo.toml; do
+          for manifest in sandbox-images/guest-agent/Cargo.toml sandbox-images/ai-guest/Cargo.toml sandbox-images/model-guest/Cargo.toml sandbox-tests/Cargo.toml; do
             cargo clippy --manifest-path "${manifest}" --all-targets --locked -- -D warnings
             cargo deny --manifest-path "${manifest}" check
           done
           cargo test --manifest-path sandbox-images/ai-guest/Cargo.toml --locked
+          cargo test --manifest-path sandbox-images/model-guest/Cargo.toml --locked
           cargo test --manifest-path sandbox-tests/Cargo.toml --locked
       - name: Build the suite and the CLI
         run: |
