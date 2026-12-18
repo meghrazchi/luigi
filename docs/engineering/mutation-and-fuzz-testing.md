@@ -12,32 +12,38 @@ How to run the mutation tests and the fuzz targets locally, and what the nightly
 runs the tests. A mutant the tests do not notice is **missed**: a missing test. It runs on `luigi-core`, `luigi-catalog`
 and `luigi-judge`, with the settings in `.cargo/mutants.toml` (nextest, the `mutants` Cargo profile).
 
-Install the pinned version once:
+**Mutation testing runs only in the nightly Linux CI job**, with a memory and time cap on every mutant
+([ADR-0067](../adr/0067-nightly-mutation-testing-and-fuzzing.md)). Do not run it on a developer Mac. A mutant can turn
+a loop bound into an unbounded allocation: during the first full run, four `luigi-catalog` test processes of mutants
+grew to 33, 33, 17 and 17 GB and the 16 GB Mac panicked. macOS has no working per-process memory limit (`ulimit -v`
+is not enforced), so nothing stops such a mutant before it takes the machine down.
+
+The CI job caps it like this:
+
+- every test process runs under `prlimit --as=6442450944` (6 GiB of address space) as Cargo's target runner, so a
+  runaway allocation fails the test, and the mutant counts as caught;
+- nextest runs 2 tests at a time, 12 GiB at most on a 16 GB runner;
+- `cargo mutants --timeout 300 --minimum-test-timeout 60 --build-timeout 900` turns a hang into a timeout.
+
+On a Linux machine you may run it the same way, one crate at a time with at most 2 jobs:
 
 ```sh
 cargo install --locked cargo-mutants --version 27.1.0
+export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER="prlimit --as=6442450944 --" NEXTEST_TEST_THREADS=2
+cargo mutants --package luigi-judge --jobs 2 --timeout 300 --minimum-test-timeout 60
 ```
 
-Run it on one crate. Each job works on its own copy of the tree, so point `TMPDIR` at a disk with room (a few GB) and
-leave `CARGO_TARGET_DIR` unset, or the copies share one target directory:
-
-```sh
-cargo mutants --package luigi-judge --jobs 4 --timeout 180
-```
-
-- `--list` shows the mutants without testing them; `--file <path>` limits the run to one file; `--in-place` tests in
-  the working tree with one job (do not edit files meanwhile).
-- The results are in `mutants.out/`: `missed.txt`, `caught.txt`, `timeout.txt`, `unviable.txt`, and a log per mutant.
-- To check one function after adding a test: `cargo mutants --package luigi-core --file <path> --re '<function name>'`.
-- Before a pull request that changes one of the three crates, test only the changed lines:
-  `git diff develop...HEAD > /tmp/branch.diff && cargo mutants --in-diff /tmp/branch.diff`.
+- Each job works on its own copy of the tree: point `TMPDIR` at a disk with room (a few GB) and leave
+  `CARGO_TARGET_DIR` unset, or the copies share one target directory.
+- `--list` shows the mutants without running anything, and is safe on any machine.
+- The results are in `mutants.out/`: `missed.txt`, `caught.txt`, `timeout.txt`, `unviable.txt`, and a log per mutant;
+  the nightly job uploads them as the `mutants-<crate>-<shard>` artifact and lists missed mutants in its summary.
 
 A missed mutant is fixed by a test that fails on the mutant, named like any other test
-(`<unit>_<condition>_<expected>`). An `exclude_re` entry in `.cargo/mutants.toml` is only for an equivalent mutant,
-one no test can tell apart from the original, with a comment that says why.
-
-A full local run of `luigi-core` (about 1,700 mutants) took about two and a half hours with 8 jobs on a 10-core
-laptop; `luigi-catalog` and `luigi-judge` take minutes.
+(`<unit>_<condition>_<expected>`). Read the mutant's diff in the artifact, write the test, and check it with
+`cargo nextest run`; the next nightly run confirms the mutant is caught. An `exclude_re` entry in
+`.cargo/mutants.toml` is only for an equivalent mutant, one no test can tell apart from the original, with a comment
+that says why.
 
 ## Fuzzing (`cargo-fuzz`)
 

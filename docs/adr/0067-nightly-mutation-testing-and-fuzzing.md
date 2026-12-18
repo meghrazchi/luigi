@@ -32,6 +32,14 @@ workflow (`.github/workflows/nightly.yml`) splits the mutants with `--shard k/n`
   tell apart from the original, and needs a comment that says why it is equivalent. The regex names the file and
   function, never a whole file.
 - The report (`mutants.out`) is uploaded as an artifact of every job.
+- **Caps.** Every test process of a mutant runs under `prlimit --as` with 6 GiB of address space (Cargo's target
+  runner), nextest runs 2 tests at a time, and cargo-mutants stops a mutant's tests after 300 s (at least 60 s) and
+  its build after 900 s. A mutant that allocates without bound fails its test (caught) or times out; it cannot take
+  the runner down.
+- **Linux CI only.** Mutation testing is not run on developer Macs. The first full local run on a 16 GB Mac made four
+  `luigi-catalog` mutant test processes grow to 33, 33, 17 and 17 GB and the kernel panicked, three times; macOS does
+  not enforce a per-process memory limit. `cargo mutants --list` stays fine anywhere; a Linux machine may run it with
+  the same caps and at most 2 jobs.
 
 **(b) 24 h fuzzing, sharded across runners.** Each night every fuzz target (`guest_frame`, `plan_markdown`,
 `scenario_manifest`) runs in 5 parallel shards of 5 hours, so each target gets 25 hours of fuzzing a night
@@ -62,6 +70,23 @@ on the three crates; "24 h fuzzing" holds when a nightly run completes every fuz
 3. **Gate reading.** Does "24 h fuzzing" in the MVP gate mean 24 hours per target in one night (this proposal) or
    24 hours in total across the three targets?
 4. **Required check.** Should a failed nightly run block the next release branch, or only open an issue?
+5. **Remaining mutants.** The local runs killed every missed mutant they reported (below), but the last full check of
+   `luigi-catalog` and of the changed `luigi-core` functions could not finish locally. Is the first green nightly run
+   the evidence for the MVP gate, with any mutant it reports fixed in a follow-up pull request?
+6. **Caps.** Are 6 GiB per test process, 2 test threads and 300 s per mutant the right limits, or should the job use
+   a larger runner (`MUTANTS_RUNNER`) with more memory?
+
+## Results of the local runs (2026-12-17)
+
+| Crate | Mutants | Missed before | Fixed by tests | Equivalent (excluded) | Missed after |
+| --- | --- | --- | --- | --- | --- |
+| `luigi-judge` | 170 | 5 | 2 | 3 | 0 (full re-run, 167 tested) |
+| `luigi-catalog` | 278 | 6 (259 tested) | 4 | 2 | not re-run: left to CI |
+| `luigi-core` | 1,721 | 54 | 51 | 3 | not re-run: left to CI |
+
+Most missed mutants in `luigi-core` were public accessors and small predicates checked only by doc tests, which
+nextest (like the coverage gate) does not run; the new unit tests check them directly. 5 `luigi-core` mutants timed
+out (allowed).
 
 ## Alternatives considered
 
@@ -91,5 +116,7 @@ on the three crates; "24 h fuzzing" holds when a nightly run completes every fuz
 
 Newest first. Add a line for every in-place change made before the decision is implemented.
 
+- 2026-12-18: Mutation testing runs only in Linux CI with memory and time caps, after local runs crashed a Mac;
+  local results and two more open questions added.
 - 2026-12-18: Fuzzing uses the pinned nightly of `ci.yml`; open questions for the owner added.
 - 2026-12-17: Created.
