@@ -208,11 +208,37 @@ jobs:
             docker exec -i "${POSTGRES_CONTAINER}" psql -U luigi -d luigi -X -q -tA "$@"
           }
           run_luigi db migrate
+          # The model guest's console holds the llama-server log (why a call failed). The guest and its
+          # work folder are removed when the run ends, so a watcher keeps a copy of the newest 8 MiB
+          # while it runs. Guest output is untrusted: it is stored as an artifact and never executed.
+          watch_model_console() {
+            while sleep 20; do
+              console="$(sudo sh -c "grep -l -s llama /srv/luigi/work/*/console.log" | head -n 1 || true)"
+              if [ -n "${console}" ]; then
+                sudo tail -c 8388608 "${console}" > "${out}/model-guest-console.log.part" &&
+                  mv "${out}/model-guest-console.log.part" "${out}/model-guest-console.log"
+              fi
+            done
+          }
+          watcher=""
+          if [ "${model}" = local ]; then
+            watch_model_console &
+            watcher=$!
+          fi
           started="$(date +%s)"
           status=0
           run_luigi run --category 21-ai-ml-llm --trials 10 --parallel 32 --model "${model}" \
             --format json > "${out}/run.json" || status=$?
           echo "luigi run --model ${model} exited ${status} after $(( $(date +%s) - started )) s"
+          if [ -n "${watcher}" ]; then
+            kill "${watcher}" || true
+            if [ -f "${out}/model-guest-console.log" ]; then
+              echo "llama-server request statuses and errors seen in the model guest console:"
+              grep -a -o -E 'request: [A-Z]+ [^ ]+ [^ ]+ [0-9]{3}|(error|exception)[^\r\n]{0,120}' \
+                "${out}/model-guest-console.log" | sed -E 's/[0-9]+(\.[0-9]+){3}/IP/' |
+                sort | uniq -c | sort -rn | head -n 30 | cat -v || true
+            fi
+          fi
           run_ulid="$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["run_id"])' "${out}/run.json")"
           run_uuid="$(python3 -I scripts/mvp_gate_check.py run-uuid "${out}/run.json")"
           echo "run ${run_ulid} (${run_uuid} in PostgreSQL)"
