@@ -71,6 +71,7 @@ describe("New run", () => {
       trials: null,
       parallel: 32,
       seed: null,
+      model: null,
     });
     expect(screen.queryByRole("option", { name: "Network (01-network)" })).toBeNull();
     await expectNoAxeViolations(container);
