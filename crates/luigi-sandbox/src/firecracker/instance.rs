@@ -7,7 +7,10 @@ use std::{
     time::{Duration, Instant},
 };
 
-use luigi_core::primitives::{content_hash::ContentHash, ids::SandboxProfileName};
+use luigi_core::primitives::{
+    content_hash::ContentHash,
+    ids::{SandboxProfileName, TargetId},
+};
 
 use super::{
     agent_link::AgentLinkError,
@@ -202,6 +205,8 @@ pub fn action_budget(limits: &SandboxLimits, since_boot: Duration) -> Duration {
 pub struct InstanceRecord {
     /// The sandbox profile.
     pub profile: SandboxProfileName,
+    /// The target the instance was routed for; the AI guest boots its fixture (ADR-0068 c).
+    pub target_id: TargetId,
     /// The jail id (the instance id as text).
     pub jail_id: String,
     /// The jail paths.
@@ -246,6 +251,7 @@ mod tests {
     fn record() -> InstanceRecord {
         InstanceRecord {
             profile: SandboxProfileName::new("default").unwrap(),
+            target_id: TargetId::new("linux-guest").unwrap(),
             jail_id: "01ARZ3NDEKTSV4RRFFQ69G5FAV".to_owned(),
             paths: JailPaths::new(Path::new("/srv/luigi/jail"), "01ARZ3NDEKTSV4RRFFQ69G5FAV")
                 .unwrap(),

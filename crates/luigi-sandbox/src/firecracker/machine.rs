@@ -201,6 +201,7 @@ impl GuestBackend for FirecrackerBackend {
         let work_dir = self.settings.sandbox_root.join("work").join(&jail_id);
         let mut record = InstanceRecord {
             profile: spec.sandbox_profile.clone(),
+            target_id: spec.target_id.clone(),
             jail_id,
             paths,
             work_dir,
@@ -417,6 +418,7 @@ impl GuestMachine for FirecrackerMachine {
                 self.record.limits.memory_mib,
                 self.record.boot.image,
                 self.record.boot.agent_sessions,
+                &self.record.target_id,
             ))
         };
         plan.map_err(StepError::from)

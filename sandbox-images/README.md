@@ -155,7 +155,8 @@ mock LLM before it binds the vsock port, so a guest the host can connect to alre
 - `ai-fixture` serves one session (`--sessions` above 1 is refused): every action of the guest works on its
   one fixture session. The host keeps one snapshot per fixture target ID, taken after the fixture started, and
   restores a fresh guest from it for every attempt, so no fixture state crosses attempts.
-- `.local` target IDs are refused until the local model is brokered (Phase 2c-2).
+- The host passes the routed target ID without `.local` (`fixture-rag.local` boots `--fixture fixture-rag`).
+  Until the local model is brokered (Phase 2c-2), that guest also uses the in-guest mock.
 
 ## Model image
 

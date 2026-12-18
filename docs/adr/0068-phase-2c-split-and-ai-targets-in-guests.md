@@ -108,7 +108,9 @@ Newest first. Add a line for every in-place change made before the decision is i
   next to `--role`; `init` passes it on to `serve` like `--role`. It is required for `ai-fixture` (the guest refuses
   that role without it) and refused for every other role; `ai-fixture` also refuses `--sessions` above 1, because
   every action works on the guest's one fixture session. The guest checks the ID with
-  `FixtureTargetId::from_target_id`; a `.local` ID is refused until 2c-2 brokers the model. `serve` starts the
+  `FixtureTargetId::from_target_id`. The host (`BootSource::for_image`, with the target ID kept in the instance
+  record) passes the routed target ID without its `.local` suffix, so `fixture-rag.local` boots
+  `--fixture fixture-rag`; until 2c-2 adds the model choice, such a guest also uses the in-guest mock. `serve` starts the
   fixture and the in-guest mock LLM in `GuestPlatform::role_handlers` (which now takes the serve settings and returns
   `RoleSetupError`), before it binds the vsock port, so a guest the host can reach already runs its fixture. The host
   keeps one snapshot per fixture target ID, taken after the fixture started, and restores a fresh guest from it for
