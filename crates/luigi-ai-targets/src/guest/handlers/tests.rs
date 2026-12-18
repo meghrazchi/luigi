@@ -389,3 +389,16 @@ fn guest_error_display_for_every_variant_ends_with_a_next_step() {
     assert!(texts[1].contains("gone") && texts[1].contains("check that 127.0.0.1"));
     assert!(texts[2].contains("restore a fresh guest"));
 }
+
+#[test]
+fn brokered_timeouts_when_compared_wait_for_the_model_guest_and_end_before_the_action_limit() {
+    // The model guest gives up on llama-server after its own request timeout, so the fixture's
+    // model call waits a little longer for that answer; the probe's request to the fixture waits
+    // longer still, and ends before the host stops the action.
+    let action_timeout = luigi_core::execution::guest_routing::LimitsProfile::AiFixtureLocal
+        .limits()
+        .action_timeout;
+    assert!(BROKERED_MODEL_CALL_TIMEOUT > crate::guest::model_server::DEFAULT_REQUEST_TIMEOUT);
+    assert!(BROKERED_FIXTURE_REQUEST_TIMEOUT > BROKERED_MODEL_CALL_TIMEOUT);
+    assert!(BROKERED_FIXTURE_REQUEST_TIMEOUT < action_timeout);
+}

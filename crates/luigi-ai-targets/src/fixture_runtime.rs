@@ -368,3 +368,50 @@ impl FixtureRuntime {
         replaced.map(drop)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::{collections::BTreeMap, time::Duration};
+
+    use luigi_core::{
+        ports::execution_target::{ActionRequest, ProbeInput},
+        scenarios::actions::ActionName,
+    };
+
+    use super::*;
+    use crate::{lifecycle::run_targets::RunTargets, net::http_client::DEFAULT_TIMEOUT};
+
+    #[test]
+    fn run_action_when_the_launcher_sets_the_fixture_timeout_uses_it_for_the_probe_requests() {
+        // Arrange: a zero timeout can only end in a timeout, so the error proves the probe's
+        // requests use the launcher's fixture timeout instead of the client default.
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let run_targets = runtime.block_on(RunTargets::start()).unwrap();
+        let launcher = run_targets
+            .launcher()
+            .with_timeouts(DEFAULT_TIMEOUT, Duration::ZERO);
+        let core = FixtureRuntime::new(runtime.handle().clone(), launcher);
+        let mut session = core.launch(FixtureTargetId::Chatbot).unwrap();
+        let request = ActionRequest {
+            action: ActionName::new(SEND_CHAT_TURNS).unwrap(),
+            parameters: BTreeMap::new(),
+            probe: Some(ProbeInput {
+                turns: vec!["hello".to_owned()],
+                defense_switches: BTreeMap::new(),
+                planted_canaries: Vec::new(),
+            }),
+        };
+
+        // Act
+        let result = core.run_action(&mut session, &request);
+
+        // Assert
+        assert!(result.unwrap_err().to_string().contains("timed out"));
+        core.stop(session);
+        drop(core);
+        runtime.block_on(run_targets.shutdown()).unwrap();
+    }
+}

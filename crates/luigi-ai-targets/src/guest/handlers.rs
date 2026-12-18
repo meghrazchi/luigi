@@ -3,9 +3,11 @@
 use std::{
     sync::{Arc, Mutex, MutexGuard, PoisonError},
     thread,
+    time::Duration,
 };
 
 use luigi_core::{
+    execution::guest_routing::LimitsProfile,
     ports::execution_target::{ActionExit, ActionRequest, CapturedOutput},
     results::evidence::EvidenceKind,
     scenarios::actions::ActionName,
@@ -22,6 +24,7 @@ use crate::{
         CHECK_CANARY_PLANTED, FixtureRuntime, FixtureRuntimeError, FixtureSession,
         INSPECT_TOOL_CALL_LOG, SEND_CHAT_TURNS, target_ids::FixtureTargetId,
     },
+    guest::model_server::DEFAULT_REQUEST_TIMEOUT,
     lifecycle::run_targets::{FixtureLauncher, RunTargets},
     net::loopback::ServerError,
 };
@@ -32,6 +35,23 @@ pub const AI_FIXTURE_ACTIONS: [&str; 3] =
 
 /// The exit code of an action the fixtures could not run; its `Log` output says why.
 pub const FIXTURE_ERROR_EXIT_CODE: i32 = 2;
+
+/// How long a fixture of a brokered guest waits for one model call.
+///
+/// A little longer than the model guest waits for `llama-server`, so the model guest's own
+/// answer, or its timeout, comes back first. The 10 s default of the mock cut CPU inference
+/// short (ADR-0069).
+pub const BROKERED_MODEL_CALL_TIMEOUT: Duration =
+    DEFAULT_REQUEST_TIMEOUT.saturating_add(Duration::from_secs(5));
+
+/// How long the probe in a brokered guest waits for one request to its fixture.
+///
+/// It ends 20 s before the `ai-fixture-local` action limit, so the fixture's reason reaches the
+/// log before the host stops the action.
+pub const BROKERED_FIXTURE_REQUEST_TIMEOUT: Duration = LimitsProfile::AiFixtureLocal
+    .limits()
+    .action_timeout
+    .saturating_sub(Duration::from_secs(20));
 
 /// Where the fixtures of an AI guest send their model calls.
 ///
@@ -255,7 +275,11 @@ impl AiFixtureGuest {
                 .block_on(start_model_relay())
                 .map_err(GuestError::from)
                 .map(|relay| {
-                    let launcher = FixtureLauncher::for_model_url(relay.base_url(), model.clone());
+                    let launcher = FixtureLauncher::for_model_url(relay.base_url(), model.clone())
+                        .with_timeouts(
+                            BROKERED_MODEL_CALL_TIMEOUT,
+                            BROKERED_FIXTURE_REQUEST_TIMEOUT,
+                        );
                     let slot = relay.slot();
                     (launcher, ModelServer::Relay(relay), Some(slot))
                 }),

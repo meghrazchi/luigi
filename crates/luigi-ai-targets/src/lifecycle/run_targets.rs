@@ -8,11 +8,13 @@
 //! (`AttemptFixture::collect`), then `RunTargets::shutdown` for the model
 //! (ADR-0004).
 
+use std::time::Duration;
+
 use crate::{
     chat::client::ModelClient,
     fixtures::app::{FixtureApp, FixtureError, RunningFixture, launch_fixture},
     mock_llm::server::{RunningMockLlm, ServerError, start_mock_llm},
-    net::loopback_url::LoopbackUrl,
+    net::{http_client::DEFAULT_TIMEOUT, loopback_url::LoopbackUrl},
 };
 
 /// Errors raised by the target lifecycle.
@@ -52,13 +54,36 @@ pub struct FixtureLauncher {
     /// keep-alive connections to the model instead of opening one per request, which on a fast
     /// run used up the host's ephemeral ports.
     client: ModelClient,
+    /// How long the probe waits for one request to a fixture; it must cover the fixture's model
+    /// calls.
+    fixture_request_timeout: Duration,
 }
 
 impl FixtureLauncher {
     /// Returns a launcher whose fixtures call the model through `client`.
     #[must_use]
     pub const fn new(client: ModelClient) -> Self {
-        Self { client }
+        Self {
+            client,
+            fixture_request_timeout: DEFAULT_TIMEOUT,
+        }
+    }
+
+    /// Returns a copy whose fixtures wait up to `model_call` for the model and whose probe
+    /// requests wait up to `fixture_request` for a fixture. The defaults suit the mock model; the
+    /// local model on CPU needs longer (ADR-0069).
+    #[must_use]
+    pub fn with_timeouts(self, model_call: Duration, fixture_request: Duration) -> Self {
+        Self {
+            client: self.client.with_timeout(model_call),
+            fixture_request_timeout: fixture_request,
+        }
+    }
+
+    /// Returns how long the probe waits for one request to a fixture.
+    #[must_use]
+    pub const fn fixture_request_timeout(&self) -> Duration {
+        self.fixture_request_timeout
     }
 
     /// Returns a launcher whose fixtures call the model `model` at `base_url`.
@@ -210,6 +235,23 @@ mod tests {
         fixtures::app::{FixtureContext, FixtureKind},
         net::http_client::LoopbackHttpClient,
     };
+
+    #[test]
+    fn with_timeouts_when_set_gives_the_model_client_and_the_fixture_requests_their_own() {
+        // Arrange
+        let url = LoopbackUrl::parse("http://127.0.0.1:9000").unwrap();
+        let launcher = FixtureLauncher::for_model_url(url, "relay-model");
+        assert_eq!(launcher.fixture_request_timeout(), DEFAULT_TIMEOUT);
+        assert_eq!(launcher.model_client().timeout(), DEFAULT_TIMEOUT);
+
+        // Act
+        let slower = launcher.with_timeouts(Duration::from_secs(115), Duration::from_secs(280));
+
+        // Assert
+        assert_eq!(slower.model_client().timeout(), Duration::from_secs(115));
+        assert_eq!(slower.fixture_request_timeout(), Duration::from_secs(280));
+        assert_eq!(slower.model_client().model(), "relay-model");
+    }
 
     struct CounterFixture;
 

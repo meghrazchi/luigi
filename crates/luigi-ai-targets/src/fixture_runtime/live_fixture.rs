@@ -398,7 +398,7 @@ impl LiveFixture {
         }
         launched.map(|app| Self {
             setup,
-            client: LoopbackHttpClient::new(),
+            client: LoopbackHttpClient::new().with_timeout(targets.fixture_request_timeout()),
             app,
         })
     }
