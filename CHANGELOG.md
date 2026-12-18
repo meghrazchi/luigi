@@ -10,6 +10,8 @@ plans (02, 08, 11, 15, 16) with seeding and verified rollback.
 
 ### Features
 
+- **sandbox-images:** The AI guest image `luigi-ai-guest` (`build-guest-image.py build --recipe ai-guest`, reproducible, same `guest-image.json` format as the probe image). Its PID 1 is the static `sandbox-images/ai-guest/` binary: the guest agent plus the fixture app and the mock LLM on the guest's own `127.0.0.1` and the three AI action handlers (ADR-0068 c)
+- **guest-agent:** A new boot argument `--fixture <target-id>` names the fixture app of an `ai-fixture` guest; that role needs it and serves one session, and every other role refuses it. Init brings up the loopback interface for roles that listen on `127.0.0.1`; the probe image keeps it down
 - **ai-targets:** `luigi_ai_targets::guest` serves `send_chat_turns`, `check_canary_planted` and `inspect_tool_call_log` inside a guest for the `ai-fixture` role, on the fixture core the loopback target uses. The fixtures reach the mock LLM on the guest's own `127.0.0.1`, or, for the local model, a relay that brokers each call to the host as a protocol v2 model call (ADR-0068 c, d)
 - **ai-targets:** An in-memory agent-session target runs the guest handlers behind a real host session and passes the execution-target and fixture-defense contracts on macOS, with the in-guest mock and with brokered model calls (ADR-0068 g)
 - **guest-agent:** Each piece of evidence a handler emits stays its own output on the host, so two replies or two tool calls of one action are no longer joined into one

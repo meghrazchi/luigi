@@ -104,6 +104,20 @@ guests keep no network interface, and the `no-network-interface-configured` cana
 
 Newest first. Add a line for every in-place change made before the decision is implemented.
 
+- 2026-12-18: (c) AI guest image details. The guest learns its fixture from a new boot argument `--fixture <target-id>`
+  next to `--role`; `init` passes it on to `serve` like `--role`. It is required for `ai-fixture` (the guest refuses
+  that role without it) and refused for every other role; `ai-fixture` also refuses `--sessions` above 1, because
+  every action works on the guest's one fixture session. The guest checks the ID with
+  `FixtureTargetId::from_target_id`; a `.local` ID is refused until 2c-2 brokers the model. `serve` starts the
+  fixture and the in-guest mock LLM in `GuestPlatform::role_handlers` (which now takes the serve settings and returns
+  `RoleSetupError`), before it binds the vsock port, so a guest the host can reach already runs its fixture. The host
+  keeps one snapshot per fixture target ID, taken after the fixture started, and restores a fresh guest from it for
+  every attempt. For roles that listen on the guest's `127.0.0.1` (`ai-fixture`, `model-server`), init brings up `lo`
+  with one route netlink request before it starts `serve`; the probe image keeps `lo` down, and no network device is
+  added. The image is built by `build-guest-image.py build --recipe ai-guest` from `sandbox-images/ai-guest/` (a
+  static musl binary on a multi-thread tokio runtime, installed at `/sbin/luigi-guest-agent` because `init=` and
+  init's spawn use that path) and `ai-guest-rootfs.toml`, whose `[image]` table holds the name, size, UUID and hash
+  seed, because `luigi-sandbox` refuses unknown tables in the bundled `pins.toml`.
 - 2026-12-18: (c), (d), (g) engineering details of the guest handlers. `luigi_ai_targets::guest::handlers::AiFixtureGuest`
   serves one fixture app, named when the guest starts, and `handlers()` returns the three AI handlers for
   `GuestPlatform::role_handlers(AgentRole::AiFixture)`; all actions of a guest share its one fixture session, and the
