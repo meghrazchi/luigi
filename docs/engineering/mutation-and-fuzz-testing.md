@@ -83,3 +83,7 @@ target). An open `nightly-failure` issue blocks the next release branch until it
 ([ADR-0067](../adr/0067-nightly-mutation-testing-and-fuzzing.md)). The repository variables `MUTANTS_RUNNER` and
 `FUZZ_RUNNER` move the jobs to a larger or self-hosted runner. Start a run by hand from the Actions tab: `campaign`
 picks short or long, and `fuzz_seconds` overrides the shard length.
+
+GitHub starts `schedule` and `workflow_dispatch` runs only from the default branch (`main`). To run the workflow from
+`develop` (for example before a release), push a commit to `ci/run-nightly` (short campaign) or `ci/run-nightly-long`
+(24-hour campaign): `git push --force origin origin/develop:refs/heads/ci/run-nightly-long`.

@@ -22,6 +22,11 @@
 name: Nightly
 
 on:
+  # GitHub runs schedule and workflow_dispatch only from the default branch (main). Until this file
+  # is on main, and for runs on demand from develop, push a commit to one of these branches:
+  # ci/run-nightly runs the short campaign, ci/run-nightly-long the 24-hour campaign (ADR-0067).
+  push:
+    branches: [ci/run-nightly, ci/run-nightly-long]
   schedule:
     # Sunday to Friday: mutants and a short fuzz run.
     - cron: "41 1 * * 0-5"
@@ -69,10 +74,12 @@ jobs:
         env:
           SCHEDULE: ${{ github.event.schedule }}
           CAMPAIGN: ${{ inputs.campaign }}
+          REF_NAME: ${{ github.ref_name }}
           OVERRIDE: ${{ inputs.fuzz_seconds }}
         run: |
           set -euo pipefail
-          if [ "${SCHEDULE}" = "41 1 * * 6" ] || [ "${CAMPAIGN}" = "long" ]; then
+          if [ "${SCHEDULE}" = "41 1 * * 6" ] || [ "${CAMPAIGN}" = "long" ] \
+            || [ "${REF_NAME}" = "ci/run-nightly-long" ]; then
             shards='[1,2,3,4,5]'; seconds=18000
           else
             shards='[1]'; seconds=1200
@@ -282,7 +289,7 @@ jobs:
   report-failure:
     name: open an issue on failure
     needs: [mutants, fuzz, fuzz-merge]
-    if: ${{ failure() && github.event_name == 'schedule' }}
+    if: ${{ failure() && (github.event_name == 'schedule' || github.event_name == 'push') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
