@@ -5,6 +5,7 @@ pub mod agent_link;
 pub mod api_client;
 pub mod cleanup;
 pub mod evidence;
+pub mod fixture_snapshots;
 pub mod instance;
 pub mod jailer;
 pub mod launcher;

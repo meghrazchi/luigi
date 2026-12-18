@@ -312,6 +312,49 @@ impl ImageCatalog {
             &expected.pins.guest_image.name,
             GuestImage::Probe,
         )?;
+        let optional = OptionalImages::verify(dirs, expected);
+        Ok(Self::with_probe(probe)
+            .with_entry(GuestImage::AiGuest, optional.ai_guest)
+            .with_entry(GuestImage::ModelServer, optional.model))
+    }
+}
+
+/// The verification results of the AI guest and model images, which a host may lack.
+///
+/// An image whose directory does not exist is [`ImageError::NotInCatalog`]. `luigi doctor`
+/// shows them, and the catalog keeps them.
+///
+/// # Examples
+///
+/// ```
+/// use luigi_sandbox::images::{
+///     catalog::{CatalogExpectations, ImageDirs, OptionalImages},
+///     manifest::ImageError,
+///     pins::ArtifactPins,
+/// };
+///
+/// let pins = ArtifactPins::bundled()?;
+/// let dirs = ImageDirs { probe: "/nowhere/p".into(), ai_guest: "/nowhere/a".into(), model: "/nowhere/m".into() };
+/// let images = OptionalImages::verify(&dirs, &CatalogExpectations::bundled(&pins, 2));
+/// assert_eq!(images.ai_guest, Err(ImageError::NotInCatalog { image: "ai-guest" }));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OptionalImages {
+    /// The AI guest image.
+    pub ai_guest: Result<BootImage, ImageError>,
+    /// The model image.
+    pub model: Result<BootImage, ImageError>,
+}
+
+impl OptionalImages {
+    /// Verifies the AI guest and model images whose directories exist.
+    ///
+    /// # Examples
+    ///
+    /// See [`OptionalImages`].
+    #[must_use]
+    pub fn verify(dirs: &ImageDirs, expected: &CatalogExpectations<'_>) -> Self {
         let ai_guest = present(&dirs.ai_guest, GuestImage::AiGuest).and_then(|()| {
             verify_named(
                 &dirs.ai_guest,
@@ -322,9 +365,7 @@ impl ImageCatalog {
         });
         let model = present(&dirs.model, GuestImage::ModelServer)
             .and_then(|()| verify_bundled_model(&dirs.model, expected));
-        Ok(Self::with_probe(probe)
-            .with_entry(GuestImage::AiGuest, ai_guest)
-            .with_entry(GuestImage::ModelServer, model))
+        Self { ai_guest, model }
     }
 }
 

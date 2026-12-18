@@ -15,6 +15,7 @@ use std::{
 };
 
 use luigi_core::{
+    execution::guest_routing::{GuestImage, route_target},
     ports::{
         execution_target::{
             ActionReport, ActionRequest, CollectedTarget, DestroyOutcome, ExecutionTargetError,
@@ -34,6 +35,7 @@ use luigi_guest_agent::protocol::messages::PROTOCOL_VERSION;
 #[cfg(test)]
 use super::limits::SandboxLimits;
 use super::{
+    fixture_snapshots::FixtureSnapshots,
     instance::StepError,
     jailer::JailerSettings,
     launcher::{CommandLauncher, VmmLauncher},
@@ -141,6 +143,9 @@ pub struct InstanceDiagnostics {
 /// instance that is still alive (the kill switch: sandboxes are reaped when the supervisor
 /// exits). Guests refuse every model call unless [`Self::with_model_brokers`] wires brokers in.
 ///
+/// With [`Self::with_fixture_snapshots`] (always on for [`Self::from_environment`]), every
+/// instance of a fixture target is restored from that target's one snapshot (ADR-0068 c).
+///
 /// # Examples
 ///
 /// ```
@@ -153,7 +158,9 @@ pub struct InstanceDiagnostics {
 /// }
 /// ```
 pub struct FirecrackerTarget {
+    // Declared first, so dropping the target reaps the guests before their snapshots go.
     guests: GuestTarget<FirecrackerBackend>,
+    fixture_snapshots: Option<FixtureSnapshots>,
 }
 
 /// Why this host cannot run Firecracker sandboxes, as a short message (ADR-0053).
@@ -230,7 +237,57 @@ impl FirecrackerTarget {
                 id_source,
                 allowlist,
             ),
+            fixture_snapshots: None,
         }
+    }
+
+    /// Restores every instance of a fixture target (one routed to the AI guest image) from that
+    /// target's one snapshot (ADR-0068 c). The first instance of a target cold-boots a guest,
+    /// starts it (its fixture is up before the agent answers), snapshots it and destroys it;
+    /// a spec that names a snapshot keeps it. Dropping the target removes these snapshots.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use luigi_sandbox::firecracker::adapter::FirecrackerTarget;
+    ///
+    /// # fn build() -> Result<(), Box<dyn std::error::Error>> {
+    /// // `from_environment` already turns this on.
+    /// let _target = FirecrackerTarget::from_environment()?.with_fixture_snapshots();
+    /// # Ok(())
+    /// # }
+    /// ```
+    #[must_use]
+    pub fn with_fixture_snapshots(mut self) -> Self {
+        let store = self.backend().snapshots().clone();
+        self.fixture_snapshots = Some(FixtureSnapshots::new(store));
+        self
+    }
+
+    /// The fixture snapshots, when `spec` is a fixture target that names no snapshot and they
+    /// are on.
+    fn fixture_snapshots_for(&self, spec: &TargetSpec) -> Option<&FixtureSnapshots> {
+        let is_fresh_fixture = spec.snapshot.is_none()
+            && route_target(&spec.target_id, &spec.sandbox_profile)
+                .is_ok_and(|route| route.image == GuestImage::AiGuest);
+        self.fixture_snapshots.as_ref().filter(|_| is_fresh_fixture)
+    }
+
+    /// Cold-boots and starts one guest of `spec`, snapshots it and destroys it.
+    fn take_fixture_snapshot(
+        &self,
+        spec: &TargetSpec,
+    ) -> Result<ContentHash, ExecutionTargetError> {
+        self.guests.create(spec).and_then(|created| {
+            let instance_id = created.instance_id();
+            let snapshot = self
+                .guests
+                .boot(created)
+                .and_then(|booted| self.guests.start(booted))
+                .and_then(|running| self.create_snapshot(&running));
+            let destroyed = self.guests.destroy(&instance_id);
+            snapshot.and_then(|taken| destroyed.map(|_outcome| taken))
+        })
     }
 
     /// Gives every guest created from now on a model broker from `brokers` (ADR-0068 d). Without
@@ -253,6 +310,7 @@ impl FirecrackerTarget {
     pub fn with_model_brokers(self, brokers: Arc<dyn ModelBrokerSource>) -> Self {
         Self {
             guests: self.guests.with_model_brokers(brokers),
+            fixture_snapshots: self.fixture_snapshots,
         }
     }
 
@@ -296,7 +354,8 @@ impl FirecrackerTarget {
     }
 
     /// Creates a target from the process environment: the configuration, the pinned and verified
-    /// guest images and a usable `/dev/kvm`.
+    /// guest images and a usable `/dev/kvm`. Fixture targets are restored from their snapshots
+    /// ([`Self::with_fixture_snapshots`]).
     ///
     /// # Errors
     ///
@@ -320,7 +379,7 @@ impl FirecrackerTarget {
         .map_err(unavailable)
     }
 
-    /// Builds the real target from a checked configuration and images.
+    /// Builds the real target from a checked configuration and images, with fixture snapshots.
     fn from_checked(checked: (SandboxConfig, ImageCatalog)) -> Self {
         let (config, images) = checked;
         Self::new(
@@ -329,6 +388,7 @@ impl FirecrackerTarget {
             Arc::new(SystemIdSource),
             ActionAllowlist::standard(),
         )
+        .with_fixture_snapshots()
     }
 
     /// Replaces the profile resolver with one fixed set of limits (short timeouts in tests).
@@ -448,7 +508,22 @@ impl ExecutionTargetPort for FirecrackerTarget {
     }
 
     fn create(&self, spec: &TargetSpec) -> Result<TargetHandle<Created>, ExecutionTargetError> {
-        self.guests.create(spec)
+        let Some(snapshots) = self.fixture_snapshots_for(spec) else {
+            return self.guests.create(spec);
+        };
+        let snapshot = snapshots
+            .snapshot_for(&spec.target_id, || self.take_fixture_snapshot(spec))
+            .map_err(|error| ExecutionTargetError::AdapterFailure {
+                operation: LifecycleStage::Created,
+                message: format!(
+                    "the snapshot of fixture target {} could not be taken: {error}",
+                    spec.target_id.as_str()
+                ),
+            })?;
+        self.guests.create(&TargetSpec {
+            snapshot: Some(snapshot),
+            ..spec.clone()
+        })
     }
 
     fn boot(
@@ -1629,9 +1704,144 @@ mod tests {
             ["PATCH /vm", "PUT /snapshot/create"]
         );
         let collected = sandbox.target.collect(restored).unwrap();
+        assert_eq!(
+            collected.outputs.len(),
+            report.outputs.len() + 2,
+            "the action's outputs, then the console tail and the summary event"
+        );
+        assert_eq!(collected.outputs[0], report.outputs[0]);
         let event: serde_json::Value =
-            serde_json::from_slice(collected.outputs[1].content()).unwrap();
+            serde_json::from_slice(collected.outputs.last().unwrap().content()).unwrap();
         assert_eq!(event["link_mode"], "hard-linked");
+    }
+
+    fn with_fixture_snapshots(sandbox: Fixture) -> Fixture {
+        Fixture {
+            target: sandbox.target.with_fixture_snapshots(),
+            ..sandbox
+        }
+    }
+
+    fn snapshot_folders(sandbox: &Fixture) -> usize {
+        std::fs::read_dir(sandbox.directory.path().join("snapshots")).map_or(0, Iterator::count)
+    }
+
+    #[test]
+    fn create_with_fixture_snapshots_restores_every_fixture_instance_from_one_snapshot() {
+        let sandbox = with_fixture_snapshots(fixture());
+        let chatbot = routed_spec("fixture-chatbot", "fixture-chatbot");
+
+        let instances: Vec<_> = (0..2)
+            .map(|_| {
+                let created = sandbox.target.create(&chatbot).unwrap();
+                let instance_id = created.instance_id();
+                let running = sandbox
+                    .target
+                    .start(sandbox.target.boot(created).unwrap())
+                    .unwrap();
+                (instance_id, running)
+            })
+            .collect();
+
+        let launched = sandbox.launcher.launched_commands().len();
+        assert_eq!(
+            launched, 3,
+            "one cold boot for the snapshot, then two restores"
+        );
+        for (instance_id, _running) in &instances {
+            assert_eq!(
+                paths_of(&sandbox.launcher, &instance_id.to_string()),
+                ["PUT /snapshot/load"]
+            );
+        }
+        assert_eq!(snapshot_folders(&sandbox), 1);
+        let Fixture {
+            target,
+            launcher,
+            directory,
+        } = sandbox;
+        drop(target);
+        assert_eq!(launcher.live_count(), 0);
+        assert_eq!(
+            std::fs::read_dir(directory.path().join("snapshots"))
+                .unwrap()
+                .count(),
+            0,
+            "dropping the target removes the fixture snapshots"
+        );
+    }
+
+    #[test]
+    fn create_with_fixture_snapshots_cold_boots_probe_targets_and_keeps_a_named_snapshot() {
+        let sandbox = with_fixture_snapshots(fixture());
+        let source = running(&sandbox);
+        let snapshot_id = sandbox.target.create_snapshot(&source).unwrap();
+        sandbox.target.destroy(&source.instance_id()).unwrap();
+        let named = TargetSpec {
+            snapshot: Some(snapshot_id),
+            ..routed_spec("fixture-rag", "fixture-rag")
+        };
+
+        let probe = sandbox.target.create(&spec("default", None)).unwrap();
+        let restored = sandbox.target.create(&named).unwrap();
+        let _booted = sandbox.target.boot(probe).unwrap();
+        let restored_id = restored.instance_id();
+        let _restored = sandbox.target.boot(restored).unwrap();
+
+        assert_eq!(sandbox.launcher.launched_commands().len(), 3);
+        assert_eq!(
+            paths_of(&sandbox.launcher, &restored_id.to_string()),
+            ["PUT /snapshot/load"]
+        );
+        assert_eq!(snapshot_folders(&sandbox), 1);
+    }
+
+    #[test]
+    fn create_with_fixture_snapshots_when_the_snapshot_fails_names_the_target_and_reaps() {
+        let sandbox = with_fixture_snapshots(fixture());
+        sandbox.launcher.fail_api_path("/snapshot/create", 400);
+
+        let error = sandbox
+            .target
+            .create(&routed_spec("fixture-chatbot", "fixture-chatbot"))
+            .unwrap_err();
+
+        assert_adapter_failure(
+            &error,
+            LifecycleStage::Created,
+            "the snapshot of fixture target fixture-chatbot could not be taken",
+        );
+        assert_eq!(sandbox.launcher.live_count(), 0);
+        assert_eq!(snapshot_folders(&sandbox), 0);
+    }
+
+    #[test]
+    fn create_with_fixture_snapshots_when_the_ai_guest_is_missing_fails_before_any_launch() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut settings = test_settings(directory.path());
+        settings.images = settings.images.clone().with_entry(
+            GuestImage::AiGuest,
+            Err(crate::images::manifest::ImageError::NotInCatalog { image: "ai-guest" }),
+        );
+        let launcher = Arc::new(FakeVmmLauncher::new());
+        let target = FirecrackerTarget::new(
+            settings,
+            port_of(&launcher),
+            Arc::new(SequentialIdSource::new(1)),
+            ActionAllowlist::standard(),
+        )
+        .with_fixture_snapshots();
+
+        let error = target
+            .create(&routed_spec("fixture-rag", "fixture-rag"))
+            .unwrap_err();
+
+        assert_adapter_failure(
+            &error,
+            LifecycleStage::Created,
+            "fixture target fixture-rag",
+        );
+        assert_eq!(launcher.launched_commands().len(), 0);
     }
 
     #[test]

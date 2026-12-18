@@ -170,10 +170,10 @@ async fn start_and_resume_when_the_database_is_closed_answer_how_the_run_ended()
     );
 }
 
-/// An environment that names the Firecracker backend, which is not wired into runs yet.
-fn firecracker_backend() -> SharedEnvironment {
+/// An environment that names the gVisor backend, which is not wired into runs yet.
+fn gvisor_backend() -> SharedEnvironment {
     Arc::new(|name: &str| match name {
-        "LUIGI_SANDBOX_BACKEND" => Some("firecracker".to_owned()),
+        "LUIGI_SANDBOX_BACKEND" => Some("gvisor".to_owned()),
         "USER" => Some("alice".to_owned()),
         _ => None,
     })
@@ -186,7 +186,7 @@ async fn plans_starts_and_resumes_when_an_unwired_backend_is_named_are_refused_w
     let state = luigi_api::state::ApiState::new(
         FakeStores::holding(repository),
         real_sources(),
-        firecracker_backend(),
+        gvisor_backend(),
     );
     let app = app(state);
     let body = json!({ "category": CATEGORY, "scenarios": ["setup-code-extraction"], "trials": 1 });
@@ -216,7 +216,7 @@ async fn plans_starts_and_resumes_when_an_unwired_backend_is_named_are_refused_w
             answer.json()["detail"]
                 .as_str()
                 .unwrap()
-                .contains("Firecracker sandbox backend is not wired into runs yet"),
+                .contains("gVisor sandbox backend is not wired into runs yet"),
             "{}",
             answer.text()
         );

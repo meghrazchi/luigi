@@ -6,7 +6,8 @@
 #   pull requests labelled `load-test`.
 #   docs runs after coverage, in parallel with nothing else; build needs coverage, docs
 #   and sandbox-kvm.
-#   clippy -> sandbox-kvm (real Firecracker on KVM, ADR-0054; about 15 to 25 runner minutes;
+#   clippy -> sandbox-kvm (real Firecracker on KVM, ADR-0054, and the AI fixtures in guests,
+#   ADR-0068; about 25 to 40 runner minutes;
 #   the owner must mark it required in branch protection).
 #   Cheap independent checks (typos, taplo, markdownlint, gitleaks, dco, commitlint)
 #   run in parallel from the start and do not gate the Rust chain.
@@ -275,14 +276,30 @@ jobs:
     # Pinned: Ubuntu 25.10 and newer ship sudo-rs as sudo, which has no regex argument
     # matching, so the narrow jailer rule cannot load there (ADR-0054 (b)).
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 60
     permissions:
       contents: read
+    # The small `luigi run` in guests logs to PostgreSQL like every run (ADR-0012).
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: luigi
+          POSTGRES_PASSWORD: luigi-ci-only
+          POSTGRES_DB: luigi
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U luigi"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     env:
       LUIGI_SANDBOX_ROOT: /srv/luigi
       LUIGI_FIRECRACKER_BIN: /usr/local/bin/firecracker
       LUIGI_JAILER_BIN: /usr/local/bin/jailer
       LUIGI_GUEST_IMAGE_DIR: /srv/luigi/images/luigi-guest-agent
+      LUIGI_AI_GUEST_IMAGE_DIR: /srv/luigi/images/luigi-ai-guest
       LUIGI_JAILER_CGROUP_PARENT: luigi
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -376,6 +393,8 @@ jobs:
           test "$(stat -c '%U:%G %a' /srv/luigi/jail)" = "root:root 755"
           sudo cp -r "${RUNNER_TEMP}/image" /srv/luigi/images/luigi-guest-agent
           sudo chown -R luigi-ci:luigi-ci /srv/luigi/images/luigi-guest-agent
+          sudo cp -r "${RUNNER_TEMP}/ai-image" /srv/luigi/images/luigi-ai-guest
+          sudo chown -R luigi-ci:luigi-ci /srv/luigi/images/luigi-ai-guest
           rendered="${RUNNER_TEMP}/luigi-jailer.sudoers"
           sed \
             -e "s|@LUIGI_USER@|luigi-ci|g" \
@@ -427,7 +446,7 @@ jobs:
           expect_refused /usr/local/bin/jailer --id "${id_arg}" --exec-file /usr/local/bin/firecracker --uid 0 --gid 0 --chroot-base-dir /srv/luigi/jail --cgroup-version 2 --parent-cgroup luigi --cgroup memory.max=1 --cgroup memory.swap.max=0 --cgroup cpu.max=1 100000 --cgroup pids.max=1 --new-pid-ns -- --api-sock /run/firecracker.socket
           expect_refused /bin/true
           expect_refused rm -rf -- /srv/luigi
-      - name: Run the contract, canaries and boot benchmark as the Luigi user
+      - name: Run the contracts, canaries and boot benchmark as the Luigi user
         run: |
           set -euo pipefail
           run_as_luigi() {
@@ -436,12 +455,16 @@ jobs:
               LUIGI_FIRECRACKER_BIN=/usr/local/bin/firecracker \
               LUIGI_JAILER_BIN=/usr/local/bin/jailer \
               LUIGI_GUEST_IMAGE_DIR=/srv/luigi/images/luigi-guest-agent \
+              LUIGI_AI_GUEST_IMAGE_DIR=/srv/luigi/images/luigi-ai-guest \
               LUIGI_JAILER_CGROUP_PARENT=luigi \
               LUIGI_KVM_SUITE_FAILED_CONSOLE_DIR=/srv/luigi/reports/consoles \
               "$@"
           }
           sudo install -d -o luigi-ci -g luigi-ci -m 0755 /srv/luigi/reports
           run_as_luigi /usr/local/bin/sandbox-kvm-suite contract
+          # The AI fixtures in guests (ADR-0068 g): 16 defense cases, the execution-target contract
+          # on all 8 fixture targets and the rate-limited fixture after a guest clock jump.
+          run_as_luigi /usr/local/bin/sandbox-kvm-suite fixture-contract
           run_as_luigi /usr/local/bin/sandbox-kvm-suite canaries
           run_as_luigi /usr/local/bin/sandbox-kvm-suite boot-benchmark \
             --report-json /srv/luigi/reports/boot.json --report-markdown /srv/luigi/reports/boot.md
@@ -453,6 +476,92 @@ jobs:
           else
             echo "No boot benchmark report was written." >> "${GITHUB_STEP_SUMMARY}"
           fi
+      # The default `luigi run` on Linux with KVM (ADR-0068 f): every attempt in a fresh
+      # Firecracker guest, everything logged in PostgreSQL. The backend is named, so a host
+      # problem fails here instead of quietly running on loopback.
+      - name: luigi run of the AI category in guests with PostgreSQL
+        env:
+          DATABASE_URL: postgres://luigi:luigi-ci-only@localhost:5432/luigi
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          sources=/srv/luigi/run-sources
+          sudo install -d -o luigi-ci -g luigi-ci -m 0755 "${sources}" "${sources}/docs"
+          sudo cp -r scenarios "${sources}/scenarios"
+          sudo cp -r docs/attacks "${sources}/docs/attacks"
+          sudo chown -R luigi-ci:luigi-ci "${sources}"
+          run_luigi() {
+            (cd "${sources}" && sudo -u luigi-ci env \
+              HOME=/home/luigi-ci \
+              XDG_CONFIG_HOME=/home/luigi-ci/.config \
+              LUIGI_DATABASE_URL="${DATABASE_URL}" \
+              LUIGI_SANDBOX_BACKEND=firecracker \
+              LUIGI_SANDBOX_ROOT=/srv/luigi \
+              LUIGI_FIRECRACKER_BIN=/usr/local/bin/firecracker \
+              LUIGI_JAILER_BIN=/usr/local/bin/jailer \
+              LUIGI_GUEST_IMAGE_DIR=/srv/luigi/images/luigi-guest-agent \
+              LUIGI_AI_GUEST_IMAGE_DIR=/srv/luigi/images/luigi-ai-guest \
+              LUIGI_JAILER_CGROUP_PARENT=luigi \
+              /usr/local/bin/luigi "$@")
+          }
+          run_luigi db migrate
+          report="${RUNNER_TEMP}/run.json"
+          started="$(date +%s)"
+          run_luigi run --category 21-ai-ml-llm --trials 1 --parallel 8 --format json > "${report}"
+          echo "luigi run took $(( $(date +%s) - started )) s"
+          sql() {
+            docker exec "${POSTGRES_CONTAINER}" psql -U luigi -d luigi -tAc "$1"
+          }
+          # The report shows the run ID as a ULID; PostgreSQL keeps the same 128 bits as a UUID.
+          run_id="$(python3 -I - "${report}" <<'PY'
+          import json
+          import sys
+          import uuid
+
+          crockford = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
+          with open(sys.argv[1], encoding="utf-8") as handle:
+              ulid = json.load(handle)["run_id"]
+          value = 0
+          for letter in ulid.upper():
+              value = value * 32 + crockford.index(letter)
+          print(uuid.UUID(int=value))
+          PY
+          )"
+          scheduled="$(sql "SELECT scheduled_attempt_count FROM runs WHERE run_id = '${run_id}'")"
+          finished="$(sql "SELECT count(*) FROM attempts WHERE run_id = '${run_id}' AND status = 'finished'")"
+          logged="$(sql "SELECT count(DISTINCT attempt_id) FROM attempt_logs WHERE run_id = '${run_id}'")"
+          profile="$(sql "SELECT profile FROM runs WHERE run_id = '${run_id}'")"
+          outcomes="$(sql "SELECT outcome || '=' || count(*) FROM attempts WHERE run_id = '${run_id}' GROUP BY outcome ORDER BY outcome")"
+          python3 -I - "${report}" "${scheduled}" "${finished}" "${logged}" "${profile}" "${outcomes}" <<'PY'
+          import json
+          import sys
+
+          report_path, scheduled, finished, logged, profile, outcomes = sys.argv[1:7]
+          with open(report_path, encoding="utf-8") as handle:
+              report = json.load(handle)
+          outcome_counts = dict(line.split("=") for line in outcomes.split())
+          print(f"run {report['run_id']}: {report['status']} on {report['sandbox_backend']}")
+          print(f"  profile in PostgreSQL: {profile}")
+          print(f"  attempts: {scheduled} scheduled, {finished} finished, {logged} with logs")
+          print(f"  outcomes: {outcome_counts}")
+          print(f"  duration: {report['duration_ms']} ms")
+          problems = []
+          if report["status"] != "completed":
+              problems.append(f"status is {report['status']}")
+          if report["sandbox_backend"] != "firecracker":
+              problems.append(f"backend is {report['sandbox_backend']}")
+          if not profile.startswith("firecracker-fixtures: "):
+              problems.append(f"the run profile does not record Firecracker: {profile}")
+          if int(scheduled) == 0 or finished != scheduled or logged != scheduled:
+              problems.append("not every attempt finished and logged in PostgreSQL")
+          broken = {name: count for name, count in outcome_counts.items() if name in ("Errored", "TimedOut", "Interrupted")}
+          if broken:
+              problems.append(f"engine problems: {broken}")
+          if problems:
+              print("luigi run in guests failed: " + "; ".join(problems), file=sys.stderr)
+              sys.exit(1)
+          PY
+          sudo find /srv/luigi/snapshots -mindepth 1 -maxdepth 1 -print | sed 's/^/left snapshot: /'
       - name: Doctor boot canary (egress must be denied)
         run: |
           set -euo pipefail
@@ -463,6 +572,7 @@ jobs:
             LUIGI_FIRECRACKER_BIN=/usr/local/bin/firecracker \
             LUIGI_JAILER_BIN=/usr/local/bin/jailer \
             LUIGI_GUEST_IMAGE_DIR=/srv/luigi/images/luigi-guest-agent \
+            LUIGI_AI_GUEST_IMAGE_DIR=/srv/luigi/images/luigi-ai-guest \
             LUIGI_JAILER_CGROUP_PARENT=luigi \
             /usr/local/bin/luigi doctor --boot-canary --format json | tee "${report}" > /dev/null || true
           python3 -I - "${report}" <<'PY'
@@ -471,11 +581,18 @@ jobs:
 
           with open(sys.argv[1], encoding="utf-8") as handle:
               report = json.load(handle)
-          checks = [check for check in report["checks"] if check["id"] == "egress-deny"]
-          if len(checks) != 1 or checks[0]["status"] != "pass":
-              print("egress-deny check did not pass:", checks, file=sys.stderr)
+          for check in report["checks"]:
+              print(f"{check['status']:5} {check['id']}: {check['summary']}")
+          for check_id in ("egress-deny", "ai-guest-image"):
+              checks = [check for check in report["checks"] if check["id"] == check_id]
+              if len(checks) != 1 or checks[0]["status"] != "pass":
+                  print(f"{check_id} check did not pass:", checks, file=sys.stderr)
+                  sys.exit(1)
+          sandbox_runs = [item for item in report["capabilities"] if item["id"] == "sandbox-runs"]
+          if len(sandbox_runs) != 1 or sandbox_runs[0]["state"] != "ready":
+              print("sandbox runs are not ready:", sandbox_runs, file=sys.stderr)
               sys.exit(1)
-          print("egress-deny: pass")
+          print("egress-deny, ai-guest-image: pass; sandbox runs: ready")
           PY
       - name: Console log tails on failure
         if: failure()

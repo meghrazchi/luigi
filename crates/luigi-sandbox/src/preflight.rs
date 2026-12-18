@@ -7,6 +7,7 @@ pub mod firecracker_tools;
 pub mod guest_image;
 pub mod host_probe;
 pub mod kvm;
+pub mod optional_images;
 pub mod platform;
 pub mod privileges;
 pub mod report;

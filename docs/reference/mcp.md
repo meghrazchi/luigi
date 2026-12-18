@@ -108,8 +108,9 @@ fields are those of the CLI's `--format json` output of the same use case. An er
 
 For a resume, `session` is `resumed` and `kept_attempts` and `requeued_attempts` are set. `sandbox_backend` is
 `firecracker`, `gvisor` or `loopback`; loopback is always labelled "no VM isolation". A backend named in
-`LUIGI_SANDBOX_BACKEND` that is not available (Firecracker and gVisor are not wired into runs yet) is an error, never
-replaced by another; `get_run` shows the backend of a stored run as `sandbox_backend` (`null` for a
+`LUIGI_SANDBOX_BACKEND` that is not available (Firecracker without a ready Linux host with KVM, or gVisor, which is not
+wired into runs yet) is an error, never replaced by another; `auto` takes Firecracker when `luigi doctor` finds sandbox
+runs ready, else loopback; `get_run` shows the backend of a stored run as `sandbox_backend` (`null` for a
 live run). The run goes on in the
 background:
 

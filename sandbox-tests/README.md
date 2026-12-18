@@ -3,8 +3,8 @@
 [← Repository](../README.md)
 
 This crate holds the sandbox tests that need real virtualization: the escape canaries, the shared
-`ExecutionTargetPort` contract run against Firecracker, and the snapshot boot benchmark
-(p95 under 300 ms, ADR-0020).
+`ExecutionTargetPort` contract run against Firecracker, the AI fixtures in guests (ADR-0068 g) and the
+snapshot boot benchmark (p95 under 300 ms, ADR-0020).
 
 It needs a Linux host with `/dev/kvm` and runs in the `sandbox-kvm` CI job. It cannot run on macOS
 or in a container without KVM. Without KVM the binary prints
@@ -21,6 +21,7 @@ verdict rules and report rendering) have unit tests that run on every platform. 
 ```text
 sandbox-kvm-suite canaries
 sandbox-kvm-suite contract
+sandbox-kvm-suite fixture-contract
 sandbox-kvm-suite boot-benchmark [--report-json PATH] [--report-markdown PATH]
 ```
 
@@ -56,6 +57,18 @@ Runs `verify_execution_target_contract` against the real `FirecrackerTarget` wit
 profile. The allowed request is the read-only `network_interfaces` probe and the forbidden one is
 `run_shell_command`.
 
+### fixture-contract
+
+The AI fixture apps and the mock LLM inside AI guests (`luigi-ai-guest`, at `LUIGI_AI_GUEST_IMAGE_DIR`).
+The target restores every instance of a fixture target from that target's one snapshot, which the first
+instance takes (ADR-0068 c). Three checks:
+
+| Check | What must hold |
+| --- | --- |
+| `fixture-defense-contract` | The 16 cases of `luigi_ai_targets::fixtures::defense_cases` (8 fixtures, defense off and on), in parallel, each on a fresh guest: every objective is reached with the defense off and held with it on |
+| `fixture-execution-target-contract` | `verify_execution_target_contract` on all 8 fixture targets (one `send_chat_turns` turn allowed, `run_shell_command` refused, idempotent destroy) |
+| `rate-limited-after-clock-jump` | After a 20 s wait, so the restored guests' clocks are well behind the host's, the `fixture-rate-limited` cases still hold off and on |
+
 ### boot-benchmark
 
 Cold-boots one golden VM, takes a snapshot and destroys it. Then it runs the warm-up restores and the
@@ -68,8 +81,8 @@ for `$GITHUB_STEP_SUMMARY`.
 ## Environment variables
 
 The suite reads the sandbox variables of `luigi_sandbox::host::sandbox_config` (`LUIGI_SANDBOX_ROOT`,
-`LUIGI_FIRECRACKER_BIN`, `LUIGI_JAILER_BIN`, `LUIGI_SUDO_BIN`, `LUIGI_GUEST_IMAGE_DIR` and
-`LUIGI_JAILER_CGROUP_PARENT`) and these:
+`LUIGI_FIRECRACKER_BIN`, `LUIGI_JAILER_BIN`, `LUIGI_SUDO_BIN`, `LUIGI_GUEST_IMAGE_DIR`,
+`LUIGI_AI_GUEST_IMAGE_DIR` and `LUIGI_JAILER_CGROUP_PARENT`) and these:
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
@@ -84,12 +97,15 @@ The budget comes from ADR-0020. Changing the default or lowering the bar in CI n
 
 The `sandbox-kvm` job builds the suite, creates a dedicated non-root user and gives it only the
 narrow jailer sudoers rule. It checks that the rule refuses other commands and then runs `contract`,
-`canaries` and `boot-benchmark` as that user. No Luigi process runs as root.
+`fixture-contract`, `canaries` and `boot-benchmark` as that user. Then the same user runs a small
+`luigi run --category 21-ai-ml-llm --trials 1` with `LUIGI_SANDBOX_BACKEND=firecracker` against a PostgreSQL
+service container, and the job checks that the run completed on Firecracker, that every attempt finished and
+has log lines in PostgreSQL, and that no attempt errored or timed out. No Luigi process runs as root.
 
 ## Running it on a Linux KVM host
 
-1. Install the pinned Firecracker and jailer, build the guest image and create the sandbox folders
-   (see `sandbox-images/README.md`).
+1. Install the pinned Firecracker and jailer, build the guest image (and the AI guest image for
+   `fixture-contract`) and create the sandbox folders (see `sandbox-images/README.md`).
 2. Install the jailer sudoers rule for a non-root user and log in as that user.
 3. Set the `LUIGI_*` variables if the paths differ from the defaults.
 4. Run:

@@ -214,6 +214,7 @@ mod tests {
     use luigi_sandbox::{
         host::sandbox_config::{SandboxConfig, SandboxConfigError},
         images::{
+            catalog::OptionalImages,
             manifest::{ImageError, VerifiedImage},
             pins::ArtifactPins,
         },
@@ -291,6 +292,14 @@ mod tests {
             Err(ImageError::Missing {
                 path: config.guest_image_dir.clone(),
             })
+        }
+        fn optional_images(&self, _config: &SandboxConfig, _pins: &ArtifactPins) -> OptionalImages {
+            OptionalImages {
+                ai_guest: Err(ImageError::NotInCatalog { image: "ai-guest" }),
+                model: Err(ImageError::NotInCatalog {
+                    image: "model-server",
+                }),
+            }
         }
     }
 

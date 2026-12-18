@@ -203,12 +203,12 @@ async fn resume_run_when_dry_run_is_omitted_checks_the_run_and_changes_nothing()
 async fn runs_when_an_unwired_backend_is_named_are_refused_without_fallback() {
     // Arrange
     let stats = stored_runs(&[]).await;
-    let firecracker: SharedEnvironment = Arc::new(|name: &str| match name {
-        "LUIGI_SANDBOX_BACKEND" => Some("firecracker".to_owned()),
+    let gvisor: SharedEnvironment = Arc::new(|name: &str| match name {
+        "LUIGI_SANDBOX_BACKEND" => Some("gvisor".to_owned()),
         "LUIGI_DATABASE_URL" => Some(CLOSED_DATABASE.to_owned()),
         _ => None,
     });
-    let server = ServerState::new(FakeStores::holding(stats), real_sources(), firecracker)
+    let server = ServerState::new(FakeStores::holding(stats), real_sources(), gvisor)
         .with_target_starter(&failing_target);
     let client = connect(Arc::new(server), Caller::local_user()).await;
     let run = run_id(SECOND_RUN).to_string();
@@ -239,7 +239,7 @@ async fn runs_when_an_unwired_backend_is_named_are_refused_without_fallback() {
     // Assert
     for error in errors {
         assert!(
-            error.contains("Firecracker sandbox backend is not wired into runs yet"),
+            error.contains("gVisor sandbox backend is not wired into runs yet"),
             "{error}"
         );
     }

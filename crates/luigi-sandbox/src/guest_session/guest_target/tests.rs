@@ -265,6 +265,13 @@ fn execute_with_a_wired_broker_answers_the_guest_model_calls() {
     assert_eq!(report.exit, ActionExit::Succeeded);
     assert_eq!(report.outputs[0].content(), b"pong");
     assert_eq!(*brokers.targets.lock().unwrap(), ["fixture-chatbot"]);
+    let collected = target.collect(handle).unwrap();
+    let contents: Vec<&[u8]> = collected
+        .outputs
+        .iter()
+        .map(CapturedOutput::content)
+        .collect();
+    assert_eq!(contents, [b"pong".as_slice(), b"summary".as_slice()]);
 }
 
 #[test]

@@ -242,6 +242,21 @@ impl SnapshotStore {
         })
     }
 
+    /// Removes a registered snapshot and its files. A snapshot that is not registered is
+    /// already gone, so removing it again succeeds. Jails that hard-linked its files keep
+    /// their own links.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`SnapshotError::IoFailed`] when the files cannot be removed.
+    pub fn remove(&self, id: &ContentHash) -> Result<(), SnapshotError> {
+        let directory = self.directory(id);
+        match fs::remove_dir_all(&directory) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => Err(io_at(&directory)(error)),
+            _ => Ok(()),
+        }
+    }
+
     /// The directory of one snapshot.
     fn directory(&self, id: &ContentHash) -> PathBuf {
         let text = id.to_string();
@@ -338,6 +353,29 @@ mod tests {
         assert_eq!(fs::read(&files.memory).unwrap(), b"memory-bytes");
         assert_eq!(fs::metadata(&files.vmstate).unwrap().mode() & 0o777, 0o444);
         assert!(!dir.path().join("incoming-state").exists());
+    }
+
+    #[test]
+    fn remove_of_a_registered_snapshot_deletes_it_and_is_idempotent() {
+        let dir = tempfile::tempdir().unwrap();
+        let (store, id) = registered(dir.path());
+
+        store.remove(&id).unwrap();
+        store.remove(&id).unwrap();
+
+        assert_eq!(store.lookup(&id), Err(SnapshotError::NotFound { id }));
+    }
+
+    #[test]
+    fn remove_when_the_store_cannot_be_read_is_io_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let blocker = dir.path().join("store");
+        fs::write(&blocker, b"not a folder").unwrap();
+        let store = SnapshotStore::new(blocker);
+
+        let error = store.remove(&ContentHash::of_bytes(b"any")).unwrap_err();
+
+        assert!(matches!(error, SnapshotError::IoFailed { .. }));
     }
 
     #[test]

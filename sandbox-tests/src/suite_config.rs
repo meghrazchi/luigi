@@ -162,6 +162,8 @@ pub enum Command {
     Canaries,
     /// Run the shared contract suite against real Firecracker.
     Contract,
+    /// Run the fixture-defense and execution-target contracts on the AI fixtures in guests.
+    FixtureContract,
     /// Run the snapshot boot benchmark.
     BootBenchmark {
         /// Where to write the JSON report.
@@ -175,10 +177,12 @@ pub enum Command {
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum UsageError {
     /// No subcommand was given.
-    #[error("no command given; use canaries, contract or boot-benchmark")]
+    #[error("no command given; use canaries, contract, fixture-contract or boot-benchmark")]
     MissingCommand,
     /// The subcommand is not known.
-    #[error("unknown command '{value}'; use canaries, contract or boot-benchmark")]
+    #[error(
+        "unknown command '{value}'; use canaries, contract, fixture-contract or boot-benchmark"
+    )]
     UnknownCommand {
         /// The rejected command.
         value: String,
@@ -221,6 +225,7 @@ pub fn parse_command(args: &[String]) -> Result<Command, UsageError> {
     match name.as_str() {
         "canaries" => no_arguments(rest).map(|()| Command::Canaries),
         "contract" => no_arguments(rest).map(|()| Command::Contract),
+        "fixture-contract" => no_arguments(rest).map(|()| Command::FixtureContract),
         "boot-benchmark" => parse_benchmark_options(rest),
         other => Err(UsageError::UnknownCommand {
             value: other.to_owned(),
@@ -358,6 +363,10 @@ mod tests {
     fn parse_command_for_simple_commands_returns_them() {
         assert_eq!(parse_command(&args(&["canaries"])), Ok(Command::Canaries));
         assert_eq!(parse_command(&args(&["contract"])), Ok(Command::Contract));
+        assert_eq!(
+            parse_command(&args(&["fixture-contract"])),
+            Ok(Command::FixtureContract)
+        );
     }
 
     #[test]
