@@ -2189,6 +2189,7 @@ dependencies = [
  "hyper",
  "hyper-util",
  "luigi-core",
+ "luigi-guest-agent",
  "luigi-test-support",
  "proptest",
  "serde",
