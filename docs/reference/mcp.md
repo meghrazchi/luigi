@@ -57,7 +57,7 @@ the server's, set when `luigi mcp` starts; a client cannot point a tool at other
 | --- | --- |
 | `list_plans` | `category` (optional, such as `21-ai-ml-llm`) |
 | `get_plan_text` | `plan_id`, such as `21-ai-ml-llm/14-system-prompt-leakage` |
-| `run_scenarios` | `category`; optional `plans`, `scenarios`, `trials`, `seed` (16 hex digits), `parallel` (default 32), `dry_run` (default `true`), `mode` (`sandbox` or `live`; default `sandbox`), `target` and `authorization` (live only) |
+| `run_scenarios` | `category`; optional `plans`, `scenarios`, `trials`, `seed` (16 hex digits), `parallel` (default 32), `dry_run` (default `true`), `model` (`mock` or `local`; default `mock`; sandbox only, as `luigi run --model`), `mode` (`sandbox` or `live`; default `sandbox`), `target` and `authorization` (live only) |
 | `get_run` | `run_id` |
 | `get_run_summary` | `run_id` |
 | `get_stats` | `run_id`, or `since` and `until` (an age such as `30d` or `12h`, or an RFC 3339 time; default the last 30 days); optional `group_by` (`plan`, `technique`, `owasp`, `atlas`, `target`, `model`; default `technique`), `execution_mode`, `category`, `plan`, `target` |
@@ -81,8 +81,9 @@ fields are those of the CLI's `--format json` output of the same use case. An er
 **Dry runs.** `run_scenarios` and `resume_run` change nothing unless `dry_run` is `false`:
 
 - The `run_scenarios` dry run returns the plan: `category`, `execution_mode` (`sandbox`; the live plan is under [Live inputs](#live-inputs)), `profile`,
-  `sandbox_backend` (the backend `LUIGI_SANDBOX_BACKEND` selects, [ADR-0068](../adr/0068-phase-2c-split-and-ai-targets-in-guests.md) f), the
-  `scenarios` with their attempt counts, `attempt_count`, `parallel_attempts` and `plan_hash`. It has no duration
+  `sandbox_backend` (the backend `LUIGI_SANDBOX_BACKEND` selects, [ADR-0068](../adr/0068-phase-2c-split-and-ai-targets-in-guests.md) f), `model`
+  (`mock` or `local`), the `scenarios` with their attempt counts, `attempt_count`, `parallel_attempts` (at most 4 for
+  the local model) and `plan_hash`. It has no duration
   estimate yet ([ADR-0060](../adr/0060-phase-5-mcp-server.md) h).
 - The `resume_run` dry run runs every check of a resume and returns `run_id`, `execution_mode`, `status`, `profile`,
   `sandbox_backend`, `scenarios`, `kept_attempts`, `requeued_attempts` and `parallel_attempts`. A run that cannot be resumed is an error

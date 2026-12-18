@@ -59,10 +59,15 @@ AI_GUEST_ROOTFS_SPEC_PATH = REPO_ROOT / "sandbox-images" / "ai-guest-rootfs.toml
 AI_GUEST_MANIFEST_PATH = REPO_ROOT / "sandbox-images" / "ai-guest" / "Cargo.toml"
 AI_GUEST_BINARY_NAME = "luigi-ai-guest"
 AI_GUEST_IMAGE_NAME = "luigi-ai-guest"
+# Model guest (ADR-0068 (d)): PID 1 of the model image, which starts llama-server and serves
+# serve_model_completion.
+MODEL_GUEST_MANIFEST_PATH = REPO_ROOT / "sandbox-images" / "model-guest" / "Cargo.toml"
+MODEL_GUEST_BINARY_NAME = "luigi-model-guest"
 # The Cargo manifest and binary name of the agent each guest image recipe builds.
 AGENT_BUILDS = {
     "guest-agent": (AGENT_MANIFEST_PATH, AGENT_NAME),
     "ai-guest": (AI_GUEST_MANIFEST_PATH, AI_GUEST_BINARY_NAME),
+    "model-server": (MODEL_GUEST_MANIFEST_PATH, MODEL_GUEST_BINARY_NAME),
 }
 MESSAGES_PATH = REPO_ROOT / "crates" / "luigi-guest-agent" / "src" / "protocol" / "messages.rs"
 
@@ -1280,10 +1285,10 @@ def build_model_image(pins, pins_sha256, model_pins, model_pins_sha256, arch, ou
                       check_reproducible):
     """Build the model image into out_dir and return the manifest dict.
 
-    inputs holds agent_binary, llama_server, model_cache and kernel_cache.
+    inputs holds agent_binary, llama_server, model_cache and kernel_cache. Without agent_binary
+    the model guest (sandbox-images/model-guest/) is built with cargo once the other inputs are
+    there.
     """
-    if not inputs.get("agent_binary"):
-        raise BuildError("the model-server recipe needs --agent-binary (the PID 1 that serves the model)")
     if not inputs.get("llama_server"):
         raise BuildError("the model-server recipe needs --llama-server (from build-llama-server)")
     spec = load_recipe("model-server")
@@ -1292,6 +1297,8 @@ def build_model_image(pins, pins_sha256, model_pins, model_pins_sha256, arch, ou
     model_file = cached_model_path(resolve_model_cache(inputs.get("model_cache")), model)
     if not cached_file_is_valid(model_file, model["sha256"], model["size_bytes"]):
         raise BuildError(f"{model_file} is missing or does not match the pin; run fetch-model first")
+    if not inputs.get("agent_binary"):
+        inputs = {**inputs, "agent_binary": build_agent(arch, "model-server")}
     agent_bytes = read_static_binary(inputs["agent_binary"], "agent")
     server_bytes = read_static_binary(inputs["llama_server"], "llama-server")
     image_pins = model_pins["model_image"]

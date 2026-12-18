@@ -731,19 +731,44 @@ mod tests {
     }
 
     #[test]
-    fn run_entry_with_init_and_a_role_passes_it_to_serve() {
+    fn run_entry_with_init_and_a_brokered_fixture_passes_the_model_to_serve() {
         let platform = FakePlatform::new();
 
         let (code, _text) = run_on(
+            &platform,
+            &[
+                "agent",
+                "init",
+                "--role",
+                "ai-fixture",
+                "--fixture",
+                "fixture-rag",
+                "--model",
+                "brokered",
+            ],
+        );
+
+        assert_eq!(code, 0);
+        let log = platform.ops.log.borrow();
+        assert!(log.contains(
+            &"spawn serve --port 10052 --role ai-fixture --fixture fixture-rag --model brokered"
+                .to_owned()
+        ));
+    }
+
+    #[test]
+    fn run_entry_with_init_of_the_model_server_without_a_launch_file_serves_nothing() {
+        let platform = FakePlatform::new();
+
+        let (code, text) = run_on(
             &platform,
             &["agent", "init", "--role", "model-server", "--sessions", "2"],
         );
 
         assert_eq!(code, 0);
+        assert!(text.contains("reading the llama-server launch file failed: unsupported"));
         let log = platform.ops.log.borrow();
-        assert!(
-            log.contains(&"spawn serve --port 10052 --role model-server --sessions 2".to_owned())
-        );
+        assert!(!log.iter().any(|line| line.starts_with("spawn")));
     }
 
     #[test]

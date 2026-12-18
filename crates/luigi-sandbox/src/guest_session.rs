@@ -12,6 +12,7 @@ pub mod guest_machine;
 pub mod guest_target;
 pub mod guest_transport;
 pub mod model_brokers;
+pub mod model_guest;
 pub mod step_error;
 
 #[cfg(test)]

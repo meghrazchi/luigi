@@ -20,7 +20,7 @@ use std::{collections::BTreeMap, num::NonZeroU32, sync::Arc};
 use luigi_core::{
     execution::{
         events::scenario_facts::ScenarioFacts, mode::ExecutionMode, run::RunTrigger,
-        sandbox_backend::SandboxBackend,
+        run_model::RunModel, sandbox_backend::SandboxBackend,
     },
     live::plan_facts::LivePlanFacts,
     primitives::{
@@ -43,7 +43,7 @@ use crate::{
     running::{
         DriveSession, RunError, RunHeader, RunHooks, RunResult, SourcePaths, TargetStarter,
         drive_on_database, load_sources,
-        run_target::{RunTarget, select_backend, stop_target},
+        run_target::{RunTarget, TargetChoice, select_backend, stop_target},
         session::{RunAnnouncement, SessionWork},
         with_run_lock,
     },
@@ -59,8 +59,11 @@ pub struct RunCategoryInput {
     pub seed: Option<ShuffleSeed>,
     /// Where scenarios and plans are read from.
     pub sources: SourcePaths,
-    /// A standard run or a demo; with the backend, it gives the run's profile.
+    /// A standard run or a demo; with the backend and the model, it gives the run's profile.
     pub purpose: RunPurpose,
+    /// The model behind the fixtures: `mock` (the default) or `local`, which needs Firecracker
+    /// (ADR-0069 e).
+    pub model: RunModel,
     /// What starts the run: the CLI or an MCP tool call.
     pub trigger: RunTrigger,
 }
@@ -99,6 +102,44 @@ impl RunPurpose {
             Self::Demo => backend.demo_profile(),
         }
     }
+
+    /// The profile that records this purpose, `backend` and `model` in the run (ADR-0069 e).
+    /// The local model has its own profile, whatever the purpose.
+    ///
+    /// # Errors
+    ///
+    /// [`RunError::LocalModelNeedsFirecracker`] for the local model on another backend.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use luigi_app::run_category::RunPurpose;
+    /// use luigi_core::execution::{
+    ///     run_model::{LOCAL_MODEL_RUN_PROFILE, RunModel},
+    ///     sandbox_backend::SandboxBackend,
+    /// };
+    ///
+    /// let firecracker = SandboxBackend::Firecracker;
+    /// assert_eq!(
+    ///     RunPurpose::Standard.model_profile(firecracker, RunModel::Local)?,
+    ///     LOCAL_MODEL_RUN_PROFILE
+    /// );
+    /// assert!(RunPurpose::Standard.model_profile(SandboxBackend::Loopback, RunModel::Local).is_err());
+    /// # Ok::<(), luigi_app::running::RunError>(())
+    /// ```
+    pub const fn model_profile(
+        self,
+        backend: SandboxBackend,
+        model: RunModel,
+    ) -> Result<&'static str, RunError> {
+        match model {
+            RunModel::Mock => Ok(self.profile(backend)),
+            RunModel::Local => match model.run_profile(backend) {
+                Some(profile) => Ok(profile),
+                None => Err(RunError::LocalModelNeedsFirecracker { selected: backend }),
+            },
+        }
+    }
 }
 
 /// One planned scenario.
@@ -123,11 +164,13 @@ pub struct PlannedRun {
     pub profile: String,
     /// The sandbox backend the run would use (ADR-0068 f).
     pub sandbox_backend: SandboxBackend,
+    /// The model behind the fixtures (ADR-0069 e).
+    pub model: RunModel,
     /// The selected scenarios, in plan order.
     pub scenarios: Vec<PlannedScenario>,
     /// Every attempt the run schedules.
     pub attempt_count: u64,
-    /// How many attempts run at once.
+    /// How many attempts run at once; a local-model run is capped at the model's slots.
     pub parallel_attempts: NonZeroU32,
     /// The hash of what the run does: see [`plan_hash`].
     pub plan_hash: ContentHash,
@@ -190,7 +233,7 @@ fn hash_plan(plan: &RunPlan, selection: &PlanSelection, live: Option<ContentHash
         profile: &plan.start.profile,
         category: &selection.category,
         attempt_count: plan.start.scheduled_attempt_count,
-        parallel_attempts: selection.parallel_attempts,
+        parallel_attempts: plan.resources.global_limits.max_concurrency(),
         trials: selection.trials,
         scenarios: plan
             .resources
@@ -216,6 +259,7 @@ fn planned_run(plan: &RunPlan, selection: &PlanSelection, backend: SandboxBacken
         execution_mode: plan.start.execution_mode,
         profile: plan.start.profile.clone(),
         sandbox_backend: backend,
+        model: RunModel::from_run_profile(&plan.start.profile),
         scenarios: plan
             .resources
             .scenarios
@@ -230,7 +274,7 @@ fn planned_run(plan: &RunPlan, selection: &PlanSelection, backend: SandboxBacken
             })
             .collect(),
         attempt_count: plan.start.scheduled_attempt_count,
-        parallel_attempts: selection.parallel_attempts,
+        parallel_attempts: plan.resources.global_limits.max_concurrency(),
         plan_hash: plan_hash(plan, selection),
     }
 }
@@ -260,10 +304,10 @@ fn build_plan(
     .map_err(RunError::Plan)
 }
 
-/// The identity of a new run started now on `backend`.
+/// The identity of a new run started now with `profile`.
 fn new_identity(
     input: &RunCategoryInput,
-    backend: SandboxBackend,
+    profile: &'static str,
     environment: Environment<'_>,
     ids: &dyn IdSourcePort,
 ) -> RunIdentity {
@@ -271,10 +315,23 @@ fn new_identity(
         run_id: RunId::generate(ids),
         seed: input.seed.unwrap_or_else(|| fresh_seed(ids)),
         started_at: UtcTimestamp::from_jiff(jiff::Timestamp::now()),
-        profile: input.purpose.profile(backend),
+        profile,
         trigger: input.trigger,
         actor: local_actor(environment),
     }
+}
+
+/// The backend of a new run and the profile that records it with the model: the local model
+/// is refused before anything is read unless the backend is Firecracker.
+fn select_profile(
+    input: &RunCategoryInput,
+    environment: Environment<'_>,
+) -> Result<(SandboxBackend, &'static str), RunError> {
+    let backend = select_backend(environment)?;
+    input
+        .purpose
+        .model_profile(backend, input.model)
+        .map(|profile| (backend, profile))
 }
 
 /// The `run_scenarios` dry run: the plan, with nothing written (ADR-0060 c).
@@ -312,6 +369,7 @@ impl PlanRun {
     ///     seed: None,
     ///     sources: SourcePaths { scenario_dir: "scenarios".into(), catalog_dir: "docs/attacks".into() },
     ///     purpose: RunPurpose::Standard,
+    ///     model: luigi_core::execution::run_model::RunModel::Mock,
     ///     trigger: luigi_core::execution::run::RunTrigger::Mcp,
     /// };
     /// let planned = PlanRun::run(&input, &|_| None, &SystemIdSource)?;
@@ -324,10 +382,10 @@ impl PlanRun {
         environment: Environment<'_>,
         ids: &dyn IdSourcePort,
     ) -> Result<PlannedRun, RunError> {
-        let backend = select_backend(environment)?;
+        let (backend, profile) = select_profile(input, environment)?;
         build_plan(
             input,
-            |ids| new_identity(input, backend, environment, ids),
+            |ids| new_identity(input, profile, environment, ids),
             ids,
         )
         .map(|plan| planned_run(&plan, &input.selection, backend))
@@ -348,7 +406,7 @@ impl UseCase for RunCategory {
 /// A planned run with its database settings, ready to execute.
 pub struct PreparedRun {
     plan: RunPlan,
-    backend: SandboxBackend,
+    choice: TargetChoice,
     config: StoreConfig,
     ids: Arc<dyn IdSourcePort>,
 }
@@ -366,16 +424,19 @@ impl RunCategory {
         environment: Environment<'_>,
     ) -> Result<PreparedRun, RunError> {
         let ids: Arc<dyn IdSourcePort> = Arc::new(SystemIdSource);
-        let backend = select_backend(environment)?;
+        let (backend, profile) = select_profile(input, environment)?;
         let plan = build_plan(
             input,
-            |ids| new_identity(input, backend, environment, ids),
+            |ids| new_identity(input, profile, environment, ids),
             ids.as_ref(),
         )?;
         let config = store_config(environment).map_err(RunError::Store)?;
         Ok(PreparedRun {
             plan,
-            backend,
+            choice: TargetChoice {
+                backend,
+                model: input.model,
+            },
             config,
             ids,
         })
@@ -392,11 +453,11 @@ impl PreparedRun {
     /// The sandbox backend the run uses, so an adapter can show it before the run ends.
     #[must_use]
     pub const fn sandbox_backend(&self) -> SandboxBackend {
-        self.backend
+        self.choice.backend
     }
 
-    /// Starts the run target of the selected backend, runs on the database holding the run's
-    /// lock, and stops the target.
+    /// Starts the run target of the selected backend and model, runs on the database holding
+    /// the run's lock, and stops the target.
     ///
     /// # Errors
     ///
@@ -408,11 +469,11 @@ impl PreparedRun {
     ) -> Result<RunResult, RunError> {
         let Self {
             plan,
-            backend,
+            choice,
             config,
             ids,
         } = self;
-        let target = Arc::new(start_target(backend, Arc::clone(&ids)).await?);
+        let target = Arc::new(start_target(choice, Arc::clone(&ids)).await?);
         let result = run_on_database(&config, plan, Arc::clone(&target), ids, hooks).await;
         stop_target(target).await;
         result

@@ -379,6 +379,39 @@ impl ProbeId {
     }
 }
 
+impl TargetId {
+    /// The reserved target of the per-run model guest (ADR-0068 d), which routes to the model
+    /// image.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use luigi_core::primitives::ids::TargetId;
+    ///
+    /// assert_eq!(TargetId::model_server().as_str(), "model-server");
+    /// ```
+    #[must_use]
+    pub fn model_server() -> Self {
+        Self(crate::execution::guest_routing::MODEL_SERVER_TARGET_ID.to_owned())
+    }
+}
+
+impl SandboxProfileName {
+    /// The reserved limits profile of the per-run model guest (ADR-0068 d).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use luigi_core::primitives::ids::SandboxProfileName;
+    ///
+    /// assert_eq!(SandboxProfileName::model_server().as_str(), "model-server");
+    /// ```
+    #[must_use]
+    pub fn model_server() -> Self {
+        Self(crate::execution::guest_routing::MODEL_SERVER_TARGET_ID.to_owned())
+    }
+}
+
 /// Returns true for `NN-slug` where the slug is `[a-z0-9-]+` and neither starts nor ends with `-`.
 fn is_numbered_slug(text: &str) -> bool {
     let Some((digits, rest)) = text.as_bytes().split_at_checked(2) else {
@@ -807,6 +840,8 @@ mod tests {
         assert_eq!(DefenseSettingId::as_deployed().as_str(), "as-deployed");
         assert_eq!(VariantId::default_variant().as_str(), "default");
         assert_eq!(ProbeId::whole_scenario().as_str(), "scenario");
+        assert_eq!(TargetId::model_server().as_str(), "model-server");
+        assert_eq!(SandboxProfileName::model_server().as_str(), "model-server");
         assert_eq!(
             DefenseSettingId::new("as-deployed").unwrap(),
             DefenseSettingId::as_deployed()

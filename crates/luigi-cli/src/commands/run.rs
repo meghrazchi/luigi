@@ -39,7 +39,9 @@ use luigi_app::{
 };
 pub use luigi_app::{running::RunError as RunCommandError, setup::UNKNOWN_USER};
 use luigi_core::{
-    execution::{mode::ExecutionMode, run::RunStatus, sandbox_backend::SandboxBackend},
+    execution::{
+        mode::ExecutionMode, run::RunStatus, run_model::RunModel, sandbox_backend::SandboxBackend,
+    },
     primitives::shuffle::ShuffleSeed,
 };
 
@@ -49,8 +51,8 @@ use self::{
 };
 use crate::{
     arguments::{
-        DisplayArguments, ModeFilter, OutputFormat, RunAction, RunArguments, RunCommand,
-        SourceArguments,
+        DisplayArguments, ModeFilter, ModelChoice, OutputFormat, RunAction, RunArguments,
+        RunCommand, SourceArguments,
     },
     commands::{CHECK_FAILED, CliContext, ExitStatusCode, SUCCESS, USAGE_ERROR},
     output::{OutputError, run_report::render_run_result},
@@ -67,6 +69,10 @@ pub const LIVE_MODE_REFUSAL: &str = "--live is not a flag of luigi run: a live r
 /// What `luigi run` prints when live-only flags come without `--mode live`.
 pub const LIVE_FLAGS_WITHOUT_LIVE_MODE: &str = "apply to --mode live only, and this run is a \
      sandbox run; add --mode live to plan a live run, or leave them out";
+
+/// What `luigi run --mode live` prints when `--model local` is given.
+pub const MODEL_WITH_LIVE_MODE: &str = "--model local applies to sandbox runs only: a live run \
+     sends its probes to the model of its target; leave --model out";
 
 /// What `luigi run` prints when it has no category. Parsing requires `--category` for a new run,
 /// so only hand-built [`RunArguments`] can lack it.
@@ -114,6 +120,8 @@ pub struct RunSettings<'settings> {
     /// Whether this is `luigi demo`: it records the demo profile and adds the demo
     /// explanation.
     pub is_demo: bool,
+    /// The model behind the fixtures (ADR-0069 e); `luigi demo` always uses the mock.
+    pub model: RunModel,
 }
 /// Runs `luigi run`, `luigi run resume` or `luigi run rollback`, whichever was parsed.
 ///
@@ -195,6 +203,10 @@ pub fn run_run(
             resolve_mode(flag, context.environment, &config).map_err(LiveError::Mode)
         });
     match mode {
+        Ok(ExecutionMode::Live) if arguments.model != ModelChoice::Mock => {
+            writeln!(err, "error: {MODEL_WITH_LIVE_MODE}")?;
+            return Ok(USAGE_ERROR);
+        }
         Ok(ExecutionMode::Live) => return run_live(arguments, category, context, out, err),
         Ok(ExecutionMode::Sandbox) => {}
         Err(error) => return refuse(&error, err),
@@ -220,6 +232,7 @@ pub fn run_run(
         sources: &arguments.sources,
         display: &arguments.display,
         is_demo: false,
+        model: arguments.model.run_model(),
     };
     execute_local_run(&settings, context, out, err)
 }
@@ -286,6 +299,7 @@ fn plan_and_run(
         } else {
             RunPurpose::Standard
         },
+        model: settings.model,
         trigger: luigi_core::execution::run::RunTrigger::Cli,
     };
     let prepared = RunCategory::prepare(&input, context.environment)?;

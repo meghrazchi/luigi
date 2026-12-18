@@ -102,6 +102,11 @@ run's profile and returned as `sandbox_backend` (`firecracker`, `gvisor` or `loo
 `POST /runs`, `POST /runs/plan`, `POST /runs/{run_id}/resume`, `POST /runs/{run_id}/resume/plan`, `GET /runs` and
 `GET /runs/{run_id}`; `isolation` labels it, and loopback is always "no VM isolation".
 
+The body of `POST /runs` and `POST /runs/plan` takes an optional `model`: `mock` (the default) or `local`, as `luigi run
+--model` ([ADR-0069](../adr/0069-local-model-qwen2-5-and-llama-cpp.md) e). `local` needs the Firecracker backend and the
+model image; on another backend it is a 503 problem with a hint. The plan returns `model`, and a local-model run records
+its own profile with the model ID and hash. Resuming a local-model run is a 409.
+
 ## Run events
 
 `GET /runs/{run_id}/events` is a `text/event-stream`:

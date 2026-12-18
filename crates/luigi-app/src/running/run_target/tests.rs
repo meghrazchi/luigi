@@ -88,7 +88,7 @@ fn start_run_target_when_loopback_starts_the_fixtures_with_the_loopback_backend(
     block_on(async {
         // Arrange / Act
         let target = Arc::new(
-            start_run_target(SandboxBackend::Loopback, ids())
+            start_run_target(TargetChoice::mock(SandboxBackend::Loopback), ids())
                 .await
                 .unwrap(),
         );
@@ -105,7 +105,7 @@ fn start_run_target_when_loopback_starts_the_fixtures_with_the_loopback_backend(
 fn start_run_target_when_gvisor_is_asked_for_refuses_as_not_wired() {
     block_on(async {
         // Act
-        let error = start_run_target(SandboxBackend::Gvisor, ids())
+        let error = start_run_target(TargetChoice::mock(SandboxBackend::Gvisor), ids())
             .await
             .err()
             .unwrap();
@@ -124,10 +124,58 @@ fn start_run_target_when_gvisor_is_asked_for_refuses_as_not_wired() {
 }
 
 #[test]
+fn start_run_target_with_the_local_model_on_loopback_refuses_with_a_hint() {
+    block_on(async {
+        // Act
+        let choice = TargetChoice {
+            backend: SandboxBackend::Loopback,
+            model: RunModel::Local,
+        };
+        let error = start_run_target(choice, ids()).await.err().unwrap();
+
+        // Assert
+        assert!(
+            matches!(
+                &error,
+                RunError::LocalModelNeedsFirecracker {
+                    selected: SandboxBackend::Loopback
+                }
+            ),
+            "{error}"
+        );
+        assert!(error.to_string().contains("--model mock"), "{error}");
+    });
+}
+
+#[test]
+fn start_run_target_with_the_local_model_where_firecracker_cannot_run_is_unavailable() {
+    block_on(async {
+        // Act
+        let choice = TargetChoice {
+            backend: SandboxBackend::Firecracker,
+            model: RunModel::Local,
+        };
+        let error = start_run_target(choice, ids()).await.err().unwrap();
+
+        // Assert
+        assert!(
+            matches!(
+                &error,
+                RunError::Backend(BackendSelectionError::Unavailable {
+                    backend: SandboxBackend::Firecracker,
+                    ..
+                })
+            ),
+            "{error}"
+        );
+    });
+}
+
+#[test]
 fn start_run_target_when_firecracker_cannot_run_here_is_unavailable_without_fallback() {
     block_on(async {
         // Act: no host that runs the tests has the guest images installed for Luigi.
-        let error = start_run_target(SandboxBackend::Firecracker, ids())
+        let error = start_run_target(TargetChoice::mock(SandboxBackend::Firecracker), ids())
             .await
             .err()
             .unwrap();

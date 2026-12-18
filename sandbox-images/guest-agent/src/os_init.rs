@@ -1,12 +1,13 @@
 //! PID 1 OS glue: mount, spawn as an unprivileged user, bring up `lo` and power off through
 //! rustix.
 //!
-//! The AI guest binary (`sandbox-images/ai-guest/`) compiles this same file, so both images
-//! share one copy of the PID 1 glue.
+//! The AI guest (`sandbox-images/ai-guest/`) and model guest (`sandbox-images/model-guest/`)
+//! binaries compile this same file, so every image shares one copy of the PID 1 glue.
 
 use std::{
     ffi::CString,
-    fs, io,
+    fs,
+    io::{self, Read as _},
     os::unix::process::CommandExt as _,
     process::{Child, Command, Stdio},
 };
@@ -110,6 +111,19 @@ impl InitOps for LinuxInitOps {
             LinkAckError::Refused { errno } => io::Error::from_raw_os_error(errno),
             LinkAckError::Malformed => io::Error::new(io::ErrorKind::InvalidData, error),
         })
+    }
+
+    fn read_image_file(&self, path: &str, max_bytes: usize) -> io::Result<Vec<u8>> {
+        // Read one byte more than allowed, so an oversized file is refused, never cut short.
+        let limit = u64::try_from(max_bytes)
+            .unwrap_or(u64::MAX)
+            .saturating_add(1);
+        let mut bytes = Vec::new();
+        fs::File::open(path)?.take(limit).read_to_end(&mut bytes)?;
+        if bytes.len() > max_bytes {
+            return Err(io::Error::from(io::ErrorKind::FileTooLarge));
+        }
+        Ok(bytes)
     }
 
     fn power_off(&self) -> io::Result<()> {

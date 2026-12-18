@@ -14,7 +14,7 @@ use std::num::NonZeroU32;
 
 use luigi_catalog::plans::catalog::PlanCatalog;
 use luigi_core::{
-    execution::events::scenario_facts::ScenarioFacts,
+    execution::{events::scenario_facts::ScenarioFacts, run_model::RunModel},
     primitives::ids::{CategoryId, IdSourcePort, ScenarioId},
     scenarios::manifest::ScenarioManifest,
 };
@@ -136,8 +136,9 @@ pub fn rebuild_run_resources(
         }
     }
     let selected: Vec<&ScenarioManifest> = present.iter().map(|(manifest, _)| *manifest).collect();
-    let planned =
-        plan_scenarios(&selected, catalog, None, id_source).map_err(RebuildError::Plan)?;
+    // A local-model run is never resumed (RunError::LocalModelResume), so this is the mock model.
+    let planned = plan_scenarios(&selected, catalog, None, RunModel::Mock, id_source)
+        .map_err(RebuildError::Plan)?;
     let changed: Vec<ScenarioId> = planned
         .scenarios
         .iter()

@@ -38,6 +38,7 @@ use luigi_core::{
         mode::ExecutionMode,
         outcome::Outcome,
         run::{RunStatus, RunTrigger},
+        run_model::RunModel,
     },
     ports::stats_repository::{DEFAULT_RUN_LIST_LIMIT, MAX_RUN_LIST_LIMIT},
     primitives::{
@@ -584,6 +585,11 @@ pub struct RunRequest {
     /// How many attempts run at once (default 4).
     #[serde(default)]
     pub parallel: Option<NonZeroU32>,
+    /// The model behind the fixtures: `mock` (the default) or `local`, the pinned local model,
+    /// which needs the Firecracker backend and the model image and runs at most 4 attempts at
+    /// once.
+    #[serde(default)]
+    pub model: Option<RunModel>,
 }
 
 impl RunRequest {
@@ -606,6 +612,7 @@ impl RunRequest {
             seed: self.seed,
             sources: sources.clone(),
             purpose: RunPurpose::Standard,
+            model: self.model.unwrap_or_default(),
             trigger: RunTrigger::WebUi,
         }
     }
@@ -674,6 +681,7 @@ impl LiveRunRequestBody {
             trials: self.trials,
             seed: self.seed,
             parallel: self.parallel,
+            model: None,
         }
         .live(self, sources, paths)
     }

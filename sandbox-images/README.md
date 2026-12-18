@@ -181,17 +181,22 @@ shared pinned kernel, a root file system and a separate read-only weights drive.
    (no AVX-512), `-march=armv8-a` (NEON) on aarch64. The script checks the result is a static ELF and writes
    `DIR/llama-server.json` with its hash and the exact options. This release of `llama.cpp` has no
    `LLAMA_CURL` option; `LLAMA_OPENSSL=OFF` and the container's missing network take its place.
-3. `build --recipe model-server --arch ARCH --out DIR --agent-binary PATH --llama-server PATH
+3. `build --recipe model-server --arch ARCH --out DIR --llama-server PATH [--agent-binary PATH]
    [--model-cache DIR] [--cache DIR] [--check-reproducible]` stages `model-rootfs.toml` (PID 1 at
    `/sbin/luigi-guest-agent`, `llama-server` at `/usr/bin/llama-server`, the launch file
    `/etc/luigi/llama-server.json`, an empty `/models`), builds `DIR/rootfs.ext4` (64 MiB) and
    `DIR/weights.ext4` (an ext4 of 496 MiB holding only `model.gguf`, mode 0444), copies the kernel and
    writes `DIR/model-image.json`. The agent binary is the model guest's PID 1, which serves
-   `serve_model_completion`; it comes from its own package and must be static.
+   `serve_model_completion`. Without `--agent-binary`, the script builds it statically from its own package,
+   `sandbox-images/model-guest/` (`luigi-model-guest`), as it does for the AI guest.
 
 ### How PID 1 starts `llama-server`
 
-The init reads nothing from the host to decide this. It runs exactly the `argv` of
+The init reads nothing from the host to decide this. Before it starts anything, PID 1 parses the launch file
+and refuses it unless it is exactly the fixed program, uid and gid 65534, an empty environment, `--host 127.0.0.1`
+and `--port 8080` once each, `--no-webui`, `--no-cache-prompt`, `--no-slots` and `--offline`, and `--parallel`
+equal to its `--sessions`; it also refuses `--slot-save-path`, `--metrics`, `--props`, `--lora`, `--mmproj` and
+`--rpc`. It runs exactly the `argv` of
 `/etc/luigi/llama-server.json` (also recorded in `model-image.json`) as uid and gid 65534 with an empty
 environment, after mounting the weights drive read-only at `/models`. The environment is empty because
 `llama-server` reads `LLAMA_ARG_*` variables that could otherwise change its options. The arguments are:
@@ -204,8 +209,19 @@ environment, after mounting the weights drive read-only at `/models`. The enviro
 
 The server listens only on the guest's own loopback (the guest has no network interface), has no web UI,
 no slot endpoint, no slot save path, no tools, no metrics and no `/props` writes, and never fetches
-anything. Prompt caching is off by default, and the model broker must also send `cache_prompt: false` on every
-request, because a request can turn it back on.
+anything. Prompt caching is off by default, and `serve_model_completion` also sets `cache_prompt: false` (and
+`stream: false`) on every request, because a request can turn it back on.
+
+### The model guest in a run
+
+`luigi run --model local` starts one model guest (target `model-server`) before the run's first fixture guest,
+and opens its N agent sessions. Each fixture guest of a `.local` target boots with `--role ai-fixture --fixture
+<name> --model brokered`: its fixture app talks to a relay on the guest's `127.0.0.1`, which sends each request to
+the host as a protocol v2 model call. The host relays it as `serve_model_completion` (the body as `request_hex`, at
+most 64 KiB) on a free session of the model guest, waiting for one until the call's deadline, and returns the reply
+(at most 64 KiB) as the model reply. The handler waits up to 60 s for `llama-server` to load the model. A session
+whose action times out is dropped and reopened for the next call. Refusals are fixed text; model bytes are never
+interpreted by the host. The model guest is torn down with the run's target.
 
 **Where N comes from.** N (`--parallel`) is `parallel` in the `[llama_server]` table of
 `model-rootfs.toml` and nowhere else. It is also the number of agent sessions the model guest accepts
@@ -233,8 +249,9 @@ allowlisted in the script.
 Pull request CI never downloads the weights. The nightly and on-demand `Model image` workflow
 (`.github/workflows/model-image.yml`) caches the weights under `${LUIGI_SANDBOX_ROOT}/cache/models`, keyed
 by the model's SHA-256, and the `llama.cpp` source keyed by its commit, archive hash and builder digest. It
-fetches the weights and builds `llama-server`. Building and booting the model image is added when the
-model guest's PID 1 exists.
+fetches the weights, builds `llama-server` and the probe, AI guest and model images, boots them on KVM and runs
+`luigi run --model local` on one plan of the AI category with PostgreSQL, checking that every attempt ran on a
+`.local` target, finished, was logged and recorded the local-model profile.
 
 ### Updating the model pins
 

@@ -12,5 +12,6 @@ pub mod guest_routing;
 pub mod mode;
 pub mod outcome;
 pub mod run;
+pub mod run_model;
 pub mod sandbox_backend;
 pub mod scheduling;

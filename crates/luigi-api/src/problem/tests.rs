@@ -154,6 +154,13 @@ async fn from_run_when_each_error_is_mapped_picks_its_status() {
             },
             409,
         ),
+        (
+            RunError::LocalModelNeedsFirecracker {
+                selected: SandboxBackend::Loopback,
+            },
+            503,
+        ),
+        (RunError::LocalModelResume { run_id: run_id() }, 409),
     ];
     for (error, expected) in cases {
         let problem = Problem::from_run(&error);

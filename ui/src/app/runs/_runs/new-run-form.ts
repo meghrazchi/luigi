@@ -63,6 +63,8 @@ export function buildRunRequest(fields: NewRunFields): {
       trials: trials ?? null,
       parallel: parallel ?? null,
       seed: seed === "" || errors.seed !== undefined ? null : seed,
+      // The web UI starts mock-model runs only; a model option waits for its design.
+      model: null,
     },
     errors,
     valid: Object.keys(errors).length === 0,

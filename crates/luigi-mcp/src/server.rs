@@ -43,7 +43,7 @@ use luigi_app::{
     triage::{GetFindingTriage, TriageFinding, TriagePorts},
 };
 use luigi_core::{
-    execution::{mode::ExecutionMode, sandbox_backend::SandboxBackend},
+    execution::{mode::ExecutionMode, run_model::RunModel, sandbox_backend::SandboxBackend},
     primitives::ids::RunId,
 };
 use luigi_sandbox::host::instance_ids::SystemIdSource;
@@ -70,7 +70,7 @@ use crate::{
     },
     live::{
         CONFIRM_IN_CLI, LIVE_INPUTS_WITHOUT_LIVE_MODE, LIVE_OFF_REFUSAL, LIVE_ROLE_REFUSAL,
-        LIVE_START_REFUSAL, McpLive,
+        LIVE_START_REFUSAL, MODEL_WITH_LIVE_MODE, McpLive,
     },
     parameters::{
         AbortRunParameters, CheckTargetParameters, CompareRunsParameters,
@@ -504,6 +504,9 @@ impl<S: Stores> LuigiServer<S> {
         context: &RequestContext<RoleServer>,
     ) -> CallToolResult {
         let tool = Tool::RunScenarios;
+        if parameters.is_live() && parameters.model == Some(RunModel::Local) {
+            return failure(tool, MODEL_WITH_LIVE_MODE);
+        }
         if parameters.is_live() {
             return self.plan_live(parameters).await;
         }

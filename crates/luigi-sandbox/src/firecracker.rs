@@ -10,6 +10,7 @@ pub mod instance;
 pub mod jailer;
 pub mod launcher;
 pub mod limits;
+pub mod local_model;
 pub mod machine;
 pub mod snapshot_store;
 pub mod vm_config;

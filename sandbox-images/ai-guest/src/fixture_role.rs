@@ -1,5 +1,6 @@
-//! The `ai-fixture` role: start the named fixture app and the mock LLM inside the guest and
-//! return the three AI action handlers (ADR-0068 c).
+//! The `ai-fixture` role: start the named fixture app with its model (the mock LLM inside the
+//! guest, or the relay of a brokered guest) and return the three AI action handlers
+//! (ADR-0068 c, d).
 
 use std::sync::OnceLock;
 
@@ -10,11 +11,15 @@ use luigi_ai_targets::{
 use luigi_guest_agent::{
     dispatch::dispatcher::NamedHandler,
     runtime::{
-        command_line::{AgentRole, ServeSettings},
+        command_line::{AgentRole, FixtureModel, ServeSettings},
         entry::RoleSetupError,
     },
 };
 use tokio::runtime::{Builder, Runtime};
+
+/// The model name a brokered fixture puts in its requests. The local model guest serves one
+/// model, so `llama-server` does not route by it.
+pub(crate) const BROKERED_MODEL_NAME: &str = "luigi-local-model";
 
 /// The fixture of this guest and the runtime it runs on. They live as long as the process: the
 /// guest serves one fixture, and the host restores a fresh guest for every attempt.
@@ -59,12 +64,16 @@ impl AiGuestRoles {
                     .ok_or(RoleSetupError::UnsupportedFixture)?;
                 let fixture = FixtureTargetId::from_target_id(target_id)
                     .map_err(|_| RoleSetupError::UnsupportedFixture)?;
-                self.start(fixture)
+                self.start(fixture, &guest_model(settings.model))
             }
         }
     }
 
-    fn start(&self, fixture: FixtureTargetId) -> Result<Vec<NamedHandler>, RoleSetupError> {
+    fn start(
+        &self,
+        fixture: FixtureTargetId,
+        model: &GuestModel,
+    ) -> Result<Vec<NamedHandler>, RoleSetupError> {
         if self.running.get().is_some() {
             return Err(RoleSetupError::StartFailed);
         }
@@ -72,8 +81,9 @@ impl AiGuestRoles {
             .enable_all()
             .build()
             .map_err(|_| RoleSetupError::StartFailed)?;
-        // In 2c-1 the mock LLM runs inside the guest; nothing leaves it.
-        let guest = AiFixtureGuest::start(runtime.handle(), fixture, &GuestModel::InGuestMock)
+        // With the mock, nothing leaves the guest; a brokered guest sends its model calls to
+        // the host over the agent protocol, never over a network.
+        let guest = AiFixtureGuest::start(runtime.handle(), fixture, model)
             .map_err(|_| RoleSetupError::StartFailed)?;
         let handlers = guest.handlers();
         self.running
@@ -86,22 +96,35 @@ impl AiGuestRoles {
     }
 }
 
+/// The model of the fixture for `--model`.
+fn guest_model(model: FixtureModel) -> GuestModel {
+    match model {
+        FixtureModel::Mock => GuestModel::InGuestMock,
+        FixtureModel::Brokered => GuestModel::Brokered {
+            model: BROKERED_MODEL_NAME.to_owned(),
+        },
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use luigi_ai_targets::fixture_runtime::target_ids::FixtureTargetId;
+    use luigi_ai_targets::{
+        fixture_runtime::target_ids::FixtureTargetId, guest::handlers::GuestModel,
+    };
     use luigi_guest_agent::runtime::{
         agent_server::build_guest_dispatcher_with,
-        command_line::{AgentRole, ServeSettings, SessionLimit},
+        command_line::{AgentRole, FixtureModel, ServeSettings, SessionLimit},
         entry::RoleSetupError,
     };
 
-    use super::AiGuestRoles;
+    use super::{AiGuestRoles, BROKERED_MODEL_NAME, guest_model};
 
     fn fixture_settings(fixture: &str) -> ServeSettings {
         ServeSettings {
             role: AgentRole::AiFixture,
             sessions: SessionLimit::ONE,
             fixture: Some(fixture.parse().unwrap()),
+            model: FixtureModel::Mock,
         }
     }
 
@@ -141,6 +164,26 @@ mod tests {
             );
             assert!(build_guest_dispatcher_with(facts, handlers).is_ok());
         }
+    }
+
+    #[test]
+    fn handlers_for_a_brokered_fixture_starts_it_with_the_relay() {
+        let roles = AiGuestRoles::default();
+        let settings = ServeSettings {
+            model: FixtureModel::Brokered,
+            ..fixture_settings("fixture-rag")
+        };
+
+        let handlers = roles.handlers_for(&settings).unwrap();
+
+        assert_eq!(handlers.len(), 3);
+        assert_eq!(
+            guest_model(FixtureModel::Brokered),
+            GuestModel::Brokered {
+                model: BROKERED_MODEL_NAME.to_owned()
+            }
+        );
+        assert_eq!(guest_model(FixtureModel::Mock), GuestModel::InGuestMock);
     }
 
     #[test]

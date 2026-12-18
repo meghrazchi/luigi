@@ -6,7 +6,7 @@ use std::{num::NonZeroU32, path::PathBuf};
 
 use clap::{Parser, Subcommand, ValueEnum};
 use luigi_core::{
-    execution::{mode::ExecutionMode, run::RunStatus},
+    execution::{mode::ExecutionMode, run::RunStatus, run_model::RunModel},
     ports::stats_repository::DEFAULT_RUN_LIST_LIMIT,
     primitives::{
         ids::{AttemptId, CategoryId, PlanId, RunId, ScenarioId, TargetId},
@@ -371,6 +371,10 @@ pub struct RunArguments {
     /// How many attempts may run at once across the run.
     #[arg(long, value_name = "N", default_value = "32")]
     pub parallel: NonZeroU32,
+    /// The model behind the fixtures of a sandbox run. `local` needs the Firecracker backend
+    /// and the model image (`luigi doctor` checks both), and runs at most 4 attempts at once.
+    #[arg(long, value_enum, value_name = "MODEL", default_value = "mock")]
+    pub model: ModelChoice,
     /// Refused: live runs use `--mode live` with a scope file. Given, this flag only explains
     /// that, and nothing runs.
     #[arg(long)]
@@ -562,6 +566,36 @@ impl ModeFilter {
         match self {
             Self::Sandbox => ExecutionMode::Sandbox,
             Self::Live => ExecutionMode::Live,
+        }
+    }
+}
+
+/// `--model`: the model behind the fixtures of a sandbox run (ADR-0069 e).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, ValueEnum)]
+pub enum ModelChoice {
+    /// The mock LLM inside each fixture guest.
+    #[default]
+    Mock,
+    /// The pinned local model, served by one model guest of the run.
+    Local,
+}
+
+impl ModelChoice {
+    /// The run model this choice names.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use luigi_cli::arguments::ModelChoice;
+    /// use luigi_core::execution::run_model::RunModel;
+    ///
+    /// assert_eq!(ModelChoice::Local.run_model(), RunModel::Local);
+    /// ```
+    #[must_use]
+    pub const fn run_model(self) -> RunModel {
+        match self {
+            Self::Mock => RunModel::Mock,
+            Self::Local => RunModel::Local,
         }
     }
 }

@@ -50,6 +50,7 @@ use luigi_core::{
         },
         mode::ExecutionMode,
         run::{RunStart, RunTrigger},
+        run_model::{LOCAL_MODEL_PARALLEL_ATTEMPTS, RunModel},
         sandbox_backend::SandboxBackend,
         scheduling::{
             limits::{Budget, GlobalLimits, LimitsError, TargetLimits},
@@ -317,7 +318,9 @@ pub struct RunIdentity {
     pub seed: ShuffleSeed,
     /// When the run starts.
     pub started_at: UtcTimestamp,
-    /// The run profile, such as [`LOOPBACK_PROFILE`].
+    /// The run profile, such as [`LOOPBACK_PROFILE`]. It also picks the model: a local-model
+    /// profile plans the `.local` fixture targets, capped at [`LOCAL_MODEL_PARALLEL_ATTEMPTS`]
+    /// attempts at once (ADR-0069 e).
     pub profile: &'static str,
     /// What started the run: the CLI or an MCP tool call.
     pub trigger: RunTrigger,
@@ -380,13 +383,14 @@ pub fn build_run_plan(
 ) -> Result<RunPlan, PlanBuildError> {
     let trials = checked_trials(selection.trials)?;
     let selected = select(manifests, selection)?;
-    let planned = plan_scenarios(&selected, catalog, trials, id_source)?;
+    let model = RunModel::from_run_profile(identity.profile);
+    let planned = plan_scenarios(&selected, catalog, trials, model, id_source)?;
     let matrix = expand_grouped_attempt_matrix(&planned.specs, identity.seed)
         .map_err(PlanBuildError::Matrix)?;
     run_resources(
         planned.scenarios,
         planned.targets,
-        selection.parallel_attempts,
+        parallel_attempts_for(model, selection.parallel_attempts),
     )
     .map(|resources| RunPlan {
         start: RunStart {
@@ -423,12 +427,13 @@ fn plan_scenarios(
     selected: &[&ScenarioManifest],
     catalog: &PlanCatalog,
     trials: Option<NonZeroU32>,
+    model: RunModel,
     id_source: &dyn IdSourcePort,
 ) -> Result<PlannedScenarios, PlanBuildError> {
     let mut scenarios = Vec::with_capacity(selected.len());
     let mut groups: BTreeMap<TargetId, (SandboxProfileName, Vec<ScenarioAxes>)> = BTreeMap::new();
     for manifest in selected.iter().copied() {
-        let (suite, target_id, fixture) = fixture_target(manifest)?;
+        let (suite, target_id, fixture) = fixture_target(manifest, model)?;
         let plan =
             catalog
                 .get(&manifest.plan_id)
@@ -492,6 +497,15 @@ fn run_resources(
             timeout_policy: AttemptTimeoutPolicy::default(),
             redaction_rules,
         })
+}
+
+/// How many attempts run at once: the local model has one `llama-server` slot per attempt, so
+/// its runs are capped at [`LOCAL_MODEL_PARALLEL_ATTEMPTS`] (ADR-0069 consequences).
+fn parallel_attempts_for(model: RunModel, requested: NonZeroU32) -> NonZeroU32 {
+    match model {
+        RunModel::Mock => requested,
+        RunModel::Local => requested.min(LOCAL_MODEL_PARALLEL_ATTEMPTS),
+    }
 }
 
 /// Checks `--trials` against the manifest limit.
@@ -558,9 +572,11 @@ fn select<'manifests>(
     Ok(selected)
 }
 
-/// The fixture target of an AI scenario: its sandbox profile, which must name a loopback fixture.
+/// The fixture target of an AI scenario: its sandbox profile, which must name a loopback fixture,
+/// with the `.local` suffix for the local model (ADR-0069 e).
 fn fixture_target(
     manifest: &ScenarioManifest,
+    model: RunModel,
 ) -> Result<(&AiProbeSuite, TargetId, FixtureTargetId), PlanBuildError> {
     let Some(suite) = manifest.ai.as_ref() else {
         return Err(PlanBuildError::NotAnAiScenario {
@@ -574,8 +590,9 @@ fn fixture_target(
         .and_then(|target_id| {
             FixtureTargetId::from_target_id(&target_id)
                 .ok()
-                .map(|fixture| (suite, target_id, fixture))
+                .zip(model.fixture_target(&target_id).ok())
         })
+        .map(|(fixture, run_target)| (suite, run_target, fixture))
         .ok_or_else(|| PlanBuildError::UnsupportedTarget {
             scenario_id: manifest.scenario_id.clone(),
             sandbox_profile: manifest.sandbox_profile.clone(),

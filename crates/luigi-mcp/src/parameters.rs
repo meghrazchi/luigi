@@ -30,7 +30,7 @@ use luigi_app::{
     triage::{GetFindingTriageInput, TriageFindingInput},
 };
 use luigi_core::{
-    execution::{mode::ExecutionMode, run::RunTrigger},
+    execution::{mode::ExecutionMode, run::RunTrigger, run_model::RunModel},
     primitives::{
         ids::{AttemptId, CategoryId, PlanId, RunId, ScenarioId, TargetId},
         shuffle::ShuffleSeed,
@@ -145,6 +145,11 @@ pub struct RunScenariosParameters {
     /// `true` (the default) returns the plan and changes nothing; `false` starts the run.
     #[serde(default)]
     pub dry_run: Option<bool>,
+    /// The model behind the fixtures of a sandbox run: `mock` (the default) or `local`, the
+    /// pinned local model, which needs the Firecracker backend and the model image and runs at
+    /// most 4 attempts at once. Sandbox runs only.
+    #[serde(default)]
+    pub model: Option<RunModel>,
     /// `sandbox` (the default) or `live`. A live call only plans and returns the plan hash for a
     /// person to confirm in the CLI; it needs `[mcp] allow_live = true` in the server's
     /// configuration file.
@@ -235,6 +240,7 @@ impl RunScenariosParameters {
             seed: self.seed,
             sources: sources.clone(),
             purpose: luigi_app::run_category::RunPurpose::Standard,
+            model: self.model.unwrap_or_default(),
             trigger: RunTrigger::Mcp,
         }
     }

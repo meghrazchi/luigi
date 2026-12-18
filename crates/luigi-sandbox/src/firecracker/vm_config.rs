@@ -97,7 +97,8 @@ impl BootSource {
     ///
     /// The fixture ID is the routed target ID without its `.local` suffix
     /// (`fixture-chatbot.local` boots `--fixture fixture-chatbot`); the guest serves that fixture
-    /// app (ADR-0068 c). A `TargetId` is a slug of `[a-z0-9.-]`, so it cannot add or split
+    /// app (ADR-0068 c). A `.local` target also passes `--model brokered`, so its fixture sends
+    /// every model call to the host, which relays it to the run's model guest (ADR-0068 d). A `TargetId` is a slug of `[a-z0-9.-]`, so it cannot add or split
     /// kernel arguments; every other value comes from fixed host code.
     ///
     /// # Examples
@@ -112,7 +113,7 @@ impl BootSource {
     /// assert!(
     ///     BootSource::for_image(GuestImage::AiGuest, 1, &fixture)
     ///         .boot_args
-    ///         .ends_with("--role ai-fixture --fixture fixture-rag")
+    ///         .ends_with("--role ai-fixture --fixture fixture-rag --model brokered")
     /// );
     /// # Ok::<(), luigi_core::primitives::ids::IdParseError>(())
     /// ```
@@ -122,12 +123,14 @@ impl BootSource {
             GuestImage::Probe => GUEST_BOOT_ARGS.to_owned(),
             GuestImage::AiGuest => {
                 let target = target_id.as_str();
-                let fixture = target
-                    .strip_suffix(LOCAL_MODEL_TARGET_SUFFIX)
-                    .unwrap_or(target);
-                format!(
-                    "{GUEST_BOOT_ARGS} --role {} --fixture {fixture}",
-                    image.agent_role()
+                let role = image.agent_role();
+                target.strip_suffix(LOCAL_MODEL_TARGET_SUFFIX).map_or_else(
+                    || format!("{GUEST_BOOT_ARGS} --role {role} --fixture {target}"),
+                    |fixture| {
+                        format!(
+                            "{GUEST_BOOT_ARGS} --role {role} --fixture {fixture} --model brokered"
+                        )
+                    },
                 )
             }
             GuestImage::ModelServer => format!(
@@ -682,7 +685,9 @@ mod tests {
 
         assert_eq!(
             boot.boot_args,
-            format!("{GUEST_BOOT_ARGS} --role ai-fixture --fixture fixture-tool-agent")
+            format!(
+                "{GUEST_BOOT_ARGS} --role ai-fixture --fixture fixture-tool-agent --model brokered"
+            )
         );
     }
 

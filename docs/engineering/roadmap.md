@@ -142,10 +142,10 @@ Split in four ([ADR-0068](../adr/0068-phase-2c-split-and-ai-targets-in-guests.md
 
 ### 2c-2: local model (MVP)
 
-- [ ] Model image: `llama.cpp` server, Qwen2.5-0.5B-Instruct GGUF pinned by hash, read-only weights, CPU only ([ADR-0069](../adr/0069-local-model-qwen2-5-and-llama-cpp.md)).
-  In progress: pins (`sandbox-images/model-pins.toml`), `fetch-model`, the static `llama-server` build, the `model-server` recipe with a read-only weights drive and fixed `llama-server` arguments, the large-file hook and a nightly fetch-and-build workflow are done. It is checked when the model image boots in CI, which needs the model guest's PID 1.
-- [ ] Model broker and per-run model guest (`serve_model_completion`), `luigi run --model local`.
-- [ ] Nightly CI run with the local model.
+- [x] Model image: `llama.cpp` server, Qwen2.5-0.5B-Instruct GGUF pinned by hash, read-only weights, CPU only ([ADR-0069](../adr/0069-local-model-qwen2-5-and-llama-cpp.md)).
+  Pins (`sandbox-images/model-pins.toml`), `fetch-model`, the static `llama-server` build, the `model-server` recipe with a read-only weights drive and fixed `llama-server` arguments, the model guest's PID 1 (`sandbox-images/model-guest/`) and the large-file hook. Proven by the `Model image` workflow (run 50259266184): the image builds, verifies, passes `luigi doctor` and boots on KVM.
+- [x] Model broker and per-run model guest (`serve_model_completion`), `luigi run --model local` on the CLI, MCP and the API. The web UI option waits for the owner's design.
+- [x] Nightly CI run with the local model: `.github/workflows/model-image.yml` runs `luigi run --model local` on one plan of the AI category with PostgreSQL (run 50259266184: 12 attempts on `fixture-chatbot.local`, all finished and logged, local-model profile recorded). Until the workflow is on `main`, it starts from a push to `ci/run-model-image`.
 
 ### 2c-3: gVisor fallback and Lima on macOS
 

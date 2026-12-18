@@ -59,7 +59,7 @@ use prometheus_client::registry::Registry;
 use schemars::JsonSchema;
 use serde::Serialize;
 
-pub use self::run_target::{RunTarget, TargetStart, TargetStarter, start_run_target};
+pub use self::run_target::{RunTarget, TargetChoice, TargetStart, TargetStarter, start_run_target};
 use self::session::{
     ABORT_POLL_INTERVAL, InterruptFuture, RunAnnouncement, RunObserver, SessionAbortRequests,
     SessionHooks, SessionWork, drive,
@@ -148,6 +148,26 @@ pub enum RunError {
         recorded: SandboxBackend,
         /// The backend this resume selected.
         selected: SandboxBackend,
+    },
+    /// `--model local` on a backend other than Firecracker (ADR-0069 e).
+    #[error(
+        "--model local needs the Firecracker sandbox backend, but this run selected {}; run on \
+         Linux with KVM and the model image (`luigi doctor` checks both) with \
+         LUIGI_SANDBOX_BACKEND unset or firecracker, or use --model mock",
+        selected.display_name()
+    )]
+    LocalModelNeedsFirecracker {
+        /// The backend this run selected.
+        selected: SandboxBackend,
+    },
+    /// A local-model run cannot be resumed: its model guest is not restarted (ADR-0069 e).
+    #[error(
+        "run {run_id} used the local model, and local-model runs cannot be resumed yet; start a \
+         new run with `luigi run --model local`"
+    )]
+    LocalModelResume {
+        /// The run.
+        run_id: RunId,
     },
     /// The loopback fixture target did not start.
     #[error("{0}")]
