@@ -586,9 +586,10 @@ class ModelManifestTests(unittest.TestCase):
         model, model_digest = tool.load_model_pins(MODEL_PINS_FILE)
         with tempfile.TemporaryDirectory() as folder:
             for inputs, pattern in (
-                ({}, "--agent-binary"),
                 ({"agent_binary": "/a"}, "--llama-server"),
+                ({}, "--llama-server"),
                 ({"agent_binary": "/a", "llama_server": "/b", "model_cache": folder}, "fetch-model"),
+                ({"llama_server": "/b", "model_cache": folder}, "fetch-model"),
             ):
                 with self.assertRaisesRegex(tool.BuildError, pattern):
                     tool.build_model_image(

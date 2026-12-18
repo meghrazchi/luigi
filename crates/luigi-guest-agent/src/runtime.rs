@@ -6,3 +6,4 @@ pub mod command_line;
 pub mod entry;
 pub mod guest_init;
 pub mod loopback_link;
+pub mod model_launch;

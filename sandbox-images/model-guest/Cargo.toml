@@ -1,0 +1,68 @@
+[package]
+name = "luigi-model-guest-bin"
+description = "The static musl model guest: PID 1 of the model image. It starts llama-server and serves serve_model_completion. Built for Linux guests only."
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.100.1"
+license = "MIT"
+publish = false
+
+# Outside the root workspace like guest-agent/ (ADR-0054 (k), ADR-0068 (d)): only OS glue and the
+# wiring of the model-server role live here. The serve_model_completion handler is in
+# `luigi-ai-targets` and the init and agent logic in `luigi-guest-agent`, both at 100% coverage.
+[workspace]
+members = ["."]
+
+[[bin]]
+name = "luigi-model-guest"
+path = "src/main.rs"
+
+[dependencies]
+luigi-guest-agent = { path = "../../crates/luigi-guest-agent" }
+luigi-ai-targets = { path = "../../crates/luigi-ai-targets" }
+# The handler's loopback HTTP client runs on one multi-thread runtime; the N agent sessions block on
+# it from their own threads (ADR-0068 d).
+tokio = { version = "1", default-features = false, features = ["rt-multi-thread"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+vsock = "0.5"
+rustix = { version = "1", default-features = false, features = [
+  "std",
+  "process",
+  "mount",
+  "net",
+  "system",
+] }
+
+[lints.rust]
+unsafe_code = "forbid"
+missing_docs = "deny"
+unused_must_use = "deny"
+unreachable_pub = "deny"
+
+[lints.clippy]
+pedantic = { level = "deny", priority = -1 }
+nursery = { level = "warn", priority = -1 }
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
+dbg_macro = "deny"
+print_stdout = "deny"                        # output goes through the CLI renderer only
+min_ident_chars = "deny"
+many_single_char_names = "deny"
+disallowed_names = "deny"
+indexing_slicing = "deny"
+arithmetic_side_effects = "deny"
+as_conversions = "deny"
+large_futures = "deny"
+missing_errors_doc = "deny"
+redundant_pub_crate = "allow"                # conflicts with unreachable_pub in this binary crate
+mod_module_files = "deny"                    # folder modules use `name.rs` + `name/`, never `mod.rs` (ADR-0051)
+
+[profile.release]
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true

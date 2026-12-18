@@ -372,41 +372,21 @@ impl GuestMessage {
 mod hex_bytes {
     use serde::{Deserialize, Deserializer, Serializer, de::Error as _};
 
-    fn hex_digit(value: u8) -> char {
-        char::from_digit(u32::from(value), 16).unwrap_or('0')
-    }
+    use crate::protocol::hex_text::{decode_hex, encode_hex};
 
     #[allow(clippy::ptr_arg)] // serde's `with` passes `&Vec<u8>`
     pub(super) fn serialize<S: Serializer>(
         bytes: &Vec<u8>,
         serializer: S,
     ) -> Result<S::Ok, S::Error> {
-        let text: String = bytes
-            .iter()
-            .flat_map(|byte| [hex_digit(byte >> 4), hex_digit(byte & 0x0f)])
-            .collect();
-        serializer.serialize_str(&text)
+        serializer.serialize_str(&encode_hex(bytes))
     }
 
     pub(super) fn deserialize<'de, D: Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Vec<u8>, D::Error> {
         let text = String::deserialize(deserializer)?;
-        let valid = text.len() % 2 == 0 && text.bytes().all(|byte| byte.is_ascii_hexdigit());
-        if !valid {
-            return Err(D::Error::custom("content is not even-length hex"));
-        }
-        Ok(text
-            .as_bytes()
-            .as_chunks::<2>()
-            .0
-            .iter()
-            .filter_map(|pair| {
-                std::str::from_utf8(pair.as_slice())
-                    .ok()
-                    .and_then(|digits| u8::from_str_radix(digits, 16).ok())
-            })
-            .collect())
+        decode_hex(&text).ok_or_else(|| D::Error::custom("content is not even-length hex"))
     }
 }
 

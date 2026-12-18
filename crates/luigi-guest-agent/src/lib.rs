@@ -5,6 +5,7 @@ pub mod dispatch;
 pub mod probes;
 pub mod protocol;
 pub mod runtime;
+pub mod serving;
 pub mod session;
 pub mod transport;
 

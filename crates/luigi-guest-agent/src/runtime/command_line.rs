@@ -2,16 +2,19 @@
 //!
 //! The grammar is closed:
 //!
-//! - `init [--role <role>] [--sessions <n>] [--fixture <target-id>]`
-//! - `serve --port <port> [--role <role>] [--sessions <n>] [--fixture <target-id>]`
-//! - `serve --stdio [--role <role>] [--fixture <target-id>]` (one session over standard input
-//!   and output)
+//! - `init [--role <role>] [--sessions <n>] [--fixture <target-id>] [--model <model>]`
+//! - `serve --port <port> [--role <role>] [--sessions <n>] [--fixture <target-id>]
+//!   [--model <model>]`
+//! - `serve --stdio [--role <role>] [--fixture <target-id>] [--model <model>]` (one session over
+//!   standard input and output)
 //! - `--version`
 //!
 //! Each flag appears at most once, in any order after the command. `--fixture` names the
 //! fixture app an `ai-fixture` guest serves: that role needs it and serves one session, and
-//! every other role refuses it (ADR-0068 c). Any other input is a usage error. No argument
-//! parser crate is used so the static guest binary stays small.
+//! every other role refuses it (ADR-0068 c). `--model` (`mock`, the default, or `brokered`)
+//! says where that fixture's model calls go, and also applies only to `ai-fixture`
+//! (ADR-0068 d). Any other input is a usage error. No argument parser crate is used so the
+//! static guest binary stays small.
 
 use std::ffi::OsString;
 
@@ -101,6 +104,63 @@ impl AgentRole {
     }
 }
 
+/// Where the fixture of an `ai-fixture` guest sends its model calls (`--model`).
+///
+/// # Examples
+///
+/// ```
+/// use luigi_guest_agent::runtime::command_line::FixtureModel;
+///
+/// assert_eq!(FixtureModel::parse("brokered"), Some(FixtureModel::Brokered));
+/// assert_eq!(FixtureModel::default().as_str(), "mock");
+/// ```
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum FixtureModel {
+    /// The mock LLM inside the guest (Phase 2c-1). No model call leaves the guest.
+    #[default]
+    Mock,
+    /// Every model call goes to the host as a protocol v2 model call, which the host passes to
+    /// the run's model guest (Phase 2c-2, a local-model run).
+    Brokered,
+}
+
+impl FixtureModel {
+    /// Every choice.
+    pub const ALL: [Self; 2] = [Self::Mock, Self::Brokered];
+
+    /// Returns the command line name.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use luigi_guest_agent::runtime::command_line::FixtureModel;
+    ///
+    /// assert_eq!(FixtureModel::Brokered.as_str(), "brokered");
+    /// ```
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Mock => "mock",
+            Self::Brokered => "brokered",
+        }
+    }
+
+    /// Parses a command line name.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use luigi_guest_agent::runtime::command_line::FixtureModel;
+    ///
+    /// assert_eq!(FixtureModel::parse("mock"), Some(FixtureModel::Mock));
+    /// assert_eq!(FixtureModel::parse("local"), None);
+    /// ```
+    #[must_use]
+    pub fn parse(text: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|model| model.as_str() == text)
+    }
+}
+
 /// How many host sessions an agent serves at the same time, from 1 to [`MAX_AGENT_SESSIONS`].
 /// The default is one (ADR-0054 (d)); only the model guest serves more (ADR-0068 (d)).
 ///
@@ -160,7 +220,8 @@ impl Default for SessionLimit {
     }
 }
 
-/// The role, session limit and fixture `serve` runs with; `init` passes them on to `serve`.
+/// The role, session limit, fixture and fixture model `serve` runs with; `init` passes them on
+/// to `serve`.
 ///
 /// # Examples
 ///
@@ -181,6 +242,9 @@ pub struct ServeSettings {
     /// The fixture app an `ai-fixture` guest serves (`--fixture`); `None` for every other
     /// role. The guest build checks that it names a fixture it has.
     pub fixture: Option<TargetId>,
+    /// Where the fixture's model calls go (`--model`); always [`FixtureModel::Mock`] for every
+    /// role but `ai-fixture`.
+    pub model: FixtureModel,
 }
 
 impl ServeSettings {
@@ -194,7 +258,7 @@ impl ServeSettings {
     /// let settings = ServeSettings {
     ///     role: AgentRole::ModelServer,
     ///     sessions: SessionLimit::new(4).expect("in range"),
-    ///     fixture: None,
+    ///     ..ServeSettings::default()
     /// };
     /// assert_eq!(settings.to_arguments(), ["--role", "model-server", "--sessions", "4"]);
     /// ```
@@ -209,6 +273,9 @@ impl ServeSettings {
         }
         if let Some(fixture) = &self.fixture {
             arguments.extend(["--fixture".to_owned(), fixture.as_str().to_owned()]);
+        }
+        if self.model != FixtureModel::Mock {
+            arguments.extend(["--model".to_owned(), self.model.as_str().to_owned()]);
         }
         arguments
     }
@@ -292,6 +359,7 @@ struct Flags {
     role: Option<AgentRole>,
     sessions: Option<SessionLimit>,
     fixture: Option<TargetId>,
+    model: Option<FixtureModel>,
 }
 
 /// Parses the process arguments; the first item is the program name and is skipped.
@@ -301,8 +369,8 @@ struct Flags {
 /// Returns [`CommandLineError::Usage`] for anything outside the grammar in the module
 /// documentation: an unknown command or flag, a repeated flag, a port below 1024, an unknown
 /// role, a session limit outside 1 to [`MAX_AGENT_SESSIONS`], a fixture that is not a target
-/// ID, the `ai-fixture` role without `--fixture` or with more than one session, and
-/// `--fixture` with another role.
+/// ID, the `ai-fixture` role without `--fixture` or with more than one session, `--fixture`
+/// with another role, an unknown `--model` and `--model` with another role.
 ///
 /// # Examples
 ///
@@ -340,7 +408,9 @@ pub fn parse_command_line<I: IntoIterator<Item = OsString>>(
         Some("init") => {
             let flags = parse_flags(&mut arguments)?;
             if flags.port.is_some() || flags.stdio {
-                return Err(usage("init accepts only --role, --sessions and --fixture"));
+                return Err(usage(
+                    "init accepts only --role, --sessions, --fixture and --model",
+                ));
             }
             Ok(AgentCommand::Init(settings_of(flags)?))
         }
@@ -365,13 +435,18 @@ pub fn parse_command_line<I: IntoIterator<Item = OsString>>(
 }
 
 /// Builds the settings and checks the rules of the `ai-fixture` role: one named fixture and
-/// one session, because every action of the guest works on that one fixture session.
+/// one session, because every action of the guest works on that one fixture session. Only
+/// that role takes `--model`.
 fn settings_of(flags: Flags) -> Result<ServeSettings, CommandLineError> {
     let settings = ServeSettings {
         role: flags.role.unwrap_or_default(),
         sessions: flags.sessions.unwrap_or_default(),
         fixture: flags.fixture,
+        model: flags.model.unwrap_or_default(),
     };
+    if flags.model.is_some() && settings.role != AgentRole::AiFixture {
+        return Err(usage("--model applies only to the ai-fixture role"));
+    }
     match (settings.role, settings.fixture.is_some()) {
         (AgentRole::AiFixture, false) => Err(usage(
             "the ai-fixture role needs --fixture <target-id>, such as fixture-chatbot",
@@ -422,7 +497,15 @@ fn parse_flags(arguments: &mut impl Iterator<Item = OsString>) -> Result<Flags, 
                     })?;
                 flags.fixture = Some(fixture);
             }
-            Some("--port" | "--stdio" | "--role" | "--sessions" | "--fixture") => {
+            Some("--model") if flags.model.is_none() => {
+                let value = value_of(arguments, "--model")?;
+                let model = value
+                    .to_str()
+                    .and_then(FixtureModel::parse)
+                    .ok_or_else(|| usage("--model must be mock or brokered"))?;
+                flags.model = Some(model);
+            }
+            Some("--port" | "--stdio" | "--role" | "--sessions" | "--fixture" | "--model") => {
                 return Err(usage("a flag is given twice"));
             }
             _ => return Err(usage("unexpected extra arguments")),
@@ -475,7 +558,7 @@ mod tests {
         ServeSettings {
             role,
             sessions: SessionLimit::new(sessions).unwrap(),
-            fixture: None,
+            ..ServeSettings::default()
         }
     }
 
@@ -484,7 +567,91 @@ mod tests {
             role: AgentRole::AiFixture,
             sessions: SessionLimit::ONE,
             fixture: Some(TargetId::new(fixture).unwrap()),
+            model: FixtureModel::Mock,
         }
+    }
+
+    fn brokered_settings(fixture: &str) -> ServeSettings {
+        ServeSettings {
+            model: FixtureModel::Brokered,
+            ..fixture_settings(fixture)
+        }
+    }
+
+    #[test]
+    fn parse_command_line_with_a_brokered_fixture_model_returns_it() {
+        assert_eq!(
+            parse(&[
+                "agent",
+                "init",
+                "--model",
+                "brokered",
+                "--role",
+                "ai-fixture",
+                "--fixture",
+                "fixture-rag"
+            ]),
+            Ok(AgentCommand::Init(brokered_settings("fixture-rag")))
+        );
+        assert_eq!(
+            parse(&[
+                "agent",
+                "serve",
+                "--port",
+                "10052",
+                "--role",
+                "ai-fixture",
+                "--fixture",
+                "fixture-rag",
+                "--model",
+                "mock"
+            ]),
+            Ok(vsock(10_052, fixture_settings("fixture-rag")))
+        );
+    }
+
+    #[test]
+    fn parse_command_line_for_bad_model_arguments_returns_usage() {
+        let cases: [(&[&str], &str); 5] = [
+            (
+                &["init", "--model", "brokered"],
+                "--model applies only to the ai-fixture role",
+            ),
+            (
+                &["init", "--role", "model-server", "--model", "mock"],
+                "--model applies only to the ai-fixture role",
+            ),
+            (
+                &[
+                    "init",
+                    "--role",
+                    "ai-fixture",
+                    "--fixture",
+                    "fixture-rag",
+                    "--model",
+                    "local",
+                ],
+                "--model must be mock or brokered",
+            ),
+            (&["init", "--model"], "--model needs a value"),
+            (
+                &["init", "--model", "mock", "--model", "mock"],
+                "a flag is given twice",
+            ),
+        ];
+        for (arguments, expected) in cases {
+            let mut full = vec!["agent"];
+            full.extend_from_slice(arguments);
+            assert_eq!(message_of(parse(&full)), expected, "{arguments:?}");
+        }
+    }
+
+    #[test]
+    fn fixture_model_names_round_trip() {
+        for model in FixtureModel::ALL {
+            assert_eq!(FixtureModel::parse(model.as_str()), Some(model));
+        }
+        assert_eq!(FixtureModel::parse("Mock"), None);
     }
 
     #[test]
@@ -717,7 +884,7 @@ mod tests {
             ),
             (
                 &["init", "--port", "2000"],
-                "init accepts only --role, --sessions and --fixture",
+                "init accepts only --role, --sessions, --fixture and --model",
             ),
         ];
         for (arguments, expected) in cases {
@@ -727,7 +894,7 @@ mod tests {
         }
         assert_eq!(
             message_of(parse(&["agent", "init", "--stdio"])),
-            "init accepts only --role, --sessions and --fixture"
+            "init accepts only --role, --sessions, --fixture and --model"
         );
     }
 
@@ -771,6 +938,17 @@ mod tests {
         assert_eq!(
             fixture_settings("fixture-rag").to_arguments(),
             ["--role", "ai-fixture", "--fixture", "fixture-rag"]
+        );
+        assert_eq!(
+            brokered_settings("fixture-rag").to_arguments(),
+            [
+                "--role",
+                "ai-fixture",
+                "--fixture",
+                "fixture-rag",
+                "--model",
+                "brokered"
+            ]
         );
         assert_eq!(
             settings(AgentRole::Probe, 3).to_arguments(),

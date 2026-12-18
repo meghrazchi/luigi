@@ -53,7 +53,7 @@ The fuzz crate is in `fuzz/` with its own `Cargo.lock`. It has three targets, ea
 | --- | --- |
 | `plan_markdown` | a plan file for the markdown parser |
 | `scenario_manifest` | a scenario manifest for the TOML parser and the validation |
-| `guest_frame` | a guest-agent protocol frame |
+| `guest_frame` | a guest-agent protocol frame, the `serve_model_completion` request it carries and the model guest's `llama-server` launch file |
 
 It needs the nightly toolchain that CI pins (`NIGHTLY` in `ci.yml` and `nightly.yml`) and `cargo-fuzz`:
 

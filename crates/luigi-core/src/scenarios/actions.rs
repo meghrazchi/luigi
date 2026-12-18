@@ -331,6 +331,13 @@ pub const STANDARD_ACTIONS: &[ActionSpec] = &[
         allowed_parameters: &["check", "duration_ms"],
         rollback_action: None,
     },
+    ActionSpec {
+        name: "serve_model_completion",
+        summary: "Answer one brokered chat request with the local model inside the model guest.",
+        minimum_live_impact: LiveImpact::SandboxOnly,
+        allowed_parameters: &["request_hex"],
+        rollback_action: None,
+    },
 ];
 
 /// A set of reviewed actions that manifests may use.
@@ -491,7 +498,7 @@ mod tests {
     fn standard_actions_when_listed_match_the_adr_0048_set() {
         let allowlist = ActionAllowlist::standard();
 
-        assert_eq!(allowlist.iter().count(), 13);
+        assert_eq!(allowlist.iter().count(), 14);
         let measure = allowlist.lookup(&name("measure_consumption")).unwrap();
         assert_eq!(measure.minimum_live_impact, LiveImpact::SandboxOnly);
         let seed = allowlist.lookup(&name("seed_test_document")).unwrap();
@@ -508,6 +515,17 @@ mod tests {
         assert_eq!(probe.minimum_live_impact, LiveImpact::SandboxOnly);
         assert_eq!(probe.allowed_parameters, &["check", "duration_ms"]);
         assert_eq!(probe.rollback_action, None);
+    }
+
+    #[test]
+    fn serve_model_completion_when_looked_up_is_sandbox_only_with_one_body_parameter() {
+        let allowlist = ActionAllowlist::standard();
+
+        let serve = allowlist.lookup(&name("serve_model_completion")).unwrap();
+
+        assert_eq!(serve.minimum_live_impact, LiveImpact::SandboxOnly);
+        assert_eq!(serve.allowed_parameters, &["request_hex"]);
+        assert_eq!(serve.rollback_action, None);
     }
 
     #[test]
