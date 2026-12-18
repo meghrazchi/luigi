@@ -17,8 +17,8 @@ use std::{
 use luigi_core::{
     ports::{
         execution_target::{
-            ActionReport, ActionRequest, CollectedTarget, DestroyOutcome, ExecutionTargetError,
-            ExecutionTargetPort, TargetSpec, ensure_action_allowed,
+            ActionReport, ActionRequest, CapturedOutput, CollectedTarget, DestroyOutcome,
+            ExecutionTargetError, ExecutionTargetPort, TargetSpec, ensure_action_allowed,
         },
         os_family::OsFamily,
         target_lifecycle::{Booted, Created, LifecycleStage, Running, TargetHandle},
@@ -60,6 +60,8 @@ pub struct GuestInstance<M: GuestMachine> {
     machine: M,
     broker: Box<dyn ModelBroker + Send>,
     session: Option<BrokeredSession<M::Transport>>,
+    /// The outputs of every action so far; `collect` returns them before the machine's own.
+    action_outputs: Vec<CapturedOutput>,
 }
 
 impl<M: GuestMachine> GuestInstance<M> {
@@ -333,6 +335,7 @@ impl<B: GuestBackend> ExecutionTargetPort for GuestTarget<B> {
             machine,
             broker: self.brokers.broker_for(&spec.target_id),
             session: None,
+            action_outputs: Vec::new(),
         };
         locked(&self.instances).insert(instance_id, Arc::new(Mutex::new(instance)));
         Ok(TargetHandle::new(
@@ -389,6 +392,11 @@ impl<B: GuestBackend> ExecutionTargetPort for GuestTarget<B> {
             instance.stop();
             error.into_running()
         });
+        if let Ok(report) = &outcome {
+            instance
+                .action_outputs
+                .extend(report.outputs.iter().cloned());
+        }
         drop(instance);
         outcome
     }
@@ -402,7 +410,8 @@ impl<B: GuestBackend> ExecutionTargetPort for GuestTarget<B> {
         instance.expect_stage(LifecycleStage::Running)?;
         instance.end_session();
         instance.stage = LifecycleStage::Collected;
-        let outputs = instance.machine.outputs();
+        let mut outputs = std::mem::take(&mut instance.action_outputs);
+        outputs.extend(instance.machine.outputs());
         drop(instance);
         Ok(CollectedTarget {
             handle: target.into_collected(),

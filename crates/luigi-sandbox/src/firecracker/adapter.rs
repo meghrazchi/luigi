@@ -1704,8 +1704,14 @@ mod tests {
             ["PATCH /vm", "PUT /snapshot/create"]
         );
         let collected = sandbox.target.collect(restored).unwrap();
+        assert_eq!(
+            collected.outputs.len(),
+            report.outputs.len() + 2,
+            "the action's outputs, then the console tail and the summary event"
+        );
+        assert_eq!(collected.outputs[0], report.outputs[0]);
         let event: serde_json::Value =
-            serde_json::from_slice(collected.outputs[1].content()).unwrap();
+            serde_json::from_slice(collected.outputs.last().unwrap().content()).unwrap();
         assert_eq!(event["link_mode"], "hard-linked");
     }
 

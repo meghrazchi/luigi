@@ -109,7 +109,9 @@ Newest first. Add a line for every in-place change made before the decision is i
   first instance of the target cold-boots, starts (the agent answers once the fixture runs), snapshots and destroys one
   guest; first instances of one target that arrive together wait on that target's own lock; a failed take is not
   kept, so the next instance tries again; a spec that names a snapshot keeps it; dropping the target reaps its guests
-  first and then removes its snapshots (`SnapshotStore::remove`). Firecracker is available to runs exactly when the
+  first and then removes its snapshots (`SnapshotStore::remove`). `GuestTarget::collect` returns the outputs of every
+  action before the machine's console tail and summary, as the loopback target does, because the engine judges the
+  collected outputs. Firecracker is available to runs exactly when the
   `luigi doctor` capability `sandbox-runs` is ready, which is now `ready` instead of "not in this version": non-root,
   kvm, firecracker, jailer, guest-image, ai-guest-image and sudo pass, and disk-space and egress-deny do not fail.
   `doctor` adds the checks `ai-guest-image` and `model-image` from the catalog's `OptionalImages` (missing warns, not
