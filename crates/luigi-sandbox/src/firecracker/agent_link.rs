@@ -14,13 +14,8 @@ use std::{
     time::{Duration, Instant},
 };
 
-use luigi_core::ports::os_family::OsFamily;
-use luigi_guest_agent::{
-    session::{agent_session::SessionError, host_session::HostSession},
-    transport::{
-        frame_transport::TransportError,
-        hybrid_vsock::{HostVsockTransport, connect_hybrid_vsock, host_vsock_transport},
-    },
+use luigi_guest_agent::transport::hybrid_vsock::{
+    HostVsockTransport, connect_hybrid_vsock, host_vsock_transport,
 };
 
 /// The wait before the second attempt. It doubles up to [`MAX_BACKOFF`].
@@ -92,24 +87,6 @@ pub enum AgentLinkError {
     Failed(&'static str),
 }
 
-impl From<SessionError> for AgentLinkError {
-    fn from(error: SessionError) -> Self {
-        match error {
-            SessionError::Transport(TransportError::TimedOut) => Self::TimedOut,
-            SessionError::VersionMismatch { .. } => {
-                Self::Failed("the guest agent speaks another protocol version")
-            }
-            SessionError::OsFamilyMismatch { .. } => {
-                Self::Failed("the guest agent runs another operating system family")
-            }
-            SessionError::Transport(_) | SessionError::PeerClosed => {
-                Self::Failed("the connection to the guest agent failed")
-            }
-            _ => Self::Failed("the guest agent sent an unexpected message"),
-        }
-    }
-}
-
 /// Retries `attempt` with a back-off from 5 ms to 50 ms until `deadline`.
 ///
 /// `attempt` always runs at least once and receives the time left as its I/O timeout (at least
@@ -159,41 +136,43 @@ pub fn retry_until(
     }
 }
 
-/// Connects to the agent at `vsock_socket` on `port` and completes the protocol hello.
+/// Connects to the agent at `vsock_socket` on `port`, retrying until `deadline`. The protocol
+/// hello comes next, in the shared guest session.
 ///
 /// # Errors
 ///
-/// Returns [`AgentLinkError`] when no handshake succeeds before `deadline` or the hello fails.
+/// Returns [`AgentLinkError::TimedOut`] when no handshake succeeds before `deadline`.
 ///
 /// # Examples
 ///
 /// ```
 /// use std::time::{Duration, Instant};
-/// use luigi_sandbox::firecracker::agent_link::connect_agent;
+/// use luigi_sandbox::firecracker::agent_link::connect_agent_transport;
 ///
 /// let deadline = Instant::now() + Duration::from_millis(20);
-/// let result = connect_agent(std::path::Path::new("/definitely/not/here.vsock"), 10_052, deadline);
-/// assert!(result.is_err());
+/// let socket = std::path::Path::new("/definitely/not/here.vsock");
+/// assert!(connect_agent_transport(socket, 10_052, deadline).is_err());
 /// ```
-pub fn connect_agent(
+pub fn connect_agent_transport(
     vsock_socket: &Path,
     port: u32,
     deadline: Instant,
-) -> Result<HostSession<HostVsockTransport>, AgentLinkError> {
+) -> Result<HostVsockTransport, AgentLinkError> {
     let stream = retry_until(&SystemClock, deadline, &mut |io_timeout| {
         connect_hybrid_vsock(vsock_socket, port, io_timeout).map_err(|_| AttemptError::Retry)
     })?;
-    Ok(HostSession::connect(
-        host_vsock_transport(stream),
-        OsFamily::Linux,
-    )?)
+    Ok(host_vsock_transport(stream))
 }
 
 #[cfg(test)]
 mod tests {
     use std::{cell::Cell, sync::Mutex};
 
-    use luigi_guest_agent::protocol::messages::PROTOCOL_VERSION;
+    use luigi_core::ports::os_family::OsFamily;
+    use luigi_guest_agent::{
+        session::{agent_session::SessionError, host_session::HostSession},
+        transport::frame_transport::TransportError,
+    };
     use luigi_test_support::fakes::{
         fake_guest_facts::FakeGuestFacts,
         hybrid_vsock_agent::{FakeAgentBehaviour, FakeHybridVsockAgent},
@@ -313,48 +292,6 @@ mod tests {
     }
 
     #[test]
-    fn agent_link_error_from_session_errors_uses_fixed_text() {
-        use luigi_core::ports::os_family::OsFamily;
-        let cases = [
-            (
-                SessionError::Transport(TransportError::TimedOut),
-                AgentLinkError::TimedOut,
-            ),
-            (
-                SessionError::VersionMismatch {
-                    expected: PROTOCOL_VERSION,
-                    actual: 9,
-                },
-                AgentLinkError::Failed("the guest agent speaks another protocol version"),
-            ),
-            (
-                SessionError::OsFamilyMismatch {
-                    expected: OsFamily::Linux,
-                    actual: OsFamily::Windows,
-                },
-                AgentLinkError::Failed("the guest agent runs another operating system family"),
-            ),
-            (
-                SessionError::Transport(TransportError::Closed),
-                AgentLinkError::Failed("the connection to the guest agent failed"),
-            ),
-            (
-                SessionError::PeerClosed,
-                AgentLinkError::Failed("the connection to the guest agent failed"),
-            ),
-            (
-                SessionError::Protocol {
-                    message: "guest text must not leak".to_owned(),
-                },
-                AgentLinkError::Failed("the guest agent sent an unexpected message"),
-            ),
-        ];
-        for (error, expected) in cases {
-            assert_eq!(AgentLinkError::from(error), expected);
-        }
-    }
-
-    #[test]
     fn system_clock_sleep_waits_and_now_moves_forward() {
         let before = SystemClock.now();
         SystemClock.sleep(Duration::from_millis(2));
@@ -380,43 +317,50 @@ mod tests {
     }
 
     #[test]
-    fn connect_agent_when_agent_serves_returns_a_session() {
+    fn connect_agent_transport_when_agent_serves_opens_a_session() {
         let (_directory, socket, _agent) = start_agent(FakeAgentBehaviour::Serve, "v.sock");
         let deadline = after(Instant::now(), Duration::from_secs(5));
 
-        let session = connect_agent(&socket, 10_052, deadline).unwrap();
+        let transport = connect_agent_transport(&socket, 10_052, deadline).unwrap();
+        let session = HostSession::connect(transport, OsFamily::Linux).unwrap();
 
         assert_ne!(session.agent_version(), "");
     }
 
     #[test]
-    fn connect_agent_when_agent_rejects_the_port_times_out() {
+    fn connect_agent_transport_when_agent_rejects_the_port_times_out() {
         let (_directory, socket, _agent) = start_agent(FakeAgentBehaviour::RejectPort, "v.sock");
         let deadline = after(Instant::now(), Duration::from_millis(150));
 
-        let error = connect_agent(&socket, 10_052, deadline).unwrap_err();
+        let error = connect_agent_transport(&socket, 10_052, deadline).unwrap_err();
 
         assert_eq!(error, AgentLinkError::TimedOut);
     }
 
     #[test]
-    fn connect_agent_when_agent_never_answers_the_connect_times_out() {
+    fn connect_agent_transport_when_agent_never_answers_the_connect_times_out() {
         let (_directory, socket, _agent) = start_agent(FakeAgentBehaviour::IgnoreConnect, "v.sock");
         let deadline = after(Instant::now(), Duration::from_millis(150));
 
-        let error = connect_agent(&socket, 10_052, deadline).unwrap_err();
+        let error = connect_agent_transport(&socket, 10_052, deadline).unwrap_err();
 
         assert_eq!(error, AgentLinkError::TimedOut);
     }
 
     #[test]
-    fn connect_agent_when_agent_never_answers_the_hello_times_out() {
+    fn hello_over_a_connected_transport_whose_agent_hangs_times_out() {
         let (_directory, socket, _agent) =
             start_agent(FakeAgentBehaviour::HangAfterConnect, "v.sock");
         let deadline = after(Instant::now(), Duration::from_millis(150));
 
-        let error = connect_agent(&socket, 10_052, deadline).unwrap_err();
+        let transport = connect_agent_transport(&socket, 10_052, deadline).unwrap();
+        let error = HostSession::connect(transport, OsFamily::Linux)
+            .err()
+            .unwrap();
 
-        assert_eq!(error, AgentLinkError::TimedOut);
+        assert!(matches!(
+            error,
+            SessionError::Transport(TransportError::TimedOut)
+        ));
     }
 }

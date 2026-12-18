@@ -58,13 +58,21 @@ pub fn evaluate_guest_image(
         Err(
             ImageError::BuiltFromOtherPins
             | ImageError::FirecrackerVersionMismatch { .. }
-            | ImageError::ProtocolMismatch { .. },
+            | ImageError::ProtocolMismatch { .. }
+            | ImageError::PinMismatch { .. }
+            | ImageError::UnknownArch { .. }
+            | ImageError::ModelPins(_),
         ) => problem(
             CheckStatus::Fail,
             "guest image was built for another Luigi version".to_owned(),
             "Rebuild the image with this version.",
         ),
-        Err(ImageError::Malformed { .. } | ImageError::Unreadable { .. }) => problem(
+        Err(
+            ImageError::Malformed { .. }
+            | ImageError::Unreadable { .. }
+            | ImageError::WrongImage { .. }
+            | ImageError::NotInCatalog { .. },
+        ) => problem(
             CheckStatus::Fail,
             format!("guest image record in {dir} cannot be read"),
             "Rebuild the image.",

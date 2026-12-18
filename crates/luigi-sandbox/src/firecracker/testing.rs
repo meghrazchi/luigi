@@ -18,6 +18,7 @@ use std::{
 };
 
 use luigi_core::{
+    execution::guest_routing::GuestImage,
     primitives::ids::SandboxProfileName,
     scenarios::actions::{ActionAllowlist, ActionName},
 };
@@ -43,7 +44,8 @@ use super::{
     limits::limits_for_profile,
 };
 use crate::images::{
-    manifest::{GuestImageManifest, ManifestAgent, ManifestFile, VerifiedImage},
+    catalog::{BootImage, ImageCatalog},
+    manifest::{GuestImageManifest, ManifestAgent, ManifestFile},
     pins::{ArtifactPins, bundled_pins_sha256},
     sha256::sha256_bytes,
 };
@@ -152,14 +154,10 @@ pub(super) fn test_jailer_settings(base: &Path) -> JailerSettings {
     }
 }
 
-/// Settings for a test sandbox rooted at `base`, with a dummy kernel and root file system.
-pub(super) fn test_settings(base: &Path) -> FirecrackerSettings {
-    let image_dir = base.join("images");
-    fs::create_dir_all(&image_dir).unwrap();
-    fs::write(image_dir.join("vmlinux"), b"kernel").unwrap();
-    fs::write(image_dir.join("rootfs.ext4"), b"rootfs").unwrap();
+/// The probe image manifest of a test sandbox: a dummy kernel and root file system.
+pub(super) fn test_manifest() -> GuestImageManifest {
     let pins = ArtifactPins::bundled().unwrap();
-    let manifest = GuestImageManifest {
+    GuestImageManifest {
         format_version: 1,
         image_name: "luigi-guest-agent".to_owned(),
         arch: "x86_64".to_owned(),
@@ -177,16 +175,38 @@ pub(super) fn test_settings(base: &Path) -> FirecrackerSettings {
             sha256: sha256_bytes(b"agent"),
             protocol_version: PROTOCOL_VERSION,
         },
+    }
+}
+
+/// Settings for a test sandbox rooted at `base`, with dummy images: the probe image in
+/// `images/`, the AI guest in `ai-images/` and the model image (with its weights drive) in
+/// `model-images/`.
+pub(super) fn test_settings(base: &Path) -> FirecrackerSettings {
+    let boot_image = |image: GuestImage, folder: &str| {
+        let image_dir = base.join(folder);
+        fs::create_dir_all(&image_dir).unwrap();
+        fs::write(image_dir.join("vmlinux"), b"kernel").unwrap();
+        fs::write(image_dir.join("rootfs.ext4"), b"rootfs").unwrap();
+        BootImage::new(
+            image,
+            image_dir.join("vmlinux"),
+            image_dir.join("rootfs.ext4"),
+        )
     };
+    let mut model = boot_image(GuestImage::ModelServer, "model-images");
+    let weights = base.join("model-images").join("weights.ext4");
+    fs::write(&weights, b"weights").unwrap();
+    model.read_only_data_drive = Some(weights);
+    model.agent_sessions = 4;
     FirecrackerSettings {
         jailer: test_jailer_settings(base),
         sandbox_root: base.to_path_buf(),
-        image: VerifiedImage {
-            kernel_path: image_dir.join("vmlinux"),
-            rootfs_path: image_dir.join("rootfs.ext4"),
-            image_dir,
-            manifest,
-        },
+        images: ImageCatalog::with_probe(boot_image(GuestImage::Probe, "images"))
+            .with_entry(
+                GuestImage::AiGuest,
+                Ok(boot_image(GuestImage::AiGuest, "ai-images")),
+            )
+            .with_entry(GuestImage::ModelServer, Ok(model)),
     }
 }
 

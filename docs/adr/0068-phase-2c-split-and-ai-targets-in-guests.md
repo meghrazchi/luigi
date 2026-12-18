@@ -113,6 +113,33 @@ Newest first. Add a line for every in-place change made before the decision is i
   with the error text. Protocol v2 evidence chunks carry an `output` number, because the host joined all outputs of
   one kind, which merged the replies and tool calls of one action; v2 was not released, so the version stays 2. The
   fixture core's errors now say "fixture target" or "fixture apps" instead of "loopback fixture target".
+- 2026-12-18: (e) Routing details. `luigi_core::execution::guest_routing::route_target` maps the target ID
+  `model-server` to the model image, `fixture-<name>` to the AI guest with `ai-fixture` and `fixture-<name>.local` to
+  the AI guest with `ai-fixture-local`; every other target keeps the probe image with `default` or `canary`. The
+  three new profiles are route-only: a spec that names one for a probe target is refused, and for AI and model
+  targets the spec's profile is ignored. Profiles: `ai-fixture` 1 vCPU, 256 MiB, 30 s per action, 120 s per attempt;
+  `ai-fixture-local` 1 vCPU, 256 MiB, 300 s per action, 15 min per attempt (CPU inference is slow); `model-server`
+  4 vCPUs (`--threads 4`), 1536 MiB, 120 s per action, 4 h per attempt (it lives for a run), 30 s cold boot and
+  agent connect, 10 s restore. The memory is the weights page cache (469 MiB), the KV cache (192 MiB: 16,384 tokens
+  of 12 KiB, from 24 layers, 2 KV heads of 64 dimensions in f16), about 300 MiB of compute buffers and 64 MiB for the
+  kernel, the agent and the server, about 1 GiB, plus 50% headroom with no swap.
+- 2026-12-18: (e) Image details. The AI guest image is named `luigi-ai-guest` and uses the `guest-image.json` format
+  of the probe image (WP7a builds it so). The image folders are `LUIGI_AI_GUEST_IMAGE_DIR` (default
+  `<root>/images/luigi-ai-guest`) and `LUIGI_MODEL_IMAGE_DIR` (default `<root>/images/luigi-model-server`).
+  `luigi-sandbox` bundles `model-pins.toml` and `model-rootfs.toml` and refuses a model image whose
+  `model-image.json` does not match them: pin-file hashes, model and `llama.cpp` pins and licences, the exact
+  `llama-server` arguments, uid, gid and `parallel`, weights read-only at `/models`, and the kernel, root file system
+  and weights hashes. The probe image must verify; the AI guest and model images are verified when their folder
+  exists, and a target routed to a missing one fails at create with a build hint.
+- 2026-12-18: (e) Drive and boot details. The weights drive is `ReadOnlyDataDrive` (drive id `data`, jail path
+  `/data.ext4`, never the root device); its only constructor sets read-only, so a writable drive cannot be expressed.
+  The boot arguments add `--role ai-fixture`, or `--role model-server --sessions N` with N from the image.
+- 2026-12-18: (e, f) Backend-neutral session. `luigi_sandbox::guest_session::GuestTarget` owns create, boot, start,
+  execute, collect, destroy and reaping on drop; a backend implements `GuestBackend` (route and prepare) and
+  `GuestMachine` (boot, open the agent transport, halt, outputs, teardown). Each action runs through
+  `run_action_with` and the guest's broker inside the hard watchdog; brokers come from a `ModelBrokerSource`, and
+  the default refuses every call. `FirecrackerTarget` is the first backend; an action that passes the agent's own
+  timeout now ends as a timeout, like the watchdog. `luigi run` does not use it yet.
 - 2026-12-17: (c) The shared core is `luigi_ai_targets::fixture_runtime` (`FixtureRuntime`, `FixtureSession`,
   `FixtureRuntimeError`, with `live_fixture`, `outputs`, `setup` and `target_ids` under it), taken out of the loopback
   target without a change in behaviour. `RunTargets` is split: it still starts the mock model, and

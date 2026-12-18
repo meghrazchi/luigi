@@ -87,6 +87,8 @@ All are optional environment variables. A path must be absolute. An empty value 
 | `LUIGI_JAILER_BIN` | `/usr/local/bin/jailer` | Jailer binary |
 | `LUIGI_SUDO_BIN` | `/usr/bin/sudo` | `sudo` used to start the jailer |
 | `LUIGI_GUEST_IMAGE_DIR` | `<sandbox root>/images/luigi-guest-agent` | Folder with the guest image |
+| `LUIGI_AI_GUEST_IMAGE_DIR` | `<sandbox root>/images/luigi-ai-guest` | Folder with the AI guest image (fixture apps); checked when it exists |
+| `LUIGI_MODEL_IMAGE_DIR` | `<sandbox root>/images/luigi-model-server` | Folder with the local model image; checked when it exists |
 | `LUIGI_JAILER_CGROUP_PARENT` | `luigi` | Parent cgroup name: 1 to 32 characters from `a-z`, `0-9`, `-` and `_` |
 
 ## Reading the output
