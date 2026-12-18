@@ -1,14 +1,12 @@
 //! Hard wall-clock limit for one guest action (ADR-0054).
 //!
 //! Socket read timeouts limit each read, not a whole action: a guest that sends a few bytes
-//! before every timeout could keep an action running for ever. The watchdog closes the
+//! before every timeout could keep an action running for ever. The watchdog interrupts the
 //! connection when the action's budget is spent, so every pending or later read ends at once
-//! and the adapter stops the VM.
+//! and the backend stops the guest. It works for any backend through [`SessionInterrupt`].
 
 use std::{
     io,
-    net::Shutdown,
-    os::unix::net::UnixStream,
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
@@ -18,7 +16,7 @@ use std::{
     time::Duration,
 };
 
-use super::instance::StepError;
+use super::{guest_transport::SessionInterrupt, step_error::StepError};
 
 /// Closes a guest connection when an action outlives its budget.
 #[derive(Debug)]
@@ -29,24 +27,28 @@ pub struct ActionWatchdog {
 }
 
 impl ActionWatchdog {
-    /// Starts watching `connection` (a clone of the session's socket) for `budget`.
+    /// Starts watching a connection for `budget`; `interrupt` ends it when the budget is spent.
     ///
     /// # Errors
     ///
-    /// Returns [`StepError::Failed`] when the socket could not be cloned, so the action never
-    /// runs without a hard limit.
+    /// Returns [`StepError::Failed`] when the interrupt could not be made (for a socket: it could
+    /// not be cloned), so the action never runs without a hard limit.
     ///
     /// # Examples
     ///
     /// ```
     /// use std::{os::unix::net::UnixStream, time::Duration};
-    /// use luigi_sandbox::firecracker::action_watchdog::ActionWatchdog;
+    /// use luigi_sandbox::guest_session::{action_watchdog::ActionWatchdog, guest_transport::SessionInterrupt};
     /// let (host, _guest) = UnixStream::pair()?;
-    /// let watchdog = ActionWatchdog::arm(host.try_clone(), Duration::from_secs(5))?;
+    /// let interrupt = host.try_clone().map(|stream| -> Box<dyn SessionInterrupt> { Box::new(stream) });
+    /// let watchdog = ActionWatchdog::arm(interrupt, Duration::from_secs(5))?;
     /// assert!(!watchdog.disarm());
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
-    pub fn arm(connection: io::Result<UnixStream>, budget: Duration) -> Result<Self, StepError> {
+    pub fn arm(
+        connection: io::Result<Box<dyn SessionInterrupt>>,
+        budget: Duration,
+    ) -> Result<Self, StepError> {
         let connection = connection.map_err(|error| {
             StepError::Failed(format!("could not arm the action time limit: {error}"))
         })?;
@@ -56,7 +58,7 @@ impl ActionWatchdog {
         let worker = std::thread::spawn(move || {
             if wait.recv_timeout(budget) == Err(RecvTimeoutError::Timeout) {
                 flag.store(true, Ordering::SeqCst);
-                let _closed = connection.shutdown(Shutdown::Both);
+                connection.interrupt();
             }
         });
         Ok(Self {
@@ -72,9 +74,10 @@ impl ActionWatchdog {
     ///
     /// ```
     /// use std::{os::unix::net::UnixStream, time::Duration};
-    /// use luigi_sandbox::firecracker::action_watchdog::ActionWatchdog;
+    /// use luigi_sandbox::guest_session::{action_watchdog::ActionWatchdog, guest_transport::SessionInterrupt};
     /// let (host, _guest) = UnixStream::pair()?;
-    /// let watchdog = ActionWatchdog::arm(host.try_clone(), Duration::ZERO)?;
+    /// let interrupt = host.try_clone().map(|stream| -> Box<dyn SessionInterrupt> { Box::new(stream) });
+    /// let watchdog = ActionWatchdog::arm(interrupt, Duration::ZERO)?;
     /// std::thread::sleep(Duration::from_millis(50));
     /// assert!(watchdog.disarm());
     /// # Ok::<(), Box<dyn std::error::Error>>(())
@@ -89,12 +92,20 @@ impl ActionWatchdog {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(target_os = "linux")]
+    use std::time::Instant;
     use std::{
         io::{Read, Write},
-        time::Instant,
+        os::unix::net::UnixStream,
     };
 
     use super::*;
+
+    fn interrupt_of(stream: &UnixStream) -> io::Result<Box<dyn SessionInterrupt>> {
+        stream
+            .try_clone()
+            .map(|clone| -> Box<dyn SessionInterrupt> { Box::new(clone) })
+    }
 
     #[test]
     fn arm_when_clone_failed_returns_failed_step() {
@@ -109,7 +120,7 @@ mod tests {
     #[test]
     fn disarm_when_action_finished_in_time_reports_not_fired_and_keeps_connection() {
         let (mut host, mut guest) = UnixStream::pair().unwrap();
-        let watchdog = ActionWatchdog::arm(host.try_clone(), Duration::from_secs(5)).unwrap();
+        let watchdog = ActionWatchdog::arm(interrupt_of(&host), Duration::from_secs(5)).unwrap();
         assert!(!watchdog.disarm());
         guest.write_all(b"ok").unwrap();
         let mut buffer = [0_u8; 2];
@@ -117,6 +128,9 @@ mod tests {
         assert_eq!(&buffer, b"ok");
     }
 
+    // Linux ends every read after `shutdown`; Darwin keeps delivering new bytes. Guests run on
+    // Linux only (Firecracker now, gVisor in 2c-3), so the hard limit is checked there.
+    #[cfg(target_os = "linux")]
     #[test]
     fn watchdog_when_guest_drips_bytes_closes_connection_at_the_budget() {
         let (mut host, mut guest) = UnixStream::pair().unwrap();
@@ -130,7 +144,8 @@ mod tests {
             }
         });
         let started = Instant::now();
-        let watchdog = ActionWatchdog::arm(host.try_clone(), Duration::from_millis(200)).unwrap();
+        let watchdog =
+            ActionWatchdog::arm(interrupt_of(&host), Duration::from_millis(200)).unwrap();
         let mut sink = [0_u8; 1];
         while matches!(host.read(&mut sink), Ok(read) if read > 0) {}
         let fired = watchdog.disarm();

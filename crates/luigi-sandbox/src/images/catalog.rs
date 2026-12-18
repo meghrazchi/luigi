@@ -293,11 +293,11 @@ impl ImageCatalog {
     /// ```
     /// use luigi_sandbox::images::{
     ///     catalog::{CatalogExpectations, ImageCatalog, ImageDirs},
-    ///     pins::{ArtifactPins, bundled_pins_sha256},
+    ///     pins::ArtifactPins,
     /// };
     ///
     /// let pins = ArtifactPins::bundled()?;
-    /// let expectations = CatalogExpectations { pins: &pins, pins_sha256: bundled_pins_sha256(), protocol_version: 2 };
+    /// let expectations = CatalogExpectations::bundled(&pins, 2);
     /// let dirs = ImageDirs { probe: "/nowhere/p".into(), ai_guest: "/nowhere/a".into(), model: "/nowhere/m".into() };
     /// assert!(ImageCatalog::verify(&dirs, &expectations).is_err());
     /// # Ok::<(), Box<dyn std::error::Error>>(())

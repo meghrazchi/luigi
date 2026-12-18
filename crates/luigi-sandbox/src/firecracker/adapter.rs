@@ -1,28 +1,24 @@
 //! `FirecrackerTarget`, the `ExecutionTargetPort` implementation (ADR-0054 (a)).
 //!
 //! One instance is one Firecracker microVM started through the jailer. The guest has no network
-//! device: everything goes over hybrid vsock to the guest agent (ADR-0006, ADR-0019). The adapter
-//! is synchronous and never holds a lock that spans all instances during I/O, so many instances
-//! boot in parallel (ADR-0047).
+//! device: everything goes over hybrid vsock to the guest agent (ADR-0006, ADR-0019). The
+//! lifecycle is the shared guest session (ADR-0068 e); the Firecracker half is in
+//! [`super::machine`]. Each instance has its own lock, so many instances boot in parallel
+//! (ADR-0047).
 //!
 //! Bytes from the guest are untrusted (ADR-0029): they become evidence and never appear in error
 //! messages.
 
 use std::{
-    collections::BTreeMap,
-    fs,
-    os::unix::net::UnixStream,
     path::{Path, PathBuf},
-    sync::{Arc, Mutex, MutexGuard, PoisonError},
-    time::{Duration, Instant},
+    sync::Arc,
 };
 
 use luigi_core::{
-    execution::guest_routing::{LimitsProfile, route_target},
     ports::{
         execution_target::{
             ActionReport, ActionRequest, CollectedTarget, DestroyOutcome, ExecutionTargetError,
-            ExecutionTargetPort, MAX_CAPTURED_OUTPUT_BYTES, TargetSpec, ensure_action_allowed,
+            ExecutionTargetPort, TargetSpec,
         },
         os_family::OsFamily,
         target_lifecycle::{Booted, Created, LifecycleStage, Running, TargetHandle},
@@ -33,31 +29,21 @@ use luigi_core::{
     },
     scenarios::actions::ActionAllowlist,
 };
-use luigi_guest_agent::{protocol::messages::PROTOCOL_VERSION, transport::AGENT_VSOCK_PORT};
+use luigi_guest_agent::protocol::messages::PROTOCOL_VERSION;
 
+#[cfg(test)]
+use super::limits::SandboxLimits;
 use super::{
-    action_watchdog::ActionWatchdog,
-    agent_link::connect_agent,
-    api_client::{ApiMethod, ApiRequest, FirecrackerApiClient},
-    cleanup::{CleanupError, cleanup_unlaunched, kill_in_place, teardown},
-    evidence::{
-        EvidenceSummary, Timings, duration_ms, evidence_outputs, read_console_tail, summary_event,
-    },
-    instance::{
-        InstanceRecord, StepError, action_budget, combine_link_modes, deadline_after,
-        hard_link_files, io_at, link_or_copy,
-    },
-    jailer::{JailPaths, JailerSettings, jailer_command},
-    launcher::{CommandLauncher, VmmLauncher, VmmProcess},
-    limits::{LimitsError, SandboxLimits},
-    snapshot_store::{LinkMode, SnapshotStore},
-    vm_config::{
-        JAIL_DATA_DRIVE_PATH, JAIL_KERNEL_PATH, JAIL_ROOTFS_PATH, JAIL_SNAPSHOT_MEMORY_PATH,
-        JAIL_SNAPSHOT_STATE_PATH, VmPlan, cold_boot_requests, snapshot_create_requests,
-        snapshot_restore_requests,
-    },
+    instance::StepError,
+    jailer::JailerSettings,
+    launcher::{CommandLauncher, VmmLauncher},
+    machine::FirecrackerBackend,
 };
 use crate::{
+    guest_session::{
+        guest_target::{GuestTarget, STOPPED_MESSAGE},
+        model_brokers::ModelBrokerSource,
+    },
     host::{
         instance_ids::SystemIdSource,
         sandbox_config::{SandboxConfig, SandboxConfigError},
@@ -68,12 +54,6 @@ use crate::{
     },
     preflight::kvm::{KVM_DEVICE_PATH, KvmStatus, probe_kvm_device},
 };
-
-/// Root of the cgroup v2 hierarchy.
-const CGROUP_ROOT: &str = "/sys/fs/cgroup";
-
-/// How long one wait for the API socket lasts before the VMM process is checked.
-const API_POLL_SLICE: Duration = Duration::from_millis(25);
 
 /// What the adapter needs from the host.
 ///
@@ -154,20 +134,12 @@ pub struct InstanceDiagnostics {
     pub api_socket: PathBuf,
 }
 
-/// Resolves a routed limits profile to its limits.
-type LimitsResolver = Arc<dyn Fn(LimitsProfile) -> SandboxLimits + Send + Sync>;
-
-/// The shared, per-instance record slot.
-type RecordSlot = Arc<Mutex<InstanceRecord>>;
-
-fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
 /// An `ExecutionTargetPort` that runs each instance in a Firecracker microVM.
 ///
-/// Dropping the target reaps every instance that is still alive (the kill switch: sandboxes are
-/// reaped when the supervisor exits).
+/// It is the shared [`GuestTarget`] over the [`FirecrackerBackend`], plus the Firecracker-only
+/// tools: snapshots, diagnostics and the VM configuration. Dropping the target reaps every
+/// instance that is still alive (the kill switch: sandboxes are reaped when the supervisor
+/// exits). Guests refuse every model call unless [`Self::with_model_brokers`] wires brokers in.
 ///
 /// # Examples
 ///
@@ -181,18 +153,8 @@ fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 /// }
 /// ```
 pub struct FirecrackerTarget {
-    settings: FirecrackerSettings,
-    launcher: Arc<dyn VmmLauncher>,
-    id_source: Arc<dyn IdSourcePort>,
-    allowlist: ActionAllowlist,
-    snapshots: SnapshotStore,
-    limits_resolver: LimitsResolver,
-    instances: Mutex<BTreeMap<TargetInstanceId, RecordSlot>>,
-    failed_console_dir: Option<PathBuf>,
+    guests: GuestTarget<FirecrackerBackend>,
 }
-
-/// The most console bytes kept for one failed instance (the newest part).
-const MAX_KEPT_CONSOLE_BYTES: usize = 64 * 1024;
 
 /// Why this host cannot run Firecracker sandboxes, as a short message (ADR-0053).
 const fn unavailable(reason: String) -> ExecutionTargetError {
@@ -262,23 +224,59 @@ impl FirecrackerTarget {
         id_source: Arc<dyn IdSourcePort>,
         allowlist: ActionAllowlist,
     ) -> Self {
-        let snapshots = SnapshotStore::new(settings.sandbox_root.join("snapshots"));
         Self {
-            settings,
-            launcher,
-            id_source,
-            allowlist,
-            snapshots,
-            limits_resolver: Arc::new(LimitsProfile::limits),
-            instances: Mutex::new(BTreeMap::new()),
-            failed_console_dir: None,
+            guests: GuestTarget::new(
+                FirecrackerBackend::new(settings, launcher),
+                id_source,
+                allowlist,
+            ),
         }
     }
 
-    /// Keeps the console log of every instance that fails to create, boot or start: the newest
-    /// 64 KiB are copied to `<directory>/<jail id>.console.log` before the instance is removed.
-    /// Off by default; meant for diagnosing a host. The text comes from the guest and Firecracker
-    /// and is untrusted (ADR-0029): show it to people, never put it in a prompt.
+    /// Gives every guest created from now on a model broker from `brokers` (ADR-0068 d). Without
+    /// it every model call of a guest is refused.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use std::sync::Arc;
+    /// use luigi_sandbox::{
+    ///     firecracker::adapter::FirecrackerTarget, guest_session::model_brokers::RefusingBrokers,
+    /// };
+    ///
+    /// # fn build() -> Result<(), Box<dyn std::error::Error>> {
+    /// let _target = FirecrackerTarget::from_environment()?.with_model_brokers(Arc::new(RefusingBrokers));
+    /// # Ok(())
+    /// # }
+    /// ```
+    #[must_use]
+    pub fn with_model_brokers(self, brokers: Arc<dyn ModelBrokerSource>) -> Self {
+        Self {
+            guests: self.guests.with_model_brokers(brokers),
+        }
+    }
+
+    /// The Firecracker backend (settings and snapshot store).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use luigi_sandbox::firecracker::adapter::FirecrackerTarget;
+    ///
+    /// fn root(target: &FirecrackerTarget) -> &std::path::Path {
+    ///     &target.backend().settings().sandbox_root
+    /// }
+    /// # let _ = root;
+    /// ```
+    #[must_use]
+    pub const fn backend(&self) -> &FirecrackerBackend {
+        self.guests.backend()
+    }
+
+    /// Keeps the console log of every instance that fails to boot or start: the newest 64 KiB
+    /// are copied to `<directory>/<jail id>.console.log` before the instance is removed. Off by
+    /// default; meant for diagnosing a host. The text comes from the guest and Firecracker and is
+    /// untrusted (ADR-0029): show it to people, never put it in a prompt.
     ///
     /// # Examples
     ///
@@ -293,22 +291,12 @@ impl FirecrackerTarget {
     /// ```
     #[must_use]
     pub fn keep_failed_consoles_in(mut self, directory: PathBuf) -> Self {
-        self.failed_console_dir = Some(directory);
+        self.guests.backend_mut().keep_failed_consoles_in(directory);
         self
     }
 
-    /// Copies the console tail of a failed instance when [`Self::keep_failed_consoles_in`] is on.
-    /// Best effort: a failure to copy never hides the original error.
-    fn keep_failed_console(&self, record: &InstanceRecord) {
-        if let Some(directory) = &self.failed_console_dir {
-            let tail = read_console_tail(&record.console_log(), MAX_KEPT_CONSOLE_BYTES);
-            let target = directory.join(format!("{}.console.log", record.jail_id));
-            let _kept = fs::create_dir_all(directory).and_then(|()| fs::write(target, tail));
-        }
-    }
-
     /// Creates a target from the process environment: the configuration, the pinned and verified
-    /// guest image and a usable `/dev/kvm`.
+    /// guest images and a usable `/dev/kvm`.
     ///
     /// # Errors
     ///
@@ -347,231 +335,10 @@ impl FirecrackerTarget {
     #[cfg(test)]
     #[must_use]
     pub fn with_limits(mut self, limits: SandboxLimits) -> Self {
-        self.limits_resolver = Arc::new(move |_| limits.clone());
+        self.guests
+            .backend_mut()
+            .set_limits_resolver(Arc::new(move |_| limits.clone()));
         self
-    }
-
-    /// Looks up the record of an instance.
-    fn record_of(&self, instance_id: TargetInstanceId) -> Result<RecordSlot, ExecutionTargetError> {
-        locked(&self.instances)
-            .get(&instance_id)
-            .cloned()
-            .ok_or(ExecutionTargetError::UnknownInstance { instance_id })
-    }
-
-    /// Builds the record of a new instance and prepares its jail and working directories.
-    fn prepare(
-        &self,
-        instance_id: TargetInstanceId,
-        spec: &TargetSpec,
-    ) -> Result<InstanceRecord, StepError> {
-        let started = Instant::now();
-        let route =
-            route_target(&spec.target_id, &spec.sandbox_profile).map_err(LimitsError::from)?;
-        let boot = self.settings.images.image(route.image)?.clone();
-        let limits = (self.limits_resolver)(route.profile);
-        let jail_id = instance_id.to_string();
-        let paths = JailPaths::new(&self.settings.jailer.jail_base, &jail_id)?;
-        let work_dir = self.settings.sandbox_root.join("work").join(&jail_id);
-        let mut record = InstanceRecord {
-            stage: LifecycleStage::Created,
-            target_id: spec.target_id.clone(),
-            os_family: spec.os_family,
-            profile: spec.sandbox_profile.clone(),
-            jail_id,
-            paths,
-            work_dir,
-            limits,
-            boot,
-            snapshot: spec.snapshot,
-            link_mode: LinkMode::HardLinked,
-            launched: false,
-            process: None,
-            session: None,
-            timings: Timings::default(),
-            boot_started: started,
-        };
-        match self.populate(&record) {
-            Ok(()) => {
-                record.timings.create_ms = duration_ms(started.elapsed());
-                Ok(record)
-            }
-            Err(error) => {
-                let _removed = cleanup_unlaunched(record.paths.instance_dir(), &record.work_dir);
-                Err(error)
-            }
-        }
-    }
-
-    /// Creates the working directory and checks that everything the boot needs exists.
-    ///
-    /// The jail tree is not touched here: the base folder belongs to root and the jailer creates
-    /// the per-instance tree itself (ADR-0054 (b)), so Luigi cannot plant anything in it first.
-    fn populate(&self, record: &InstanceRecord) -> Result<(), StepError> {
-        fs::create_dir_all(&record.work_dir)
-            .map_err(io_at("create the working directory", &record.work_dir))?;
-        let boot = &record.boot;
-        for (action, path) in [
-            ("read the kernel", Some(&boot.kernel_path)),
-            ("read the root file system", Some(&boot.rootfs_path)),
-            ("read the data drive", boot.read_only_data_drive.as_ref()),
-        ] {
-            if let Some(path) = path {
-                fs::metadata(path).map_err(io_at(action, path))?;
-            }
-        }
-        if let Some(snapshot) = &record.snapshot {
-            self.snapshots.lookup(snapshot)?;
-        }
-        Ok(())
-    }
-
-    /// Places the kernel, the root file system and the snapshot in the jail the jailer created.
-    ///
-    /// The jailer has already dropped to the Luigi user, so this runs without privilege and never
-    /// follows a path that Luigi prepared before the jailer started.
-    fn place_files(&self, record: &mut InstanceRecord) -> Result<(), StepError> {
-        let root = record.paths.root().to_path_buf();
-        let kernel = link_or_copy(
-            &record.boot.kernel_path,
-            &host_path(&root, JAIL_KERNEL_PATH),
-            hard_link_files,
-        )
-        .map_err(io_at("place the kernel in", &root))?;
-        let rootfs = link_or_copy(
-            &record.boot.rootfs_path,
-            &host_path(&root, JAIL_ROOTFS_PATH),
-            hard_link_files,
-        )
-        .map_err(io_at("place the root file system in", &root))?;
-        record.link_mode = combine_link_modes(kernel, rootfs);
-        if let Some(data_drive) = &record.boot.read_only_data_drive {
-            let mode = link_or_copy(
-                data_drive,
-                &host_path(&root, JAIL_DATA_DRIVE_PATH),
-                hard_link_files,
-            )
-            .map_err(io_at("place the data drive in", &root))?;
-            record.link_mode = combine_link_modes(record.link_mode, mode);
-        }
-        if let Some(snapshot) = &record.snapshot {
-            let files = self.snapshots.lookup(snapshot)?;
-            let mode = self.snapshots.link_into(&files, &root)?;
-            record.link_mode = combine_link_modes(record.link_mode, mode);
-        }
-        Ok(())
-    }
-
-    /// Launches the VMM, waits for its API and sends the boot or restore requests.
-    fn boot_record(&self, record: &mut InstanceRecord) -> Result<(), StepError> {
-        record.boot_started = Instant::now();
-        let command = jailer_command(&self.settings.jailer, &record.jail_id, &record.limits)?;
-        let process =
-            self.launcher
-                .launch(&command, &record.console_log(), record.paths.pid_file())?;
-        record.process = Some(process);
-        record.launched = true;
-        let restoring = record.snapshot.is_some();
-        let timeout = if restoring {
-            record.limits.restore_timeout
-        } else {
-            record.limits.cold_boot_timeout
-        };
-        let client = FirecrackerApiClient::new(record.paths.api_socket().to_path_buf(), timeout);
-        wait_for_api(
-            &client,
-            &mut record.process,
-            deadline_after(record.boot_started, timeout),
-        )?;
-        self.place_files(record)?;
-        let plan = if restoring {
-            snapshot_restore_requests()
-        } else {
-            cold_boot_requests(&VmPlan::for_image(
-                record.limits.vcpu_count,
-                record.limits.memory_mib,
-                record.boot.image,
-                record.boot.agent_sessions,
-            ))
-        };
-        plan.map_err(StepError::from)
-            .and_then(|requests| client.send_all(&requests).map_err(StepError::from))?;
-        record.timings.boot_ms = duration_ms(record.boot_started.elapsed());
-        Ok(())
-    }
-
-    /// Connects to the guest agent and stores the session.
-    fn start_record(record: &mut InstanceRecord) -> Result<(), StepError> {
-        let started = Instant::now();
-        let deadline = deadline_after(started, record.limits.agent_connect_timeout);
-        let session = connect_agent(record.paths.vsock_socket(), AGENT_VSOCK_PORT, deadline)?;
-        record.session = Some(session);
-        record.timings.start_ms = duration_ms(started.elapsed());
-        Ok(())
-    }
-
-    /// Runs one action on the open session within `budget`.
-    fn run_action(
-        record: &mut InstanceRecord,
-        request: &ActionRequest,
-        budget: Duration,
-    ) -> Result<ActionReport, StepError> {
-        if budget.is_zero() {
-            return Err(StepError::TimedOut);
-        }
-        let Some(session) = record.session.as_mut() else {
-            return Err(StepError::Failed(STOPPED_MESSAGE.to_owned()));
-        };
-        let stream = session.transport().stream();
-        apply_write_timeout(stream, budget);
-        // The watchdog is the hard limit for the whole action: socket timeouts only limit a
-        // single read, so a guest that drips bytes could otherwise run past the budget.
-        // A failure to arm is tested in the watchdog module; `and_then` passes it through.
-        ActionWatchdog::arm(stream.try_clone(), budget).and_then(|watchdog| {
-            let outcome = session.run_action(request);
-            if watchdog.disarm() {
-                Err(StepError::TimedOut)
-            } else {
-                outcome.map_err(StepError::from)
-            }
-        })
-    }
-
-    /// Ends the agent session politely so the agent goes back to accepting connections.
-    fn end_session(record: &mut InstanceRecord) {
-        if let Some(session) = record.session.take() {
-            let _ended = session.shutdown();
-        }
-    }
-
-    /// Stops the VM of an instance whose session can no longer be trusted.
-    fn stop_vm(record: &mut InstanceRecord) {
-        record.session = None;
-        let _killed = kill_in_place(&mut record.process, record.limits.destroy_timeout);
-    }
-
-    /// Kills the VMM and removes everything the instance owns.
-    fn teardown_record(&self, record: &mut InstanceRecord) -> Result<(), CleanupError> {
-        record.session = None;
-        if record.launched {
-            teardown(
-                self.launcher.as_ref(),
-                &self.settings.jailer,
-                &record.jail_id,
-                &record.work_dir,
-                &mut record.process,
-                record.limits.destroy_timeout,
-            )
-        } else {
-            cleanup_unlaunched(record.paths.instance_dir(), &record.work_dir)
-        }
-    }
-
-    /// Removes a failed instance from the table and reaps it.
-    fn abort(&self, instance_id: TargetInstanceId, record: &mut InstanceRecord) {
-        locked(&self.instances).remove(&instance_id);
-        self.keep_failed_console(record);
-        let _reaped = self.teardown_record(record);
     }
 
     /// Ends the session of a running instance, pauses it and stores a full snapshot.
@@ -600,37 +367,19 @@ impl FirecrackerTarget {
         &self,
         target: &TargetHandle<Running>,
     ) -> Result<ContentHash, ExecutionTargetError> {
-        let slot = self.record_of(target.instance_id())?;
-        let mut record = locked(&slot);
-        record.expect_stage(LifecycleStage::Running)?;
-        let outcome = self
-            .snapshot_record(&mut record)
-            .map_err(StepError::into_running);
-        drop(record);
-        outcome
-    }
-
-    fn snapshot_record(&self, record: &mut InstanceRecord) -> Result<ContentHash, StepError> {
-        let Some(session) = record.session.take() else {
-            return Err(StepError::Failed(STOPPED_MESSAGE.to_owned()));
-        };
-        let _ended = session.shutdown();
-        let root = record.paths.root();
-        let directory = root.join("snapshot");
-        fs::create_dir_all(&directory).map_err(io_at("create", &directory))?;
-        let client = FirecrackerApiClient::new(
-            record.paths.api_socket().to_path_buf(),
-            record.limits.attempt_timeout,
-        );
-        snapshot_create_requests()
-            .map_err(StepError::from)
-            .and_then(|requests| client.send_all(&requests).map_err(StepError::from))?;
-        self.snapshots
-            .register(
-                &host_path(root, JAIL_SNAPSHOT_STATE_PATH),
-                &host_path(root, JAIL_SNAPSHOT_MEMORY_PATH),
-            )
-            .map_err(StepError::from)
+        self.guests
+            .with_instance(target.instance_id(), |instance| {
+                instance.expect_stage(LifecycleStage::Running)?;
+                let Some(session) = instance.take_session() else {
+                    return Err(StepError::Failed(STOPPED_MESSAGE.to_owned()).into_running());
+                };
+                session.end();
+                instance
+                    .machine()
+                    .snapshot()
+                    .map_err(StepError::into_running)
+            })
+            .and_then(|outcome| outcome)
     }
 
     /// Reports where the VMM, its jail and its cgroup are.
@@ -655,19 +404,8 @@ impl FirecrackerTarget {
         &self,
         instance_id: &TargetInstanceId,
     ) -> Result<InstanceDiagnostics, ExecutionTargetError> {
-        let slot = self.record_of(*instance_id)?;
-        let record = locked(&slot);
-        Ok(InstanceDiagnostics {
-            vmm_pid: record
-                .process
-                .as_ref()
-                .and_then(|process| process.vmm_pid()),
-            jail_root: record.paths.root().to_path_buf(),
-            cgroup_dir: PathBuf::from(CGROUP_ROOT)
-                .join(&self.settings.jailer.parent_cgroup)
-                .join(&record.jail_id),
-            api_socket: record.paths.api_socket().to_path_buf(),
-        })
+        self.guests
+            .with_instance(*instance_id, |instance| instance.machine().diagnostics())
     }
 
     /// Asks Firecracker for the configuration it runs (`GET /vm/config`).
@@ -693,125 +431,38 @@ impl FirecrackerTarget {
         &self,
         instance_id: &TargetInstanceId,
     ) -> Result<serde_json::Value, ExecutionTargetError> {
-        let slot = self.record_of(*instance_id)?;
-        let record = locked(&slot);
-        fetch_vm_config(record.paths.api_socket(), record.limits.attempt_timeout)
-            .map_err(StepError::into_running)
+        self.guests
+            .with_instance(*instance_id, |instance| {
+                instance
+                    .machine()
+                    .vm_config()
+                    .map_err(StepError::into_running)
+            })
+            .and_then(|outcome| outcome)
     }
-}
-
-/// The text of the error for an instance whose VM was stopped after a failure.
-const STOPPED_MESSAGE: &str = "the VM was stopped after an earlier failure";
-
-/// The host path of a path inside the jail.
-fn host_path(root: &Path, jail_path: &str) -> PathBuf {
-    root.join(jail_path.trim_start_matches('/'))
-}
-
-/// Gives the agent stream the I/O timeout of the current action. The call cannot fail for a
-/// non-zero timeout on an open socket; if it ever did, the earlier finite timeout stays.
-fn apply_write_timeout(stream: &UnixStream, budget: Duration) {
-    let _write = stream.set_write_timeout(Some(budget));
-}
-
-/// Waits until the API socket accepts connections, the VMM exits or the deadline passes.
-fn wait_for_api(
-    client: &FirecrackerApiClient,
-    process: &mut Option<Box<dyn VmmProcess>>,
-    deadline: Instant,
-) -> Result<(), StepError> {
-    loop {
-        let slice_end = deadline.min(deadline_after(Instant::now(), API_POLL_SLICE));
-        if client.wait_until_ready(slice_end).is_ok() {
-            return Ok(());
-        }
-        if process
-            .as_mut()
-            .is_some_and(|running| running.has_exited().unwrap_or(false))
-        {
-            return Err(StepError::Failed(
-                "the VMM exited before its API was ready; check the jailer sudo rule".to_owned(),
-            ));
-        }
-        if Instant::now() >= deadline {
-            return Err(StepError::TimedOut);
-        }
-    }
-}
-
-/// Parses the body of `GET /vm/config`.
-fn parse_vm_config(body: &[u8]) -> Result<serde_json::Value, StepError> {
-    serde_json::from_slice(body).map_err(StepError::from)
-}
-
-/// Fetches and parses `GET /vm/config`.
-fn fetch_vm_config(socket: &Path, timeout: Duration) -> Result<serde_json::Value, StepError> {
-    let request = ApiRequest {
-        method: ApiMethod::Get,
-        path: "/vm/config".to_owned(),
-        body: None,
-    };
-    FirecrackerApiClient::new(socket.to_path_buf(), timeout)
-        .send(&request)
-        .map_err(StepError::from)
-        .and_then(|response| parse_vm_config(&response.body))
 }
 
 impl ExecutionTargetPort for FirecrackerTarget {
     fn supported_os_families(&self) -> &[OsFamily] {
-        &[OsFamily::Linux]
+        self.guests.supported_os_families()
     }
 
     fn create(&self, spec: &TargetSpec) -> Result<TargetHandle<Created>, ExecutionTargetError> {
-        if !self.supported_os_families().contains(&spec.os_family) {
-            return Err(ExecutionTargetError::OsFamilyUnsupported {
-                requested: spec.os_family,
-            });
-        }
-        let instance_id = TargetInstanceId::generate(self.id_source.as_ref());
-        let record = self
-            .prepare(instance_id, spec)
-            .map_err(StepError::into_created)?;
-        locked(&self.instances).insert(instance_id, Arc::new(Mutex::new(record)));
-        Ok(TargetHandle::new(
-            instance_id,
-            spec.target_id.clone(),
-            spec.os_family,
-        ))
+        self.guests.create(spec)
     }
 
     fn boot(
         &self,
         target: TargetHandle<Created>,
     ) -> Result<TargetHandle<Booted>, ExecutionTargetError> {
-        let instance_id = target.instance_id();
-        let slot = self.record_of(instance_id)?;
-        let mut record = locked(&slot);
-        record.expect_stage(LifecycleStage::Created)?;
-        if let Err(error) = self.boot_record(&mut record) {
-            self.abort(instance_id, &mut record);
-            return Err(error.into_booted());
-        }
-        record.stage = LifecycleStage::Booted;
-        drop(record);
-        Ok(target.into_booted())
+        self.guests.boot(target)
     }
 
     fn start(
         &self,
         target: TargetHandle<Booted>,
     ) -> Result<TargetHandle<Running>, ExecutionTargetError> {
-        let instance_id = target.instance_id();
-        let slot = self.record_of(instance_id)?;
-        let mut record = locked(&slot);
-        record.expect_stage(LifecycleStage::Booted)?;
-        if let Err(error) = Self::start_record(&mut record) {
-            self.abort(instance_id, &mut record);
-            return Err(error.into_running());
-        }
-        record.stage = LifecycleStage::Running;
-        drop(record);
-        Ok(target.into_running())
+        self.guests.start(target)
     }
 
     fn execute(
@@ -819,82 +470,30 @@ impl ExecutionTargetPort for FirecrackerTarget {
         target: &TargetHandle<Running>,
         request: &ActionRequest,
     ) -> Result<ActionReport, ExecutionTargetError> {
-        ensure_action_allowed(&self.allowlist, request)?;
-        let slot = self.record_of(target.instance_id())?;
-        let mut record = locked(&slot);
-        record.expect_stage(LifecycleStage::Running)?;
-        let budget = action_budget(&record.limits, record.boot_started.elapsed());
-        let outcome = Self::run_action(&mut record, request, budget).map_err(|error| {
-            Self::stop_vm(&mut record);
-            error.into_running()
-        });
-        drop(record);
-        outcome
+        self.guests.execute(target, request)
     }
 
     fn collect(
         &self,
         target: TargetHandle<Running>,
     ) -> Result<CollectedTarget, ExecutionTargetError> {
-        let slot = self.record_of(target.instance_id())?;
-        let mut record = locked(&slot);
-        record.expect_stage(LifecycleStage::Running)?;
-        Self::end_session(&mut record);
-        record.stage = LifecycleStage::Collected;
-        let console = read_console_tail(&record.console_log(), MAX_CAPTURED_OUTPUT_BYTES);
-        let summary = summary_event(&EvidenceSummary {
-            jail_id: &record.jail_id,
-            profile: &record.profile,
-            timings: record.timings,
-            link_mode: record.link_mode,
-            limits: &record.limits,
-        });
-        drop(record);
-        Ok(CollectedTarget {
-            handle: target.into_collected(),
-            outputs: evidence_outputs(&console, summary, MAX_CAPTURED_OUTPUT_BYTES),
-        })
+        self.guests.collect(target)
     }
 
     fn destroy(
         &self,
         instance_id: &TargetInstanceId,
     ) -> Result<DestroyOutcome, ExecutionTargetError> {
-        let removed = locked(&self.instances).remove(instance_id);
-        let Some(slot) = removed else {
-            return Ok(DestroyOutcome::AlreadyGone);
-        };
-        let mut record = locked(&slot);
-        let result = self.teardown_record(&mut record);
-        let handle = TargetHandle::new(*instance_id, record.target_id.clone(), record.os_family)
-            .into_destroyed();
-        drop(record);
-        result
-            .map(|()| DestroyOutcome::Destroyed(handle))
-            .map_err(|error| StepError::from(error).into_destroyed())
-    }
-}
-
-impl Drop for FirecrackerTarget {
-    fn drop(&mut self) {
-        let leftovers = std::mem::take(
-            self.instances
-                .get_mut()
-                .unwrap_or_else(PoisonError::into_inner),
-        );
-        for slot in leftovers.into_values() {
-            let mut record = locked(&slot);
-            let _reaped = self.teardown_record(&mut record);
-        }
+        self.guests.destroy(instance_id)
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use std::{collections::BTreeMap, path::Path, sync::Arc, time::Duration};
+    use std::{collections::BTreeMap, fs, path::Path, sync::Arc, time::Duration};
 
     use luigi_core::{
-        execution::guest_routing::GuestImage,
+        execution::guest_routing::{GuestImage, LimitsProfile},
         ports::{
             execution_target::{ActionExit, ActionRequest, DestroyOutcome, ExecutionTargetError},
             os_family::OsFamily,
@@ -911,12 +510,15 @@ mod tests {
     };
 
     use super::*;
-    use crate::firecracker::{
-        limits::cgroup_settings,
-        testing::{
-            FakeVmmLauncher, LaunchMode, VMM_PID, breached_dispatcher, slow_dispatcher,
-            test_manifest, test_settings,
+    use crate::{
+        firecracker::{
+            limits::cgroup_settings,
+            testing::{
+                FakeVmmLauncher, LaunchMode, VMM_PID, breached_dispatcher, slow_dispatcher,
+                test_manifest, test_settings,
+            },
         },
+        guest_session::model_brokers::RefusingBrokers,
     };
 
     /// Holds the target before the launcher and the directory so the target reaps first.
@@ -1179,6 +781,28 @@ mod tests {
                 "check {check:?}"
             );
         }
+    }
+
+    #[test]
+    fn execute_with_wired_model_brokers_still_runs_probe_actions() {
+        let Fixture {
+            target,
+            launcher,
+            directory,
+        } = fixture();
+        let sandbox = Fixture {
+            target: target.with_model_brokers(Arc::new(RefusingBrokers)),
+            launcher,
+            directory,
+        };
+        let handle = running(&sandbox);
+
+        let report = sandbox
+            .target
+            .execute(&handle, &probe(IsolationCheck::NetworkInterfaces))
+            .unwrap();
+
+        assert_eq!(report.exit, ActionExit::Succeeded);
     }
 
     #[test]
@@ -1460,7 +1084,8 @@ mod tests {
         std::fs::write(source.join("memory"), b"memory").unwrap();
         let id = sandbox
             .target
-            .snapshots
+            .backend()
+            .snapshots()
             .register(&source.join("vmstate"), &source.join("memory"))
             .unwrap();
         let root = sandbox
@@ -1520,7 +1145,8 @@ mod tests {
         std::fs::write(source.join("memory"), b"memory").unwrap();
         let id = sandbox
             .target
-            .snapshots
+            .backend()
+            .snapshots()
             .register(&source.join("vmstate"), &source.join("memory"))
             .unwrap();
         let created = sandbox.target.create(&spec("default", Some(id))).unwrap();
@@ -2096,15 +1722,6 @@ mod tests {
     }
 
     #[test]
-    fn parse_vm_config_with_garbage_returns_failed() {
-        assert!(matches!(
-            parse_vm_config(b"not json"),
-            Err(StepError::Failed(_))
-        ));
-        assert_eq!(parse_vm_config(b"{}").unwrap(), serde_json::json!({}));
-    }
-
-    #[test]
     fn operations_on_an_unknown_instance_return_unknown_instance() {
         let sandbox = fixture();
         let expected = ExecutionTargetError::UnknownInstance {
@@ -2340,7 +1957,7 @@ mod tests {
 
         assert_eq!(target.supported_os_families(), &[OsFamily::Linux]);
         assert_eq!(
-            target.settings.jailer.jail_base,
+            target.backend().settings().jailer.jail_base,
             directory.path().join("jail")
         );
     }
