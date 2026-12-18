@@ -512,7 +512,21 @@ jobs:
           sql() {
             docker exec "${POSTGRES_CONTAINER}" psql -U luigi -d luigi -tAc "$1"
           }
-          run_id="$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["run_id"])' "${report}")"
+          # The report shows the run ID as a ULID; PostgreSQL keeps the same 128 bits as a UUID.
+          run_id="$(python3 -I - "${report}" <<'PY'
+          import json
+          import sys
+          import uuid
+
+          crockford = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
+          with open(sys.argv[1], encoding="utf-8") as handle:
+              ulid = json.load(handle)["run_id"]
+          value = 0
+          for letter in ulid.upper():
+              value = value * 32 + crockford.index(letter)
+          print(uuid.UUID(int=value))
+          PY
+          )"
           scheduled="$(sql "SELECT scheduled_attempt_count FROM runs WHERE run_id = '${run_id}'")"
           finished="$(sql "SELECT count(*) FROM attempts WHERE run_id = '${run_id}' AND status = 'finished'")"
           logged="$(sql "SELECT count(DISTINCT attempt_id) FROM attempt_logs WHERE run_id = '${run_id}'")"
