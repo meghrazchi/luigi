@@ -5,6 +5,8 @@
 This folder holds what Luigi needs to boot sandbox guests: the pinned Firecracker, jailer and guest
 kernel downloads, the build recipes for the guest root file systems, the build script, and the guest agent
 binary crate (`guest-agent/`). See [ADR-0054](../docs/adr/0054-firecracker-sandbox-guest-image-and-kvm-ci.md).
+The AI guest image (the fixture apps and the mock LLM inside a guest) is described in [AI guest image](#ai-guest-image)
+and [ADR-0068](../docs/adr/0068-phase-2c-split-and-ai-targets-in-guests.md) (c).
 The model image (the local model behind `luigi run --model local`) is described in
 [Model image](#model-image) and [ADR-0069](../docs/adr/0069-local-model-qwen2-5-and-llama-cpp.md).
 
@@ -21,6 +23,9 @@ The model image (the local model behind `luigi run --model local`) is described 
 - `model-rootfs.toml`: the model image recipe (`kind = "model-server"`), with the fixed `llama-server`
   settings in `[llama_server]`.
 - `guest-agent/`: the static musl guest agent. It is outside the Cargo workspace.
+- `ai-guest-rootfs.toml`: the AI guest recipe (`kind = "ai-guest"`), with its image settings in `[image]`.
+- `ai-guest/`: the static musl AI guest binary (the agent plus the AI fixture apps and the mock LLM). It is
+  outside the Cargo workspace and compiles the OS glue files of `guest-agent/`.
 - `tests/`: unit tests of the pure functions of the build script (guest agent and model image).
 - `host/`: the jailer sudoers template.
 
@@ -60,6 +65,7 @@ Always run the script as `python3 -I sandbox-images/build-guest-image.py ...`. E
   `--check-reproducible` builds the ext4 twice from the same staging folder and fails when the hashes differ.
 - `verify --dir DIR` recomputes the hashes against the manifest and the pins. A folder with `model-image.json`
   is checked as a model image (both pin files, the weights hash and the fixed `llama-server` arguments).
+- `build --recipe ai-guest ...` builds the AI guest image the same way: see [AI guest image](#ai-guest-image).
 - `fetch-model [--cache DIR]`, `build-llama-server` and `build --recipe model-server`: see
   [Model image](#model-image).
 
@@ -105,6 +111,52 @@ cannot be set from user space, so the build then uses `debugfs` to set every cha
 Without root, the file owners come from the builder's user id (only the root folder is forced to 0:0), so
 compare hashes only between builds by the same user. The agent binary itself is not promised to be
 bit-identical across machines (paths and toolchains can differ); the manifest records its hash.
+
+## AI guest image
+
+The AI guest runs one fixture app and the mock LLM inside a Firecracker guest, on the guest's own
+`127.0.0.1`, for `fixture-<name>` targets ([ADR-0068](../docs/adr/0068-phase-2c-split-and-ai-targets-in-guests.md)
+(c)). The image is the probe image's layout with another PID 1:
+
+- `ai-guest/` builds `luigi-ai-guest`, a static musl binary. It is the guest agent of the probe image (same
+  init, vsock listener and isolation probe; it compiles the same OS glue files) plus the `ai-fixture` role:
+  the handlers of `send_chat_turns`, `check_canary_planted` and `inspect_tool_call_log` from
+  `luigi_ai_targets::guest`, on a multi-thread tokio runtime. The handlers block on that runtime from the
+  agent's plain session thread.
+- The image installs it at `/sbin/luigi-guest-agent`, because the kernel command line (`init=`) and init's
+  spawn of `serve` use that path. There is still no shell and no other binary.
+- `ai-guest-rootfs.toml` keeps the image settings in `[image]`: the name `luigi-ai-guest`, 32 MiB, and its own
+  file system UUID and hash seed. They are not in `pins.toml`, because `luigi-sandbox` bundles that file and
+  refuses tables it does not know. The manifest is `guest-image.json` in the probe image's format, with
+  `pins_sha256` of the same `pins.toml`.
+
+Build it with:
+
+```sh
+python3 -I sandbox-images/build-guest-image.py build --recipe ai-guest --arch x86_64 --out DIR \
+  [--agent-binary PATH] [--cache DIR] [--check-reproducible]
+python3 -I sandbox-images/build-guest-image.py verify --dir DIR
+```
+
+Without `--agent-binary` the script runs `cargo build --locked --release --target <arch>-unknown-linux-musl`
+on `sandbox-images/ai-guest/Cargo.toml`. Install the folder where `LUIGI_AI_GUEST_IMAGE_DIR` points (default
+`${LUIGI_SANDBOX_ROOT}/images/luigi-ai-guest`).
+
+### Boot arguments
+
+The host boots the AI guest with `... init=/sbin/luigi-guest-agent -- init --role ai-fixture --fixture <target-id>`,
+for example `--fixture fixture-chatbot`. `init` mounts as in the probe image, brings up the loopback interface
+`lo` with one route netlink request (no device, address or route is added; the probe image keeps `lo` down), and
+starts `serve --port 10052 --role ai-fixture --fixture <target-id>` as `nobody`. `serve` starts the fixture and the
+mock LLM before it binds the vsock port, so a guest the host can connect to already runs its fixture.
+
+- `--fixture` is required for `ai-fixture` and refused for every other role. An unknown fixture exits with 2,
+  and a fixture that does not start exits with 1, each with one fixed line on the console.
+- `ai-fixture` serves one session (`--sessions` above 1 is refused): every action of the guest works on its
+  one fixture session. The host keeps one snapshot per fixture target ID, taken after the fixture started, and
+  restores a fresh guest from it for every attempt, so no fixture state crosses attempts.
+- The host passes the routed target ID without `.local` (`fixture-rag.local` boots `--fixture fixture-rag`).
+  Until the local model is brokered (Phase 2c-2), that guest also uses the in-guest mock.
 
 ## Model image
 

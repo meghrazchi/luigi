@@ -210,6 +210,21 @@ pub trait InitOps {
         Err(io::Error::from(io::ErrorKind::Unsupported))
     }
 
+    /// Brings up the loopback interface `lo`, so the guest's own `127.0.0.1` works. Init calls
+    /// it only for a role that listens there ([`AgentRole::needs_loopback`]); it adds no
+    /// network device and no route off the guest.
+    ///
+    /// The default refuses; a build that serves such a role overrides it.
+    ///
+    /// # Errors
+    ///
+    /// Returns the I/O error when the interface cannot be brought up.
+    ///
+    /// [`AgentRole::needs_loopback`]: super::command_line::AgentRole::needs_loopback
+    fn bring_up_loopback(&self) -> io::Result<()> {
+        Err(io::Error::from(io::ErrorKind::Unsupported))
+    }
+
     /// Powers the guest off (the VMM exits).
     ///
     /// # Errors
@@ -239,6 +254,12 @@ pub enum InitOutcome {
     MountFailed {
         /// The mount point that failed.
         target: &'static str,
+        /// Why it failed.
+        cause: InitErrorCause,
+    },
+    /// The loopback interface could not be brought up for a role that needs it, so the agent
+    /// was not started.
+    LoopbackFailed {
         /// Why it failed.
         cause: InitErrorCause,
     },
@@ -303,6 +324,12 @@ impl std::fmt::Display for InitOutcome {
             Self::MountFailed { target, cause } => {
                 write!(formatter, "luigi init: mounting {target} failed: {cause}")
             }
+            Self::LoopbackFailed { cause } => {
+                write!(
+                    formatter,
+                    "luigi init: bringing up the loopback interface failed: {cause}"
+                )
+            }
             Self::SpawnFailed { cause } => {
                 write!(formatter, "luigi init: starting the agent failed: {cause}")
             }
@@ -348,15 +375,19 @@ impl std::fmt::Display for InitOutcome {
 /// ```
 #[must_use]
 pub fn run_init(ops: &dyn InitOps, port: u32, output: &mut dyn io::Write) -> InitOutcome {
-    run_init_with(ops, port, ServeSettings::default(), output)
+    run_init_with(ops, port, &ServeSettings::default(), output)
 }
 
-/// Runs init like [`run_init`] and starts `serve` with the role and session limit of
-/// `settings`.
+/// Runs init like [`run_init`] and starts `serve` with the settings it was given.
+///
+/// `serve` gets the role, session limit and fixture of `settings`. For a role that listens on
+/// the guest's `127.0.0.1`, init brings up the loopback interface after the mounts and before
+/// `serve` starts.
 ///
 /// # Examples
 ///
 /// ```
+/// use luigi_core::primitives::ids::TargetId;
 /// use luigi_guest_agent::runtime::command_line::{AgentRole, ServeSettings, SessionLimit};
 /// use luigi_guest_agent::runtime::guest_init::{AgentChild, InitOps, InitOutcome, MountSpec, run_init_with};
 ///
@@ -372,22 +403,33 @@ pub fn run_init(ops: &dyn InitOps, port: u32, output: &mut dyn io::Write) -> Ini
 ///         Ok(())
 ///     }
 ///     fn spawn_agent(&self, _: &str, arguments: &[String], _: u32, _: u32) -> std::io::Result<Box<dyn AgentChild>> {
-///         assert_eq!(arguments, ["serve", "--port", "10052", "--role", "ai-fixture"]);
+///         assert_eq!(
+///             arguments,
+///             ["serve", "--port", "10052", "--role", "ai-fixture", "--fixture", "fixture-rag"]
+///         );
 ///         Ok(Box::new(Exits))
+///     }
+///     fn bring_up_loopback(&self) -> std::io::Result<()> {
+///         Ok(())
 ///     }
 ///     fn power_off(&self) -> std::io::Result<()> {
 ///         Ok(())
 ///     }
 /// }
-/// let settings = ServeSettings { role: AgentRole::AiFixture, sessions: SessionLimit::ONE };
-/// let outcome = run_init_with(&Ops, 10_052, settings, &mut Vec::new());
+/// let settings = ServeSettings {
+///     role: AgentRole::AiFixture,
+///     sessions: SessionLimit::ONE,
+///     fixture: Some(TargetId::new("fixture-rag")?),
+/// };
+/// let outcome = run_init_with(&Ops, 10_052, &settings, &mut Vec::new());
 /// assert_eq!(outcome, InitOutcome::AgentExited { code: Some(0) });
+/// # Ok::<(), luigi_core::primitives::ids::IdParseError>(())
 /// ```
 #[must_use]
 pub fn run_init_with(
     ops: &dyn InitOps,
     port: u32,
-    settings: ServeSettings,
+    settings: &ServeSettings,
     output: &mut dyn io::Write,
 ) -> InitOutcome {
     let outcome = start_and_wait(ops, port, settings);
@@ -398,7 +440,7 @@ pub fn run_init_with(
     outcome
 }
 
-fn start_and_wait(ops: &dyn InitOps, port: u32, settings: ServeSettings) -> InitOutcome {
+fn start_and_wait(ops: &dyn InitOps, port: u32, settings: &ServeSettings) -> InitOutcome {
     for spec in &GUEST_MOUNTS {
         let mounted = ops.mount(spec).or_else(|error| {
             if spec.remount_when_busy && error.kind() == io::ErrorKind::ResourceBusy {
@@ -413,6 +455,13 @@ fn start_and_wait(ops: &dyn InitOps, port: u32, settings: ServeSettings) -> Init
                 cause: InitErrorCause::from(&error),
             };
         }
+    }
+    if settings.role.needs_loopback()
+        && let Err(error) = ops.bring_up_loopback()
+    {
+        return InitOutcome::LoopbackFailed {
+            cause: InitErrorCause::from(&error),
+        };
     }
     let mut arguments = vec!["serve".to_owned(), "--port".to_owned(), port.to_string()];
     arguments.extend(settings.to_arguments());
@@ -450,6 +499,7 @@ mod tests {
         busy_mount_at: Option<&'static str>,
         remount_fails: bool,
         spawn_fails: bool,
+        loopback_error: Option<i32>,
         wait_result: fn() -> io::Result<Option<i32>>,
         power_off_fails: bool,
     }
@@ -462,6 +512,7 @@ mod tests {
                 busy_mount_at: None,
                 remount_fails: false,
                 spawn_fails: false,
+                loopback_error: None,
                 wait_result: || Ok(Some(0)),
                 power_off_fails: false,
             }
@@ -507,6 +558,12 @@ mod tests {
             Ok(Box::new(FakeChild {
                 result: Some((self.wait_result)()),
             }))
+        }
+
+        fn bring_up_loopback(&self) -> io::Result<()> {
+            self.log.borrow_mut().push("loopback up".to_owned());
+            self.loopback_error
+                .map_or(Ok(()), |errno| Err(io::Error::from_raw_os_error(errno)))
         }
 
         fn power_off(&self) -> io::Result<()> {
@@ -646,6 +703,8 @@ mod tests {
         let plain = Plain;
         let error = plain.remount(&GUEST_MOUNTS[2]).unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::Unsupported);
+        let error = plain.bring_up_loopback().unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::Unsupported);
         assert!(plain.mount(&GUEST_MOUNTS[0]).is_ok());
         assert!(plain.spawn_agent("", &[], 0, 0).is_err());
         assert!(plain.power_off().is_ok());
@@ -659,6 +718,67 @@ mod tests {
             .map(|spec| spec.target)
             .collect();
         assert_eq!(remountable, ["/dev"]);
+    }
+
+    fn fixture_settings() -> ServeSettings {
+        ServeSettings {
+            role: super::super::command_line::AgentRole::AiFixture,
+            sessions: super::super::command_line::SessionLimit::ONE,
+            fixture: Some(luigi_core::primitives::ids::TargetId::new("fixture-chatbot").unwrap()),
+        }
+    }
+
+    #[test]
+    fn run_init_with_a_loopback_role_brings_up_lo_before_serving() {
+        let log = new_log();
+
+        let outcome = run_init_with(
+            &FakeOps::new(&log),
+            10_052,
+            &fixture_settings(),
+            &mut Vec::new(),
+        );
+
+        assert_eq!(outcome, InitOutcome::AgentExited { code: Some(0) });
+        let log = log.borrow();
+        assert_eq!(
+            log[5..],
+            [
+                "loopback up",
+                "spawn /sbin/luigi-guest-agent serve --port 10052 --role ai-fixture --fixture \
+                 fixture-chatbot as 65534:65534",
+                "power_off",
+            ]
+        );
+    }
+
+    #[test]
+    fn run_init_when_the_loopback_fails_skips_the_agent_and_still_powers_off() {
+        let log = new_log();
+        let mut ops = FakeOps::new(&log);
+        ops.loopback_error = Some(1);
+
+        let mut console = Vec::new();
+        let outcome = run_init_with(&ops, 10_052, &fixture_settings(), &mut console);
+
+        assert!(matches!(outcome, InitOutcome::LoopbackFailed { .. }));
+        assert_eq!(
+            String::from_utf8(console).unwrap(),
+            "luigi init: bringing up the loopback interface failed: permission denied (os \
+             error 1)\n"
+        );
+        let log = log.borrow();
+        assert!(!log.iter().any(|line| line.starts_with("spawn")));
+        assert_eq!(log.last().map(String::as_str), Some("power_off"));
+    }
+
+    #[test]
+    fn run_init_for_the_probe_role_keeps_the_loopback_down() {
+        let log = new_log();
+
+        let _outcome = run_init(&FakeOps::new(&log), 10_052, &mut Vec::new());
+
+        assert!(!log.borrow().iter().any(|line| line == "loopback up"));
     }
 
     #[test]
@@ -730,6 +850,11 @@ mod tests {
             (
                 InitOutcome::SpawnFailed { cause },
                 "luigi init: starting the agent failed: permission denied (os error 13)",
+            ),
+            (
+                InitOutcome::LoopbackFailed { cause },
+                "luigi init: bringing up the loopback interface failed: permission denied (os \
+                 error 13)",
             ),
         ] {
             assert_eq!(outcome.to_string(), expected);

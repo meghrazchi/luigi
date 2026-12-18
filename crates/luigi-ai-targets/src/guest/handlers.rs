@@ -276,7 +276,7 @@ impl AiFixtureGuest {
     }
 
     /// Returns the handlers of the `ai-fixture` role, one per action in
-    /// [`AI_FIXTURE_ACTIONS`], for `GuestPlatform::role_handlers(AgentRole::AiFixture)`. They
+    /// [`AI_FIXTURE_ACTIONS`], for `GuestPlatform::role_handlers` of the `ai-fixture` role. They
     /// all share this guest's fixture session.
     #[must_use]
     pub fn handlers(&self) -> Vec<NamedHandler> {

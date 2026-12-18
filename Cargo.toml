@@ -1,7 +1,7 @@
 [workspace]
 resolver = "3"
 members = ["crates/*"]
-exclude = ["fuzz", "sandbox-tests", "sandbox-images/guest-agent"]
+exclude = ["fuzz", "sandbox-tests", "sandbox-images/guest-agent", "sandbox-images/ai-guest"]
 
 [workspace.package]
 version = "0.6.0"

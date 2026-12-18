@@ -911,7 +911,7 @@ mod tests {
             boot["boot_args"]
                 .as_str()
                 .unwrap()
-                .ends_with("-- init --role ai-fixture")
+                .ends_with("-- init --role ai-fixture --fixture fixture-chatbot")
         );
         let machine = request_body(&sandbox, &jail_id, "/machine-config");
         assert_eq!(machine["mem_size_mib"], 256);

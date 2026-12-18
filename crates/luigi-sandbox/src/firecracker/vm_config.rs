@@ -5,7 +5,10 @@
 //! The root drive is read-only and cannot be made writable. The only other drive kind is the
 //! read-only data drive of the model image (ADR-0068 e); no type can express a writable drive.
 
-use luigi_core::execution::guest_routing::GuestImage;
+use luigi_core::{
+    execution::guest_routing::{GuestImage, LOCAL_MODEL_TARGET_SUFFIX},
+    primitives::ids::TargetId,
+};
 use luigi_guest_agent::transport::GUEST_CID;
 use serde::Serialize;
 
@@ -89,23 +92,44 @@ impl BootSource {
     }
 
     /// The kernel and command line of a guest image: the probe image boots as before; the AI
-    /// guest passes `--role ai-fixture` to its init, and the model guest `--role model-server`
-    /// and its session count. Every value comes from fixed host code, never from a scenario.
+    /// guest passes `--role ai-fixture --fixture <id>` to its init, and the model guest
+    /// `--role model-server` and its session count.
+    ///
+    /// The fixture ID is the routed target ID without its `.local` suffix
+    /// (`fixture-chatbot.local` boots `--fixture fixture-chatbot`); the guest serves that fixture
+    /// app (ADR-0068 c). A `TargetId` is a slug of `[a-z0-9.-]`, so it cannot add or split
+    /// kernel arguments; every other value comes from fixed host code.
     ///
     /// # Examples
     ///
     /// ```
-    /// use luigi_core::execution::guest_routing::GuestImage;
+    /// use luigi_core::{execution::guest_routing::GuestImage, primitives::ids::TargetId};
     /// use luigi_sandbox::firecracker::vm_config::{BootSource, GUEST_BOOT_ARGS};
     ///
-    /// assert_eq!(BootSource::for_image(GuestImage::Probe, 1).boot_args, GUEST_BOOT_ARGS);
-    /// assert!(BootSource::for_image(GuestImage::ModelServer, 4).boot_args.ends_with("--sessions 4"));
+    /// let probe = TargetId::new("linux-guest")?;
+    /// assert_eq!(BootSource::for_image(GuestImage::Probe, 1, &probe).boot_args, GUEST_BOOT_ARGS);
+    /// let fixture = TargetId::new("fixture-rag.local")?;
+    /// assert!(
+    ///     BootSource::for_image(GuestImage::AiGuest, 1, &fixture)
+    ///         .boot_args
+    ///         .ends_with("--role ai-fixture --fixture fixture-rag")
+    /// );
+    /// # Ok::<(), luigi_core::primitives::ids::IdParseError>(())
     /// ```
     #[must_use]
-    pub fn for_image(image: GuestImage, agent_sessions: u8) -> Self {
+    pub fn for_image(image: GuestImage, agent_sessions: u8, target_id: &TargetId) -> Self {
         let boot_args = match image {
             GuestImage::Probe => GUEST_BOOT_ARGS.to_owned(),
-            GuestImage::AiGuest => format!("{GUEST_BOOT_ARGS} --role {}", image.agent_role()),
+            GuestImage::AiGuest => {
+                let target = target_id.as_str();
+                let fixture = target
+                    .strip_suffix(LOCAL_MODEL_TARGET_SUFFIX)
+                    .unwrap_or(target);
+                format!(
+                    "{GUEST_BOOT_ARGS} --role {} --fixture {fixture}",
+                    image.agent_role()
+                )
+            }
             GuestImage::ModelServer => format!(
                 "{GUEST_BOOT_ARGS} --role {} --sessions {agent_sessions}",
                 image.agent_role()
@@ -367,9 +391,11 @@ impl VmPlan {
     /// use luigi_core::execution::guest_routing::GuestImage;
     /// use luigi_sandbox::firecracker::vm_config::{cold_boot_requests, VmPlan};
     ///
-    /// let plan = VmPlan::for_image(4, 1536, GuestImage::ModelServer, 4);
+    /// let target = luigi_core::primitives::ids::TargetId::new("model-server")?;
+    /// let plan = VmPlan::for_image(4, 1536, GuestImage::ModelServer, 4, &target);
     /// assert!(plan.data_drive.is_some());
-    /// assert_eq!(cold_boot_requests(&plan).unwrap().len(), 6);
+    /// assert_eq!(cold_boot_requests(&plan)?.len(), 6);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[must_use]
     pub fn for_image(
@@ -377,9 +403,10 @@ impl VmPlan {
         mem_size_mib: u32,
         image: GuestImage,
         agent_sessions: u8,
+        target_id: &TargetId,
     ) -> Self {
         Self {
-            boot_source: BootSource::for_image(image, agent_sessions),
+            boot_source: BootSource::for_image(image, agent_sessions, target_id),
             data_drive: image
                 .has_data_drive()
                 .then(|| ReadOnlyDataDrive::new(JAIL_DATA_DRIVE_PATH)),
@@ -599,7 +626,7 @@ mod tests {
 
     #[test]
     fn cold_boot_requests_for_the_model_image_attach_the_data_drive_read_only_after_the_root() {
-        let plan = VmPlan::for_image(4, 1536, GuestImage::ModelServer, 4);
+        let plan = VmPlan::for_image(4, 1536, GuestImage::ModelServer, 4, &target("model-server"));
 
         let requests = cold_boot_requests(&plan).unwrap();
 
@@ -635,16 +662,32 @@ mod tests {
 
     #[test]
     fn plans_for_probe_and_ai_guest_have_no_data_drive_and_their_own_role() {
-        let probe = VmPlan::for_image(1, 128, GuestImage::Probe, 1);
-        let ai_guest = VmPlan::for_image(1, 256, GuestImage::AiGuest, 1);
+        let probe = VmPlan::for_image(1, 128, GuestImage::Probe, 1, &target("linux-guest"));
+        let ai_guest =
+            VmPlan::for_image(1, 256, GuestImage::AiGuest, 1, &target("fixture-chatbot"));
 
         assert_eq!(probe, VmPlan::new(1, 128));
         assert_eq!(ai_guest.data_drive, None);
         assert_eq!(
             ai_guest.boot_source.boot_args,
-            format!("{GUEST_BOOT_ARGS} --role ai-fixture")
+            format!("{GUEST_BOOT_ARGS} --role ai-fixture --fixture fixture-chatbot")
         );
         assert_eq!(cold_boot_requests(&ai_guest).unwrap().len(), 5);
+    }
+
+    #[test]
+    fn boot_source_for_a_local_fixture_target_passes_the_base_fixture_id() {
+        let boot =
+            BootSource::for_image(GuestImage::AiGuest, 1, &target("fixture-tool-agent.local"));
+
+        assert_eq!(
+            boot.boot_args,
+            format!("{GUEST_BOOT_ARGS} --role ai-fixture --fixture fixture-tool-agent")
+        );
+    }
+
+    fn target(text: &str) -> TargetId {
+        TargetId::new(text).unwrap()
     }
 
     #[test]

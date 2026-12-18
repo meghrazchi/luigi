@@ -1,7 +1,8 @@
 //! Entry point shared by the guest binary: parse the command line and run one mode.
 //!
 //! The binary only supplies a [`GuestPlatform`] with the real OS glue, and for a role other than
-//! the probe, the extra action handlers of that role. Messages written to the output are fixed
+//! the probe, the extra action handlers of that role (for `ai-fixture`, of the fixture named by
+//! `--fixture`). Messages written to the output are fixed
 //! text and never include guest data. With `serve --stdio` the output carries the frames, so
 //! nothing else is written to it once the session started.
 
@@ -13,7 +14,9 @@ use super::{
     agent_server::{
         AgentListener, ConnectionLimit, build_guest_dispatcher_with, serve_connections_with,
     },
-    command_line::{AgentCommand, AgentRole, ServeEndpoint, SessionLimit, parse_command_line},
+    command_line::{
+        AgentCommand, AgentRole, ServeEndpoint, ServeSettings, SessionLimit, parse_command_line,
+    },
     guest_init::{InitOps, run_init_with},
 };
 use crate::{
@@ -28,6 +31,48 @@ use crate::{
 const EXIT_USAGE: u8 = 2;
 /// The exit code for a runtime failure.
 const EXIT_FAILURE: u8 = 1;
+
+/// Why a guest build cannot serve the role (and fixture) it was started with. The messages are
+/// fixed text: they never echo the command line.
+///
+/// # Examples
+///
+/// ```
+/// use luigi_guest_agent::runtime::entry::RoleSetupError;
+///
+/// assert!(RoleSetupError::UnsupportedRole.to_string().starts_with("this agent build"));
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum RoleSetupError {
+    /// The build does not serve the role.
+    #[error(
+        "this agent build does not serve the requested role; boot the image built for the role"
+    )]
+    UnsupportedRole,
+    /// The build serves the role but has no fixture app of that name.
+    #[error(
+        "this agent build has no fixture app of the requested name; pass a fixture target ID \
+         such as fixture-chatbot"
+    )]
+    UnsupportedFixture,
+    /// What the role serves did not start.
+    #[error(
+        "the services of the role did not start; check the guest console and the guest memory \
+         limit"
+    )]
+    StartFailed,
+}
+
+impl RoleSetupError {
+    /// The exit code: 2 for a role or fixture the build does not serve (a usage error), 1 when
+    /// starting failed.
+    const fn exit_code(self) -> u8 {
+        match self {
+            Self::UnsupportedRole | Self::UnsupportedFixture => EXIT_USAGE,
+            Self::StartFailed => EXIT_FAILURE,
+        }
+    }
+}
 
 /// The real OS pieces the guest binary provides.
 ///
@@ -55,11 +100,21 @@ pub trait GuestPlatform {
     /// The system the isolation probe observes.
     fn guest_facts(&self) -> Box<dyn GuestFacts>;
 
-    /// The action handlers this build adds for `role`, next to the isolation probe; `None` when
-    /// it does not serve the role. By default a build serves only [`AgentRole::Probe`], with no
-    /// extra handlers.
-    fn role_handlers(&self, role: AgentRole) -> Option<Vec<NamedHandler>> {
-        (role == AgentRole::Probe).then(Vec::new)
+    /// The action handlers this build adds for the role of `settings`, next to the isolation
+    /// probe. It is called once, before `serve` takes sessions, so a role may start what its
+    /// handlers use here (the `ai-fixture` role starts the fixture of `settings.fixture`). By
+    /// default a build serves only [`AgentRole::Probe`], with no extra handlers.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RoleSetupError`] when the build does not serve the role or fixture, or when
+    /// what the role serves did not start.
+    fn role_handlers(&self, settings: &ServeSettings) -> Result<Vec<NamedHandler>, RoleSetupError> {
+        if settings.role == AgentRole::Probe {
+            Ok(Vec::new())
+        } else {
+            Err(RoleSetupError::UnsupportedRole)
+        }
     }
 
     /// Standard input and output as one stream, for `serve --stdio`. By default a build does
@@ -76,8 +131,8 @@ pub trait GuestPlatform {
 
 /// Runs the guest agent and returns the process exit code.
 ///
-/// `--version` prints the version and returns 0. A usage error, or a role this build does not
-/// serve, returns 2. `init` returns 0 after power off was requested. `serve --port` only returns
+/// `--version` prints the version and returns 0. A usage error, or a role or fixture this build
+/// does not serve, returns 2. A role whose services did not start returns 1. `init` returns 0 after power off was requested. `serve --port` only returns
 /// when it fails, with 1. `serve --stdio` returns 0 when its one session ended cleanly and 1
 /// otherwise.
 ///
@@ -135,11 +190,14 @@ pub fn run_entry<P: GuestPlatform, I: IntoIterator<Item = OsString>>(
         ),
         Ok(AgentCommand::Init(settings)) => {
             // Init writes how it ended to the console and powers off on every path.
-            let _outcome = run_init_with(platform.init_ops(), AGENT_VSOCK_PORT, settings, output);
+            let _outcome = run_init_with(platform.init_ops(), AGENT_VSOCK_PORT, &settings, output);
             0
         }
         Ok(AgentCommand::Serve { endpoint, settings }) => {
-            let handlers = platform.role_handlers(settings.role);
+            let handlers = match platform.role_handlers(&settings) {
+                Ok(handlers) => handlers,
+                Err(error) => return report(output, &error.to_string(), error.exit_code()),
+            };
             let dispatcher = match role_dispatcher(handlers, platform.guest_facts()) {
                 Ok(dispatcher) => dispatcher,
                 Err((message, code)) => return report(output, message, code),
@@ -156,13 +214,9 @@ pub fn run_entry<P: GuestPlatform, I: IntoIterator<Item = OsString>>(
 
 /// Builds the dispatcher of a role, or the message and exit code of why it cannot be built.
 fn role_dispatcher(
-    handlers: Option<Vec<NamedHandler>>,
+    extra: Vec<NamedHandler>,
     facts: Box<dyn GuestFacts>,
 ) -> Result<ActionDispatcher, (&'static str, u8)> {
-    let extra = handlers.ok_or((
-        "this agent build does not serve the requested role",
-        EXIT_USAGE,
-    ))?;
     build_guest_dispatcher_with(facts, extra).map_err(|_| {
         (
             "cannot register the action handlers of the role",
@@ -257,6 +311,11 @@ mod tests {
                 .borrow_mut()
                 .push(format!("spawn {}", arguments.join(" ")));
             Err(io::Error::from(io::ErrorKind::NotFound))
+        }
+
+        fn bring_up_loopback(&self) -> io::Result<()> {
+            self.log.borrow_mut().push("loopback up".to_owned());
+            Ok(())
         }
 
         fn power_off(&self) -> io::Result<()> {
@@ -389,6 +448,7 @@ mod tests {
 
     use luigi_core::{
         ports::execution_target::{ActionExit, ActionRequest},
+        primitives::ids::TargetId,
         scenarios::actions::ActionName,
     };
 
@@ -465,14 +525,24 @@ mod tests {
             self.inner.guest_facts()
         }
 
-        fn role_handlers(&self, role: AgentRole) -> Option<Vec<NamedHandler>> {
-            let action = match role {
-                AgentRole::Probe => return Some(Vec::new()),
-                AgentRole::AiFixture => "send_chat_turns",
+        fn role_handlers(
+            &self,
+            settings: &ServeSettings,
+        ) -> Result<Vec<NamedHandler>, RoleSetupError> {
+            let fixture = settings.fixture.as_ref().map(TargetId::as_str);
+            let action = match (settings.role, fixture) {
+                (AgentRole::Probe, _) => return Ok(Vec::new()),
+                (AgentRole::AiFixture, Some("fixture-missing")) => {
+                    return Err(RoleSetupError::UnsupportedFixture);
+                }
+                (AgentRole::AiFixture, Some("fixture-broken")) => {
+                    return Err(RoleSetupError::StartFailed);
+                }
+                (AgentRole::AiFixture, _) => "send_chat_turns",
                 // Not on the allowlist, so registering the role fails.
-                AgentRole::ModelServer => "run_shell_command",
+                (AgentRole::ModelServer, _) => "run_shell_command",
             };
-            Some(vec![(ActionName::new(action).unwrap(), Box::new(Succeeds))])
+            Ok(vec![(ActionName::new(action).unwrap(), Box::new(Succeeds))])
         }
 
         fn stdio(&self) -> io::Result<Box<dyn AgentStream>> {
@@ -517,7 +587,15 @@ mod tests {
 
         let (code, text) = run_on(
             &platform,
-            &["agent", "serve", "--stdio", "--role", "ai-fixture"],
+            &[
+                "agent",
+                "serve",
+                "--stdio",
+                "--role",
+                "ai-fixture",
+                "--fixture",
+                "fixture-chatbot",
+            ],
         );
 
         assert_eq!((code, text.as_str()), (0, ""));
@@ -558,12 +636,67 @@ mod tests {
 
         let (code, text) = run_on(
             &platform,
-            &["agent", "serve", "--port", "2000", "--role", "ai-fixture"],
+            &[
+                "agent",
+                "serve",
+                "--port",
+                "2000",
+                "--role",
+                "ai-fixture",
+                "--fixture",
+                "fixture-chatbot",
+            ],
         );
 
         assert_eq!(code, 2);
-        assert_eq!(text, "this agent build does not serve the requested role\n");
+        assert_eq!(text, format!("{}\n", RoleSetupError::UnsupportedRole));
         assert!(platform.bound_ports.borrow().is_empty());
+    }
+
+    #[test]
+    fn run_entry_with_a_fixture_the_build_does_not_have_returns_two_without_binding() {
+        let platform = RolePlatform::new(Vec::new());
+
+        let (code, text) = run_on(
+            &platform,
+            &[
+                "agent",
+                "serve",
+                "--port",
+                "2000",
+                "--role",
+                "ai-fixture",
+                "--fixture",
+                "fixture-missing",
+            ],
+        );
+
+        assert_eq!(code, 2);
+        assert_eq!(text, format!("{}\n", RoleSetupError::UnsupportedFixture));
+        assert!(platform.inner.bound_ports.borrow().is_empty());
+    }
+
+    #[test]
+    fn run_entry_when_the_role_does_not_start_returns_one_without_binding() {
+        let platform = RolePlatform::new(Vec::new());
+
+        let (code, text) = run_on(
+            &platform,
+            &[
+                "agent",
+                "serve",
+                "--port",
+                "2000",
+                "--role",
+                "ai-fixture",
+                "--fixture",
+                "fixture-broken",
+            ],
+        );
+
+        assert_eq!(code, 1);
+        assert_eq!(text, format!("{}\n", RoleSetupError::StartFailed));
+        assert!(platform.inner.bound_ports.borrow().is_empty());
     }
 
     #[test]
@@ -589,16 +722,7 @@ mod tests {
 
         let (code, text) = run_on(
             &platform,
-            &[
-                "agent",
-                "serve",
-                "--port",
-                "2000",
-                "--role",
-                "ai-fixture",
-                "--sessions",
-                "4",
-            ],
+            &["agent", "serve", "--port", "2000", "--sessions", "4"],
         );
 
         assert_eq!(code, 1);
@@ -612,13 +736,49 @@ mod tests {
 
         let (code, _text) = run_on(
             &platform,
-            &["agent", "init", "--role", "ai-fixture", "--sessions", "2"],
+            &["agent", "init", "--role", "model-server", "--sessions", "2"],
         );
 
         assert_eq!(code, 0);
         let log = platform.ops.log.borrow();
         assert!(
-            log.contains(&"spawn serve --port 10052 --role ai-fixture --sessions 2".to_owned())
+            log.contains(&"spawn serve --port 10052 --role model-server --sessions 2".to_owned())
         );
+    }
+
+    #[test]
+    fn run_entry_with_init_and_a_fixture_brings_up_lo_and_passes_the_fixture_to_serve() {
+        let platform = FakePlatform::new();
+
+        let (code, _text) = run_on(
+            &platform,
+            &[
+                "agent",
+                "init",
+                "--fixture",
+                "fixture-rag",
+                "--role",
+                "ai-fixture",
+            ],
+        );
+
+        assert_eq!(code, 0);
+        let log = platform.ops.log.borrow();
+        let tail: Vec<&str> = log.iter().skip(5).map(String::as_str).collect();
+        assert_eq!(
+            tail,
+            [
+                "loopback up",
+                "spawn serve --port 10052 --role ai-fixture --fixture fixture-rag",
+                "power_off",
+            ]
+        );
+    }
+
+    #[test]
+    fn role_setup_error_exit_codes_split_usage_from_failure() {
+        assert_eq!(RoleSetupError::UnsupportedRole.exit_code(), 2);
+        assert_eq!(RoleSetupError::UnsupportedFixture.exit_code(), 2);
+        assert_eq!(RoleSetupError::StartFailed.exit_code(), 1);
     }
 }

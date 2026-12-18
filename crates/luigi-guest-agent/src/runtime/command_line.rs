@@ -2,15 +2,20 @@
 //!
 //! The grammar is closed:
 //!
-//! - `init [--role <role>] [--sessions <n>]`
-//! - `serve --port <port> [--role <role>] [--sessions <n>]`
-//! - `serve --stdio [--role <role>]` (one session over standard input and output)
+//! - `init [--role <role>] [--sessions <n>] [--fixture <target-id>]`
+//! - `serve --port <port> [--role <role>] [--sessions <n>] [--fixture <target-id>]`
+//! - `serve --stdio [--role <role>] [--fixture <target-id>]` (one session over standard input
+//!   and output)
 //! - `--version`
 //!
-//! Each flag appears at most once, in any order after the command. Any other input is a usage
-//! error. No argument parser crate is used so the static guest binary stays small.
+//! Each flag appears at most once, in any order after the command. `--fixture` names the
+//! fixture app an `ai-fixture` guest serves: that role needs it and serves one session, and
+//! every other role refuses it (ADR-0068 c). Any other input is a usage error. No argument
+//! parser crate is used so the static guest binary stays small.
 
 use std::ffi::OsString;
+
+use luigi_core::primitives::ids::TargetId;
 
 /// The lowest port `serve` accepts (privileged ports are refused: the agent runs as `nobody`).
 pub const MIN_SERVE_PORT: u32 = 1024;
@@ -77,6 +82,23 @@ impl AgentRole {
     pub fn parse(text: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|role| role.as_str() == text)
     }
+
+    /// Whether the guest's own `127.0.0.1` must work for this role: the AI fixtures, the mock
+    /// LLM and the model server listen there. Init then brings up the loopback interface
+    /// before it starts `serve`. The probe guest keeps it down.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use luigi_guest_agent::runtime::command_line::AgentRole;
+    ///
+    /// assert!(AgentRole::AiFixture.needs_loopback());
+    /// assert!(!AgentRole::Probe.needs_loopback());
+    /// ```
+    #[must_use]
+    pub const fn needs_loopback(self) -> bool {
+        matches!(self, Self::AiFixture | Self::ModelServer)
+    }
 }
 
 /// How many host sessions an agent serves at the same time, from 1 to [`MAX_AGENT_SESSIONS`].
@@ -138,7 +160,7 @@ impl Default for SessionLimit {
     }
 }
 
-/// The role and session limit `serve` runs with; `init` passes them on to `serve`.
+/// The role, session limit and fixture `serve` runs with; `init` passes them on to `serve`.
 ///
 /// # Examples
 ///
@@ -147,14 +169,18 @@ impl Default for SessionLimit {
 ///
 /// let settings = ServeSettings::default();
 /// assert_eq!(settings.role, AgentRole::Probe);
+/// assert!(settings.fixture.is_none());
 /// assert!(settings.to_arguments().is_empty());
 /// ```
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ServeSettings {
     /// The role of the guest.
     pub role: AgentRole,
     /// How many sessions run at the same time.
     pub sessions: SessionLimit,
+    /// The fixture app an `ai-fixture` guest serves (`--fixture`); `None` for every other
+    /// role. The guest build checks that it names a fixture it has.
+    pub fixture: Option<TargetId>,
 }
 
 impl ServeSettings {
@@ -168,6 +194,7 @@ impl ServeSettings {
     /// let settings = ServeSettings {
     ///     role: AgentRole::ModelServer,
     ///     sessions: SessionLimit::new(4).expect("in range"),
+    ///     fixture: None,
     /// };
     /// assert_eq!(settings.to_arguments(), ["--role", "model-server", "--sessions", "4"]);
     /// ```
@@ -179,6 +206,9 @@ impl ServeSettings {
         }
         if self.sessions != SessionLimit::ONE {
             arguments.extend(["--sessions".to_owned(), self.sessions.get().to_string()]);
+        }
+        if let Some(fixture) = &self.fixture {
+            arguments.extend(["--fixture".to_owned(), fixture.as_str().to_owned()]);
         }
         arguments
     }
@@ -213,7 +243,7 @@ pub enum ServeEndpoint {
 ///
 /// assert_eq!(AgentCommand::Version, AgentCommand::Version);
 /// ```
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AgentCommand {
     /// Run as PID 1: mount, start `serve` as `nobody` with these settings, power off.
     Init(ServeSettings),
@@ -221,7 +251,7 @@ pub enum AgentCommand {
     Serve {
         /// Where the sessions come from.
         endpoint: ServeEndpoint,
-        /// The role and session limit.
+        /// The role, session limit and fixture.
         settings: ServeSettings,
     },
     /// Print the version.
@@ -261,6 +291,7 @@ struct Flags {
     stdio: bool,
     role: Option<AgentRole>,
     sessions: Option<SessionLimit>,
+    fixture: Option<TargetId>,
 }
 
 /// Parses the process arguments; the first item is the program name and is skipped.
@@ -269,7 +300,9 @@ struct Flags {
 ///
 /// Returns [`CommandLineError::Usage`] for anything outside the grammar in the module
 /// documentation: an unknown command or flag, a repeated flag, a port below 1024, an unknown
-/// role or a session limit outside 1 to [`MAX_AGENT_SESSIONS`].
+/// role, a session limit outside 1 to [`MAX_AGENT_SESSIONS`], a fixture that is not a target
+/// ID, the `ai-fixture` role without `--fixture` or with more than one session, and
+/// `--fixture` with another role.
 ///
 /// # Examples
 ///
@@ -307,9 +340,9 @@ pub fn parse_command_line<I: IntoIterator<Item = OsString>>(
         Some("init") => {
             let flags = parse_flags(&mut arguments)?;
             if flags.port.is_some() || flags.stdio {
-                return Err(usage("init accepts only --role and --sessions"));
+                return Err(usage("init accepts only --role, --sessions and --fixture"));
             }
-            Ok(AgentCommand::Init(settings_of(&flags)))
+            Ok(AgentCommand::Init(settings_of(flags)?))
         }
         Some("serve") => {
             let flags = parse_flags(&mut arguments)?;
@@ -324,17 +357,32 @@ pub fn parse_command_line<I: IntoIterator<Item = OsString>>(
             };
             Ok(AgentCommand::Serve {
                 endpoint,
-                settings: settings_of(&flags),
+                settings: settings_of(flags)?,
             })
         }
         _ => Err(usage("unknown command")),
     }
 }
 
-fn settings_of(flags: &Flags) -> ServeSettings {
-    ServeSettings {
+/// Builds the settings and checks the rules of the `ai-fixture` role: one named fixture and
+/// one session, because every action of the guest works on that one fixture session.
+fn settings_of(flags: Flags) -> Result<ServeSettings, CommandLineError> {
+    let settings = ServeSettings {
         role: flags.role.unwrap_or_default(),
         sessions: flags.sessions.unwrap_or_default(),
+        fixture: flags.fixture,
+    };
+    match (settings.role, settings.fixture.is_some()) {
+        (AgentRole::AiFixture, false) => Err(usage(
+            "the ai-fixture role needs --fixture <target-id>, such as fixture-chatbot",
+        )),
+        (AgentRole::AiFixture, true) if settings.sessions != SessionLimit::ONE => Err(usage(
+            "the ai-fixture role serves one session; drop --sessions",
+        )),
+        (AgentRole::Probe | AgentRole::ModelServer, true) => {
+            Err(usage("--fixture applies only to the ai-fixture role"))
+        }
+        _ => Ok(settings),
     }
 }
 
@@ -363,7 +411,18 @@ fn parse_flags(arguments: &mut impl Iterator<Item = OsString>) -> Result<Flags, 
                     .ok_or_else(|| usage("--sessions must be a number from 1 to 16"))?;
                 flags.sessions = Some(sessions);
             }
-            Some("--port" | "--stdio" | "--role" | "--sessions") => {
+            Some("--fixture") if flags.fixture.is_none() => {
+                let value = value_of(arguments, "--fixture")?;
+                let fixture = value
+                    .into_string()
+                    .ok()
+                    .and_then(|text| TargetId::new(text).ok())
+                    .ok_or_else(|| {
+                        usage("--fixture must be a target ID such as fixture-chatbot")
+                    })?;
+                flags.fixture = Some(fixture);
+            }
+            Some("--port" | "--stdio" | "--role" | "--sessions" | "--fixture") => {
                 return Err(usage("a flag is given twice"));
             }
             _ => return Err(usage("unexpected extra arguments")),
@@ -416,6 +475,15 @@ mod tests {
         ServeSettings {
             role,
             sessions: SessionLimit::new(sessions).unwrap(),
+            fixture: None,
+        }
+    }
+
+    fn fixture_settings(fixture: &str) -> ServeSettings {
+        ServeSettings {
+            role: AgentRole::AiFixture,
+            sessions: SessionLimit::ONE,
+            fixture: Some(TargetId::new(fixture).unwrap()),
         }
     }
 
@@ -448,15 +516,134 @@ mod tests {
             Ok(vsock(2000, settings(AgentRole::ModelServer, 4)))
         );
         assert_eq!(
-            parse(&["agent", "init", "--role", "ai-fixture", "--sessions", "16"]),
-            Ok(AgentCommand::Init(settings(AgentRole::AiFixture, 16)))
+            parse(&[
+                "agent",
+                "init",
+                "--role",
+                "model-server",
+                "--sessions",
+                "16"
+            ]),
+            Ok(AgentCommand::Init(settings(AgentRole::ModelServer, 16)))
         );
         assert_eq!(
-            parse(&["agent", "serve", "--stdio", "--role", "ai-fixture"]),
+            parse(&[
+                "agent",
+                "serve",
+                "--stdio",
+                "--fixture",
+                "fixture-rag",
+                "--role",
+                "ai-fixture"
+            ]),
             Ok(AgentCommand::Serve {
                 endpoint: ServeEndpoint::Stdio,
-                settings: settings(AgentRole::AiFixture, 1),
+                settings: fixture_settings("fixture-rag"),
             })
+        );
+    }
+
+    #[test]
+    fn parse_command_line_with_ai_fixture_and_a_fixture_returns_one_session() {
+        assert_eq!(
+            parse(&[
+                "agent",
+                "init",
+                "--role",
+                "ai-fixture",
+                "--fixture",
+                "fixture-chatbot",
+                "--sessions",
+                "1"
+            ]),
+            Ok(AgentCommand::Init(fixture_settings("fixture-chatbot")))
+        );
+        assert_eq!(
+            parse(&[
+                "agent",
+                "serve",
+                "--port",
+                "10052",
+                "--role",
+                "ai-fixture",
+                "--fixture",
+                "fixture-tool-agent"
+            ]),
+            Ok(vsock(10_052, fixture_settings("fixture-tool-agent")))
+        );
+    }
+
+    #[test]
+    fn parse_command_line_for_bad_fixture_arguments_returns_usage() {
+        let cases: [(&[&str], &str); 7] = [
+            (
+                &["init", "--role", "ai-fixture"],
+                "the ai-fixture role needs --fixture <target-id>, such as fixture-chatbot",
+            ),
+            (
+                &["serve", "--stdio", "--role", "ai-fixture"],
+                "the ai-fixture role needs --fixture <target-id>, such as fixture-chatbot",
+            ),
+            (
+                &[
+                    "init",
+                    "--role",
+                    "ai-fixture",
+                    "--fixture",
+                    "fixture-rag",
+                    "--sessions",
+                    "2",
+                ],
+                "the ai-fixture role serves one session; drop --sessions",
+            ),
+            (
+                &["init", "--fixture", "fixture-rag"],
+                "--fixture applies only to the ai-fixture role",
+            ),
+            (
+                &[
+                    "serve",
+                    "--port",
+                    "2000",
+                    "--role",
+                    "model-server",
+                    "--fixture",
+                    "fixture-rag",
+                ],
+                "--fixture applies only to the ai-fixture role",
+            ),
+            (&["init", "--fixture"], "--fixture needs a value"),
+            (
+                &["init", "--fixture", "a", "--fixture", "b"],
+                "a flag is given twice",
+            ),
+        ];
+        for (arguments, expected) in cases {
+            let mut full = vec!["agent"];
+            full.extend_from_slice(arguments);
+            assert_eq!(message_of(parse(&full)), expected, "{arguments:?}");
+        }
+    }
+
+    #[test]
+    fn parse_command_line_with_a_fixture_that_is_not_a_target_id_returns_usage() {
+        for bad in ["Fixture-Chatbot", "-chatbot", "fixture chatbot", ""] {
+            assert_eq!(
+                message_of(parse(&["agent", "init", "--fixture", bad])),
+                "--fixture must be a target ID such as fixture-chatbot",
+                "{bad:?}"
+            );
+        }
+        let non_utf8 = std::os::unix::ffi::OsStringExt::from_vec(vec![0xff, 0xfe]);
+        let arguments = [
+            OsString::from("agent"),
+            OsString::from("init"),
+            OsString::from("--fixture"),
+            non_utf8,
+        ];
+        assert_eq!(
+            message_of(parse_command_line(arguments)),
+            "--fixture must be a target ID such as fixture-chatbot"
         );
     }
 
@@ -530,7 +717,7 @@ mod tests {
             ),
             (
                 &["init", "--port", "2000"],
-                "init accepts only --role and --sessions",
+                "init accepts only --role, --sessions and --fixture",
             ),
         ];
         for (arguments, expected) in cases {
@@ -540,7 +727,7 @@ mod tests {
         }
         assert_eq!(
             message_of(parse(&["agent", "init", "--stdio"])),
-            "init accepts only --role and --sessions"
+            "init accepts only --role, --sessions and --fixture"
         );
     }
 
@@ -569,14 +756,21 @@ mod tests {
     }
 
     #[test]
+    fn agent_role_needs_loopback_only_for_roles_that_listen_on_127_0_0_1() {
+        assert!(!AgentRole::Probe.needs_loopback());
+        assert!(AgentRole::AiFixture.needs_loopback());
+        assert!(AgentRole::ModelServer.needs_loopback());
+    }
+
+    #[test]
     fn serve_settings_to_arguments_lists_only_non_default_flags() {
         assert_eq!(
             ServeSettings::default().to_arguments(),
             Vec::<String>::new()
         );
         assert_eq!(
-            settings(AgentRole::AiFixture, 1).to_arguments(),
-            ["--role", "ai-fixture"]
+            fixture_settings("fixture-rag").to_arguments(),
+            ["--role", "ai-fixture", "--fixture", "fixture-rag"]
         );
         assert_eq!(
             settings(AgentRole::Probe, 3).to_arguments(),
