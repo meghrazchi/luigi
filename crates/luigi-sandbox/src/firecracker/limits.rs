@@ -1,57 +1,31 @@
 //! cgroup limits and sandbox profiles applied to a VM (ADR-0054 (i)).
 
-use std::time::Duration;
-
-use luigi_core::primitives::ids::SandboxProfileName;
+/// The limits of one VM. They live in `luigi-core` with the profiles, so every backend shares
+/// them (ADR-0068 e).
+pub use luigi_core::execution::guest_routing::SandboxLimits;
+use luigi_core::{
+    execution::guest_routing::{LimitsProfile, RoutingError},
+    primitives::ids::SandboxProfileName,
+};
 
 const BYTES_PER_MIB: u64 = 1024 * 1024;
 const CPU_PERIOD_MICROS: u32 = 100_000;
-
-/// Resource limits and timeouts for one sandbox VM.
-///
-/// # Examples
-///
-/// ```
-/// use luigi_core::primitives::ids::SandboxProfileName;
-/// use luigi_sandbox::firecracker::limits::limits_for_profile;
-///
-/// let limits = limits_for_profile(&SandboxProfileName::new("default")?)?;
-/// assert_eq!(limits.vcpu_count, 1);
-/// # Ok::<(), Box<dyn std::error::Error>>(())
-/// ```
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SandboxLimits {
-    /// Number of virtual CPUs.
-    pub vcpu_count: u8,
-    /// Guest memory in MiB.
-    pub memory_mib: u32,
-    /// Extra MiB for the VMM itself, added to the cgroup memory limit.
-    pub vmm_overhead_mib: u32,
-    /// Maximum number of processes and threads in the cgroup.
-    pub pids_max: u32,
-    /// Time allowed for a cold boot.
-    pub cold_boot_timeout: Duration,
-    /// Time allowed for a snapshot restore.
-    pub restore_timeout: Duration,
-    /// Time allowed for the guest agent to accept the first connection.
-    pub agent_connect_timeout: Duration,
-    /// Time allowed for one action.
-    pub action_timeout: Duration,
-    /// Time allowed for one whole attempt.
-    pub attempt_timeout: Duration,
-    /// Time allowed for destroying the VM (ADR-0020: under 2 seconds).
-    pub destroy_timeout: Duration,
-}
 
 /// Errors from resolving limits.
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum LimitsError {
     /// The profile is not built in.
-    #[error("sandbox profile '{profile}' is not known; use 'default' or 'canary'")]
+    #[error(
+        "sandbox profile '{profile}' is not known; use one of: {}",
+        LimitsProfile::listing()
+    )]
     UnknownProfile {
         /// The requested profile name.
         profile: String,
     },
+    /// The target cannot be routed to a guest image and a profile.
+    #[error(transparent)]
+    Routing(#[from] RoutingError),
     /// Guest memory plus overhead does not fit in 32 bits.
     #[error("memory {memory_mib} MiB plus overhead {overhead_mib} MiB is too large")]
     MemoryTooLarge {
@@ -62,22 +36,7 @@ pub enum LimitsError {
     },
 }
 
-const fn default_limits() -> SandboxLimits {
-    SandboxLimits {
-        vcpu_count: 1,
-        memory_mib: 128,
-        vmm_overhead_mib: 64,
-        pids_max: 64,
-        cold_boot_timeout: Duration::from_secs(10),
-        restore_timeout: Duration::from_secs(2),
-        agent_connect_timeout: Duration::from_secs(5),
-        action_timeout: Duration::from_secs(30),
-        attempt_timeout: Duration::from_secs(120),
-        destroy_timeout: Duration::from_secs(2),
-    }
-}
-
-/// Returns the limits of a built-in profile (`default` or `canary`).
+/// Returns the limits of a built-in profile ([`LimitsProfile`]).
 ///
 /// # Errors
 ///
@@ -95,16 +54,11 @@ const fn default_limits() -> SandboxLimits {
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn limits_for_profile(profile: &SandboxProfileName) -> Result<SandboxLimits, LimitsError> {
-    match profile.as_str() {
-        "default" => Ok(default_limits()),
-        "canary" => Ok(SandboxLimits {
-            action_timeout: Duration::from_secs(5),
-            ..default_limits()
-        }),
-        other => Err(LimitsError::UnknownProfile {
-            profile: other.to_owned(),
-        }),
-    }
+    LimitsProfile::from_name(profile.as_str())
+        .map(LimitsProfile::limits)
+        .ok_or_else(|| LimitsError::UnknownProfile {
+            profile: profile.as_str().to_owned(),
+        })
 }
 
 /// Returns the jailer `--cgroup` values (`file=value`) that enforce the limits.
@@ -151,37 +105,21 @@ mod tests {
         SandboxProfileName::new(name).expect("valid profile name")
     }
 
-    #[test]
-    fn limits_for_profile_default_matches_adr_values() {
-        let limits = limits_for_profile(&profile("default")).expect("default");
-        assert_eq!(limits.vcpu_count, 1);
-        assert_eq!(limits.memory_mib, 128);
-        assert_eq!(limits.vmm_overhead_mib, 64);
-        assert_eq!(limits.pids_max, 64);
-        assert_eq!(limits.cold_boot_timeout, Duration::from_secs(10));
-        assert_eq!(limits.restore_timeout, Duration::from_secs(2));
-        assert_eq!(limits.agent_connect_timeout, Duration::from_secs(5));
-        assert_eq!(limits.action_timeout, Duration::from_secs(30));
-        assert_eq!(limits.attempt_timeout, Duration::from_secs(120));
-        assert_eq!(limits.destroy_timeout, Duration::from_secs(2));
+    fn default_limits() -> SandboxLimits {
+        LimitsProfile::Default.limits()
     }
 
     #[test]
-    fn limits_for_profile_canary_shortens_only_the_action_timeout() {
-        let canary = limits_for_profile(&profile("canary")).expect("canary");
-        let default = limits_for_profile(&profile("default")).expect("default");
-        assert_eq!(canary.action_timeout, Duration::from_secs(5));
-        assert_eq!(
-            canary,
-            SandboxLimits {
-                action_timeout: Duration::from_secs(5),
-                ..default
-            }
-        );
+    fn limits_for_profile_every_built_in_profile_resolves_to_its_core_limits() {
+        for built_in in LimitsProfile::ALL {
+            let limits = limits_for_profile(&profile(built_in.as_str())).expect("built in");
+
+            assert_eq!(limits, built_in.limits());
+        }
     }
 
     #[test]
-    fn limits_for_profile_unknown_name_is_rejected_with_the_name() {
+    fn limits_for_profile_unknown_name_is_rejected_with_the_name_and_the_choices() {
         let error = limits_for_profile(&profile("huge")).expect_err("unknown");
         assert_eq!(
             error,
@@ -190,6 +128,18 @@ mod tests {
             }
         );
         assert!(error.to_string().contains("'huge'"));
+        assert!(error.to_string().contains("model-server"));
+    }
+
+    #[test]
+    fn limits_error_from_a_routing_error_keeps_its_message() {
+        let routing = RoutingError::UnknownProfile {
+            profile: "huge".to_owned(),
+        };
+
+        let error = LimitsError::from(routing.clone());
+
+        assert_eq!(error.to_string(), routing.to_string());
     }
 
     #[test]
@@ -201,6 +151,23 @@ mod tests {
                 "memory.max=201326592".to_owned(),
                 "memory.swap.max=0".to_owned(),
                 "cpu.max=100000 100000".to_owned(),
+                "pids.max=64".to_owned(),
+            ]
+        );
+    }
+
+    #[test]
+    fn cgroup_settings_model_server_profile_allows_four_cpus_and_1600_mib() {
+        let limits = LimitsProfile::ModelServer.limits();
+
+        let settings = cgroup_settings(&limits).expect("settings");
+
+        assert_eq!(
+            settings,
+            vec![
+                "memory.max=1677721600".to_owned(),
+                "memory.swap.max=0".to_owned(),
+                "cpu.max=400000 100000".to_owned(),
                 "pids.max=64".to_owned(),
             ]
         );
