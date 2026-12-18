@@ -54,4 +54,7 @@ On 2026-12-18 the owner asked for the MVP release "when it is possible" and chos
 
 Newest first. Add a line for every in-place change made before the decision is implemented.
 
+- 2026-12-18: The owner deferred the demo dataset past the MVP: the gate item "demo dataset regenerated from a
+  real MVP run" moves to a post-MVP roadmap item, a synthetic seeded dataset per
+  [ADR-0042](0042-first-run-setup-and-demo.md) (never real data). `luigi demo` keeps its live sample run.
 - 2026-12-18: Created.
