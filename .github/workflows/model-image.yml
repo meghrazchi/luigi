@@ -1,0 +1,66 @@
+# Model image (ADR-0069, Phase 2c-2). A stub that grows into the nightly local-model run (ADR-0068
+# consequences).
+#
+# It downloads about 0.5 GB of pinned weights, so it never runs on pull requests: only nightly and on
+# demand. Both caches are keyed by the pin hashes in sandbox-images/model-pins.toml, so a new pin starts a
+# new cache entry and an unchanged pin downloads nothing. Today it fetches and verifies the weights and
+# builds the static llama-server. Building and booting the model image is added when the model guest's
+# PID 1 exists (roadmap 2c-2, "Model image").
+name: Model image
+
+on:
+  schedule:
+    - cron: "41 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: model-image-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  model-image:
+    name: model image (weights and llama-server)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      # Outside the checkout: the script refuses a model cache inside the repository.
+      LUIGI_SANDBOX_ROOT: /home/runner/luigi-sandbox
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Read the pin hashes for the cache keys
+        id: pins
+        run: |
+          set -euo pipefail
+          python3 -I - <<'EOF' >> "${GITHUB_OUTPUT}"
+          import tomllib
+          with open("sandbox-images/model-pins.toml", "rb") as handle:
+              pins = tomllib.load(handle)
+          llama = pins["llama_cpp"]
+          print(f"model_sha256={pins['model']['sha256']}")
+          print(f"llama_key={llama['commit']}-{llama['sha256'][:16]}-{llama['builder']['image'].split('@sha256:')[1][:16]}")
+          EOF
+      - name: Cache the model weights
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.LUIGI_SANDBOX_ROOT }}/cache/models
+          key: luigi-model-${{ steps.pins.outputs.model_sha256 }}
+      - name: Cache the llama.cpp source archive
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.LUIGI_SANDBOX_ROOT }}/cache/sources
+          key: luigi-llama-source-${{ steps.pins.outputs.llama_key }}
+      - name: Image build script tests
+        run: python3 -I -m unittest discover -s sandbox-images/tests
+      - name: Fetch and verify the pinned weights
+        run: python3 -I sandbox-images/build-guest-image.py fetch-model
+      - name: Build the static llama-server
+        run: |
+          set -euo pipefail
+          python3 -I sandbox-images/build-guest-image.py build-llama-server --arch x86_64 \
+            --out "${RUNNER_TEMP}/llama" --cache "${LUIGI_SANDBOX_ROOT}/cache/sources"
+          "${RUNNER_TEMP}/llama/llama-server" --version

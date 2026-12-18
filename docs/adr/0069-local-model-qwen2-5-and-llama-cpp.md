@@ -17,12 +17,12 @@ AI category run with this model (Phase 2c-2, [ADR-0068](0068-phase-2c-split-and-
 **(a) The model.** Qwen2.5-0.5B-Instruct, the publisher's official GGUF at Q4_K_M (about 0.4 GB), under Apache-2.0.
 
 - The licence file is checked at the pinned revision when the pin is made.
-- Its SPDX ID is recorded in `sandbox-images/pins.toml` and in the image manifest.
+- Its SPDX ID is recorded in `sandbox-images/model-pins.toml` and in the image manifest.
 - Redistributing the weights in published images (Phase 12) needs this licence to still hold at that revision.
 
 **(b) Pinning.**
 
-- `pins.toml` records the download URL at a fixed revision, the SHA-256, the size, the SPDX licence and a per-artifact
+- `model-pins.toml` records the download URL at a fixed revision, the SHA-256, the size, the SPDX licence and a per-artifact
   `max_bytes`. The 200 MiB default download cap stays for everything else.
 - `llama.cpp` is pinned by commit and source SHA-256, and its builder container by digest.
 
@@ -66,4 +66,22 @@ AI category run with this model (Phase 2c-2, [ADR-0068](0068-phase-2c-split-and-
 
 Newest first. Add a line for every in-place change made before the decision is implemented.
 
+- 2026-12-17: Model pins live in `sandbox-images/model-pins.toml`, not `pins.toml`. `luigi-sandbox` bundles
+  `pins.toml` with strict parsing, and every guest-agent image records its hash, so a model pin there would break the
+  crate and invalidate every image whenever the model changed.
+- 2026-12-17: Pinned `llama.cpp` 1.2.0 (commit `7b923e60af99`), MIT, built in `alpine:3.25.1` by digest with exact
+  package versions; the compile step runs with the container's network off. This release has no `LLAMA_CURL`; the
+  build turns off OpenSSL, the prebuilt web UI download, `llama-connect`, subprocess tools, OpenMP, native CPU
+  detection and ccache, links statically, and fixes AVX2 (with AVX, FMA, F16C) on x86_64 and `armv8-a` (NEON) on
+  aarch64.
+- 2026-12-17: Pinned the model at Hugging Face revision `9217f5db79a2`: 491,400,032 bytes (about 0.49 GB), SHA-256
+  from the publisher's LFS metadata (not by downloading), licence file at that revision checked to be Apache-2.0.
+  Its `max_bytes` is 512 MiB.
+- 2026-12-17: The `llama-server` arguments are fixed by the `[llama_server]` table of `sandbox-images/model-rootfs.toml`
+  and written to `/etc/luigi/llama-server.json` and `model-image.json`: 127.0.0.1:8080, `--parallel 4`, 4 threads,
+  4096 tokens per slot, at most 512 generated tokens, `--jinja`, `--no-webui`, `--no-cache-prompt`, `--no-slots`,
+  `--offline`, no slot save path. PID 1 runs it as uid and gid 65534 with an empty environment (`llama-server` reads
+  `LLAMA_ARG_*` variables). N = 4 is the model guest's session count and the per-target concurrency of local runs.
+- 2026-12-17: The weights drive is an ext4 image holding only `model.gguf` (mode 0444), mounted read-only at
+  `/models`. A pre-commit check refuses weight files at any size and other files over 5 MB.
 - 2026-12-17: Created.

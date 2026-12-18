@@ -36,3 +36,10 @@ lcov.info
 junit.xml
 /sandbox-tests/target/
 /sandbox-images/guest-agent/target/
+
+# Model weights and caches never go in git (ADR-0069 (d)). Weights are cached under
+# ${LUIGI_SANDBOX_ROOT}/cache/models, outside the repository.
+*.gguf
+/cache/
+/sandbox-images/cache/
+/sandbox-images/models/
