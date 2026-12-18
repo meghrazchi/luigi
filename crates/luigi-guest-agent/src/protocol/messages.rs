@@ -301,6 +301,9 @@ pub enum GuestMessage {
         request_id: RequestId,
         /// The position of the chunk within the request, from 0.
         sequence: u32,
+        /// The output the chunk belongs to, counted from 0 within the request. Each piece of
+        /// evidence a handler emits is one output, so two outputs of the same kind stay apart.
+        output: u32,
         /// What kind of evidence the chunk holds.
         kind: EvidenceKind,
         /// The bytes, at most [`MAX_EVIDENCE_CHUNK_BYTES`].
@@ -473,6 +476,7 @@ mod tests {
             GuestMessage::EvidenceChunk {
                 request_id: id,
                 sequence: 0,
+                output: 0,
                 kind: EvidenceKind::Log,
                 content: Vec::new(),
             }
@@ -517,6 +521,7 @@ mod tests {
         let message = GuestMessage::EvidenceChunk {
             request_id: RequestId::new(3),
             sequence: 0,
+            output: 0,
             kind: EvidenceKind::Log,
             content: vec![0x00, 0xab, 0xff],
         };
@@ -533,7 +538,7 @@ mod tests {
     fn evidence_chunk_with_invalid_hex_is_rejected() {
         for content in ["\"abc\"", "\"zz\"", "\"+f\"", "5"] {
             let json = format!(
-                r#"{{"type":"evidence-chunk","request_id":1,"sequence":0,"kind":"log","content":{content}}}"#
+                r#"{{"type":"evidence-chunk","request_id":1,"sequence":0,"output":0,"kind":"log","content":{content}}}"#
             );
             assert!(
                 serde_json::from_str::<GuestMessage>(&json).is_err(),
@@ -739,13 +744,15 @@ mod tests {
             (
                 any::<u64>(),
                 any::<u32>(),
+                any::<u32>(),
                 arbitrary_kind(),
                 prop::collection::vec(any::<u8>(), 0..300)
             )
-                .prop_map(|(id, sequence, kind, content)| {
+                .prop_map(|(id, sequence, output, kind, content)| {
                     GuestMessage::EvidenceChunk {
                         request_id: RequestId::new(id),
                         sequence,
+                        output,
                         kind,
                         content,
                     }

@@ -583,6 +583,7 @@ mod tests {
             let message = GuestMessage::EvidenceChunk {
                 request_id: RequestId::new(9),
                 sequence,
+                output: 0,
                 kind: luigi_core::results::evidence::EvidenceKind::Log,
                 content,
             };
