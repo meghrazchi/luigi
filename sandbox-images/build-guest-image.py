@@ -8,7 +8,7 @@ Commands:
     fetch-firecracker --arch ARCH --dest DIR
     fetch-model [--cache DIR]
     build-llama-server --arch ARCH --out DIR [--engine docker|podman] [--cache DIR]
-    build --arch ARCH --out DIR [--recipe guest-agent|model-server] [--agent-binary PATH] [--cache DIR]
+    build --arch ARCH --out DIR [--recipe guest-agent|ai-guest|model-server] [--agent-binary PATH] [--cache DIR]
           [--llama-server PATH] [--model-cache DIR] [--check-reproducible]
     verify --dir DIR
 
@@ -45,6 +45,7 @@ KERNEL_FILE = "vmlinux"
 ROOTFS_FILE = "rootfs.ext4"
 MANIFEST_FILE = "guest-image.json"
 AGENT_NAME = "luigi-guest-agent"
+AGENT_GUEST_PATH = "/sbin/luigi-guest-agent"
 PT_INTERP = 3
 REPO_ROOT = Path(__file__).resolve().parent.parent
 PINS_PATH = REPO_ROOT / "sandbox-images" / "pins.toml"
@@ -52,12 +53,28 @@ ROOTFS_SPEC_PATH = REPO_ROOT / "sandbox-images" / "guest-agent-rootfs.toml"
 MODEL_PINS_PATH = REPO_ROOT / "sandbox-images" / "model-pins.toml"
 MODEL_ROOTFS_SPEC_PATH = REPO_ROOT / "sandbox-images" / "model-rootfs.toml"
 AGENT_MANIFEST_PATH = REPO_ROOT / "sandbox-images" / "guest-agent" / "Cargo.toml"
+
+# AI guest image (ADR-0068 (c)): the AI guest binary as PID 1, installed at the agent's path.
+AI_GUEST_ROOTFS_SPEC_PATH = REPO_ROOT / "sandbox-images" / "ai-guest-rootfs.toml"
+AI_GUEST_MANIFEST_PATH = REPO_ROOT / "sandbox-images" / "ai-guest" / "Cargo.toml"
+AI_GUEST_BINARY_NAME = "luigi-ai-guest"
+AI_GUEST_IMAGE_NAME = "luigi-ai-guest"
+# The Cargo manifest and binary name of the agent each guest image recipe builds.
+AGENT_BUILDS = {
+    "guest-agent": (AGENT_MANIFEST_PATH, AGENT_NAME),
+    "ai-guest": (AI_GUEST_MANIFEST_PATH, AI_GUEST_BINARY_NAME),
+}
 MESSAGES_PATH = REPO_ROOT / "crates" / "luigi-guest-agent" / "src" / "protocol" / "messages.rs"
 
 # Model image (ADR-0069).
-RECIPE_FILES = {"guest-agent": ROOTFS_SPEC_PATH, "model-server": MODEL_ROOTFS_SPEC_PATH}
+RECIPE_FILES = {
+    "guest-agent": ROOTFS_SPEC_PATH,
+    "ai-guest": AI_GUEST_ROOTFS_SPEC_PATH,
+    "model-server": MODEL_ROOTFS_SPEC_PATH,
+}
 RECIPE_SOURCES = {
     "guest-agent": ("agent",),
+    "ai-guest": ("agent",),
     "model-server": ("agent", "llama-server", "llama-server-arguments"),
 }
 MODEL_MANIFEST_FILE = "model-image.json"
@@ -505,11 +522,35 @@ def validate_llama_server_settings(table, label):
     return settings
 
 
+def validate_ai_guest_image(table, label):
+    """Check the [image] table of an ai-guest recipe and return it as a plain dict.
+
+    It holds what pins.toml [guest_image] holds for the probe image: the name the host expects,
+    the root file system size, and the file system UUID and hash seed of a reproducible build.
+    """
+    if not isinstance(table, dict):
+        raise BuildError(f"{label}: an ai-guest recipe needs an [image] table")
+    unknown = sorted(set(table) - {"name", "rootfs_size_mib", "filesystem_uuid", "hash_seed"})
+    if unknown:
+        raise BuildError(f"{label}: [image] has unknown keys: {', '.join(unknown)}")
+    if table.get("name") != AI_GUEST_IMAGE_NAME:
+        raise BuildError(f"{label}: image.name must be {AI_GUEST_IMAGE_NAME!r}, the name the host expects")
+    size = table.get("rootfs_size_mib")
+    if not isinstance(size, int) or isinstance(size, bool) or size < 1:
+        raise BuildError(f"{label}: image.rootfs_size_mib must be a positive integer")
+    for key in ("filesystem_uuid", "hash_seed"):
+        if not isinstance(table.get(key), str) or not UUID_PATTERN.match(table[key]):
+            raise BuildError(f"{label}: image.{key} must be a lowercase UUID")
+    return dict(table)
+
+
 def parse_rootfs_spec(text, label="guest-agent-rootfs.toml"):
     """Parse and validate a root file system recipe.
 
-    Returns {'kind', 'directories', 'files', 'llama_server'}. The kind (default "guest-agent") fixes
-    which file sources the recipe may use; each of those sources must appear exactly once.
+    Returns {'kind', 'directories', 'files', 'llama_server', 'image'}. The kind (default
+    "guest-agent") fixes which file sources the recipe may use; each of those sources must appear
+    exactly once. An ai-guest recipe also carries its [image] settings and installs the agent at
+    the path the kernel command line starts.
     """
     try:
         spec = tomllib.loads(text)
@@ -568,16 +609,25 @@ def parse_rootfs_spec(text, label="guest-agent-rootfs.toml"):
             raise BuildError(f"{label}: the weights mount point {WEIGHTS_MOUNT_POINT} is not listed")
     elif "llama_server" in spec:
         raise BuildError(f"{label}: only a model-server recipe may have a [llama_server] table")
+    image = None
+    if kind == "ai-guest":
+        image = validate_ai_guest_image(spec.get("image"), label)
+        agent_paths = {entry["path"] for entry in files if entry.get("source") == "agent"}
+        if agent_paths != {AGENT_GUEST_PATH}:
+            raise BuildError(f"{label}: the AI guest binary must be installed at {AGENT_GUEST_PATH}")
+    elif "image" in spec:
+        raise BuildError(f"{label}: only an ai-guest recipe may have an [image] table")
     return {
         "kind": kind,
         "directories": list(directories),
         "files": list(files),
         "llama_server": llama_server,
+        "image": image,
     }
 
 
 def load_recipe(recipe):
-    """Read and parse the recipe file of a recipe name (guest-agent or model-server)."""
+    """Read and parse the recipe file of a recipe name (guest-agent, ai-guest or model-server)."""
     if recipe not in RECIPE_FILES:
         raise BuildError(f"unknown recipe {recipe!r}; use one of {', '.join(RECIPE_FILES)}")
     path = RECIPE_FILES[recipe]
@@ -732,11 +782,15 @@ def build_ext4(staging, image_file, pins, work_dir, image_pins=None, **mkfs_opti
     return image_file
 
 
-def assemble_manifest(pins, pins_sha256, arch, kernel_sha256, rootfs_sha256, agent_sha256, protocol):
-    """Return the guest-image.json content as a dict (matches images/manifest.rs exactly)."""
+def assemble_manifest(pins, pins_sha256, arch, kernel_sha256, rootfs_sha256, agent_sha256, protocol,
+                      image_name=None):
+    """Return the guest-image.json content as a dict (matches images/manifest.rs exactly).
+
+    image_name defaults to the probe image's name in pins.toml; the AI guest passes its own.
+    """
     return {
         "format_version": FORMAT_VERSION,
-        "image_name": pins["guest_image"]["name"],
+        "image_name": pins["guest_image"]["name"] if image_name is None else image_name,
         "arch": arch,
         "firecracker_version": pins["firecracker"]["version"],
         "pins_sha256": pins_sha256,
@@ -1324,14 +1378,15 @@ def verify_model_image(pins, pins_sha256, model_pins, model_pins_sha256, image_d
 # ----------------------------------------------------------------------------------------------
 
 
-def build_agent(arch):
-    """Build the static agent with cargo and return the binary path."""
+def build_agent(arch, recipe="guest-agent"):
+    """Build the static agent of a guest image recipe with cargo and return the binary path."""
+    manifest_path, binary_name = AGENT_BUILDS[recipe]
     triple = f"{arch}-unknown-linux-musl"
     command = [
         "cargo",
         "build",
         "--manifest-path",
-        str(AGENT_MANIFEST_PATH),
+        str(manifest_path),
         "--locked",
         "--release",
         "--target",
@@ -1343,8 +1398,8 @@ def build_agent(arch):
         raise BuildError(f"cannot run cargo (install rustup and the {triple} target): {error}") from error
     if result.returncode != 0:
         raise BuildError(f"cargo build failed (is the {triple} target installed?)")
-    target_dir = os.environ.get("CARGO_TARGET_DIR") or str(AGENT_MANIFEST_PATH.parent / "target")
-    return Path(target_dir) / triple / "release" / AGENT_NAME
+    target_dir = os.environ.get("CARGO_TARGET_DIR") or str(manifest_path.parent / "target")
+    return Path(target_dir) / triple / "release" / binary_name
 
 
 def fetch_kernel(pins, arch, cache, work):
@@ -1361,29 +1416,33 @@ def fetch_kernel(pins, arch, cache, work):
     return download_verified(entry["url"], entry["sha256"], Path(work) / "vmlinux")
 
 
-def build_image(pins, pins_sha256, arch, out_dir, agent_binary, cache, check_reproducible):
-    """Build the whole image into out_dir and return the manifest dict."""
+def image_settings(pins, spec):
+    """Return the image settings of a guest image recipe: its own [image], else pins [guest_image]."""
+    return pins["guest_image"] if spec["image"] is None else spec["image"]
+
+
+def build_image(pins, pins_sha256, arch, out_dir, agent_binary, cache, check_reproducible,
+                recipe="guest-agent"):
+    """Build the whole image of a guest-agent or ai-guest recipe into out_dir; return the manifest."""
+    spec = load_recipe(recipe)
+    image_pins = image_settings(pins, spec)
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="luigi-image-") as work:
         work = Path(work)
         kernel = fetch_kernel(pins, arch, cache, work)
-        agent = Path(agent_binary) if agent_binary else build_agent(arch)
+        agent = Path(agent_binary) if agent_binary else build_agent(arch, recipe)
         try:
             agent_bytes = agent.read_bytes()
         except OSError as error:
             raise BuildError(f"cannot read the agent binary {agent}: {error}") from error
         if not is_static_elf(agent_bytes):
             raise BuildError("the agent binary is dynamically linked; build the musl target")
-        try:
-            spec = parse_rootfs_spec(ROOTFS_SPEC_PATH.read_text(encoding="utf-8"))
-        except OSError as error:
-            raise BuildError(f"cannot read {ROOTFS_SPEC_PATH}: {error}") from error
         staging = stage_rootfs(spec, agent, work / "staging", pins["source_date_epoch"])
-        rootfs = build_ext4(staging, out_dir / ROOTFS_FILE, pins, work)
+        rootfs = build_ext4(staging, out_dir / ROOTFS_FILE, pins, work, image_pins=image_pins)
         rootfs_sha256 = sha256_file(rootfs)
         if check_reproducible:
-            second = build_ext4(staging, work / "second.ext4", pins, work)
+            second = build_ext4(staging, work / "second.ext4", pins, work, image_pins=image_pins)
             if sha256_file(second) != rootfs_sha256:
                 raise BuildError("the root file system is not reproducible: two builds differ")
         shutil.copyfile(kernel, out_dir / KERNEL_FILE)
@@ -1395,6 +1454,7 @@ def build_image(pins, pins_sha256, arch, out_dir, agent_binary, cache, check_rep
             rootfs_sha256,
             hashlib.sha256(agent_bytes).hexdigest(),
             read_protocol_version(agent, arch),
+            image_name=image_pins["name"],
         )
     (out_dir / MANIFEST_FILE).write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     return manifest
@@ -1486,8 +1546,9 @@ def command_build(arguments):
         arguments.agent_binary,
         arguments.cache,
         arguments.check_reproducible,
+        recipe=arguments.recipe,
     )
-    print(f"built {arguments.out}: rootfs sha256 {manifest['rootfs']['sha256']}")
+    print(f"built {arguments.out} ({manifest['image_name']}): rootfs sha256 {manifest['rootfs']['sha256']}")
     return 0
 
 
