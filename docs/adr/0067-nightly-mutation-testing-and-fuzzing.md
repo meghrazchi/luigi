@@ -2,9 +2,9 @@
 
 [← ADR index](README.md)
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-17
-- **Decider:** Engineering proposal: needs owner approval
+- **Decider:** Project owner (2026-12-18), on an engineering proposal
 
 ## Context
 
@@ -41,10 +41,12 @@ workflow (`.github/workflows/nightly.yml`) splits the mutants with `--shard k/n`
   not enforce a per-process memory limit. `cargo mutants --list` stays fine anywhere; a Linux machine may run it with
   the same caps and at most 2 jobs.
 
-**(b) 24 h fuzzing, sharded across runners.** Each night every fuzz target (`guest_frame`, `plan_markdown`,
-`scenario_manifest`) runs in 5 parallel shards of 5 hours, so each target gets 25 hours of fuzzing a night
-(75 runner-hours in all), within the 6-hour job limit. "24 h fuzzing" in the MVP gate means at least 24 hours of
-fuzzing time per target in one campaign; the nightly run meets it every night.
+**(b) A weekly 24-hour fuzz campaign and a short nightly run (owner's choice).** Every Saturday (and on a manual run
+with `campaign=long`) each fuzz target (`guest_frame`, `plan_markdown`, `scenario_manifest`) runs in 5 parallel
+shards of 5 hours, so each target gets 25 hours (75 runner-hours in all), within the 6-hour job limit. Sunday to
+Friday each target gets one 20-minute shard, so a fuzz regression still shows up the next morning. The owner chose
+this over a nightly 24-hour campaign so GitHub's free runners stay available for pull requests. "24 h fuzzing" in the
+MVP gate means at least 24 hours of fuzzing time **per target** in one campaign (owner's reading).
 
 - Each shard runs libFuzzer in fork mode with one process per core (`-fork=$(nproc)`) and a random seed, starting from
   the target's cached corpus (`actions/cache`).
@@ -57,24 +59,31 @@ fuzzing time per target in one campaign; the nightly run meets it every night.
 - The repository variables `FUZZ_RUNNER` and `MUTANTS_RUNNER` (like `LOAD_RUNNER` in the load workflow) can move the
   jobs to a larger or self-hosted runner. The shard count and length stay as above, so the 24-hour total holds on any
   runner; more cores only mean more executions.
-- `workflow_dispatch` takes `fuzz_seconds` to run shorter shards by hand; a shorter run does not count for the gate.
+- `workflow_dispatch` takes `campaign` (`short` or `long`) and an optional `fuzz_seconds` override; a run shorter than
+  the long campaign does not count for the gate.
 
 **(c) Gate evidence.** The MVP gate's "mutation testing on core" holds when a nightly run reports zero missed mutants
-on the three crates; "24 h fuzzing" holds when a nightly run completes every fuzz shard without a crash.
+on the three crates; "24 h fuzzing" holds when a long campaign completes every fuzz shard without a crash. The local
+mutant runs could not finish for `luigi-catalog` and the changed `luigi-core` functions, so the first nightly run is
+the evidence for them; any mutant it reports is fixed in a follow-up pull request before the release (owner's choice).
 
-## Open questions for the owner
+**(d) A failed run blocks the next release (owner's choice).** A failed scheduled run opens, or comments on, an issue
+labelled `nightly-failure`. While such an issue is open, no release branch is cut, unless the owner waives it in
+writing on the issue. The `git-flow-release` skill checks this.
 
-1. **Runner minutes.** Is 75 runner-hours of fuzzing a night acceptable (paid minutes on a private repository), or
-   should the 24-hour campaign run weekly with a short nightly run (alternative below)?
-2. **Runners.** Should `FUZZ_RUNNER` and `MUTANTS_RUNNER` point at a larger or self-hosted runner from the start?
-3. **Gate reading.** Does "24 h fuzzing" in the MVP gate mean 24 hours per target in one night (this proposal) or
-   24 hours in total across the three targets?
-4. **Required check.** Should a failed nightly run block the next release branch, or only open an issue?
-5. **Remaining mutants.** The local runs killed every missed mutant they reported (below), but the last full check of
-   `luigi-catalog` and of the changed `luigi-core` functions could not finish locally. Is the first green nightly run
-   the evidence for the MVP gate, with any mutant it reports fixed in a follow-up pull request?
-6. **Caps.** Are 6 GiB per test process, 2 test threads and 300 s per mutant the right limits, or should the job use
-   a larger runner (`MUTANTS_RUNNER`) with more memory?
+**(e) Runners and caps.** The jobs start on GitHub-hosted `ubuntu-latest` runners with the caps in (a): 6 GiB of
+address space per test process, 2 test threads and 300 s per mutant. `FUZZ_RUNNER` and `MUTANTS_RUNNER` stay unset
+until a run shows the hosted runners are too small.
+
+## Owner answers (2026-12-18)
+
+1. **Runner minutes.** A weekly 24-hour campaign and a short nightly run, not 75 runner-hours a night.
+2. **Gate reading.** "24 h fuzzing" means 24 hours per target.
+3. **Remaining mutants.** The first nightly run is the gate evidence for `luigi-catalog` and `luigi-core`; any mutant
+   it reports is fixed in a follow-up pull request.
+4. **Required check.** A failed nightly run opens an issue and blocks the next release until it is fixed or waived.
+
+Runners and caps were not asked separately; they stay as proposed in (e).
 
 ## Results of the local runs (2026-12-17)
 
@@ -93,9 +102,9 @@ out (allowed).
 - **One 24-hour fuzz job per target on a self-hosted runner.** Real wall-clock time and no cache round trip, but it
   needs a machine the project does not run yet, and a crash is found only at the end of a day. Kept as an option
   through `FUZZ_RUNNER`, not as the default.
-- **A weekly 24-hour campaign and a short nightly fuzz run.** Costs about a seventh of the runner time, but a fuzz
-  regression is found up to a week late, and the gate would rest on one run a week. Can be switched to if the runner
-  minutes become a problem: change the cron and lower `fuzz_seconds`.
+- **A 24-hour campaign every night (the first proposal).** Finds a deep fuzz regression up to six days sooner, but
+  75 runner-hours a night hold most of the free account's 20 concurrent jobs for 5 hours and queue pull request CI.
+  Rejected by the owner.
 - **Fewer shards per target (for example 2 x 5.5 h, 11 hours per target).** Cheaper, but no target reaches 24 hours.
 - **Mutation testing on every pull request (`--in-diff`).** Fast feedback, but it adds minutes to every pull request
   and still needs the full nightly run; it can be added later on top of this.
@@ -105,10 +114,11 @@ out (allowed).
 ## Consequences
 
 - Missing tests show up as named mutants in the job summary every morning; the three crates start at zero missed.
-- 75 runner-hours of fuzzing and about 15 runner-hours of mutation testing a night. On a private repository this uses
-  paid minutes; the owner may pick the weekly alternative instead.
-- 26 jobs a night exceed the 20 concurrent jobs of a free account, so some jobs queue; the run still ends within the
-  night.
+- About 15 runner-hours of mutation testing a night, 1 runner-hour of fuzzing Sunday to Friday and 75 on Saturday. The
+  repository is public, so GitHub-hosted minutes are free; Saturday's 26 jobs exceed the 20 concurrent jobs and some
+  queue, which the weekend absorbs.
+- A deep fuzz regression can surface up to a week late; the short nightly run catches shallow ones the next morning.
+- An open `nightly-failure` issue blocks the release branch.
 - Follow-up: a fuzz target for the target configuration and scope file parsers of `luigi-core::live`, and mutation
   testing of `luigi-live` once its adapter API settles.
 
@@ -116,6 +126,8 @@ out (allowed).
 
 Newest first. Add a line for every in-place change made before the decision is implemented.
 
+- 2026-12-18: Accepted by the owner with a weekly 24-hour campaign and a short nightly fuzz run, 24 hours per target,
+  the first nightly run as mutant evidence for catalog and core, and a failed run blocking the next release.
 - 2026-12-18: Mutation testing runs only in Linux CI with memory and time caps, after local runs crashed a Mac;
   local results and two more open questions added.
 - 2026-12-18: Fuzzing uses the pinned nightly of `ci.yml`; open questions for the owner added.

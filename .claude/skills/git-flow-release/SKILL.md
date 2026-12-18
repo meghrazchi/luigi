@@ -24,7 +24,8 @@ git switch -c release/<X.Y.Z>
 1. Bump versions in `Cargo.toml` (workspace) and `ui/package.json`.
 2. Stabilize: only bug fixes, performance fixes and docs go here, no features.
 3. Run the `sync-docs` skill.
-4. Full CI must be green, including canaries, E2E, benchmarks and mutation.
+4. Full CI must be green, including canaries, E2E, benchmarks and mutation. No issue labelled `nightly-failure` may be
+   open (`gh issue list --label nightly-failure --state open`), unless the owner waived it on the issue (ADR-0067).
 5. Open a PR to `main` and merge with a merge commit. Then tag: `git tag -s vX.Y.Z -m "vX.Y.Z"`.
 6. Merge `main` back into `develop`. Delete the release branch.
 

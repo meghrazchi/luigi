@@ -6,11 +6,15 @@
 #     and fails the job; timeouts and unviable mutants are reported but do not fail it. Each test
 #     process is capped at 6 GiB of address space and each mutant's tests at 300 s. Mutation
 #     testing runs only here, on Linux: it is not run on developer Macs (ADR-0067).
-#   fuzz (matrix: 3 targets x 5 shards, 5 h each) -> fuzz-merge (one job per target)
-#     Every shard starts from the target's cached corpus, so each target gets 25 h of fuzzing a
-#     night across parallel runners (GitHub-hosted jobs stop at 6 h). fuzz-merge minimises the
-#     shards' corpora into one and saves it to the cache for the next night. A crash fails the
-#     shard and uploads the crashing input as an artifact.
+#   plan -> fuzz (matrix: 3 targets x shards) -> fuzz-merge (one job per target)
+#     Sunday to Friday: a short run, 1 shard of 20 min per target. Saturday (and a manual run with
+#     campaign=long): the 24-hour campaign, 5 shards of 5 h per target, so each target gets 25 h
+#     (GitHub-hosted jobs stop at 6 h). The owner chose weekly over nightly campaigns so the free
+#     runners stay available for pull requests (ADR-0067). Every shard starts from the target's
+#     cached corpus; fuzz-merge minimises the shards' corpora and saves them for the next run. A
+#     crash fails the shard and uploads the crashing input as an artifact.
+#   report-failure: a failed scheduled run opens (or comments on) a `nightly-failure` issue. An
+#     open `nightly-failure` issue blocks the next release branch (ADR-0067, git-flow-release).
 #
 # Set the repository variable FUZZ_RUNNER (and MUTANTS_RUNNER) to a larger or self-hosted runner
 # label to use more cores per job; without them the jobs use `ubuntu-latest`.
@@ -19,13 +23,22 @@ name: Nightly
 
 on:
   schedule:
-    - cron: "41 1 * * *"
+    # Sunday to Friday: mutants and a short fuzz run.
+    - cron: "41 1 * * 0-5"
+    # Saturday: mutants and the 24-hour fuzz campaign (25 h per target).
+    - cron: "41 1 * * 6"
   workflow_dispatch:
     inputs:
-      fuzz_seconds:
-        description: Fuzzing time per shard in seconds (default 18000 = 5 h)
+      campaign:
+        description: Fuzz campaign (short = 20 min per target, long = 5 shards of 5 h per target)
         required: false
-        default: "18000"
+        default: short
+        type: choice
+        options: [short, long]
+      fuzz_seconds:
+        description: Override the fuzzing time per shard in seconds (empty = the campaign's)
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -44,6 +57,31 @@ env:
   CARGO_FUZZ_VERSION: "0.13.2"
 
 jobs:
+  plan:
+    name: plan the fuzz campaign
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      shards: ${{ steps.plan.outputs.shards }}
+      seconds: ${{ steps.plan.outputs.seconds }}
+    steps:
+      - id: plan
+        env:
+          SCHEDULE: ${{ github.event.schedule }}
+          CAMPAIGN: ${{ inputs.campaign }}
+          OVERRIDE: ${{ inputs.fuzz_seconds }}
+        run: |
+          set -euo pipefail
+          if [ "${SCHEDULE}" = "41 1 * * 6" ] || [ "${CAMPAIGN}" = "long" ]; then
+            shards='[1,2,3,4,5]'; seconds=18000
+          else
+            shards='[1]'; seconds=1200
+          fi
+          if [ -n "${OVERRIDE}" ]; then seconds="${OVERRIDE}"; fi
+          echo "shards=${shards}" >> "${GITHUB_OUTPUT}"
+          echo "seconds=${seconds}" >> "${GITHUB_OUTPUT}"
+          echo "Fuzz campaign: shards ${shards}, ${seconds} s each" >> "${GITHUB_STEP_SUMMARY}"
+
   mutants:
     name: mutants (${{ matrix.package }} ${{ matrix.shard }}/${{ matrix.shards }})
     runs-on: ${{ vars.MUTANTS_RUNNER || 'ubuntu-latest' }}
@@ -129,13 +167,14 @@ jobs:
 
   fuzz:
     name: fuzz (${{ matrix.target }} shard ${{ matrix.shard }})
+    needs: plan
     runs-on: ${{ vars.FUZZ_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 340
     strategy:
       fail-fast: false
       matrix:
         target: [guest_frame, plan_markdown, scenario_manifest]
-        shard: [1, 2, 3, 4, 5]
+        shard: ${{ fromJSON(needs.plan.outputs.shards) }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -166,7 +205,7 @@ jobs:
       - name: Fuzz
         env:
           TARGET: ${{ matrix.target }}
-          FUZZ_SECONDS: ${{ inputs.fuzz_seconds || '18000' }}
+          FUZZ_SECONDS: ${{ needs.plan.outputs.seconds }}
         run: |
           set -euo pipefail
           mkdir -p "fuzz/corpus/${TARGET}"
@@ -239,3 +278,30 @@ jobs:
         with:
           path: fuzz/corpus/${{ matrix.target }}
           key: fuzz-corpus-${{ matrix.target }}-${{ github.run_id }}
+
+  report-failure:
+    name: open an issue on failure
+    needs: [mutants, fuzz, fuzz-merge]
+    if: ${{ failure() && github.event_name == 'schedule' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Open or update the nightly-failure issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          gh label create nightly-failure --repo "${GITHUB_REPOSITORY}" --color B60205 \
+            --description "A scheduled nightly run failed; blocks the next release (ADR-0067)" --force
+          existing=$(gh issue list --repo "${GITHUB_REPOSITORY}" --state open --label nightly-failure \
+            --json number --jq '.[0].number // empty')
+          body="The scheduled Nightly run failed: ${RUN_URL}. A missed mutant or a fuzz crash blocks the next release branch until it is fixed or the owner waives it (ADR-0067)."
+          if [ -n "${existing}" ]; then
+            gh issue comment "${existing}" --repo "${GITHUB_REPOSITORY}" --body "${body}"
+          else
+            gh issue create --repo "${GITHUB_REPOSITORY}" --label nightly-failure \
+              --title "Nightly mutation or fuzz run failed" --body "${body}"
+          fi

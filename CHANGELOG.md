@@ -90,7 +90,7 @@ plans (02, 08, 11, 15, 16) with seeding and verified rollback.
 
 ### Build and CI
 
-- **ci:** Nightly workflow: `cargo-mutants` on `luigi-core` (8 shards), `luigi-catalog` (2) and `luigi-judge` (1) fails on any missed mutant, and each fuzz target runs in 5 parallel shards of 5 hours (25 h a night) from a cached, merged corpus, with crashing inputs uploaded (ADR-0067, proposed)
+- **ci:** Nightly workflow: `cargo-mutants` on `luigi-core` (8 shards), `luigi-catalog` (2) and `luigi-judge` (1) fails on any missed mutant, and each fuzz target gets 20 minutes Sunday to Friday and 5 parallel shards of 5 hours on Saturday (25 h per target) from a cached, merged corpus, with crashing inputs uploaded; a failed scheduled run opens a `nightly-failure` issue that blocks the next release (ADR-0067)
 - **ci:** `.cargo/mutants.toml` and a `mutants` Cargo profile; exclusions are only for equivalent mutants, each with its reason
 - **ci:** Every mutant's test processes are capped at 6 GiB of address space (`prlimit`), 2 test threads and 300 s, so a mutant that allocates without bound fails or times out instead of taking the runner down; mutation testing runs only in Linux CI, never on developer Macs
 - **ci:** Fuzzing in the nightly workflow uses the nightly toolchain pinned in `ci.yml`

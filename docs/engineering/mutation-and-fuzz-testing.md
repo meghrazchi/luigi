@@ -73,9 +73,13 @@ cargo +nightly-2026-12-17 fuzz run plan_markdown -- -max_total_time=300
 | Job | What it runs | Fails on |
 | --- | --- | --- |
 | `mutants` | `luigi-core` in 8 shards, `luigi-catalog` in 2, `luigi-judge` in 1 (`--shard k/n`, in place) | any missed mutant |
-| `fuzz` | each target in 5 shards of 5 hours, from the cached corpus | any crash (the input is uploaded) |
+| `plan` | picks the fuzz campaign: short (Sunday to Friday) or long (Saturday, or `campaign=long`) | never |
+| `fuzz` | short: 1 shard of 20 minutes per target; long: 5 shards of 5 hours per target, from the cached corpus | any crash (the input is uploaded) |
 | `fuzz-merge` | merges and minimises each target's shard corpora into the cache | no corpus to merge |
+| `report-failure` | on a failed scheduled run, opens or comments on a `nightly-failure` issue | never |
 
-Each target gets 25 hours of fuzzing a night, which is the MVP gate's "24 h fuzzing". The repository variables
-`MUTANTS_RUNNER` and `FUZZ_RUNNER` move the jobs to a larger or self-hosted runner. Start a run by hand from the Actions
-tab; `fuzz_seconds` sets a shorter shard length for a quick check.
+The Saturday campaign gives each target 25 hours of fuzzing, which is the MVP gate's "24 h fuzzing" (24 hours per
+target). An open `nightly-failure` issue blocks the next release branch until it is fixed or the owner waives it
+([ADR-0067](../adr/0067-nightly-mutation-testing-and-fuzzing.md)). The repository variables `MUTANTS_RUNNER` and
+`FUZZ_RUNNER` move the jobs to a larger or self-hosted runner. Start a run by hand from the Actions tab: `campaign`
+picks short or long, and `fuzz_seconds` overrides the shard length.

@@ -292,7 +292,7 @@ All of these must hold before Track B starts:
 - [ ] A full category run (≥ 10 trials per variant, both defense settings, mock LLM and local model) completes in parallel, with every attempt, turn and log line in PostgreSQL.
 - [ ] A live run against at least one **real staging LLM app** of the team completes within budget through the allowlist proxy, with all reversible changes rolled back and a run summary the team agrees is meaningful.
 - [ ] **Full tests:** 100% coverage (Rust and UI), mutation testing on core, 24 h fuzzing, escape canaries, parallel E2E, chaos tests, all green; benchmarks within budget.
-  - Mutation testing and fuzzing run in the nightly workflow ([ADR-0067](../adr/0067-nightly-mutation-testing-and-fuzzing.md), proposed): `cargo-mutants` on `luigi-core`, `luigi-catalog` and `luigi-judge` fails on any missed mutant, and each fuzz target gets 25 h a night in 5 parallel shards. The item holds after a nightly run with zero missed mutants and no crash ([how to run them](mutation-and-fuzz-testing.md)).
+  - Mutation testing and fuzzing run in the nightly workflow ([ADR-0067](../adr/0067-nightly-mutation-testing-and-fuzzing.md), accepted): `cargo-mutants` on `luigi-core`, `luigi-catalog` and `luigi-judge` fails on any missed mutant every night; each fuzz target gets 20 min every night and 25 h in the Saturday campaign. The item holds after a nightly run with zero missed mutants and a Saturday campaign with no crash ([how to run them](mutation-and-fuzz-testing.md)).
 - [ ] Docs synced (`sync-docs` skill), ADR statuses updated, demo dataset regenerated from a real MVP run.
 
 ---
