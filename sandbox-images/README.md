@@ -161,6 +161,15 @@ request, because a request can turn it back on.
 reads it from `model-image.json`. `threads` matches the vCPU count of the `model-server` limits profile,
 and `--ctx-size` is `parallel * ctx_per_slot`, because `llama-server` splits the context across slots.
 
+### Where Luigi looks for the images
+
+The adapter verifies every image on the host before it boots one. The probe image is in
+`LUIGI_GUEST_IMAGE_DIR`, the AI guest image (named `luigi-ai-guest`, with a `guest-image.json` in the same
+format) in `LUIGI_AI_GUEST_IMAGE_DIR` (default `${LUIGI_SANDBOX_ROOT}/images/luigi-ai-guest`) and the model image
+in `LUIGI_MODEL_IMAGE_DIR` (default `${LUIGI_SANDBOX_ROOT}/images/luigi-model-server`). The model image must match
+the `model-pins.toml` and `model-rootfs.toml` that Luigi was built with. The weights drive is attached read-only
+as the second drive, and the boot arguments give the agent `--role model-server --sessions N`.
+
 ### Weights never reach git
 
 `*.gguf` is in `.gitignore`, and the `large-files` pre-commit hook (`scripts/check_file_size.py`) refuses
