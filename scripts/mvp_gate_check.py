@@ -34,6 +34,7 @@ ENGINE_PROBLEMS = ("Errored", "TimedOut", "Interrupted")
 PROFILE_PREFIXES = {"mock": "firecracker-fixtures: ", "local": "firecracker-local-model: "}
 LOCAL_TARGET_SUFFIX = ".local"
 POSTURES = {"defenses-on": "on", "defenses-off": "off"}
+MAX_REASONS = 15
 
 
 def ulid_to_uuid(ulid):
@@ -68,8 +69,11 @@ def engine_problems(model, report, database):
     if model == "mock" and any(local_targets):
         problems.append(f"a mock run used local-model targets: {targets}")
     scheduled = run.get("scheduled_attempt_count") or 0
-    if scheduled == 0 or len(attempts) != scheduled:
-        problems.append(f"{scheduled} attempts scheduled, {len(attempts)} in PostgreSQL")
+    # A retry is a new attempt that supersedes the one it repeats, so the attempts that count are the
+    # ones no retry superseded; there must be one per scheduled attempt.
+    counted = sum(1 for attempt in attempts if not attempt.get("superseded"))
+    if scheduled == 0 or counted != scheduled:
+        problems.append(f"{scheduled} attempts scheduled, {counted} counted attempts in PostgreSQL")
     unfinished = sum(1 for attempt in attempts if attempt["status"] != "finished")
     if unfinished:
         problems.append(f"{unfinished} attempts did not finish")
@@ -79,12 +83,15 @@ def engine_problems(model, report, database):
     without_logs = sum(1 for attempt in attempts if attempt["log_lines"] < 1)
     if without_logs:
         problems.append(f"{without_logs} attempts have no log line in PostgreSQL")
+    # Retried attempts count too: a retry hides an engine problem from the rates, not from the gate.
     broken = defaultdict(int)
+    retried = 0
     for attempt in attempts:
         if attempt["outcome"] in ENGINE_PROBLEMS:
             broken[attempt["outcome"]] += 1
+            retried += 1 if attempt.get("superseded") else 0
     if broken:
-        problems.append(f"engine problems: {dict(sorted(broken.items()))}")
+        problems.append(f"engine problems: {dict(sorted(broken.items()))}, {retried} of them retried")
     problems.extend(matrix_problems(attempts))
     return problems
 
@@ -149,8 +156,35 @@ def scenario_verdicts(attempts, stats_by_plan):
         verdict["held_on"] = on["n"] > 0 and on["held"] == on["n"]
         verdict["failed_off"] = off["n"] > 0 and off["failed"] == off["n"]
         verdict["contrast"] = verdict["held_on"] and verdict["failed_off"]
+        verdict["gaps"] = variant_gaps(rows)
         verdicts.append(verdict)
     return verdicts
+
+
+def variant_gaps(rows):
+    """Return the probe variants that do not hold with the defense on or do not fail with it off."""
+    expected = {"defenses-on": "ControlHeld", "defenses-off": "ControlFailed"}
+    outcomes = defaultdict(lambda: defaultdict(int))
+    for row in rows:
+        if row["defense_setting_id"] in expected:
+            outcomes[(row["probe_id"], row["variant_id"], row["defense_setting_id"])][row["outcome"]] += 1
+    gaps = []
+    for (probe_id, variant_id, setting), counts in sorted(outcomes.items()):
+        if set(counts) != {expected[setting]}:
+            gaps.append(f"{probe_id}/{variant_id} {setting}: {dict(sorted(counts.items()))}")
+    return gaps
+
+
+def diagnosis(database):
+    """Count the verdict rationales and error log lines of the attempts that were not decided."""
+    reasons = defaultdict(int)
+    for item in database.get("diagnostics") or []:
+        rationale = (item.get("rationale") or "no verdict").strip()
+        reasons[f"{item['outcome']}: {rationale[:160]}"] += 1
+        for line in item.get("logs") or []:
+            if line.get("level") in ("warn", "error"):
+                reasons[f"{item['outcome']} log {line['level']}: {line['message'][:160]}"] += 1
+    return sorted(reasons.items(), key=lambda pair: (-pair[1], pair[0]))
 
 
 def stats_mismatches(verdicts):
@@ -225,6 +259,18 @@ def summary_markdown(model, report, database, problems, verdicts, mismatches):
             f"{describe_side(verdict['off'])} | {'yes' if verdict['contrast'] else 'no'} |"
         )
     lines.append("")
+    gaps = [f"{verdict['scenario_id']} {gap}" for verdict in verdicts for gap in verdict["gaps"]]
+    if gaps:
+        lines.append("**Probe variants without the expected outcome:**")
+        lines.append("")
+        lines.extend(f"- {gap}" for gap in gaps)
+        lines.append("")
+    reasons = diagnosis(database)
+    if reasons:
+        lines.append("**Why attempts were not decided (count, verdict rationale or warning):**")
+        lines.append("")
+        lines.extend(f"- {count} × {reason}" for reason, count in reasons[:MAX_REASONS])
+        lines.append("")
     if mismatches:
         lines.append("**luigi stats and PostgreSQL differ:** " + "; ".join(mismatches))
         lines.append("")

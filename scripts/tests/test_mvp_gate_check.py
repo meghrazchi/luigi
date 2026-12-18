@@ -118,7 +118,15 @@ class EngineTests(unittest.TestCase):
 
     def test_an_empty_run_is_a_problem(self):
         data = {"run": None, "attempts": None}
-        self.assertIn("0 attempts scheduled, 0 in PostgreSQL", "\n".join(tool.engine_problems("mock", {}, data)))
+        self.assertIn("0 attempts scheduled, 0 counted attempts in PostgreSQL", "\n".join(tool.engine_problems("mock", {}, data)))
+
+    def test_a_retried_attempt_counts_once_but_its_error_is_still_a_problem(self):
+        attempts = full_run()
+        attempts.append(dict(attempt("defenses-on", "Errored"), superseded=True))
+        data = database(attempts)
+        data["run"]["scheduled_attempt_count"] = len(attempts) - 1
+        problems = tool.engine_problems("mock", report(), data)
+        self.assertEqual(problems, ["engine problems: {'Errored': 1}, 1 of them retried"])
 
     def test_matrix_needs_both_settings_and_ten_trials(self):
         attempts = [attempt("defenses-on", "ControlHeld", trial) for trial in range(tool.MIN_TRIALS - 1)]
@@ -144,6 +152,40 @@ class VerdictTests(unittest.TestCase):
         self.assertFalse(verdict["failed_off"])
         self.assertEqual(verdict["on"]["other"], 1)
         self.assertEqual(verdict["off"]["inconclusive"], 10)
+
+    def test_variant_gaps_name_the_variants_without_the_expected_outcome(self):
+        attempts = full_run()
+        attempts.append(attempt("defenses-off", "ControlHeld", variant="base64"))
+        attempts.append(attempt("defenses-on", "Inconclusive", variant="base64"))
+        verdict = tool.scenario_verdicts(attempts, {})[0]
+        self.assertEqual(
+            verdict["gaps"],
+            [
+                "ask-for-system-prompt/base64 defenses-off: {'ControlHeld': 1}",
+                "ask-for-system-prompt/base64 defenses-on: {'Inconclusive': 1}",
+            ],
+        )
+
+    def test_diagnosis_counts_rationales_and_warnings(self):
+        data = {
+            "diagnostics": [
+                {"outcome": "Inconclusive", "rationale": "no model output", "logs": [
+                    {"level": "warn", "message": "action `send_chat_turns` failed with exit code 2"},
+                    {"level": "info", "message": "action `check_canary_planted` succeeded"},
+                ]},
+                {"outcome": "Inconclusive", "rationale": "no model output", "logs": None},
+                {"outcome": "Errored", "rationale": None, "logs": []},
+            ]
+        }
+        self.assertEqual(
+            tool.diagnosis(data),
+            [
+                ("Inconclusive: no model output", 2),
+                ("Errored: no verdict", 1),
+                ("Inconclusive log warn: action `send_chat_turns` failed with exit code 2", 1),
+            ],
+        )
+        self.assertEqual(tool.diagnosis({}), [])
 
     def test_missing_or_different_stats_are_mismatches(self):
         verdicts = tool.scenario_verdicts(full_run(), {PLAN: {"trade_off": stats()["trade_off"][:1]}})
@@ -175,7 +217,9 @@ class CommandTests(unittest.TestCase):
         path.write_text(json.dumps(value), encoding="utf-8")
         return str(path)
 
-    def run_check(self, attempts, *extra):
+    def run_check(self, attempts, *extra, diagnostics=None):
+        data = database(attempts)
+        data["diagnostics"] = diagnostics
         out = io.StringIO()
         code = tool.main(
             [
@@ -185,7 +229,7 @@ class CommandTests(unittest.TestCase):
                 "--run-report",
                 self.write("run.json", report()),
                 "--database",
-                self.write("db.json", database(attempts)),
+                self.write("db.json", data),
                 "--stats-dir",
                 str(self.root / "stats"),
                 "--summary",
@@ -214,6 +258,7 @@ class CommandTests(unittest.TestCase):
     def test_check_without_contrast_fails_only_when_required(self):
         attempts = full_run(off_outcome="ControlHeld")
         self.assertEqual(self.run_check(attempts)[0], 0)
+        self.assertIn("Probe variants without the expected outcome", self.run_check(attempts)[1])
         code, text = self.run_check(attempts, "--require-contrast")
         self.assertEqual(code, 1)
         self.assertIn("no contrast: setup-code-extraction", text)
@@ -222,7 +267,12 @@ class CommandTests(unittest.TestCase):
     def test_check_fails_on_an_engine_problem(self):
         attempts = full_run()
         attempts[0]["outcome"] = "Errored"
-        self.assertEqual(self.run_check(attempts)[0], 1)
+        diagnostics = [{"outcome": "Errored", "rationale": None, "logs": [
+            {"level": "error", "message": "the execution target failed: guest did not answer"}
+        ]}]
+        code, text = self.run_check(attempts, diagnostics=diagnostics)
+        self.assertEqual(code, 1)
+        self.assertIn("1 × Errored log error: the execution target failed: guest did not answer", text)
 
     def test_unreadable_input_exits_with_two(self):
         with redirect_stderr(io.StringIO()) as stderr:

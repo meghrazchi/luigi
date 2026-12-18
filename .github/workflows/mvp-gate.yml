@@ -235,7 +235,21 @@ jobs:
               LEFT JOIN log_counts lc USING (attempt_id)
               WHERE att.run_id = :'run') attempt_row), '[]'::json),
             'sampling_models', coalesce((SELECT json_agg(DISTINCT coalesce(model, '(not recorded)'))
-              FROM sampling_parameters WHERE run_id = :'run'), '[]'::json)
+              FROM sampling_parameters WHERE run_id = :'run'), '[]'::json),
+            -- Why attempts were not decided: the redacted verdict rationale and the log lines of every
+            -- attempt that is neither ControlHeld nor ControlFailed. Untrusted text, kept as data.
+            'diagnostics', coalesce((SELECT json_agg(row_to_json(diagnostic_row)) FROM (
+              SELECT att.attempt_id, att.scenario_id, att.defense_setting_id, att.outcome,
+                     (SELECT left(v.rationale, 400) FROM verdicts v
+                      WHERE v.run_id = :'run' AND v.attempt_id = att.attempt_id
+                      ORDER BY v.decided_at DESC LIMIT 1) AS rationale,
+                     (SELECT json_agg(json_build_object('level', l.level, 'source', l.source,
+                                                        'message', left(l.message, 400))
+                                      ORDER BY l.line_number)
+                      FROM attempt_logs l WHERE l.run_id = :'run' AND l.attempt_id = att.attempt_id) AS logs
+              FROM attempts att
+              WHERE att.run_id = :'run' AND att.outcome NOT IN ('ControlHeld', 'ControlFailed')) diagnostic_row),
+              '[]'::json)
           );
           SQL
           for plan in $(psql_luigi -c "SELECT DISTINCT plan_id FROM attempts WHERE run_id = '${run_uuid}' ORDER BY 1"); do
