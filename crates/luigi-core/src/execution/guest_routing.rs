@@ -533,6 +533,19 @@ mod tests {
     }
 
     #[test]
+    fn guest_route_display_names_the_image_and_the_profile() {
+        let route = GuestRoute {
+            image: GuestImage::ModelServer,
+            profile: LimitsProfile::ModelServer,
+        };
+
+        assert_eq!(
+            route.to_string(),
+            "model-server image, model-server profile"
+        );
+    }
+
+    #[test]
     fn route_target_model_server_goes_to_the_model_image_with_four_vcpus() {
         let actual = route("model-server", "default").unwrap();
 
