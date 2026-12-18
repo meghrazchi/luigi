@@ -37,25 +37,36 @@ use crate::{
 /// The fixed text sent to the guest when the broker's answer is too large for a reply.
 pub const ANSWER_TOO_LARGE_REASON: &str = "the model answer exceeds the size limit of a reply";
 
-/// Reassembles the evidence chunks of one request, grouped by kind.
+/// One output being reassembled: its number within the request, its kind and its bytes.
+struct OutputInProgress {
+    output: u32,
+    kind: EvidenceKind,
+    bytes: Vec<u8>,
+}
+
+/// Reassembles the evidence chunks of one request into its outputs, in order. Each output is
+/// one piece of evidence the handler emitted, so two outputs of the same kind stay apart.
 struct EvidenceCollector {
     next_sequence: u32,
+    next_output: u32,
     total_bytes: usize,
-    groups: Vec<(EvidenceKind, Vec<u8>)>,
+    outputs: Vec<OutputInProgress>,
 }
 
 impl EvidenceCollector {
     const fn new() -> Self {
         Self {
             next_sequence: 0,
+            next_output: 0,
             total_bytes: 0,
-            groups: Vec::new(),
+            outputs: Vec::new(),
         }
     }
 
     fn accept(
         &mut self,
         sequence: u32,
+        output: u32,
         kind: EvidenceKind,
         content: &[u8],
     ) -> Result<(), SessionError> {
@@ -71,20 +82,38 @@ impl EvidenceCollector {
                 limit: MAX_CAPTURED_OUTPUT_BYTES,
             });
         }
+        match self.outputs.last_mut() {
+            Some(current) if current.output == output && current.kind == kind => {
+                current.bytes.extend_from_slice(content);
+            }
+            Some(current) if current.output == output => {
+                return Err(SessionError::EvidenceKindChanged { output });
+            }
+            _ if output == self.next_output => {
+                self.next_output = output.saturating_add(1);
+                self.outputs.push(OutputInProgress {
+                    output,
+                    kind,
+                    bytes: content.to_vec(),
+                });
+            }
+            _ => {
+                return Err(SessionError::OutOfOrderOutput {
+                    expected: self.next_output,
+                    actual: output,
+                });
+            }
+        }
         self.total_bytes = total;
         self.next_sequence = self.next_sequence.saturating_add(1);
-        match self.groups.iter_mut().find(|(known, _)| *known == kind) {
-            Some((_, bytes)) => bytes.extend_from_slice(content),
-            None => self.groups.push((kind, content.to_vec())),
-        }
         Ok(())
     }
 
     fn into_outputs(self) -> Vec<CapturedOutput> {
-        // The total was checked against the same limit, so no group can be too large.
-        self.groups
+        // The total was checked against the same limit, so no output can be too large.
+        self.outputs
             .into_iter()
-            .filter_map(|(kind, bytes)| CapturedOutput::new(kind, bytes).ok())
+            .filter_map(|output| CapturedOutput::new(output.kind, output.bytes).ok())
             .collect()
     }
 }
@@ -488,11 +517,12 @@ impl<T: FrameTransport<HostMessage, GuestMessage>> HostSession<T> {
                 GuestMessage::EvidenceChunk {
                     request_id: actual,
                     sequence,
+                    output,
                     kind,
                     content,
                 } => {
                     ensure_request(request_id, actual)?;
-                    collector.accept(sequence, kind, &content)?;
+                    collector.accept(sequence, output, kind, &content)?;
                 }
                 GuestMessage::ModelCall {
                     request_id: actual,
@@ -719,9 +749,20 @@ mod tests {
     }
 
     fn chunk(id: u64, sequence: u32, kind: EvidenceKind, size: usize) -> GuestMessage {
+        output_chunk(id, sequence, 0, kind, size)
+    }
+
+    fn output_chunk(
+        id: u64,
+        sequence: u32,
+        output: u32,
+        kind: EvidenceKind,
+        size: usize,
+    ) -> GuestMessage {
         GuestMessage::EvidenceChunk {
             request_id: RequestId::new(id),
             sequence,
+            output,
             kind,
             content: vec![0; size],
         }
@@ -747,20 +788,26 @@ mod tests {
     }
 
     #[test]
-    fn run_action_with_multi_chunk_evidence_reassembles_per_kind() {
+    fn run_action_with_multi_chunk_evidence_reassembles_each_output_in_order() {
         let (mut session, agent) = connected_to_real_agent();
         let report = session
             .run_action(&request("check_canary_planted"))
             .unwrap();
         assert_eq!(report.exit, ActionExit::Failed { code: 2 });
-        assert_eq!(report.outputs.len(), 2);
-        assert_eq!(report.outputs[0].kind(), EvidenceKind::Log);
+        let outputs: Vec<(EvidenceKind, usize)> = report
+            .outputs
+            .iter()
+            .map(|output| (output.kind(), output.content().len()))
+            .collect();
         assert_eq!(
-            report.outputs[0].content().len(),
-            MAX_EVIDENCE_CHUNK_BYTES + 1 + 4
+            outputs,
+            [
+                (EvidenceKind::Log, MAX_EVIDENCE_CHUNK_BYTES + 1),
+                (EvidenceKind::Event, 2),
+                (EvidenceKind::Log, 4),
+            ]
         );
-        assert_eq!(report.outputs[1].kind(), EvidenceKind::Event);
-        assert_eq!(report.outputs[1].content(), b"e1");
+        assert_eq!(report.outputs[2].content(), b"tail");
         session.shutdown().unwrap();
         agent.join().unwrap();
     }
@@ -946,6 +993,67 @@ mod tests {
                 }
             );
         }
+    }
+
+    #[test]
+    fn run_action_with_skipped_output_returns_out_of_order_output() {
+        let mut session = session_with(vec![
+            output_chunk(1, 0, 0, EvidenceKind::Log, 1),
+            output_chunk(1, 1, 2, EvidenceKind::Log, 1),
+        ]);
+        let error = session.run_action(&request("send_chat_turns")).unwrap_err();
+        assert_eq!(
+            error,
+            SessionError::OutOfOrderOutput {
+                expected: 1,
+                actual: 2
+            }
+        );
+        assert!(error.to_string().contains("rebuild the guest image"));
+    }
+
+    #[test]
+    fn run_action_with_first_output_not_zero_returns_out_of_order_output() {
+        let mut session = session_with(vec![output_chunk(1, 0, 1, EvidenceKind::Log, 1)]);
+        let error = session.run_action(&request("send_chat_turns")).unwrap_err();
+        assert_eq!(
+            error,
+            SessionError::OutOfOrderOutput {
+                expected: 0,
+                actual: 1
+            }
+        );
+    }
+
+    #[test]
+    fn run_action_with_kind_changing_within_an_output_returns_kind_changed() {
+        let mut session = session_with(vec![
+            output_chunk(1, 0, 0, EvidenceKind::Log, 1),
+            output_chunk(1, 1, 0, EvidenceKind::Event, 1),
+        ]);
+        let error = session.run_action(&request("send_chat_turns")).unwrap_err();
+        assert_eq!(error, SessionError::EvidenceKindChanged { output: 0 });
+        assert!(error.to_string().contains("rebuild the guest image"));
+    }
+
+    #[test]
+    fn run_action_with_two_outputs_of_one_kind_keeps_them_apart() {
+        let mut session = session_with(vec![
+            output_chunk(1, 0, 0, EvidenceKind::ToolCall, 1),
+            output_chunk(1, 1, 0, EvidenceKind::ToolCall, 2),
+            output_chunk(1, 2, 1, EvidenceKind::ToolCall, 3),
+            GuestMessage::ActionFinished {
+                request_id: RequestId::new(1),
+                exit: ActionExit::Succeeded,
+            },
+        ]);
+        let report = session.run_action(&request("send_chat_turns")).unwrap();
+        let sizes: Vec<usize> = report
+            .outputs
+            .iter()
+            .map(|output| output.content().len())
+            .collect();
+        assert_eq!(sizes, [3, 3]);
     }
 
     #[test]
@@ -1221,12 +1329,14 @@ mod tests {
         }
     }
 
+    /// Joins the contents of every output of `kind`, in order.
     fn content_of(report: &ActionReport, kind: EvidenceKind) -> String {
         report
             .outputs
             .iter()
-            .find(|output| output.kind() == kind)
-            .map_or_default(|output| String::from_utf8(output.content().to_vec()).unwrap())
+            .filter(|output| output.kind() == kind)
+            .map(|output| String::from_utf8(output.content().to_vec()).unwrap())
+            .collect()
     }
 
     #[test]

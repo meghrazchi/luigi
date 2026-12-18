@@ -12,6 +12,7 @@ workspace = true
 
 [dependencies]
 luigi-core = { workspace = true }
+luigi-guest-agent = { workspace = true }
 tokio = { workspace = true }
 axum = { workspace = true }
 hyper = { workspace = true }

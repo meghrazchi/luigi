@@ -104,6 +104,15 @@ guests keep no network interface, and the `no-network-interface-configured` cana
 
 Newest first. Add a line for every in-place change made before the decision is implemented.
 
+- 2026-12-18: (c), (d), (g) engineering details of the guest handlers. `luigi_ai_targets::guest::handlers::AiFixtureGuest`
+  serves one fixture app, named when the guest starts, and `handlers()` returns the three AI handlers for
+  `GuestPlatform::role_handlers(AgentRole::AiFixture)`; all actions of a guest share its one fixture session, and the
+  host restores a fresh guest per attempt. `GuestModel::InGuestMock` starts the mock LLM inside the guest (2c-1);
+  `GuestModel::Brokered` starts a relay on the guest's `127.0.0.1` that passes each fixture request to the running
+  action, which sends it as a model call (2c-2). A fixture error ends the action with exit code 2 and a `Log` output
+  with the error text. Protocol v2 evidence chunks carry an `output` number, because the host joined all outputs of
+  one kind, which merged the replies and tool calls of one action; v2 was not released, so the version stays 2. The
+  fixture core's errors now say "fixture target" or "fixture apps" instead of "loopback fixture target".
 - 2026-12-17: (c) The shared core is `luigi_ai_targets::fixture_runtime` (`FixtureRuntime`, `FixtureSession`,
   `FixtureRuntimeError`, with `live_fixture`, `outputs`, `setup` and `target_ids` under it), taken out of the loopback
   target without a change in behaviour. `RunTargets` is split: it still starts the mock model, and

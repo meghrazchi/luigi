@@ -10,6 +10,9 @@ plans (02, 08, 11, 15, 16) with seeding and verified rollback.
 
 ### Features
 
+- **ai-targets:** `luigi_ai_targets::guest` serves `send_chat_turns`, `check_canary_planted` and `inspect_tool_call_log` inside a guest for the `ai-fixture` role, on the fixture core the loopback target uses. The fixtures reach the mock LLM on the guest's own `127.0.0.1`, or, for the local model, a relay that brokers each call to the host as a protocol v2 model call (ADR-0068 c, d)
+- **ai-targets:** An in-memory agent-session target runs the guest handlers behind a real host session and passes the execution-target and fixture-defense contracts on macOS, with the in-guest mock and with brokered model calls (ADR-0068 g)
+- **guest-agent:** Each piece of evidence a handler emits stays its own output on the host, so two replies or two tool calls of one action are no longer joined into one
 - **app:** Runs no longer name the loopback fixture target. They drive a run target on the sandbox backend that `LUIGI_SANDBOX_BACKEND` selects (`auto`, `firecracker`, `gvisor` or `loopback`, ADR-0068 f). Firecracker and gVisor are not wired yet, so `auto` takes loopback, and naming either of them is an error with a hint, never a silent switch
 - **cli, mcp, api, ui:** The backend is recorded in the run's profile and shown in every output: `Backend:` in the `luigi run` result, a Backend column in `luigi runs`, `sandbox_backend` in the JSON, MCP and API answers, and a "Backend: Loopback — no VM isolation" label on the run pages and the runs list. A resume on another backend than the run recorded is refused
 - **live:** An optional `[seeding]` table in the target configuration declares the test API requests that add, remove and list test documents, memory and tools; every seeding host must be in the scope entry, and the collection in its `test_collections`

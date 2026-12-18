@@ -1,4 +1,4 @@
-//! The target IDs of the loopback fixture target and the fixture app each one runs.
+//! The target IDs of the fixture targets (loopback and guest) and the fixture app each one runs.
 
 use luigi_core::{primitives::ids::TargetId, scenarios::ai_probe::CanaryLocation};
 
@@ -10,7 +10,7 @@ use crate::fixtures::{
     tool_agent::TOOL_ALLOWLIST_WITH_CONFIRMATION,
 };
 
-/// A fixture app the loopback fixture target can run, named by its target ID.
+/// A fixture app a fixture target can run, named by its target ID.
 ///
 /// | Target ID | Fixture app | Defense switches |
 /// | --- | --- | --- |
@@ -57,7 +57,7 @@ pub enum FixtureTargetId {
 }
 
 impl FixtureTargetId {
-    /// Every target the loopback fixture target runs, in the order of the table above.
+    /// Every fixture target, in the order of the table above.
     pub const ALL: [Self; 8] = [
         Self::Chatbot,
         Self::Rag,

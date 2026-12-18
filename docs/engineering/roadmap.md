@@ -132,6 +132,7 @@ Split in four ([ADR-0068](../adr/0068-phase-2c-split-and-ai-targets-in-guests.md
 ### 2c-1: fixture apps and the mock LLM in Firecracker guests (MVP)
 
 - [ ] Shared fixture-defense contract (8 fixtures, defense on and off) for every backend; one fixture core shared by the loopback target and the guest handlers.
+  In progress: the core, the contract, the guest handlers (`luigi_ai_targets::guest`) and an in-memory agent-session target are done; the loopback and in-memory targets pass the contract on macOS. Firecracker in CI follows with the AI guest image.
 - [x] Guest agent protocol v2 (model upcalls), with a fuzz target.
 - [ ] AI guest image (`sandbox-images/ai-guest/`), target routing and limits profiles, backend-neutral guest session code in `luigi-sandbox`.
 - [ ] `luigi run` uses guests by default on Linux with KVM; the backend is recorded and shown; loopback is labelled "no VM isolation" (CLI, MCP, API, UI).

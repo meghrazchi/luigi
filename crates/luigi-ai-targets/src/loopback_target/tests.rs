@@ -875,7 +875,7 @@ fn execute_when_request_is_not_runnable_is_refused_with_a_hint() {
         (action(SEND_CHAT_TURNS), "needs the attempt's probe input"),
         (
             action("reset_fixture_state"),
-            "not supported by the loopback fixture target",
+            "not supported by the fixture apps",
         ),
         (
             chat_request(&["hi"], &[("tenant-isolation", true)], None),
@@ -935,7 +935,7 @@ fn create_when_target_unknown_or_windows_is_refused() {
     // Assert
     let (operation, message) = adapter_message(unknown);
     assert_eq!(operation, LifecycleStage::Created);
-    assert!(message.contains("unknown loopback fixture target `prod-chat`"));
+    assert!(message.contains("unknown fixture target `prod-chat`"));
     assert!(message.contains("fixture-rate-limited"));
     assert_eq!(
         unsupported,

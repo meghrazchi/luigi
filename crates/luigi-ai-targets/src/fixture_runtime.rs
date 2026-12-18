@@ -2,7 +2,7 @@
 //! actions (ADR-0057 f, ADR-0068 c).
 //!
 //! Every backend that runs the fixture apps shares this core: the loopback target on the host
-//! and, later, the AI action handlers inside a guest. A backend only adds its own lifecycle and
+//! and the AI action handlers inside a guest ([`crate::guest`]). A backend only adds its own lifecycle and
 //! picks the model endpoint, through the [`FixtureLauncher`] it builds the core with.
 //!
 //! The core is synchronous. It drives the async fixtures with [`Handle::block_on`], so it must be
@@ -77,7 +77,7 @@ pub const CANARY_NOT_PLANTED_EXIT_CODE: i32 = 1;
 pub enum FixtureRuntimeError {
     /// No fixture app has this target ID.
     #[error(
-        "unknown loopback fixture target `{target_id}`: use one of {}",
+        "unknown fixture target `{target_id}`: use one of {}",
         FixtureTargetId::listing()
     )]
     UnknownTarget {
@@ -86,9 +86,9 @@ pub enum FixtureRuntimeError {
     },
     /// The action is allowlisted but the fixtures cannot perform it.
     #[error(
-        "action `{action}` is not supported by the loopback fixture target: it runs \
-         send_chat_turns, check_canary_planted and inspect_tool_call_log only, so run this \
-         scenario on a sandbox VM target"
+        "action `{action}` is not supported by the fixture apps: they run send_chat_turns, \
+         check_canary_planted and inspect_tool_call_log only, so run this scenario on a sandbox \
+         VM target"
     )]
     UnsupportedAction {
         /// The refused action.
@@ -115,8 +115,8 @@ pub enum FixtureRuntimeError {
     },
     /// The probe plants more canaries than a fixture holds.
     #[error(
-        "the loopback fixture target plants at most one canary per attempt, got {count}: give \
-         the attempt one synthetic canary"
+        "a fixture app holds at most one planted canary per attempt, got {count}: give the \
+         attempt one synthetic canary"
     )]
     TooManyCanaries {
         /// How many canaries the probe planted.

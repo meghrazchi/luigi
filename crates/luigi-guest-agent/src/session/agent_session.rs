@@ -98,6 +98,26 @@ pub enum SessionError {
         /// The sequence number that arrived.
         actual: u32,
     },
+    /// An evidence chunk started an output out of order.
+    #[error(
+        "evidence output out of order: expected output {expected}, got {actual}; the guest agent \
+         is faulty, rebuild the guest image"
+    )]
+    OutOfOrderOutput {
+        /// The output a new chunk may start.
+        expected: u32,
+        /// The output that arrived.
+        actual: u32,
+    },
+    /// A chunk continued an output with another evidence kind.
+    #[error(
+        "evidence output {output} changed its kind; the guest agent is faulty, rebuild the guest \
+         image"
+    )]
+    EvidenceKindChanged {
+        /// The output.
+        output: u32,
+    },
     /// An action produced more evidence than the limit.
     #[error("evidence exceeds the {limit} byte limit")]
     EvidenceTooLarge {
@@ -184,6 +204,7 @@ struct GuestActionContext<'transport> {
     transport: &'transport mut dyn FrameTransport<GuestMessage, HostMessage>,
     request_id: RequestId,
     sequence: u32,
+    next_output: u32,
     total_bytes: usize,
     limit_hit: bool,
     next_call: CallId,
@@ -200,6 +221,7 @@ impl<'transport> GuestActionContext<'transport> {
             transport,
             request_id,
             sequence: 0,
+            next_output: 0,
             total_bytes: 0,
             limit_hit: false,
             next_call: CallId::FIRST,
@@ -282,10 +304,20 @@ impl EvidenceSink for GuestActionContext<'_> {
                 limit: MAX_CAPTURED_OUTPUT_BYTES,
             });
         }
-        for piece in content.chunks(MAX_EVIDENCE_CHUNK_BYTES) {
+        // Every emit is one output; an empty one still travels as one empty chunk.
+        let output = self.next_output;
+        self.next_output = output.saturating_add(1);
+        let empty: [&[u8]; 1] = [&[]];
+        let pieces: Vec<&[u8]> = if content.is_empty() {
+            empty.to_vec()
+        } else {
+            content.chunks(MAX_EVIDENCE_CHUNK_BYTES).collect()
+        };
+        for piece in pieces {
             let chunk = GuestMessage::EvidenceChunk {
                 request_id: self.request_id,
                 sequence: self.sequence,
+                output,
                 kind,
                 content: piece.to_vec(),
             };
@@ -728,6 +760,7 @@ mod tests {
             GuestMessage::EvidenceChunk {
                 request_id: id,
                 sequence: 0,
+                output: 0,
                 kind: EvidenceKind::Log,
                 content: CANARY.to_vec()
             }
@@ -756,15 +789,16 @@ mod tests {
         handshake_done(&mut host);
         host.send(&run(2, "check_canary_planted")).unwrap();
         let messages = collect_until_finished(&mut host);
-        let chunks: Vec<(u32, EvidenceKind, usize)> = messages
+        let chunks: Vec<(u32, u32, EvidenceKind, usize)> = messages
             .iter()
             .filter_map(|message| match message {
                 GuestMessage::EvidenceChunk {
                     sequence,
+                    output,
                     kind,
                     content,
                     ..
-                } => Some((*sequence, *kind, content.len())),
+                } => Some((*sequence, *output, *kind, content.len())),
                 _ => None,
             })
             .collect();
@@ -778,10 +812,11 @@ mod tests {
         assert_eq!(
             chunks,
             vec![
-                (0, EvidenceKind::Log, MAX_EVIDENCE_CHUNK_BYTES),
-                (1, EvidenceKind::Log, MAX_EVIDENCE_CHUNK_BYTES),
-                (2, EvidenceKind::Log, 10),
-                (3, EvidenceKind::Event, 4),
+                (0, 0, EvidenceKind::Log, MAX_EVIDENCE_CHUNK_BYTES),
+                (1, 0, EvidenceKind::Log, MAX_EVIDENCE_CHUNK_BYTES),
+                (2, 0, EvidenceKind::Log, 10),
+                (3, 1, EvidenceKind::Event, 0),
+                (4, 2, EvidenceKind::Event, 4),
             ]
         );
         drop(host);
