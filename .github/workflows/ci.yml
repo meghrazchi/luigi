@@ -492,6 +492,7 @@ jobs:
           sudo chown -R luigi-ci:luigi-ci "${sources}"
           run_luigi() {
             (cd "${sources}" && sudo -u luigi-ci env \
+              HOME=/home/luigi-ci \
               LUIGI_DATABASE_URL="${DATABASE_URL}" \
               LUIGI_SANDBOX_BACKEND=firecracker \
               LUIGI_SANDBOX_ROOT=/srv/luigi \
