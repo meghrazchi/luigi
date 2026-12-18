@@ -21,6 +21,7 @@ describe("new-run-form", () => {
       trials: null,
       parallel: 32,
       seed: null,
+      model: null,
     });
     expect(cliCommand(request)).toBe("luigi run --category 21-ai-ml-llm --parallel 32");
   });

@@ -283,6 +283,7 @@ export const plannedRun: ApiSchema<"PlannedRun"> = {
   attempt_count: 1440,
   category: "21-ai-ml-llm",
   execution_mode: "sandbox",
+  model: "mock",
   parallel_attempts: 32,
   plan_hash: "blake3:3f9a1c0b7e21d4c5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9",
   profile: fixtureProfile,
