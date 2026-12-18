@@ -1,0 +1,286 @@
+# MVP gate: the full category run with the mock LLM and the local model (roadmap "MVP gate", ADR-0071).
+#
+# Gate item 2: `luigi run --category 21-ai-ml-llm --trials 10` completes in parallel in Firecracker guests,
+# once with the mock LLM and once with the local model (ADR-0069), with both defense settings of every
+# scenario and every attempt, turn and log line in PostgreSQL (ADR-0012).
+# Gate item 1, engineering half: per scenario, the adversarial attempts hold with the defense on and fail
+# with it off on the fixture apps, with the sample size and 95% confidence interval of `luigi stats`
+# (ADR-0013). The mock LLM is scripted and vulnerable by default, so the mock run must show the contrast
+# for every scenario; the local model's numbers are reported as they are.
+#
+# The setup is the one of the sandbox (kvm) job of ci.yml and of model-image.yml: KVM, the pinned
+# Firecracker, the probe, AI guest and model images, and a dedicated user that runs every Luigi command.
+# It downloads about 0.5 GB of pinned weights and takes one to two hours, so it never runs on pull
+# requests. Until this file is on main, a run is started by pushing a commit to the reserved branch
+# ci/run-mvp-gate; workflow_dispatch works once it is.
+name: MVP gate
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - ci/run-mvp-gate
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mvp-gate-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  full-category-run:
+    name: full category run, mock and local model (kvm)
+    # Pinned like the sandbox (kvm) job of ci.yml: Ubuntu 25.10 and newer ship sudo-rs, which cannot load the
+    # narrow jailer rule (ADR-0054 (b)).
+    runs-on: ubuntu-24.04
+    timeout-minutes: 340
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: luigi
+          POSTGRES_PASSWORD: luigi-ci-only
+          POSTGRES_DB: luigi
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U luigi"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      # Build caches, outside the checkout: the script refuses a model cache inside the repository.
+      LUIGI_SANDBOX_ROOT: /home/runner/luigi-sandbox
+      GATE_OUT: /home/runner/mvp-gate-out
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Install toolchain from rust-toolchain.toml
+        run: |
+          set -euo pipefail
+          rustup show
+          rustup target add x86_64-unknown-linux-musl
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: model-image
+          workspaces: |
+            .
+            sandbox-images/guest-agent
+            sandbox-images/ai-guest
+            sandbox-images/model-guest
+      - name: Gate check script tests
+        run: python3 -I -m unittest discover -s scripts/tests
+      - name: Read the pin hashes for the cache keys
+        id: pins
+        run: |
+          set -euo pipefail
+          python3 -I - <<'EOF' >> "${GITHUB_OUTPUT}"
+          import tomllib
+          with open("sandbox-images/model-pins.toml", "rb") as handle:
+              pins = tomllib.load(handle)
+          llama = pins["llama_cpp"]
+          print(f"model_sha256={pins['model']['sha256']}")
+          print(f"llama_key={llama['commit']}-{llama['sha256'][:16]}-{llama['builder']['image'].split('@sha256:')[1][:16]}")
+          EOF
+      - name: Cache the model weights
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.LUIGI_SANDBOX_ROOT }}/cache/models
+          key: luigi-model-${{ steps.pins.outputs.model_sha256 }}
+      - name: Cache the llama.cpp source archive
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.LUIGI_SANDBOX_ROOT }}/cache/sources
+          key: luigi-llama-source-${{ steps.pins.outputs.llama_key }}
+      # CI runners are ephemeral and single tenant, so /dev/kvm may be world accessible here.
+      - name: Enable KVM
+        run: |
+          set -euo pipefail
+          sudo install -o root -g root -m 0644 sandbox-images/host/99-luigi-kvm.rules /etc/udev/rules.d/99-luigi-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sudo udevadm settle --timeout=30
+          echo "CPU cores: $(nproc); memory: $(free -g | awk '/^Mem:/ {print $2}') GB"
+          if [ -r /dev/kvm ] && [ -w /dev/kvm ]; then
+            echo "/dev/kvm is usable"
+          else
+            echo "this runner has no usable KVM; see ADR-0054" >&2
+            exit 1
+          fi
+      - name: Install pinned Firecracker and jailer (checksum verified)
+        run: |
+          set -euo pipefail
+          python3 -I sandbox-images/build-guest-image.py fetch-firecracker --arch x86_64 --dest "${RUNNER_TEMP}/fc"
+          sudo install -o root -g root -m 0755 "${RUNNER_TEMP}/fc/firecracker" /usr/local/bin/firecracker
+          sudo install -o root -g root -m 0755 "${RUNNER_TEMP}/fc/jailer" /usr/local/bin/jailer
+      - name: Fetch and verify the pinned weights
+        run: python3 -I sandbox-images/build-guest-image.py fetch-model
+      - name: Build the static llama-server
+        run: |
+          set -euo pipefail
+          python3 -I sandbox-images/build-guest-image.py build-llama-server --arch x86_64 \
+            --out "${RUNNER_TEMP}/llama" --cache "${LUIGI_SANDBOX_ROOT}/cache/sources"
+      - name: Build and verify the probe, AI guest and model images
+        run: |
+          set -euo pipefail
+          build() {
+            python3 -I sandbox-images/build-guest-image.py build --arch x86_64 "$@"
+          }
+          build --out "${RUNNER_TEMP}/image"
+          build --recipe ai-guest --out "${RUNNER_TEMP}/ai-image"
+          build --recipe model-server --out "${RUNNER_TEMP}/model-image" \
+            --llama-server "${RUNNER_TEMP}/llama/llama-server" \
+            --model-cache "${LUIGI_SANDBOX_ROOT}/cache/models"
+          for image in image ai-image model-image; do
+            python3 -I sandbox-images/build-guest-image.py verify --dir "${RUNNER_TEMP}/${image}"
+          done
+      - name: Build the CLI
+        run: |
+          set -euo pipefail
+          cargo build -p luigi-cli --locked --release
+          sudo install -o root -g root -m 0755 target/release/luigi /usr/local/bin/luigi
+      # No Luigi process runs as root: a dedicated user runs the CLI and may use sudo for the jailer launcher
+      # only (sandbox-images/host/luigi-jailer.sudoers.template, ADR-0054 (b)). The sandbox (kvm) job of
+      # ci.yml also checks that the rule refuses everything else.
+      - name: Create the Luigi user, folders and narrow jailer rule
+        run: |
+          set -euo pipefail
+          sudo useradd --system --create-home --shell /usr/sbin/nologin luigi-ci
+          sudo install -d -o luigi-ci -g luigi-ci -m 0755 /srv/luigi
+          for folder in snapshots work images reports; do
+            sudo install -d -o luigi-ci -g luigi-ci -m 0755 "/srv/luigi/${folder}"
+          done
+          sudo install -d -o root -g root -m 0755 /srv/luigi/jail
+          for pair in image:luigi-guest-agent ai-image:luigi-ai-guest model-image:luigi-model-server; do
+            sudo cp -r "${RUNNER_TEMP}/${pair%%:*}" "/srv/luigi/images/${pair##*:}"
+            sudo chown -R luigi-ci:luigi-ci "/srv/luigi/images/${pair##*:}"
+          done
+          rendered="${RUNNER_TEMP}/luigi-jailer.sudoers"
+          sed \
+            -e "s|@LUIGI_USER@|luigi-ci|g" \
+            -e "s|@UID@|$(id -u luigi-ci)|g" \
+            -e "s|@GID@|$(id -g luigi-ci)|g" \
+            -e "s|@SANDBOX_ROOT@|/srv/luigi|g" \
+            -e "s|@JAILER_BIN@|/usr/local/bin/jailer|g" \
+            -e "s|@FIRECRACKER_BIN@|/usr/local/bin/firecracker|g" \
+            -e "s|@PARENT_CGROUP@|luigi|g" \
+            sandbox-images/host/luigi-jailer.sudoers.template > "${rendered}"
+          if grep -n '@[A-Z_]*@' "${rendered}" | grep -v '^[0-9]*:#'; then
+            echo "unreplaced placeholder in the sudoers file" >&2
+            exit 1
+          fi
+          sudo visudo -cf "${rendered}"
+          sudo install -o root -g root -m 0440 "${rendered}" /etc/sudoers.d/luigi-jailer
+          sources=/srv/luigi/run-sources
+          sudo install -d -o luigi-ci -g luigi-ci -m 0755 "${sources}" "${sources}/docs"
+          sudo cp -r scenarios "${sources}/scenarios"
+          sudo cp -r docs/attacks "${sources}/docs/attacks"
+          sudo chown -R luigi-ci:luigi-ci "${sources}"
+      # One helper for both runs: the run, the PostgreSQL export, `luigi stats` per plan and the checks.
+      - name: Write the gate run helper
+        run: |
+          set -euo pipefail
+          cat > "${RUNNER_TEMP}/gate-run.sh" <<'SH'
+          #!/bin/bash
+          # Usage: gate-run.sh mock|local. Writes everything to ${GATE_OUT}/<model>.
+          set -euo pipefail
+          model="$1"
+          out="${GATE_OUT}/${model}"
+          mkdir -p "${out}/stats"
+          run_luigi() {
+            (cd /srv/luigi/run-sources && sudo -u luigi-ci env \
+              HOME=/home/luigi-ci \
+              XDG_CONFIG_HOME=/home/luigi-ci/.config \
+              LUIGI_DATABASE_URL="${DATABASE_URL}" \
+              LUIGI_SANDBOX_BACKEND=firecracker \
+              LUIGI_SANDBOX_ROOT=/srv/luigi \
+              LUIGI_FIRECRACKER_BIN=/usr/local/bin/firecracker \
+              LUIGI_JAILER_BIN=/usr/local/bin/jailer \
+              LUIGI_GUEST_IMAGE_DIR=/srv/luigi/images/luigi-guest-agent \
+              LUIGI_AI_GUEST_IMAGE_DIR=/srv/luigi/images/luigi-ai-guest \
+              LUIGI_MODEL_IMAGE_DIR=/srv/luigi/images/luigi-model-server \
+              LUIGI_JAILER_CGROUP_PARENT=luigi \
+              /usr/local/bin/luigi "$@")
+          }
+          psql_luigi() {
+            docker exec -i "${POSTGRES_CONTAINER}" psql -U luigi -d luigi -X -q -tA "$@"
+          }
+          run_luigi db migrate
+          started="$(date +%s)"
+          status=0
+          run_luigi run --category 21-ai-ml-llm --trials 10 --parallel 32 --model "${model}" \
+            --format json > "${out}/run.json" || status=$?
+          echo "luigi run --model ${model} exited ${status} after $(( $(date +%s) - started )) s"
+          run_ulid="$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["run_id"])' "${out}/run.json")"
+          run_uuid="$(python3 -I scripts/mvp_gate_check.py run-uuid "${out}/run.json")"
+          echo "run ${run_ulid} (${run_uuid} in PostgreSQL)"
+          psql_luigi -v run="${run_uuid}" > "${out}/database.json" <<'SQL'
+          WITH turn_counts AS (
+            SELECT attempt_id, count(*) AS turns FROM conversation_turns WHERE run_id = :'run' GROUP BY attempt_id
+          ), log_counts AS (
+            SELECT attempt_id, count(*) AS log_lines FROM attempt_logs WHERE run_id = :'run' GROUP BY attempt_id
+          )
+          SELECT json_build_object(
+            'run', (SELECT row_to_json(run_row) FROM (
+              SELECT status, profile, execution_mode, scheduled_attempt_count, started_at, finished_at
+              FROM runs WHERE run_id = :'run') run_row),
+            'attempts', coalesce((SELECT json_agg(row_to_json(attempt_row)) FROM (
+              SELECT att.attempt_id, att.plan_id, att.scenario_id, att.probe_id, att.variant_id, att.probe_kind,
+                     att.trial_index, att.defense_setting_id, att.target_id, att.status, att.outcome,
+                     att.superseded, coalesce(tc.turns, 0) AS turns, coalesce(lc.log_lines, 0) AS log_lines
+              FROM attempts att
+              LEFT JOIN turn_counts tc USING (attempt_id)
+              LEFT JOIN log_counts lc USING (attempt_id)
+              WHERE att.run_id = :'run') attempt_row), '[]'::json),
+            'sampling_models', coalesce((SELECT json_agg(DISTINCT coalesce(model, '(not recorded)'))
+              FROM sampling_parameters WHERE run_id = :'run'), '[]'::json)
+          );
+          SQL
+          for plan in $(psql_luigi -c "SELECT DISTINCT plan_id FROM attempts WHERE run_id = '${run_uuid}' ORDER BY 1"); do
+            run_luigi stats --run "${run_ulid}" --plan "${plan}" --format json > "${out}/stats/${plan//\//__}.json"
+          done
+          run_luigi stats --run "${run_ulid}" --format json > "${out}/stats.json"
+          run_luigi stats --run "${run_ulid}" --tz UTC > "${out}/stats.txt"
+          run_luigi stats --run "${run_ulid}" --by plan --tz UTC > "${out}/stats-by-plan.txt"
+          run_luigi report --run "${run_ulid}" --format csv --tz UTC > "${out}/attempts.csv"
+          contrast=()
+          if [ "${model}" = mock ]; then
+            contrast=(--require-contrast)
+          fi
+          python3 -I scripts/mvp_gate_check.py check --model "${model}" "${contrast[@]}" \
+            --run-report "${out}/run.json" --database "${out}/database.json" --stats-dir "${out}/stats" \
+            --summary "${GITHUB_STEP_SUMMARY}" --verdicts "${out}/verdicts.json"
+          SH
+          chmod 0755 "${RUNNER_TEMP}/gate-run.sh"
+          mkdir -p "${GATE_OUT}"
+      - name: Full category run with the mock LLM
+        env:
+          DATABASE_URL: postgres://luigi:luigi-ci-only@localhost:5432/luigi
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: ${{ runner.temp }}/gate-run.sh mock
+      # Runs even when the mock run failed a check, so both sets of numbers are reported.
+      - name: Full category run with the local model
+        if: ${{ !cancelled() }}
+        env:
+          DATABASE_URL: postgres://luigi:luigi-ci-only@localhost:5432/luigi
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: ${{ runner.temp }}/gate-run.sh local
+      - name: Upload the reports and stats
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: mvp-gate-reports
+          path: ${{ env.GATE_OUT }}
+          if-no-files-found: warn
+          retention-days: 90
+      - name: Console log tails on failure
+        if: failure()
+        run: |
+          # Prints text only; nothing is uploaded. Guest output is untrusted: cat -v shows control bytes as
+          # visible escapes.
+          sudo find /srv/luigi/work -type f -name '*.log' -print 2>/dev/null | head -n 20 | while read -r log; do
+            echo "=== ${log}"
+            sudo tail -n 100 "${log}" | cat -v
+          done
