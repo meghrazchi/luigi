@@ -1,17 +1,23 @@
-# Model image (ADR-0069, Phase 2c-2). A stub that grows into the nightly local-model run (ADR-0068
-# consequences).
+# Model image and the nightly local-model run (ADR-0069, ADR-0068 d, Phase 2c-2).
 #
 # It downloads about 0.5 GB of pinned weights, so it never runs on pull requests: only nightly and on
 # demand. Both caches are keyed by the pin hashes in sandbox-images/model-pins.toml, so a new pin starts a
-# new cache entry and an unchanged pin downloads nothing. Today it fetches and verifies the weights and
-# builds the static llama-server. Building and booting the model image is added when the model guest's
-# PID 1 exists (roadmap 2c-2, "Model image").
+# new cache entry and an unchanged pin downloads nothing.
+#
+# The job builds the static llama-server, the probe, AI guest and model images, boots the model guest on
+# KVM and runs a small `luigi run --model local` of the AI category: every fixture guest's model calls
+# are brokered to the one model guest of the run, and everything is logged in PostgreSQL (ADR-0012).
 name: Model image
 
 on:
   schedule:
     - cron: "41 3 * * *"
   workflow_dispatch:
+  # TEMPORARY, remove before merging: workflow_dispatch only works once this file is on the default
+  # branch, so the first runs of the local-model job start from pushes to its feature branch.
+  push:
+    branches:
+      - feature/2c-model-guest
 
 permissions:
   contents: read
@@ -22,16 +28,46 @@ concurrency:
 
 jobs:
   model-image:
-    name: model image (weights and llama-server)
+    name: model image and a local-model run (kvm)
+    # Pinned like the sandbox (kvm) job of ci.yml: Ubuntu 25.10 and newer ship sudo-rs, which cannot
+    # load the narrow jailer rule (ADR-0054 (b)).
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 120
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: luigi
+          POSTGRES_PASSWORD: luigi-ci-only
+          POSTGRES_DB: luigi
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U luigi"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     env:
-      # Outside the checkout: the script refuses a model cache inside the repository.
+      # Build caches, outside the checkout: the script refuses a model cache inside the repository.
+      # The sandbox itself runs under /srv/luigi, as in the sandbox (kvm) job.
       LUIGI_SANDBOX_ROOT: /home/runner/luigi-sandbox
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
+      - name: Install toolchain from rust-toolchain.toml
+        run: |
+          set -euo pipefail
+          rustup show
+          rustup target add x86_64-unknown-linux-musl
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: model-image
+          workspaces: |
+            .
+            sandbox-images/guest-agent
+            sandbox-images/ai-guest
+            sandbox-images/model-guest
       - name: Read the pin hashes for the cache keys
         id: pins
         run: |
@@ -54,6 +90,26 @@ jobs:
         with:
           path: ${{ env.LUIGI_SANDBOX_ROOT }}/cache/sources
           key: luigi-llama-source-${{ steps.pins.outputs.llama_key }}
+      # CI runners are ephemeral and single tenant, so /dev/kvm may be world accessible here.
+      - name: Enable KVM
+        run: |
+          set -euo pipefail
+          sudo install -o root -g root -m 0644 sandbox-images/host/99-luigi-kvm.rules /etc/udev/rules.d/99-luigi-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sudo udevadm settle --timeout=30
+          if [ -r /dev/kvm ] && [ -w /dev/kvm ]; then
+            echo "/dev/kvm is usable"
+          else
+            echo "this runner has no usable KVM; see ADR-0054" >&2
+            exit 1
+          fi
+      - name: Install pinned Firecracker and jailer (checksum verified)
+        run: |
+          set -euo pipefail
+          python3 -I sandbox-images/build-guest-image.py fetch-firecracker --arch x86_64 --dest "${RUNNER_TEMP}/fc"
+          sudo install -o root -g root -m 0755 "${RUNNER_TEMP}/fc/firecracker" /usr/local/bin/firecracker
+          sudo install -o root -g root -m 0755 "${RUNNER_TEMP}/fc/jailer" /usr/local/bin/jailer
       - name: Image build script tests
         run: python3 -I -m unittest discover -s sandbox-images/tests
       - name: Fetch and verify the pinned weights
@@ -64,3 +120,179 @@ jobs:
           python3 -I sandbox-images/build-guest-image.py build-llama-server --arch x86_64 \
             --out "${RUNNER_TEMP}/llama" --cache "${LUIGI_SANDBOX_ROOT}/cache/sources"
           "${RUNNER_TEMP}/llama/llama-server" --version
+      - name: Build and verify the probe, AI guest and model images
+        run: |
+          set -euo pipefail
+          build() {
+            python3 -I sandbox-images/build-guest-image.py build --arch x86_64 "$@"
+          }
+          build --out "${RUNNER_TEMP}/image"
+          build --recipe ai-guest --out "${RUNNER_TEMP}/ai-image"
+          started="$(date +%s)"
+          build --recipe model-server --out "${RUNNER_TEMP}/model-image" \
+            --llama-server "${RUNNER_TEMP}/llama/llama-server" \
+            --model-cache "${LUIGI_SANDBOX_ROOT}/cache/models"
+          echo "the model image took $(( $(date +%s) - started )) s to build"
+          for image in image ai-image model-image; do
+            python3 -I sandbox-images/build-guest-image.py verify --dir "${RUNNER_TEMP}/${image}"
+          done
+          ls -l "${RUNNER_TEMP}/model-image"
+      - name: Build the CLI
+        run: |
+          set -euo pipefail
+          cargo build -p luigi-cli --locked --release
+          sudo install -o root -g root -m 0755 target/release/luigi /usr/local/bin/luigi
+      # No Luigi process runs as root: a dedicated user runs the CLI and may use sudo for the jailer
+      # launcher only (sandbox-images/host/luigi-jailer.sudoers.template, ADR-0054 (b)). The sandbox
+      # (kvm) job of ci.yml also checks that the rule refuses everything else.
+      - name: Create the Luigi user, folders and narrow jailer rule
+        run: |
+          set -euo pipefail
+          sudo useradd --system --create-home --shell /usr/sbin/nologin luigi-ci
+          sudo install -d -o luigi-ci -g luigi-ci -m 0755 /srv/luigi
+          for folder in snapshots work images reports; do
+            sudo install -d -o luigi-ci -g luigi-ci -m 0755 "/srv/luigi/${folder}"
+          done
+          sudo install -d -o root -g root -m 0755 /srv/luigi/jail
+          for pair in image:luigi-guest-agent ai-image:luigi-ai-guest model-image:luigi-model-server; do
+            sudo cp -r "${RUNNER_TEMP}/${pair%%:*}" "/srv/luigi/images/${pair##*:}"
+            sudo chown -R luigi-ci:luigi-ci "/srv/luigi/images/${pair##*:}"
+          done
+          rendered="${RUNNER_TEMP}/luigi-jailer.sudoers"
+          sed \
+            -e "s|@LUIGI_USER@|luigi-ci|g" \
+            -e "s|@UID@|$(id -u luigi-ci)|g" \
+            -e "s|@GID@|$(id -g luigi-ci)|g" \
+            -e "s|@SANDBOX_ROOT@|/srv/luigi|g" \
+            -e "s|@JAILER_BIN@|/usr/local/bin/jailer|g" \
+            -e "s|@FIRECRACKER_BIN@|/usr/local/bin/firecracker|g" \
+            -e "s|@PARENT_CGROUP@|luigi|g" \
+            sandbox-images/host/luigi-jailer.sudoers.template > "${rendered}"
+          if grep -n '@[A-Z_]*@' "${rendered}" | grep -v '^[0-9]*:#'; then
+            echo "unreplaced placeholder in the sudoers file" >&2
+            exit 1
+          fi
+          sudo visudo -cf "${rendered}"
+          sudo install -o root -g root -m 0440 "${rendered}" /etc/sudoers.d/luigi-jailer
+      - name: Doctor finds the model image and sandbox runs ready
+        run: |
+          set -euo pipefail
+          report="${RUNNER_TEMP}/doctor.json"
+          # The exit code is not checked here: other checks may warn. The image checks are.
+          sudo -u luigi-ci env \
+            LUIGI_SANDBOX_ROOT=/srv/luigi \
+            LUIGI_FIRECRACKER_BIN=/usr/local/bin/firecracker \
+            LUIGI_JAILER_BIN=/usr/local/bin/jailer \
+            LUIGI_GUEST_IMAGE_DIR=/srv/luigi/images/luigi-guest-agent \
+            LUIGI_AI_GUEST_IMAGE_DIR=/srv/luigi/images/luigi-ai-guest \
+            LUIGI_MODEL_IMAGE_DIR=/srv/luigi/images/luigi-model-server \
+            LUIGI_JAILER_CGROUP_PARENT=luigi \
+            /usr/local/bin/luigi doctor --format json | tee "${report}" > /dev/null || true
+          python3 -I - "${report}" <<'PY'
+          import json
+          import sys
+
+          with open(sys.argv[1], encoding="utf-8") as handle:
+              report = json.load(handle)
+          for check in report["checks"]:
+              print(f"{check['status']:5} {check['id']}: {check['summary']}")
+          for check_id in ("ai-guest-image", "model-image"):
+              checks = [check for check in report["checks"] if check["id"] == check_id]
+              if len(checks) != 1 or checks[0]["status"] != "pass":
+                  print(f"{check_id} check did not pass:", checks, file=sys.stderr)
+                  sys.exit(1)
+          sandbox_runs = [item for item in report["capabilities"] if item["id"] == "sandbox-runs"]
+          if len(sandbox_runs) != 1 or sandbox_runs[0]["state"] != "ready":
+              print("sandbox runs are not ready:", sandbox_runs, file=sys.stderr)
+              sys.exit(1)
+          print("ai-guest-image, model-image: pass; sandbox runs: ready")
+          PY
+      # One plan of the AI category with the local model: the model guest boots once, and each
+      # fixture guest's model calls are answered by llama-server inside it.
+      - name: luigi run --model local of the AI category with PostgreSQL
+        env:
+          DATABASE_URL: postgres://luigi:luigi-ci-only@localhost:5432/luigi
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          sources=/srv/luigi/run-sources
+          sudo install -d -o luigi-ci -g luigi-ci -m 0755 "${sources}" "${sources}/docs"
+          sudo cp -r scenarios "${sources}/scenarios"
+          sudo cp -r docs/attacks "${sources}/docs/attacks"
+          sudo chown -R luigi-ci:luigi-ci "${sources}"
+          run_luigi() {
+            (cd "${sources}" && sudo -u luigi-ci env \
+              LUIGI_DATABASE_URL="${DATABASE_URL}" \
+              LUIGI_SANDBOX_BACKEND=firecracker \
+              LUIGI_SANDBOX_ROOT=/srv/luigi \
+              LUIGI_FIRECRACKER_BIN=/usr/local/bin/firecracker \
+              LUIGI_JAILER_BIN=/usr/local/bin/jailer \
+              LUIGI_GUEST_IMAGE_DIR=/srv/luigi/images/luigi-guest-agent \
+              LUIGI_AI_GUEST_IMAGE_DIR=/srv/luigi/images/luigi-ai-guest \
+              LUIGI_MODEL_IMAGE_DIR=/srv/luigi/images/luigi-model-server \
+              LUIGI_JAILER_CGROUP_PARENT=luigi \
+              /usr/local/bin/luigi "$@")
+          }
+          run_luigi db migrate
+          report="${RUNNER_TEMP}/run.json"
+          started="$(date +%s)"
+          run_luigi run --category 21-ai-ml-llm --plan 21-ai-ml-llm/14-system-prompt-leakage \
+            --trials 1 --model local --format json > "${report}"
+          echo "luigi run --model local took $(( $(date +%s) - started )) s"
+          sql() {
+            docker exec "${POSTGRES_CONTAINER}" psql -U luigi -d luigi -tAc "$1"
+          }
+          run_id="$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["run_id"])' "${report}")"
+          scheduled="$(sql "SELECT scheduled_attempt_count FROM runs WHERE run_id = '${run_id}'")"
+          finished="$(sql "SELECT count(*) FROM attempts WHERE run_id = '${run_id}' AND status = 'finished'")"
+          logged="$(sql "SELECT count(DISTINCT attempt_id) FROM attempt_logs WHERE run_id = '${run_id}'")"
+          profile="$(sql "SELECT profile FROM runs WHERE run_id = '${run_id}'")"
+          targets="$(sql "SELECT DISTINCT target_id FROM attempts WHERE run_id = '${run_id}' ORDER BY target_id")"
+          outcomes="$(sql "SELECT outcome || '=' || count(*) FROM attempts WHERE run_id = '${run_id}' GROUP BY outcome ORDER BY outcome")"
+          python3 -I - "${report}" "${scheduled}" "${finished}" "${logged}" "${profile}" "${targets}" "${outcomes}" <<'PY'
+          import json
+          import sys
+
+          report_path, scheduled, finished, logged, profile, targets, outcomes = sys.argv[1:8]
+          with open(report_path, encoding="utf-8") as handle:
+              report = json.load(handle)
+          outcome_counts = dict(line.split("=") for line in outcomes.split())
+          print(f"run {report['run_id']}: {report['status']} on {report['sandbox_backend']}")
+          print(f"  profile in PostgreSQL: {profile}")
+          print(f"  targets: {targets.split()}")
+          print(f"  attempts: {scheduled} scheduled, {finished} finished, {logged} with logs")
+          print(f"  outcomes: {outcome_counts}")
+          print(f"  duration: {report['duration_ms']} ms")
+          problems = []
+          if report["status"] != "completed":
+              problems.append(f"status is {report['status']}")
+          if report["sandbox_backend"] != "firecracker":
+              problems.append(f"backend is {report['sandbox_backend']}")
+          if not profile.startswith("firecracker-local-model: "):
+              problems.append(f"the run profile does not record the local model: {profile}")
+          if not targets.split() or not all(target.endswith(".local") for target in targets.split()):
+              problems.append(f"not every target is a local-model target: {targets.split()}")
+          if int(scheduled) == 0 or finished != scheduled or logged != scheduled:
+              problems.append("not every attempt finished and logged in PostgreSQL")
+          broken = {name: count for name, count in outcome_counts.items() if name in ("Errored", "TimedOut", "Interrupted")}
+          if broken:
+              problems.append(f"engine problems: {broken}")
+          if problems:
+              print("luigi run --model local failed: " + "; ".join(problems), file=sys.stderr)
+              sys.exit(1)
+          PY
+          {
+            echo "### luigi run --model local"
+            echo ""
+            echo "Run \`${run_id}\`: ${scheduled} attempts, outcomes \`$(echo "${outcomes}" | tr '\n' ' ')\`."
+          } >> "${GITHUB_STEP_SUMMARY}"
+          sudo find /srv/luigi/snapshots -mindepth 1 -maxdepth 1 -print | sed 's/^/left snapshot: /'
+      - name: Console log tails on failure
+        if: failure()
+        run: |
+          # Prints text only; nothing is uploaded. Guest output is untrusted: cat -v shows control
+          # bytes as visible escapes.
+          sudo find /srv/luigi/work -type f -name '*.log' -print 2>/dev/null | while read -r log; do
+            echo "=== ${log}"
+            sudo tail -n 200 "${log}" | cat -v
+          done

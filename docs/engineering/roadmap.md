@@ -142,9 +142,11 @@ Split in four ([ADR-0068](../adr/0068-phase-2c-split-and-ai-targets-in-guests.md
 ### 2c-2: local model (MVP)
 
 - [ ] Model image: `llama.cpp` server, Qwen2.5-0.5B-Instruct GGUF pinned by hash, read-only weights, CPU only ([ADR-0069](../adr/0069-local-model-qwen2-5-and-llama-cpp.md)).
-  In progress: pins (`sandbox-images/model-pins.toml`), `fetch-model`, the static `llama-server` build, the `model-server` recipe with a read-only weights drive and fixed `llama-server` arguments, the large-file hook and a nightly fetch-and-build workflow are done. It is checked when the model image boots in CI, which needs the model guest's PID 1.
+  In progress: pins (`sandbox-images/model-pins.toml`), `fetch-model`, the static `llama-server` build, the `model-server` recipe with a read-only weights drive and fixed `llama-server` arguments, the model guest's PID 1 (`sandbox-images/model-guest/`), the large-file hook and the nightly workflow that builds and boots the image are done. It is ticked when the nightly workflow passes on `develop`.
 - [ ] Model broker and per-run model guest (`serve_model_completion`), `luigi run --model local`.
+  In progress: the broker pool, the model guest start, `--model mock|local` on the CLI, MCP and the API, and the local-model profile are done and tested with fakes; the web UI option waits for the owner's design.
 - [ ] Nightly CI run with the local model.
+  In progress: `.github/workflows/model-image.yml` runs `luigi run --model local` on one plan of the AI category.
 
 ### 2c-3: gVisor fallback and Lima on macOS
 

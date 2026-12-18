@@ -104,6 +104,23 @@ guests keep no network interface, and the `no-network-interface-configured` cana
 
 Newest first. Add a line for every in-place change made before the decision is implemented.
 
+- 2026-12-18: (d) 2c-2 engineering details of the model guest and the broker. The model guest's PID 1
+  (`luigi-model-guest`, role `model-server`) mounts the data drive `/dev/vdb` read-only (ext4, `nosuid,nodev,noexec`)
+  at `/models`, brings up `lo`, then starts `llama-server` from `/etc/luigi/llama-server.json` with an empty
+  environment as uid/gid 65534 and serves N sessions. PID 1 refuses a launch file that is not exactly the fixed
+  program, user, empty environment, `--host 127.0.0.1 --port 8080`, `--no-webui --no-cache-prompt --no-slots
+  --offline`, `--parallel` equal to the session count, or that adds `--slot-save-path`, `--metrics`, `--props`,
+  `--lora`, `--mmproj` or `--rpc`. `serve_model_completion` takes one parameter, `request_hex` (the model call's body
+  as hex, at most 64 KiB), forces `cache_prompt: false` and `stream: false`, waits up to 60 s for `llama-server` to
+  load, and returns the reply as one `ConversationTurn` output of at most 64 KiB. Fixture guests of a `.local`
+  target boot with `--model brokered`, which only the `ai-fixture` role accepts. On the host,
+  `LocalModelBrokers` keeps a pool of the N sessions: a model call waits for a free session until its deadline (then
+  "busy"), a session whose action times out or fails is dropped and reopened on the next call, and every refusal is
+  fixed text, never model bytes. The model guest starts before the run's first fixture guest and is torn down with
+  the run's target. `luigi run --model local` plans the `.local` targets, caps parallel attempts at the 4
+  `llama-server` slots, and needs Firecracker; a local-model run cannot be resumed yet, because a resume starts its
+  target before it reads the run. The fuzz target `guest_frame` also feeds `serve_model_completion` requests and
+  launch files to their parsers.
 - 2026-12-18: (c), (f), (g) 2c-1 wiring. `FirecrackerTarget::with_fixture_snapshots` (always on in
   `from_environment`) restores every instance of a target routed to the AI guest from that target's one snapshot: the
   first instance of the target cold-boots, starts (the agent answers once the fixture runs), snapshots and destroys one
