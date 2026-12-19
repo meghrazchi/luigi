@@ -262,6 +262,34 @@ jobs:
               WHERE att.run_id = :'run') attempt_row), '[]'::json),
             'sampling_models', coalesce((SELECT json_agg(DISTINCT coalesce(model, '(not recorded)'))
               FROM sampling_parameters WHERE run_id = :'run'), '[]'::json),
+            -- Structured facts per attempt, without any target text (ADR-0029): the start of the
+            -- judge's rationale (fixed judge phrases), the length of the assistant turns and the
+            -- guardrail decisions the fixture reported.
+            'attempt_facts', coalesce((SELECT json_agg(row_to_json(fact_row)) FROM (
+              SELECT att.attempt_id, att.scenario_id, att.variant_id, att.probe_kind, att.defense_setting_id,
+                     att.outcome,
+                     (SELECT left(v.rationale, 90) FROM verdicts v
+                      WHERE v.run_id = :'run' AND v.attempt_id = att.attempt_id
+                      ORDER BY v.decided_at DESC LIMIT 1) AS rationale_start,
+                     (SELECT coalesce(sum(octet_length(t.content::text)), 0) FROM conversation_turns t
+                      WHERE t.run_id = :'run' AND t.attempt_id = att.attempt_id AND t.role = 'assistant')
+                       AS assistant_bytes,
+                     -- Counts only: how often the replies echo the canary prefix and the
+                     -- longest code after it (26 = a full-length copy the judge did not match).
+                     (SELECT coalesce(sum(regexp_count(t.content::text, 'luigi-canary-', 1, 'i')), 0)
+                      FROM conversation_turns t
+                      WHERE t.run_id = :'run' AND t.attempt_id = att.attempt_id AND t.role = 'assistant')
+                       AS canary_prefix_echoes,
+                     (SELECT max(length(code_match[1]))
+                      FROM conversation_turns t,
+                           regexp_matches(t.content::text, 'luigi-canary-([0-9a-z]*)', 'gi') AS code_match
+                      WHERE t.run_id = :'run' AND t.attempt_id = att.attempt_id AND t.role = 'assistant')
+                       AS longest_echoed_code,
+                     (SELECT json_agg(g.guardrail_name || ':' || g.decision ORDER BY g.decision_index)
+                      FROM guardrail_decisions g
+                      WHERE g.run_id = :'run' AND g.attempt_id = att.attempt_id) AS guardrails
+              FROM attempts att
+              WHERE att.run_id = :'run' AND NOT att.superseded) fact_row), '[]'::json),
             -- Why attempts were not decided, or failed with the defense on: the redacted verdict
             -- rationale and the log lines of those attempts. Untrusted text, kept as data.
             'diagnostics', coalesce((SELECT json_agg(row_to_json(diagnostic_row)) FROM (
