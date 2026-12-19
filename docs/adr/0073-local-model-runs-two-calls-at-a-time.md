@@ -44,4 +44,8 @@ speed. This is a capacity limit, not a bug.
 
 Newest first. Add a line for every in-place change made before the decision is implemented.
 
+- 2026-12-19: The 1.4 tokens/s evidence above came mostly from a slowdown that appears in every local run, after
+  40 to 55 minutes and with 4 or 2 slots, not from the slot count alone; see
+  [ADR-0074](0074-model-weights-in-memory-and-memory-line.md). Two slots doubled the speed before the slowdown
+  (about 30 instead of 14 to 17 tokens/s). N stays 2.
 - 2026-12-19: Created. The owner chose two calls at a time after MVP gate run 50488715901.

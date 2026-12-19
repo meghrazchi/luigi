@@ -84,3 +84,4 @@ Every decision for the Luigi engine is recorded here, including the project owne
 | [ADR-0071](0071-mvp-release-before-owner-run-checks.md) | The MVP is released when the engineering checks pass | Accepted | Owner |
 | [ADR-0072](0072-mock-llm-reads-base64.md) | The mock LLM reads Base64 in messages | Accepted | Owner |
 | [ADR-0073](0073-local-model-runs-two-calls-at-a-time.md) | The local model answers two calls at a time | Accepted | Owner |
+| [ADR-0074](0074-model-weights-in-memory-and-memory-line.md) | The model guest loads its weights into memory and reports its memory | Accepted | Owner |
