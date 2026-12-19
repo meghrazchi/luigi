@@ -952,8 +952,9 @@ def llama_server_command(settings):
         "--n-predict",
         str(settings["max_predict"]),
         # Read the weights into memory instead of mapping them, so the kernel cannot evict them
-        # (ADR-0074).
-        "--no-mmap",
+        # (ADR-0074). The pinned release has no --no-mmap; "none" is its "no special loading mode".
+        "--load-mode",
+        "none",
         "--jinja",
         "--no-webui",
         "--no-cache-prompt",

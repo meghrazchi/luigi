@@ -193,9 +193,9 @@ shared pinned kernel, a root file system and a separate read-only weights drive.
 ### How PID 1 starts `llama-server`
 
 The init reads nothing from the host to decide this. Before it starts anything, PID 1 parses the launch file
-and refuses it unless it is exactly the fixed program, uid and gid 65534, an empty environment, `--host 127.0.0.1`
-and `--port 8080` once each, `--no-mmap`, `--no-webui`, `--no-cache-prompt`, `--no-slots` and `--offline`, and
-`--parallel` equal to its `--sessions`; it also refuses `--mmap`, `--slot-save-path`, `--metrics`, `--props`,
+and refuses it unless it is exactly the fixed program, uid and gid 65534, an empty environment, `--host 127.0.0.1`,
+`--port 8080` and `--load-mode none` once each, `--no-webui`, `--no-cache-prompt`, `--no-slots` and `--offline`,
+and `--parallel` equal to its `--sessions`; it also refuses `-lm`, `--slot-save-path`, `--metrics`, `--props`,
 `--lora`, `--mmproj` and `--rpc`. It runs exactly the `argv` of
 `/etc/luigi/llama-server.json` (also recorded in `model-image.json`) as uid and gid 65534 with an empty
 environment, after mounting the weights drive read-only at `/models`. The environment is empty because
@@ -203,12 +203,12 @@ environment, after mounting the weights drive read-only at `/models`. The enviro
 
 ```text
 /usr/bin/llama-server --model /models/model.gguf --host 127.0.0.1 --port 8080 --parallel 2
-  --ctx-size 8192 --threads 4 --threads-batch 4 --n-predict 512 --no-mmap --jinja --no-webui
+  --ctx-size 8192 --threads 4 --threads-batch 4 --n-predict 512 --load-mode none --jinja --no-webui
   --no-cache-prompt --cache-reuse 0 --no-slots --offline
 ```
 
-`--no-mmap` reads the weights into the guest's memory instead of mapping the file, so the kernel cannot evict
-them under memory pressure and make every token read them from the drive again (ADR-0074). After it starts
+`--load-mode none` reads the weights into the guest's memory instead of mapping the file (the pinned release has
+no `--no-mmap`), so the kernel cannot evict them under memory pressure and make every token read them from the drive again (ADR-0074). After it starts
 `llama-server`, PID 1 also writes a memory line to the console every 60 s, numbers only:
 `luigi memory: total_kib=… available_kib=… free_kib=… cached_kib=…` from `/proc/meminfo`.
 

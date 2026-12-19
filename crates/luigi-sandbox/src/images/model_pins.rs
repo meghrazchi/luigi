@@ -302,8 +302,10 @@ impl LlamaServerSettings {
             &threads,
             "--n-predict",
             &self.max_predict.to_string(),
-            // Weights read into memory, never evicted from a page cache (ADR-0074).
-            "--no-mmap",
+            // Weights read into memory, never evicted from a page cache (ADR-0074). The pinned
+            // release has no `--no-mmap`; `none` is its "no special loading mode".
+            "--load-mode",
+            "none",
             "--jinja",
             "--no-webui",
             "--no-cache-prompt",
@@ -421,7 +423,7 @@ spdx_license = "Apache-2.0"
             settings.argv().join(" "),
             "/usr/bin/llama-server --model /models/model.gguf --host 127.0.0.1 --port 8080 \
              --parallel 2 --ctx-size 8192 --threads 4 --threads-batch 4 --n-predict 512 \
-             --no-mmap --jinja --no-webui --no-cache-prompt --cache-reuse 0 --no-slots --offline"
+             --load-mode none --jinja --no-webui --no-cache-prompt --cache-reuse 0 --no-slots --offline"
         );
     }
 
