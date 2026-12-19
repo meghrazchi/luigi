@@ -63,7 +63,7 @@ pub enum LaunchError {
     /// The process was still running after the kill timeout.
     #[error("process {pid} did not exit after being killed")]
     KillTimedOut {
-        /// The launcher process id.
+        /// The process id: the launcher's, or the VMM's when the VMM outlived the kill.
         pid: u32,
     },
     /// A command did not finish in time and was killed.
@@ -265,7 +265,26 @@ fn kill_child<C: ChildControl>(
     }
     io_result(child.kill(), Path::new("launcher process"))?;
     let exit = wait_for_exit(child, timeout)?;
-    finish_kill(exit, child.id())
+    finish_kill(exit, child.id())?;
+    // With `--new-pid-ns` the launcher exited long ago, so its exit says nothing about the VMM.
+    // The jail's cgroup can only be removed once the VMM has left it, so wait for the VMM too.
+    vmm_pid.map_or(Ok(()), |pid| wait_for_vmm_exit(pid, timeout))
+}
+
+/// Polls until the process `pid` is gone, or reports [`LaunchError::KillTimedOut`] after
+/// `timeout`.
+fn wait_for_vmm_exit(pid: u32, timeout: Duration) -> Result<(), LaunchError> {
+    // A timeout too large to represent means "no deadline".
+    let deadline = Instant::now().checked_add(timeout);
+    loop {
+        if !process_is_alive(pid) {
+            return Ok(());
+        }
+        if deadline.is_some_and(|limit| Instant::now() >= limit) {
+            return Err(LaunchError::KillTimedOut { pid });
+        }
+        thread::sleep(POLL_INTERVAL);
+    }
 }
 
 /// Waits for `child` to finish, killing and reaping it after `timeout`.
@@ -431,6 +450,7 @@ mod tests {
         fail_try_wait: bool,
         fail_kill: bool,
         fail_wait: bool,
+        ignore_kill: bool,
         exited: bool,
         exit_code: i32,
     }
@@ -441,6 +461,7 @@ mod tests {
                 fail_try_wait: false,
                 fail_kill: false,
                 fail_wait: false,
+                ignore_kill: false,
                 exited: false,
                 exit_code: 0,
             }
@@ -465,7 +486,7 @@ mod tests {
             if self.fail_kill {
                 return Err(io::Error::other("kill failed"));
             }
-            self.exited = true;
+            self.exited = !self.ignore_kill;
             Ok(())
         }
 
@@ -574,6 +595,44 @@ mod tests {
         assert!(!healthy.exited);
         kill_child(&mut healthy, None, wait).expect("killed");
         assert!(healthy.exited);
+        let mut gone = FakeChild::healthy();
+        kill_child(&mut gone, Some(2_147_483_647), wait).expect("a VMM that is already gone");
+        let mut deaf = FakeChild {
+            ignore_kill: true,
+            ..FakeChild::healthy()
+        };
+        assert_eq!(
+            kill_child(&mut deaf, Some(2_147_483_647), wait),
+            Err(LaunchError::KillTimedOut { pid: 77 })
+        );
+    }
+
+    #[test]
+    fn kill_child_when_the_vmm_pid_is_known_returns_only_after_the_vmm_is_gone() {
+        // Arrange: with `--new-pid-ns` the jailer has already exited, so only the VMM pid shows
+        // when the VM is really gone. Returning earlier let the cgroup removal race the dying
+        // VMM. A thread reaps the stand-in VMM, as the host's init does for Firecracker.
+        let mut vmm = Command::new("/bin/sleep").arg("30").spawn().expect("spawn");
+        let vmm_pid = vmm.id();
+        let reaper = thread::spawn(move || vmm.wait());
+        let mut launcher = FakeChild::healthy();
+
+        // Act
+        kill_child(&mut launcher, Some(vmm_pid), Duration::from_secs(5)).expect("killed");
+
+        // Assert
+        assert!(!process_is_alive(vmm_pid));
+        assert!(!reaper.join().expect("reaper").expect("status").success());
+    }
+
+    #[test]
+    fn wait_for_vmm_exit_when_the_vmm_lives_on_reports_a_kill_timeout() {
+        wait_for_vmm_exit(2_147_483_647, Duration::from_millis(20)).expect("dead pid");
+        let own = std::process::id();
+        assert_eq!(
+            wait_for_vmm_exit(own, Duration::from_millis(20)),
+            Err(LaunchError::KillTimedOut { pid: own })
+        );
     }
 
     #[test]

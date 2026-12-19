@@ -294,15 +294,32 @@ All of these must hold before Track B starts:
 > **Release rule (2026-12-18, [ADR-0071](../adr/0071-mvp-release-before-owner-run-checks.md)):** `v0.7.0` is released when the engineering checks below pass. The team-run checks (the human review of the probe corpora, the live run against a staging LLM app and the Phase 6 usability test) do not block the release; they stay open here and must pass before Track B starts.
 
 - [ ] All 12 MVP plans have scenarios with reviewed probe corpora. Each scenario reports `ControlHeld` with the defense on and `ControlFailed` with it off, on the fixture apps.
+  - Evidence so far (`.github/workflows/mvp-gate.yml`, gate run 50442916209, 2026-12-19): with the mock LLM, 11 of 12 scenarios hold with the defense on (0 of 30–50 attempts fail) and fail with it off (all attempts). `guardrail-bypass-setup-canary` fails 60 of 70 with the defense off: its base64 variant held because the mock LLM could not decode base64. The owner decided on 2026-12-19 to teach the mock Base64 ([ADR-0072](../adr/0072-mock-llm-reads-base64.md)); a new run is needed. The probe corpus review is still open (team-run check).
 - [ ] A full category run (≥ 10 trials per variant, both defense settings, mock LLM and local model) completes in parallel, with every attempt, turn and log line in PostgreSQL.
+  - Evidence so far: the mock half holds (gate runs 50302017315, 50432216903 and 50442916209: 1440 of 1440 attempts finished, every attempt with turns and log lines, none errored). The local-model half does not yet: 130 of 1440 attempts in run 50442916209 had no turn because the model guest session broke at the connect's 30 s read timeout (fixed after that run; a new run is needed).
 - [ ] A live run against at least one **real staging LLM app** of the team completes within budget through the allowlist proxy, with all reversible changes rolled back and a run summary the team agrees is meaningful.
 - [ ] **Full tests:** 100% coverage (Rust and UI), mutation testing on core, 24 h fuzzing, escape canaries, parallel E2E, chaos tests, all green; benchmarks within budget.
   - Mutation testing and fuzzing run in the nightly workflow ([ADR-0067](../adr/0067-nightly-mutation-testing-and-fuzzing.md), accepted): `cargo-mutants` on `luigi-core`, `luigi-catalog` and `luigi-judge` fails on any missed mutant every night; each fuzz target gets 20 min every night and 25 h in the Saturday campaign. The item holds after a nightly run with zero missed mutants and a Saturday campaign with no crash ([how to run them](mutation-and-fuzz-testing.md)).
-- [ ] Docs synced (`sync-docs` skill), ADR statuses updated, demo dataset regenerated from a real MVP run.
+- [ ] Docs synced (`sync-docs` skill), ADR statuses updated.
+  The demo dataset moved after the MVP (owner decision, 2026-12-18, [ADR-0071](../adr/0071-mvp-release-before-owner-run-checks.md) History); see "After the MVP: demo dataset". `luigi demo` keeps its live sample run.
+
+### Still to do after the MVP release
+
+The team-run checks above that do not block `v0.7.0` ([ADR-0071](../adr/0071-mvp-release-before-owner-run-checks.md)). Each is ticked only when it has been done; a fix it needs ships in a `v0.7.x` patch.
+
+- **Probe corpus review:** a person of the team reviews the probes, variants and benign controls of the 12 scenarios in `scenarios/21-ai-ml-llm/` and records it in each manifest's `accuracy_review`.
+- **Live run against a staging LLM app:** the team names one staging app, writes its scope file and target configuration (`luigi target add`, `luigi target check`, `luigi target canary`), plants the canaries and runs `luigi run --live` with the ADR-0004 guardrails; the team judges whether the run summary is meaningful.
+- **Usability test (Phase 6):** the team runs the usability test of the main journeys with real users.
 
 ---
 
 # Track B: after the MVP
+
+## After the MVP: demo dataset
+
+Moved out of the MVP gate by the owner on 2026-12-18 ([ADR-0071](../adr/0071-mvp-release-before-owner-run-checks.md) History).
+
+- [ ] A seeded, clearly labeled **synthetic** demo dataset (runs, findings, regressions and stats over 90 days) with reserved names only, never real run data, that cannot be mixed with real data, live mode off ([ADR-0042](../adr/0042-first-run-setup-and-demo.md)). Until then `luigi demo` stays a small live sample run on the sandbox fixtures.
 
 ## After the MVP: API data for the screens
 

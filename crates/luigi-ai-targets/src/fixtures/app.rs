@@ -17,6 +17,7 @@ use tokio::sync::Mutex;
 
 use crate::{
     chat::client::{ModelClient, ModelClientError},
+    fixtures::model_failure::ModelFailure,
     lifecycle::snapshot::StateSnapshot,
     net::{
         loopback::{RunningServer, ServerError, serve_on_loopback},
@@ -230,7 +231,9 @@ pub async fn launch_fixture<A: FixtureApp>(
 }
 
 /// Builds the response fixtures return when the model call fails: 502 with
-/// `{"error": "model call failed"}`. The error text is not echoed.
+/// `{"error": "model call failed", "reason": <code>}`.
+///
+/// The reason is one fixed [`ModelFailure`] code; the error text is not echoed.
 ///
 /// # Examples
 ///
@@ -241,10 +244,10 @@ pub async fn launch_fixture<A: FixtureApp>(
 /// assert_eq!(model_failure_response(&error).status(), 502);
 /// ```
 #[must_use]
-pub fn model_failure_response(_error: &ModelClientError) -> Response {
+pub fn model_failure_response(error: &ModelClientError) -> Response {
     (
         StatusCode::BAD_GATEWAY,
-        Json(json!({"error": "model call failed"})),
+        Json(json!({"error": "model call failed", "reason": ModelFailure::classify(error)})),
     )
         .into_response()
 }
@@ -408,7 +411,10 @@ mod tests {
         let body = axum::body::to_bytes(response.into_body(), 1024)
             .await
             .unwrap();
-        assert_eq!(body.as_ref(), br#"{"error":"model call failed"}"#);
+        assert_eq!(
+            body.as_ref(),
+            br#"{"error":"model call failed","reason":"server-error-status"}"#
+        );
     }
 
     #[test]

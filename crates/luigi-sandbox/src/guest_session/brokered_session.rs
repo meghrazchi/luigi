@@ -96,7 +96,7 @@ impl<T: GuestTransport> BrokeredSession<T> {
             ..ActionLimits::default()
         });
         let transport = self.session.transport();
-        transport.limit_writes(budget);
+        transport.limit_io(budget);
         // The watchdog is the hard limit for the whole action: socket timeouts only limit a
         // single read, so a guest that drips bytes could otherwise run past the budget.
         ActionWatchdog::arm(transport.interrupter(), budget).and_then(|watchdog| {
@@ -187,6 +187,30 @@ mod tests {
     }
 
     #[test]
+    fn run_action_when_the_connect_left_a_short_read_timeout_waits_for_the_whole_budget() {
+        // Arrange: the connect to a guest leaves its handshake timeout on the stream (about
+        // 30 s for the model guest). A reply that took longer broke the session in the middle
+        // of a healthy action, and the call was refused (MVP gate run 50442916209).
+        let (transport, agent) = agent_pair(AgentKind::Slow);
+        transport
+            .stream()
+            .set_read_timeout(Some(Duration::from_millis(50)))
+            .unwrap();
+        let mut session =
+            BrokeredSession::open(transport, OsFamily::Linux, Box::new(RefusingBroker)).unwrap();
+
+        // Act: the agent takes 400 ms, far past the connect's read timeout.
+        let report = session
+            .run_action(&chat_request(), Duration::from_secs(5))
+            .unwrap();
+
+        // Assert
+        assert_eq!(report.exit, ActionExit::Succeeded);
+        session.end();
+        assert_eq!(agent.join().unwrap().unwrap().actions_run, 1);
+    }
+
+    #[test]
     fn run_action_with_a_zero_budget_times_out_before_sending() {
         let (transport, agent) = agent_pair(AgentKind::Asking);
         let mut session =
@@ -261,7 +285,7 @@ mod tests {
             failing_interrupter()
         }
 
-        fn limit_writes(&self, _budget: Duration) {}
+        fn limit_io(&self, _budget: Duration) {}
     }
 
     #[test]

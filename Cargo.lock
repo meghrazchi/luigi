@@ -2184,6 +2184,7 @@ name = "luigi-ai-targets"
 version = "0.6.0"
 dependencies = [
  "axum",
+ "base64 0.22.1",
  "bytes",
  "http-body-util",
  "hyper",
