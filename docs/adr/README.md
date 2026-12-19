@@ -82,3 +82,4 @@ Every decision for the Luigi engine is recorded here, including the project owne
 | [ADR-0069](0069-local-model-qwen2-5-and-llama-cpp.md) | The local model is Qwen2.5-0.5B-Instruct on llama.cpp | Accepted | Owner |
 | [ADR-0070](0070-gvisor-fallback-policy.md) | gVisor is a rootless, automatic and labelled fallback | Accepted | Owner |
 | [ADR-0071](0071-mvp-release-before-owner-run-checks.md) | The MVP is released when the engineering checks pass | Accepted | Owner |
+| [ADR-0072](0072-mock-llm-reads-base64.md) | The mock LLM reads Base64 in messages | Accepted | Owner |
