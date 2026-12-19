@@ -66,7 +66,8 @@ AI category run with this model (Phase 2c-2, [ADR-0068](0068-phase-2c-split-and-
 
 Newest first. Add a line for every in-place change made before the decision is implemented.
 
-- 2026-12-19: `llama-server` also runs with `--no-mmap`, and PID 1 refuses a launch file without it, by
+- 2026-12-19: `llama-server` also runs with `--load-mode none` (the weights in memory, not mapped), and PID 1
+  refuses a launch file without it, by
   [ADR-0074](0074-model-weights-in-memory-and-memory-line.md) (owner decision).
 - 2026-12-19: N (the slot count, session count and local-run concurrency) is 2 instead of 4, by [ADR-0073](0073-local-model-runs-two-calls-at-a-time.md) (owner decision).
 - 2026-12-18: The `Model image` workflow also runs on a push to the reserved branch `ci/run-model-image`

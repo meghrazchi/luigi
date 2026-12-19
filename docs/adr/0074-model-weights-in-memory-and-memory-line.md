@@ -30,11 +30,12 @@ not proven: the guest has no shell, and nothing recorded its memory.
 
 ## Decision
 
-- `llama-server` runs with `--no-mmap` in the model guest: the weights are read into the process's memory, which
-  the kernel does not evict (the guest has no swap). The image build writes it into
-  `/etc/luigi/llama-server.json` (`build-guest-image.py`), the host's pinned argument list has it
-  (`LlamaServerSettings::argv`), and PID 1 refuses a launch file without `--no-mmap` or with `--mmap`
-  (`model_launch.rs`).
+- `llama-server` runs with `--load-mode none` in the model guest: the weights are read into the process's memory
+  instead of mapped, and the kernel does not evict that memory (the guest has no swap). The pinned release
+  (llama.cpp 1.2.0) has no `--no-mmap`; `--load-mode` replaced it, and `none` is its "no special loading mode".
+  The image build writes it into `/etc/luigi/llama-server.json` (`build-guest-image.py`), the host's pinned
+  argument list has it (`LlamaServerSettings::argv`), and PID 1 refuses a launch file without exactly one
+  `--load-mode none`, or with `-lm` or `--load-mode=` (`model_launch.rs`).
 - After it starts `llama-server`, PID 1 of the model guest writes one memory line to the console every 60 s:
   `luigi memory: total_kib=N available_kib=N free_kib=N cached_kib=N`, from `/proc/meminfo`. The line holds
   these four kernel counters and nothing else: no process names, paths or target content
@@ -49,7 +50,8 @@ not proven: the guest has no shell, and nothing recorded its memory.
 
 - **Only log memory:** shows the cause in the next run but leaves the cliff in place for one more run.
 - **More guest memory:** may hide the cliff without showing why it happens, and costs host memory in every run.
-- **`--mlock`:** keeps the mapping but needs a locked-memory limit for `nobody`, which the guest does not grant.
+- **`--load-mode mlock` or `mmap+mlock`:** keeps the weights in memory but needs a locked-memory limit for
+  `nobody`, which the guest does not grant.
 
 ## Consequences
 
@@ -64,4 +66,7 @@ not proven: the guest has no shell, and nothing recorded its memory.
 
 Newest first. Add a line for every in-place change made before the decision is implemented.
 
+- 2026-12-20: `--load-mode none` instead of `--no-mmap`. The pinned llama.cpp has no `--no-mmap`, so
+  `llama-server` refused its arguments and exited, and every call of gate run 50527809398 waited out the
+  110 s request timeout. The decision (weights in memory) is unchanged.
 - 2026-12-19: Created. The owner chose "load into memory and log memory" after MVP gate run 50516122876.
