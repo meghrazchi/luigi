@@ -309,7 +309,7 @@ class RecipeSelectionTests(unittest.TestCase):
         bad = {
             "unknown kind": self.model_text({'kind = "model-server"': 'kind = "other"'}),
             "llama-server path": self.model_text({'path = "/usr/bin/llama-server"': 'path = "/sbin/llama-server"'}),
-            "range": self.model_text({"parallel = 4": "parallel = 0"}),
+            "range": self.model_text({"parallel = 2": "parallel = 0"}),
             "bool": self.model_text({"threads = 4": "threads = true"}),
             "unknown key": self.model_text({"port = 8080": "port = 8080\nslot_save_path = \"/tmp\""}),
             "no table": self.model_text({"[llama_server]": "[unused]"}),
@@ -389,7 +389,7 @@ class LlamaServerArgumentTests(unittest.TestCase):
             tool.llama_server_command(model_settings()),
             [
                 "/usr/bin/llama-server", "--model", "/models/model.gguf", "--host", "127.0.0.1", "--port", "8080",
-                "--parallel", "4", "--ctx-size", "16384", "--threads", "4", "--threads-batch", "4",
+                "--parallel", "2", "--ctx-size", "8192", "--threads", "4", "--threads-batch", "4",
                 "--n-predict", "512", "--jinja", "--no-webui", "--no-cache-prompt", "--cache-reuse", "0",
                 "--no-slots", "--offline",
             ],
@@ -401,7 +401,7 @@ class LlamaServerArgumentTests(unittest.TestCase):
         self.assertEqual(document["gid"], 65534)
         self.assertEqual(document["environment"], {})
         self.assertEqual(document["argv"], tool.llama_server_command(model_settings()))
-        self.assertEqual(document["parallel"], 4)
+        self.assertEqual(document["parallel"], 2)
 
 
 class LlamaBuildTests(unittest.TestCase):

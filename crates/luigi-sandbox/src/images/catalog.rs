@@ -530,7 +530,7 @@ mod tests {
             model.read_only_data_drive,
             Some(dirs.model.join("weights.ext4"))
         );
-        assert_eq!(model.agent_sessions, 4);
+        assert_eq!(model.agent_sessions, 2);
     }
 
     #[test]

@@ -32,9 +32,12 @@ pub const LOCAL_MODEL_RUN_PROFILE: &str = "firecracker-local-model: fixture targ
      Firecracker guests, microVM isolation, model qwen2.5-0.5b-instruct-q4_k_m sha256:\
      74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db";
 
-/// How many attempts of a local-model run run at once: one per `llama-server` slot of the
-/// model image (`parallel` in `sandbox-images/model-rootfs.toml`, ADR-0069 consequences).
-pub const LOCAL_MODEL_PARALLEL_ATTEMPTS: NonZeroU32 = NonZeroU32::MIN.saturating_add(3);
+/// How many attempts of a local-model run run at once.
+///
+/// One per `llama-server` slot of the model image (`parallel` in
+/// `sandbox-images/model-rootfs.toml`, ADR-0069 consequences). Two, so each completion gets
+/// enough of the model guest's four CPU threads (ADR-0073).
+pub const LOCAL_MODEL_PARALLEL_ATTEMPTS: NonZeroU32 = NonZeroU32::MIN.saturating_add(1);
 
 /// The model behind the fixtures of a sandbox run.
 ///

@@ -16,7 +16,7 @@ kind = "model-server"
 # N, the number of parallel slots. It is the number of agent sessions the model guest accepts
 # (ADR-0068 (d)) and the per-target concurrency the run plan uses for a local-model run (ADR-0069
 # consequences). The host reads it from model-image.json; it is changed here and nowhere else.
-parallel = 4
+parallel = 2
 # CPU threads for inference. It matches the vCPU count of the model-server limits profile.
 threads = 4
 # Context per slot in tokens. llama-server splits --ctx-size evenly across the slots, so the script passes

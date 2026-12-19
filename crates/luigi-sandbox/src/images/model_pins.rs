@@ -418,7 +418,7 @@ spdx_license = "Apache-2.0"
         assert_eq!(
             settings.argv().join(" "),
             "/usr/bin/llama-server --model /models/model.gguf --host 127.0.0.1 --port 8080 \
-             --parallel 4 --ctx-size 16384 --threads 4 --threads-batch 4 --n-predict 512 \
+             --parallel 2 --ctx-size 8192 --threads 4 --threads-batch 4 --n-predict 512 \
              --jinja --no-webui --no-cache-prompt --cache-reuse 0 --no-slots --offline"
         );
     }
