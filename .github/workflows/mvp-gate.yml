@@ -136,6 +136,19 @@ jobs:
           for image in image ai-image model-image; do
             python3 -I sandbox-images/build-guest-image.py verify --dir "${RUNNER_TEMP}/${image}"
           done
+          # llama-server exits on a flag it does not know, and the guest then only sees calls that never
+          # answer (gate run 50527809398). Every flag of the launch argument list must be in the usage of
+          # the binary that was just built.
+          "${RUNNER_TEMP}/llama/llama-server" --help > "${RUNNER_TEMP}/llama-help.txt" 2>&1 || true
+          python3 -I - "${RUNNER_TEMP}/model-image/model-image.json" "${RUNNER_TEMP}/llama-help.txt" <<'EOF'
+          import json, re, sys
+          argv = json.load(open(sys.argv[1]))["llama_server"]["argv"]
+          known = set(re.findall(r"(?<![\w-])(--?[A-Za-z][\w-]*)", open(sys.argv[2], errors="replace").read()))
+          unknown = [flag for flag in argv[1:] if flag.startswith("-") and flag not in known]
+          print(f"llama-server knows all {sum(a.startswith('-') for a in argv[1:])} flags" if not unknown
+                else f"llama-server does not know: {unknown}")
+          sys.exit(1 if unknown else 0)
+          EOF
       - name: Build the CLI
         run: |
           set -euo pipefail
