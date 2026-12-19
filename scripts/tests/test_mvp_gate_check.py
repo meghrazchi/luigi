@@ -280,5 +280,78 @@ class CommandTests(unittest.TestCase):
         self.assertIn("cannot read the input", stderr.getvalue())
 
 
+def timing_line(minute, tokens_per_second):
+    return (
+        f"\x1b[34m{minute}.05.000.000\x1b[0m I slot print_timing: id  0 | task 1 |        eval time =  "
+        f"1000.00 ms /    20 tokens (   50.00 ms per token, {tokens_per_second:8.2f} tokens per second)"
+    )
+
+
+def memory_line(available_kib, cached_kib=400_000):
+    return f"luigi memory: total_kib=1494744 available_kib={available_kib} free_kib=1000 cached_kib={cached_kib}"
+
+
+class ModelConsoleTests(unittest.TestCase):
+    def test_buckets_put_each_memory_line_in_the_minute_of_the_timing_line_before_it(self):
+        console = "\n".join(
+            [
+                memory_line(900_000),
+                timing_line(0, 30.0),
+                timing_line(3, 40.0),
+                timing_line(12, 2.0),
+                memory_line(102_400, cached_kib=50_000),
+                "0.00.000.000 I slot print_timing: id 0 | task 1 | prompt eval time = 10.00 ms / 5 tokens "
+                "(2.00 ms per token, 500.00 tokens per second)",
+            ]
+        )
+
+        buckets = tool.console_buckets(console)
+
+        self.assertEqual(
+            buckets,
+            [
+                {"minute": 0, "completions": 2, "median_tps": 35.0, "slowest_tps": 30.0,
+                 "min_available_mib": 878, "max_cached_mib": 390},
+                {"minute": 10, "completions": 1, "median_tps": 2.0, "slowest_tps": 2.0,
+                 "min_available_mib": 100, "max_cached_mib": 48},
+            ],
+        )
+
+    def test_memory_lines_with_unknown_counters_are_skipped(self):
+        console = "luigi memory: total_kib=unknown available_kib=unknown free_kib=1 cached_kib=unknown"
+
+        self.assertEqual(
+            tool.console_buckets(console),
+            [{"minute": 0, "completions": 0, "median_tps": None, "slowest_tps": None,
+              "min_available_mib": None, "max_cached_mib": None}],
+        )
+
+    def test_an_empty_console_has_no_buckets(self):
+        self.assertEqual(tool.console_buckets(""), [])
+
+    def test_model_console_command_prints_one_row_per_bucket(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "console.log"
+            path.write_bytes((timing_line(0, 30.0) + "\n" + memory_line(512_000) + "\n").encode())
+            out = io.StringIO()
+
+            code = tool.main(["model-console", str(path)], out)
+
+        self.assertEqual(code, 0)
+        text = out.getvalue()
+        self.assertIn("minute", text)
+        self.assertIn("    0 |     1 |    30.0 |    30.0 |       500 |      390", text)
+
+    def test_model_console_command_prints_dashes_for_missing_values(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "console.log"
+            path.write_bytes(memory_line(512_000).encode())
+            out = io.StringIO()
+
+            tool.main(["model-console", str(path)], out)
+
+        self.assertIn("    0 |     0 |       - |       - |       500 |      390", out.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()

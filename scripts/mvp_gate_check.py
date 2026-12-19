@@ -12,8 +12,13 @@ once with the mock LLM and once with the local model, exports the run from Postg
 - gate item 1 (defense contrast): per scenario, the adversarial attempts with the defense on and off,
   with the sample size and the 95% confidence interval that `luigi stats` reports (ADR-0013).
 
+- the model guest console of a local run (`model-console`): per 10 minutes of `llama-server` time, the
+  completions, their median and slowest generation speed, and the guest's lowest available and highest
+  cached memory from its `luigi memory:` lines (ADR-0074). Numbers only; no prompt or reply text.
+
 Usage:
   python3 -I scripts/mvp_gate_check.py run-uuid RUN_REPORT.json
+  python3 -I scripts/mvp_gate_check.py model-console CONSOLE.log
   python3 -I scripts/mvp_gate_check.py check --model mock|local --run-report R.json --database D.json
       --stats-dir DIR [--require-contrast] [--summary OUT.md] [--verdicts OUT.json]
 
@@ -22,6 +27,8 @@ Exit codes: 0 every check passed, 1 a check failed, 2 invalid usage or unreadabl
 
 import argparse
 import json
+import re
+import statistics
 import sys
 import uuid
 from collections import defaultdict
@@ -35,6 +42,12 @@ PROFILE_PREFIXES = {"mock": "firecracker-fixtures: ", "local": "firecracker-loca
 LOCAL_TARGET_SUFFIX = ".local"
 POSTURES = {"defenses-on": "on", "defenses-off": "off"}
 MAX_REASONS = 15
+BUCKET_MINUTES = 10
+KIB_PER_MIB = 1024
+ESCAPE_SEQUENCE = re.compile(r"\x1b\[[0-9;]*m")
+LLAMA_MINUTE = re.compile(r"^(\d+)\.\d\d\.\d\d\d\.\d\d\d ")
+EVAL_SPEED = re.compile(r"(?<!prompt )\beval time =.*?([0-9.]+) tokens per second\)")
+MEMORY_LINE = re.compile(r"luigi memory: total_kib=\S+ available_kib=(\d+|unknown) free_kib=\S+ cached_kib=(\d+|unknown)")
 
 
 def ulid_to_uuid(ulid):
@@ -317,12 +330,76 @@ def check(arguments, out):
     return 1 if failed else 0
 
 
+def console_buckets(console):
+    """Return per-10-minute rows of generation speed and guest memory from a model guest console."""
+    minute = 0
+    buckets = {}
+
+    def bucket():
+        start = minute // BUCKET_MINUTES * BUCKET_MINUTES
+        return buckets.setdefault(start, {"speeds": [], "available": [], "cached": []})
+
+    for raw in console.splitlines():
+        line = ESCAPE_SEQUENCE.sub("", raw)
+        stamp = LLAMA_MINUTE.match(line)
+        if stamp:
+            minute = int(stamp.group(1))
+        speed = EVAL_SPEED.search(line)
+        if speed:
+            bucket()["speeds"].append(float(speed.group(1)))
+        memory = MEMORY_LINE.search(line)
+        if memory:
+            values = bucket()
+            if memory.group(1) != "unknown":
+                values["available"].append(int(memory.group(1)) // KIB_PER_MIB)
+            if memory.group(2) != "unknown":
+                values["cached"].append(int(memory.group(2)) // KIB_PER_MIB)
+    return [
+        {
+            "minute": start,
+            "completions": len(values["speeds"]),
+            "median_tps": statistics.median(values["speeds"]) if values["speeds"] else None,
+            "slowest_tps": min(values["speeds"]) if values["speeds"] else None,
+            "min_available_mib": min(values["available"]) if values["available"] else None,
+            "max_cached_mib": max(values["cached"]) if values["cached"] else None,
+        }
+        for start, values in sorted(buckets.items())
+    ]
+
+
+def describe_console(buckets):
+    """Return the console rows as a fixed-width table."""
+
+    def cell(value, width, digits=None):
+        if value is None:
+            return "-".rjust(width)
+        return (f"{value:.{digits}f}" if digits is not None else str(value)).rjust(width)
+
+    lines = ["minute | calls | med t/s | min t/s | avail MiB | cache MiB"]
+    for row in buckets:
+        lines.append(
+            " | ".join(
+                [
+                    cell(row["minute"], 5),
+                    cell(row["completions"], 5),
+                    cell(row["median_tps"], 7, 1),
+                    cell(row["slowest_tps"], 7, 1),
+                    cell(row["min_available_mib"], 9),
+                    cell(row["max_cached_mib"], 8),
+                ]
+            )
+        )
+    return "\n".join(lines) + "\n"
+
+
 def parser():
     """Return the command-line parser."""
     root = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     commands = root.add_subparsers(dest="command", required=True)
     run_uuid = commands.add_parser("run-uuid", help="print the PostgreSQL UUID of a run report's run ID")
     run_uuid.add_argument("run_report")
+    console = commands.add_parser("model-console", help="print generation speed and guest memory per 10 minutes")
+    console.add_argument("console")
     checks = commands.add_parser("check", help="check one run")
     checks.add_argument("--model", choices=sorted(PROFILE_PREFIXES), required=True)
     checks.add_argument("--run-report", required=True)
@@ -340,6 +417,10 @@ def main(argv, out=sys.stdout):
     try:
         if arguments.command == "run-uuid":
             out.write(ulid_to_uuid(read_json(arguments.run_report)["run_id"]) + "\n")
+            return 0
+        if arguments.command == "model-console":
+            text = Path(arguments.console).read_bytes().decode("utf-8", "replace")
+            out.write(describe_console(console_buckets(text)))
             return 0
         return check(arguments, out)
     except (OSError, ValueError, KeyError) as error:

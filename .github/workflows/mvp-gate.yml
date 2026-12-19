@@ -217,6 +217,9 @@ jobs:
               if [ -n "${console}" ]; then
                 sudo tail -c 8388608 "${console}" > "${out}/model-guest-console.log.part" &&
                   mv "${out}/model-guest-console.log.part" "${out}/model-guest-console.log"
+                # Every memory line of the run (ADR-0074), also those older than the newest 8 MiB.
+                sudo grep -a -h 'luigi memory:' "${console}" > "${out}/model-guest-memory.log.part" &&
+                  mv "${out}/model-guest-memory.log.part" "${out}/model-guest-memory.log" || true
               fi
             done
           }
@@ -237,6 +240,8 @@ jobs:
               grep -a -o -E 'request: [A-Z]+ [^ ]+ [^ ]+ [0-9]{3}|(error|exception)[^\r\n]{0,120}' \
                 "${out}/model-guest-console.log" | sed -E 's/[0-9]+(\.[0-9]+){3}/IP/' |
                 sort | uniq -c | sort -rn | head -n 30 | cat -v || true
+              echo "Generation speed and model guest memory per 10 minutes of llama-server time (ADR-0074):"
+              python3 -I scripts/mvp_gate_check.py model-console "${out}/model-guest-console.log" || true
             fi
           fi
           run_ulid="$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["run_id"])' "${out}/run.json")"
