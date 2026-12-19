@@ -60,13 +60,21 @@ pub const MODEL_DATA_MOUNT: MountSpec = MountSpec {
     remount_when_busy: false,
 };
 
-/// Flags the launch file must contain: no web UI, no prompt cache, no slot endpoint, no
+/// Flags the launch file must contain: weights read into memory instead of mapped, so the
+/// kernel cannot evict them (ADR-0074), no web UI, no prompt cache, no slot endpoint, no
 /// network fetches.
-const REQUIRED_FLAGS: [&str; 4] = ["--no-webui", "--no-cache-prompt", "--no-slots", "--offline"];
+const REQUIRED_FLAGS: [&str; 5] = [
+    "--no-mmap",
+    "--no-webui",
+    "--no-cache-prompt",
+    "--no-slots",
+    "--offline",
+];
 
-/// Flags the launch file must not contain: they would save slots to disk, expose metrics or
-/// load more models or adapters.
-const REFUSED_FLAGS: [&str; 6] = [
+/// Flags the launch file must not contain: they would map the weights again, save slots to
+/// disk, expose metrics or load more models or adapters.
+const REFUSED_FLAGS: [&str; 7] = [
+    "--mmap",
     "--slot-save-path",
     "--metrics",
     "--props",
@@ -83,7 +91,7 @@ const REFUSED_FLAGS: [&str; 6] = [
 /// use luigi_guest_agent::runtime::{command_line::SessionLimit, model_launch::parse_model_launch};
 ///
 /// let file = br#"{"argv": ["/usr/bin/llama-server", "--host", "127.0.0.1", "--port", "8080",
-///   "--parallel", "4",
+///   "--parallel", "4", "--no-mmap",
 ///   "--no-webui", "--no-cache-prompt", "--no-slots", "--offline"],
 ///   "uid": 65534, "gid": 65534, "environment": {}, "parallel": 4}"#;
 /// let launch = parse_model_launch(file, SessionLimit::new(4).expect("in range"))?;
@@ -239,8 +247,8 @@ mod tests {
             "argv": [
                 "/usr/bin/llama-server", "--model", "/models/model.gguf", "--host", "127.0.0.1",
                 "--port", "8080", "--parallel", "4", "--ctx-size", "16384", "--threads", "4",
-                "--threads-batch", "4", "--n-predict", "512", "--jinja", "--no-webui",
-                "--no-cache-prompt", "--cache-reuse", "0", "--no-slots", "--offline"
+                "--threads-batch", "4", "--n-predict", "512", "--no-mmap", "--jinja",
+                "--no-webui", "--no-cache-prompt", "--cache-reuse", "0", "--no-slots", "--offline"
             ],
             "environment": {},
             "gid": 65534,
@@ -270,7 +278,7 @@ mod tests {
         let launch = parse(&built_file()).unwrap();
 
         assert_eq!(launch.program, LLAMA_SERVER_PATH);
-        assert_eq!(launch.arguments.len(), 23);
+        assert_eq!(launch.arguments.len(), 24);
         assert_eq!(launch.arguments[0], "--model");
         assert_eq!((launch.uid, launch.gid), (NOBODY_ID, NOBODY_ID));
     }
@@ -317,6 +325,7 @@ mod tests {
         let safe = [
             "--port",
             "8080",
+            "--no-mmap",
             "--no-webui",
             "--no-cache-prompt",
             "--no-slots",
@@ -324,7 +333,7 @@ mod tests {
             "--parallel",
             "4",
         ];
-        let cases: [&[&str]; 8] = [
+        let cases: [&[&str]; 9] = [
             &["--host", "0.0.0.0"],
             &["--host", "127.0.0.1", "--port", "9000"],
             &["--host", "127.0.0.1", "--port", "8080"],
@@ -332,11 +341,12 @@ mod tests {
             &["--host"],
             &["--host", "127.0.0.1", "--slot-save-path", "/tmp"],
             &["--host", "127.0.0.1", "--metrics=1"],
+            &["--host", "127.0.0.1", "--mmap"],
             &["--parallel", "4", "--host", "127.0.0.1", "--no-webui"],
         ];
         for (index, extra) in cases.into_iter().enumerate() {
             let mut arguments: Vec<&str> = extra.to_vec();
-            if index < 7 {
+            if index < 8 {
                 arguments.extend_from_slice(&safe);
             }
             assert_eq!(
@@ -345,6 +355,21 @@ mod tests {
                 "{arguments:?}"
             );
         }
+    }
+
+    #[test]
+    fn parse_model_launch_without_no_mmap_is_refused_so_the_weights_stay_in_memory() {
+        let mut file = built_file();
+        let argv: Vec<Value> = file["argv"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|argument| argument.as_str() != Some("--no-mmap"))
+            .cloned()
+            .collect();
+        file["argv"] = Value::Array(argv);
+
+        assert_eq!(parse(&file), Err(ModelLaunchError::UnsafeArguments));
     }
 
     #[test]
@@ -358,6 +383,7 @@ mod tests {
             "8080",
             "--parallel",
             "2",
+            "--no-mmap",
             "--no-webui",
             "--no-cache-prompt",
             "--no-slots",
@@ -368,6 +394,7 @@ mod tests {
             "127.0.0.1",
             "--port",
             "8080",
+            "--no-mmap",
             "--no-webui",
             "--no-cache-prompt",
             "--no-slots",

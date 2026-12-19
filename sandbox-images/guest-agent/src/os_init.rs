@@ -10,11 +10,14 @@ use std::{
     io::{self, Read as _},
     os::unix::process::CommandExt as _,
     process::{Child, Command, Stdio},
+    thread,
+    time::Duration,
 };
 
 use luigi_guest_agent::runtime::{
     guest_init::{AgentChild, InitOps, MountOption, MountSpec},
     loopback_link::{LinkAckError, check_link_ack, link_up_request},
+    memory_report::{MEMINFO_PATH, report_memory},
 };
 use rustix::{
     mount::{MountFlags, mount, mount_remount},
@@ -124,6 +127,24 @@ impl InitOps for LinuxInitOps {
             return Err(io::Error::from(io::ErrorKind::FileTooLarge));
         }
         Ok(bytes)
+    }
+
+    fn start_memory_reports(&self, interval: Duration) -> io::Result<()> {
+        // stderr, not stdout: `run_entry` holds the stdout lock until the agent exits. Both are
+        // the console for PID 1. The thread ends when the guest powers off.
+        thread::Builder::new()
+            .name("memory-report".to_owned())
+            .spawn(move || {
+                loop {
+                    // A console that refuses a line changes nothing; the next one is tried.
+                    let _written = report_memory(
+                        &mut || fs::read_to_string(MEMINFO_PATH),
+                        &mut io::stderr().lock(),
+                    );
+                    thread::sleep(interval);
+                }
+            })
+            .map(drop)
     }
 
     fn power_off(&self) -> io::Result<()> {

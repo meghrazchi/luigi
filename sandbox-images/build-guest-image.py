@@ -951,6 +951,9 @@ def llama_server_command(settings):
         threads,
         "--n-predict",
         str(settings["max_predict"]),
+        # Read the weights into memory instead of mapping them, so the kernel cannot evict them
+        # (ADR-0074).
+        "--no-mmap",
         "--jinja",
         "--no-webui",
         "--no-cache-prompt",
