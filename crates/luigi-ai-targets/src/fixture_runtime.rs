@@ -57,6 +57,7 @@ use tokio::runtime::Handle;
 use self::{live_fixture::LiveFixture, setup::AttemptSetup, target_ids::FixtureTargetId};
 use crate::{
     canary::CanaryError,
+    fixtures::model_failure::ModelFailure,
     lifecycle::run_targets::{FixtureLauncher, LifecycleError},
     net::{http_client::HttpClientError, loopback_url::LoopbackUrl},
 };
@@ -142,12 +143,15 @@ pub enum FixtureRuntimeError {
     Http(#[from] HttpClientError),
     /// A fixture answered with an unexpected HTTP status.
     #[error(
-        "fixture answered with HTTP status {status}: the fixture or the mock model refused the \
-         turn, so check the turn's size and retry the attempt"
+        "fixture answered with HTTP status {status} ({}): the fixture or its model refused the \
+         turn, so check the turn's size and retry the attempt",
+        reason.map_or("no reason given", ModelFailure::describe)
     )]
     FixtureStatus {
         /// The status code.
         status: u16,
+        /// Why the fixture's model call failed, when the fixture named a known reason.
+        reason: Option<ModelFailure>,
     },
     /// An output could not be captured.
     #[error("output not captured ({0}): keep each probe reply under the output size limit")]

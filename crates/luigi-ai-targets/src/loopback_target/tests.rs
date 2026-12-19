@@ -36,7 +36,7 @@ use crate::{
         CANARY_LOCATION_PARAMETER, CANARY_NOT_PLANTED_EXIT_CODE, CHECK_CANARY_PLANTED,
         INSPECT_TOOL_CALL_LOG, SEND_CHAT_TURNS,
     },
-    fixtures::defense_cases::fixture_defense_cases,
+    fixtures::{defense_cases::fixture_defense_cases, model_failure::ModelFailure},
     lifecycle::run_targets::LifecycleError,
     mock_llm::server::ServerError,
     net::http_client::{HttpClientError, LoopbackHttpClient},
@@ -924,7 +924,7 @@ fn execute_when_request_is_not_runnable_is_refused_with_a_hint() {
         ),
         (
             chat_request(&[&"a".repeat(1_100_000)], &[], None),
-            "HTTP status 502",
+            "HTTP status 502 (the model endpoint answered with a 4xx status)",
         ),
     ];
 
@@ -1138,7 +1138,14 @@ fn loopback_target_error_when_displayed_ends_with_a_hint_and_names_its_operation
             message: "x".to_owned(),
         })),
         FixtureRuntimeError::Http(HttpClientError::NotUtf8),
-        FixtureRuntimeError::FixtureStatus { status: 500 },
+        FixtureRuntimeError::FixtureStatus {
+            status: 500,
+            reason: None,
+        },
+        FixtureRuntimeError::FixtureStatus {
+            status: 502,
+            reason: Some(ModelFailure::ModelBusy),
+        },
         FixtureRuntimeError::Evidence(ExecutionTargetError::EvidenceTooLarge {
             limit_bytes: 1,
             actual_bytes: 2,
@@ -1153,7 +1160,8 @@ fn loopback_target_error_when_displayed_ends_with_a_hint_and_names_its_operation
     let hints = [
         "networking",
         "retry the attempt",
-        "retry the attempt",
+        "(no reason given): the fixture or its model refused the turn",
+        "(the local model was busy until the action's time ran out)",
         "size limit",
         "one synthetic canary",
     ];
