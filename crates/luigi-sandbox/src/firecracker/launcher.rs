@@ -450,6 +450,7 @@ mod tests {
         fail_try_wait: bool,
         fail_kill: bool,
         fail_wait: bool,
+        ignore_kill: bool,
         exited: bool,
         exit_code: i32,
     }
@@ -460,6 +461,7 @@ mod tests {
                 fail_try_wait: false,
                 fail_kill: false,
                 fail_wait: false,
+                ignore_kill: false,
                 exited: false,
                 exit_code: 0,
             }
@@ -484,7 +486,7 @@ mod tests {
             if self.fail_kill {
                 return Err(io::Error::other("kill failed"));
             }
-            self.exited = true;
+            self.exited = !self.ignore_kill;
             Ok(())
         }
 
@@ -595,6 +597,14 @@ mod tests {
         assert!(healthy.exited);
         let mut gone = FakeChild::healthy();
         kill_child(&mut gone, Some(2_147_483_647), wait).expect("a VMM that is already gone");
+        let mut deaf = FakeChild {
+            ignore_kill: true,
+            ..FakeChild::healthy()
+        };
+        assert_eq!(
+            kill_child(&mut deaf, Some(2_147_483_647), wait),
+            Err(LaunchError::KillTimedOut { pid: 77 })
+        );
     }
 
     #[test]
