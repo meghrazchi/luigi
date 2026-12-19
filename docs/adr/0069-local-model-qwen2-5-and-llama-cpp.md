@@ -66,6 +66,7 @@ AI category run with this model (Phase 2c-2, [ADR-0068](0068-phase-2c-split-and-
 
 Newest first. Add a line for every in-place change made before the decision is implemented.
 
+- 2026-12-19: N (the slot count, session count and local-run concurrency) is 2 instead of 4, by [ADR-0073](0073-local-model-runs-two-calls-at-a-time.md) (owner decision).
 - 2026-12-18: The `Model image` workflow also runs on a push to the reserved branch `ci/run-model-image`
   (`git push --force origin HEAD:ci/run-model-image`), because GitHub runs `schedule` and `workflow_dispatch` only for
   workflows on the default branch, and this one is not on `main` yet. It still never runs on pull requests.
