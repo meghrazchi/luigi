@@ -46,7 +46,7 @@ impl SessionInterrupt for UnixStream {
 ///
 /// let (host, _guest) = UnixStream::pair()?;
 /// let transport = host_vsock_transport(host);
-/// transport.limit_writes(Duration::from_secs(1));
+/// transport.limit_io(Duration::from_secs(1));
 /// assert!(transport.interrupter().is_ok());
 /// # Ok::<(), std::io::Error>(())
 /// ```
@@ -58,8 +58,14 @@ pub trait GuestTransport: FrameTransport<HostMessage, GuestMessage> + Send {
     /// Returns the I/O error when no such handle can be made; the action then does not run.
     fn interrupter(&self) -> io::Result<Box<dyn SessionInterrupt>>;
 
-    /// Bounds every write by `budget`. Best effort: a transport may keep an earlier bound.
-    fn limit_writes(&self, budget: Duration);
+    /// Prepares the connection for an action of `budget`: every write is bounded by `budget`,
+    /// and the short read bound the connection was opened with is lifted, so the action's
+    /// watchdog alone ends a read. Best effort: a transport may keep an earlier bound.
+    ///
+    /// The host reads nothing while the guest works on an action (a model guest generating a
+    /// reply, for example), so a read bound shorter than the action's budget would break the
+    /// session in the middle of a healthy action.
+    fn limit_io(&self, budget: Duration);
 }
 
 impl GuestTransport for StreamTransport<UnixStream, HostMessage, GuestMessage> {
@@ -69,9 +75,10 @@ impl GuestTransport for StreamTransport<UnixStream, HostMessage, GuestMessage> {
             .map(|clone| -> Box<dyn SessionInterrupt> { Box::new(clone) })
     }
 
-    fn limit_writes(&self, budget: Duration) {
+    fn limit_io(&self, budget: Duration) {
         // Cannot fail for a non-zero timeout on an open socket; if it did, the earlier finite
         // timeout stays and the watchdog still bounds the action.
+        let _read = self.stream().set_read_timeout(None);
         let _write = self.stream().set_write_timeout(Some(budget));
     }
 }
@@ -102,12 +109,20 @@ mod tests {
     }
 
     #[test]
-    fn limit_writes_sets_the_socket_write_timeout() {
+    fn limit_io_lifts_the_connect_read_timeout_and_bounds_writes_by_the_budget() {
+        // Arrange: the hybrid vsock connect leaves its short handshake timeouts on the stream.
         let (host, _guest) = UnixStream::pair().unwrap();
+        host.set_read_timeout(Some(Duration::from_millis(5)))
+            .unwrap();
+        host.set_write_timeout(Some(Duration::from_millis(5)))
+            .unwrap();
         let transport = host_vsock_transport(host);
 
-        transport.limit_writes(Duration::from_millis(250));
+        // Act
+        transport.limit_io(Duration::from_millis(250));
 
+        // Assert
+        assert_eq!(transport.stream().read_timeout().unwrap(), None);
         assert_eq!(
             transport.stream().write_timeout().unwrap(),
             Some(Duration::from_millis(250))
