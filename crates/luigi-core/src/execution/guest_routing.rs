@@ -173,7 +173,7 @@ const AI_FIXTURE_LIMITS: SandboxLimits = SandboxLimits {
 };
 
 /// The AI guest with the local model. Its model calls are brokered to the model guest, which
-/// generates up to 512 tokens per call on CPU while serving four slots, so one call can take
+/// generates up to 512 tokens per call on CPU while serving two slots, so one call can take
 /// tens of seconds and a multi-turn probe makes several (ADR-0069: longer action timeouts).
 const AI_FIXTURE_LOCAL_LIMITS: SandboxLimits = SandboxLimits {
     action_timeout: Duration::from_secs(300),
@@ -182,8 +182,8 @@ const AI_FIXTURE_LOCAL_LIMITS: SandboxLimits = SandboxLimits {
 };
 
 /// The model guest (ADR-0069). Four vCPUs match `llama-server --threads 4`. Memory: the
-/// weights are read through the page cache (469 MiB), the KV cache of 16,384 tokens of
-/// Qwen2.5-0.5B is 192 MiB (24 layers, 2 KV heads of 64 dimensions, f16: 12 KiB per token),
+/// weights are read through the page cache (469 MiB), the KV cache of 8,192 tokens of
+/// Qwen2.5-0.5B is 96 MiB (24 layers, 2 KV heads of 64 dimensions, f16: 12 KiB per token),
 /// the compute buffers are about 300 MiB (the 151,936-token vocabulary dominates), and the
 /// kernel, the agent and `llama-server` need about 64 MiB: about 1 GiB in all. 1.5 GiB leaves
 /// half of that again as headroom, with swap off. The guest lives for a whole run, so its

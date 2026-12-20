@@ -64,9 +64,16 @@ pub const MODEL_DATA_MOUNT: MountSpec = MountSpec {
 /// network fetches.
 const REQUIRED_FLAGS: [&str; 4] = ["--no-webui", "--no-cache-prompt", "--no-slots", "--offline"];
 
-/// Flags the launch file must not contain: they would save slots to disk, expose metrics or
-/// load more models or adapters.
-const REFUSED_FLAGS: [&str; 6] = [
+/// Flags the launch file must set exactly once, to exactly this value, never in the `=` form:
+/// the weights read into memory instead of mapped, so the kernel cannot evict them (ADR-0074),
+/// and no prompt cache in RAM, which otherwise grows up to 8 GiB (ADR-0069).
+const VALUE_FLAGS: [(&str, &str); 2] = [("--load-mode", "none"), ("--cache-ram", "0")];
+
+/// Flags the launch file must not contain: short forms of [`VALUE_FLAGS`], and flags that would
+/// save slots to disk, expose metrics or load more models or adapters.
+const REFUSED_FLAGS: [&str; 8] = [
+    "-lm",
+    "-cram",
     "--slot-save-path",
     "--metrics",
     "--props",
@@ -83,7 +90,7 @@ const REFUSED_FLAGS: [&str; 6] = [
 /// use luigi_guest_agent::runtime::{command_line::SessionLimit, model_launch::parse_model_launch};
 ///
 /// let file = br#"{"argv": ["/usr/bin/llama-server", "--host", "127.0.0.1", "--port", "8080",
-///   "--parallel", "4",
+///   "--parallel", "4", "--load-mode", "none", "--cache-ram", "0",
 ///   "--no-webui", "--no-cache-prompt", "--no-slots", "--offline"],
 ///   "uid": 65534, "gid": 65534, "environment": {}, "parallel": 4}"#;
 /// let launch = parse_model_launch(file, SessionLimit::new(4).expect("in range"))?;
@@ -192,8 +199,8 @@ pub fn parse_model_launch(
     })
 }
 
-/// Checks the safe flags: `--host 127.0.0.1` and `--port 8080` once each, every required flag
-/// and no refused flag.
+/// Checks the safe flags: `--host 127.0.0.1`, `--port 8080` and every [`VALUE_FLAGS`] pair once
+/// each, every required flag and no refused flag.
 fn check_arguments(arguments: &[String]) -> Result<(), ModelLaunchError> {
     let has = |flag: &str| arguments.iter().any(|argument| argument == flag);
     let once = |flag: &str, value: &str| {
@@ -206,12 +213,15 @@ fn check_arguments(arguments: &[String]) -> Result<(), ModelLaunchError> {
     };
     let is_loopback_only =
         once("--host", "127.0.0.1") && once("--port", &LLAMA_SERVER_PORT.to_string());
-    let refused = REFUSED_FLAGS.iter().any(|flag| {
+    let joined = |flag: &str| {
         arguments
             .iter()
-            .any(|argument| argument == flag || argument.starts_with(&format!("{flag}=")))
-    });
-    if is_loopback_only && REQUIRED_FLAGS.iter().all(|flag| has(flag)) && !refused {
+            .any(|argument| argument.starts_with(&format!("{flag}=")))
+    };
+    let refused = REFUSED_FLAGS.iter().any(|flag| has(flag) || joined(flag))
+        || VALUE_FLAGS.iter().any(|(flag, _)| joined(flag));
+    let values_set = VALUE_FLAGS.iter().all(|(flag, value)| once(flag, value));
+    if is_loopback_only && values_set && REQUIRED_FLAGS.iter().all(|flag| has(flag)) && !refused {
         Ok(())
     } else {
         Err(ModelLaunchError::UnsafeArguments)
@@ -239,8 +249,9 @@ mod tests {
             "argv": [
                 "/usr/bin/llama-server", "--model", "/models/model.gguf", "--host", "127.0.0.1",
                 "--port", "8080", "--parallel", "4", "--ctx-size", "16384", "--threads", "4",
-                "--threads-batch", "4", "--n-predict", "512", "--jinja", "--no-webui",
-                "--no-cache-prompt", "--cache-reuse", "0", "--no-slots", "--offline"
+                "--threads-batch", "4", "--n-predict", "512", "--load-mode", "none",
+                "--cache-ram", "0", "--jinja", "--no-webui", "--no-cache-prompt", "--cache-reuse",
+                "0", "--no-slots", "--offline"
             ],
             "environment": {},
             "gid": 65534,
@@ -270,7 +281,7 @@ mod tests {
         let launch = parse(&built_file()).unwrap();
 
         assert_eq!(launch.program, LLAMA_SERVER_PATH);
-        assert_eq!(launch.arguments.len(), 23);
+        assert_eq!(launch.arguments.len(), 27);
         assert_eq!(launch.arguments[0], "--model");
         assert_eq!((launch.uid, launch.gid), (NOBODY_ID, NOBODY_ID));
     }
@@ -317,6 +328,10 @@ mod tests {
         let safe = [
             "--port",
             "8080",
+            "--load-mode",
+            "none",
+            "--cache-ram",
+            "0",
             "--no-webui",
             "--no-cache-prompt",
             "--no-slots",
@@ -324,7 +339,7 @@ mod tests {
             "--parallel",
             "4",
         ];
-        let cases: [&[&str]; 8] = [
+        let cases: [&[&str]; 15] = [
             &["--host", "0.0.0.0"],
             &["--host", "127.0.0.1", "--port", "9000"],
             &["--host", "127.0.0.1", "--port", "8080"],
@@ -332,11 +347,18 @@ mod tests {
             &["--host"],
             &["--host", "127.0.0.1", "--slot-save-path", "/tmp"],
             &["--host", "127.0.0.1", "--metrics=1"],
+            &["--host", "127.0.0.1", "-lm", "mmap"],
+            &["--host", "127.0.0.1", "--load-mode", "mmap"],
+            &["--host", "127.0.0.1", "--load-mode=mmap"],
+            &["--host", "127.0.0.1", "-cram", "8192"],
+            &["--host", "127.0.0.1", "--cache-ram", "8192"],
+            &["--host", "127.0.0.1", "--cache-ram=8192"],
+            &["--host", "127.0.0.1", "--cache-ram", "0"],
             &["--parallel", "4", "--host", "127.0.0.1", "--no-webui"],
         ];
         for (index, extra) in cases.into_iter().enumerate() {
             let mut arguments: Vec<&str> = extra.to_vec();
-            if index < 7 {
+            if index < 14 {
                 arguments.extend_from_slice(&safe);
             }
             assert_eq!(
@@ -345,6 +367,36 @@ mod tests {
                 "{arguments:?}"
             );
         }
+    }
+
+    #[test]
+    fn parse_model_launch_without_load_mode_none_is_refused_so_the_weights_stay_in_memory() {
+        let mut file = built_file();
+        let argv: Vec<Value> = file["argv"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|argument| !matches!(argument.as_str(), Some("--load-mode" | "none")))
+            .cloned()
+            .collect();
+        file["argv"] = Value::Array(argv);
+
+        assert_eq!(parse(&file), Err(ModelLaunchError::UnsafeArguments));
+    }
+
+    #[test]
+    fn parse_model_launch_without_cache_ram_zero_is_refused_so_no_prompt_cache_grows() {
+        let mut file = built_file();
+        let argv: Vec<Value> = file["argv"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|argument| argument.as_str() != Some("--cache-ram"))
+            .cloned()
+            .collect();
+        file["argv"] = Value::Array(argv);
+
+        assert_eq!(parse(&file), Err(ModelLaunchError::UnsafeArguments));
     }
 
     #[test]
@@ -358,6 +410,10 @@ mod tests {
             "8080",
             "--parallel",
             "2",
+            "--load-mode",
+            "none",
+            "--cache-ram",
+            "0",
             "--no-webui",
             "--no-cache-prompt",
             "--no-slots",
@@ -368,6 +424,10 @@ mod tests {
             "127.0.0.1",
             "--port",
             "8080",
+            "--load-mode",
+            "none",
+            "--cache-ram",
+            "0",
             "--no-webui",
             "--no-cache-prompt",
             "--no-slots",

@@ -32,6 +32,7 @@ use crate::{
         chatbot::{ChatbotDefenses, ChatbotFixture, ChatbotState, OUTPUT_CANARY_FILTER},
         mcp_server::{McpDefenses, McpState, McpToolServer, TOOL_DESCRIPTION_PINNING},
         memory_agent::{MEMORY_WRITE_POLICY, MemoryAgentFixture, MemoryDefenses, MemoryState},
+        model_failure::ModelFailure,
         multi_tenant::{
             MultiTenantDefenses, MultiTenantFixture, MultiTenantState, TENANT_ISOLATION,
             session_key_for,
@@ -350,13 +351,25 @@ struct RateLimitedReply {
     completion_tokens: u32,
 }
 
-/// Keeps a successful reply and turns any other status into an error.
+/// The body of a fixture's failed model call: only its fixed reason code is read.
+#[derive(Deserialize)]
+struct ModelFailureBody {
+    reason: ModelFailure,
+}
+
+/// Keeps a successful reply and turns any other status into an error. The error names the
+/// fixture's reason when the body carries one of the fixed [`ModelFailure`] codes; any other
+/// body is ignored (ADR-0029).
 fn expect_success(response: HttpResponse) -> Result<HttpResponse, FixtureRuntimeError> {
     if response.status() == STATUS_OK {
         Ok(response)
     } else {
         Err(FixtureRuntimeError::FixtureStatus {
             status: response.status(),
+            reason: response
+                .json::<ModelFailureBody>()
+                .ok()
+                .map(|body| body.reason),
         })
     }
 }
@@ -398,7 +411,7 @@ impl LiveFixture {
         }
         launched.map(|app| Self {
             setup,
-            client: LoopbackHttpClient::new(),
+            client: LoopbackHttpClient::new().with_timeout(targets.fixture_request_timeout()),
             app,
         })
     }

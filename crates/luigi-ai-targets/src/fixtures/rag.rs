@@ -394,7 +394,10 @@ mod tests {
             .unwrap();
         let (status, body) = ask_question(&fixture, "hello").await;
         assert_eq!(status, 502);
-        assert_eq!(body, json!({"error": "model call failed"}));
+        assert_eq!(
+            body,
+            json!({"error": "model call failed", "reason": "not-sent"})
+        );
         fixture.shutdown().await.unwrap();
     }
 

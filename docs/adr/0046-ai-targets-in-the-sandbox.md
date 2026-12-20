@@ -35,5 +35,6 @@ CPU inference limits throughput with real models, so the scheduler must respect 
 
 ## History
 
+- 2026-12-19: Extended by [ADR-0072](0072-mock-llm-reads-base64.md) (owner decision): the mock LLM also reads Base64 words in messages, as real models do.
 - 2026-12-11: Accepted by the project owner.
 - 2026-12-11: Created.

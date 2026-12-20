@@ -2,15 +2,17 @@
 //! off when it ends (ADR-0054).
 //!
 //! The model guest's init also mounts the read-only weights drive and starts `llama-server`
-//! from the image's launch file before `serve` (ADR-0069 c, [`super::model_launch`]).
+//! from the image's launch file before `serve` (ADR-0069 c, [`super::model_launch`]), then
+//! starts its memory line on the console (ADR-0074, [`super::memory_report`]).
 //!
 //! The real mount, spawn and reboot calls live in the out-of-workspace guest binary behind
 //! [`InitOps`]; this module only decides the order and the failure handling.
 
-use std::io;
+use std::{io, time::Duration};
 
 use super::{
     command_line::{AgentRole, ServeSettings},
+    memory_report::MEMORY_REPORT_INTERVAL,
     model_launch::{
         MAX_MODEL_LAUNCH_BYTES, MODEL_DATA_MOUNT, MODEL_LAUNCH_FILE, ModelLaunchError,
         parse_model_launch,
@@ -231,6 +233,19 @@ pub trait InitOps {
     ///
     /// [`AgentRole::needs_loopback`]: super::command_line::AgentRole::needs_loopback
     fn bring_up_loopback(&self) -> io::Result<()> {
+        Err(io::Error::from(io::ErrorKind::Unsupported))
+    }
+
+    /// Starts writing the guest's memory line to the console every `interval`, in the
+    /// background, until the guest powers off ([`super::memory_report`]). Init calls it only
+    /// for the model guest, after `llama-server` started.
+    ///
+    /// The default refuses; the model guest build overrides it.
+    ///
+    /// # Errors
+    ///
+    /// Returns the I/O error when the reports cannot be started.
+    fn start_memory_reports(&self, _interval: Duration) -> io::Result<()> {
         Err(io::Error::from(io::ErrorKind::Unsupported))
     }
 
@@ -518,7 +533,11 @@ fn start_and_wait(ops: &dyn InitOps, port: u32, settings: &ServeSettings) -> Ini
     // The model server keeps running next to the agent until the guest powers off.
     let _model_server = if settings.role == AgentRole::ModelServer {
         match start_model_server(ops, settings) {
-            Ok(child) => Some(child),
+            Ok(child) => {
+                // The memory line is a diagnostic: when it cannot start, the model still serves.
+                let _reports = ops.start_memory_reports(MEMORY_REPORT_INTERVAL);
+                Some(child)
+            }
             Err(outcome) => return outcome,
         }
     } else {
@@ -587,6 +606,7 @@ mod tests {
         wait_result: fn() -> io::Result<Option<i32>>,
         power_off_fails: bool,
         launch_file: Option<Vec<u8>>,
+        memory_reports_fail: bool,
     }
 
     /// Breaks one step of the fake init.
@@ -604,6 +624,7 @@ mod tests {
                 wait_result: || Ok(Some(0)),
                 power_off_fails: false,
                 launch_file: Some(LAUNCH_FILE.to_vec()),
+                memory_reports_fail: false,
             }
         }
     }
@@ -658,6 +679,16 @@ mod tests {
                 .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))
         }
 
+        fn start_memory_reports(&self, interval: Duration) -> io::Result<()> {
+            self.log
+                .borrow_mut()
+                .push(format!("memory reports every {} s", interval.as_secs()));
+            if self.memory_reports_fail {
+                return Err(io::Error::from(io::ErrorKind::PermissionDenied));
+            }
+            Ok(())
+        }
+
         fn bring_up_loopback(&self) -> io::Result<()> {
             self.log.borrow_mut().push("loopback up".to_owned());
             self.loopback_error
@@ -679,8 +710,8 @@ mod tests {
 
     /// A launch file in the shape the image build writes, for two slots.
     const LAUNCH_FILE: &[u8] = br#"{"argv": ["/usr/bin/llama-server", "--host", "127.0.0.1",
-        "--port", "8080", "--parallel", "2", "--no-webui", "--no-cache-prompt", "--no-slots",
-        "--offline"],
+        "--port", "8080", "--parallel", "2", "--load-mode", "none", "--cache-ram", "0",
+        "--no-webui", "--no-cache-prompt", "--no-slots", "--offline"],
         "uid": 65534, "gid": 65534, "environment": {}, "parallel": 2}"#;
 
     fn model_settings() -> ServeSettings {
@@ -710,12 +741,77 @@ mod tests {
                 "mount /models",
                 "read /etc/luigi/llama-server.json up to 16384",
                 "spawn /usr/bin/llama-server --host 127.0.0.1 --port 8080 --parallel 2 \
-                 --no-webui --no-cache-prompt --no-slots --offline as 65534:65534",
+                 --load-mode none --cache-ram 0 --no-webui --no-cache-prompt --no-slots \
+                 --offline as 65534:65534",
+                "memory reports every 60 s",
                 "spawn /sbin/luigi-guest-agent serve --port 10052 --role model-server --sessions \
                  2 as 65534:65534",
                 "power_off",
             ]
         );
+    }
+
+    #[test]
+    fn run_init_for_the_model_server_when_memory_reports_cannot_start_still_serves() {
+        let log = new_log();
+        let mut ops = FakeOps::new(&log);
+        ops.memory_reports_fail = true;
+
+        let outcome = run_init_with(&ops, 10_052, &model_settings(), &mut Vec::new());
+
+        assert_eq!(outcome, InitOutcome::AgentExited { code: Some(0) });
+        assert!(
+            log.borrow()
+                .iter()
+                .any(|line| line.contains("luigi-guest-agent serve"))
+        );
+    }
+
+    #[test]
+    fn run_init_for_the_probe_starts_no_memory_reports() {
+        let log = new_log();
+
+        let _outcome = run_init_with(
+            &FakeOps::new(&log),
+            10_052,
+            &ServeSettings::default(),
+            &mut Vec::new(),
+        );
+
+        assert!(
+            !log.borrow()
+                .iter()
+                .any(|line| line.starts_with("memory reports"))
+        );
+    }
+
+    #[test]
+    fn init_ops_start_memory_reports_refuses_by_default() {
+        struct Minimal;
+        impl InitOps for Minimal {
+            fn mount(&self, _spec: &MountSpec) -> io::Result<()> {
+                Ok(())
+            }
+            fn spawn_agent(
+                &self,
+                _program: &str,
+                _arguments: &[String],
+                _uid: u32,
+                _gid: u32,
+            ) -> io::Result<Box<dyn AgentChild>> {
+                Ok(Box::new(FakeChild { result: None }))
+            }
+            fn power_off(&self) -> io::Result<()> {
+                Ok(())
+            }
+        }
+
+        let refused = Minimal.start_memory_reports(Duration::from_secs(1));
+
+        assert_eq!(refused.unwrap_err().kind(), io::ErrorKind::Unsupported);
+        assert!(Minimal.mount(&GUEST_MOUNTS[0]).is_ok());
+        assert!(Minimal.power_off().is_ok());
+        assert!(Minimal.spawn_agent("x", &[], 0, 0).is_ok());
     }
 
     #[test]

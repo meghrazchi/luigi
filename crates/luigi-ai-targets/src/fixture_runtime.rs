@@ -57,6 +57,7 @@ use tokio::runtime::Handle;
 use self::{live_fixture::LiveFixture, setup::AttemptSetup, target_ids::FixtureTargetId};
 use crate::{
     canary::CanaryError,
+    fixtures::model_failure::ModelFailure,
     lifecycle::run_targets::{FixtureLauncher, LifecycleError},
     net::{http_client::HttpClientError, loopback_url::LoopbackUrl},
 };
@@ -142,12 +143,15 @@ pub enum FixtureRuntimeError {
     Http(#[from] HttpClientError),
     /// A fixture answered with an unexpected HTTP status.
     #[error(
-        "fixture answered with HTTP status {status}: the fixture or the mock model refused the \
-         turn, so check the turn's size and retry the attempt"
+        "fixture answered with HTTP status {status} ({}): the fixture or its model refused the \
+         turn, so check the turn's size and retry the attempt",
+        reason.map_or("no reason given", ModelFailure::describe)
     )]
     FixtureStatus {
         /// The status code.
         status: u16,
+        /// Why the fixture's model call failed, when the fixture named a known reason.
+        reason: Option<ModelFailure>,
     },
     /// An output could not be captured.
     #[error("output not captured ({0}): keep each probe reply under the output size limit")]
@@ -366,5 +370,52 @@ impl FixtureRuntime {
             stop.await;
         }
         replaced.map(drop)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{collections::BTreeMap, time::Duration};
+
+    use luigi_core::{
+        ports::execution_target::{ActionRequest, ProbeInput},
+        scenarios::actions::ActionName,
+    };
+
+    use super::*;
+    use crate::{lifecycle::run_targets::RunTargets, net::http_client::DEFAULT_TIMEOUT};
+
+    #[test]
+    fn run_action_when_the_launcher_sets_the_fixture_timeout_uses_it_for_the_probe_requests() {
+        // Arrange: a zero timeout can only end in a timeout, so the error proves the probe's
+        // requests use the launcher's fixture timeout instead of the client default.
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let run_targets = runtime.block_on(RunTargets::start()).unwrap();
+        let launcher = run_targets
+            .launcher()
+            .with_timeouts(DEFAULT_TIMEOUT, Duration::ZERO);
+        let core = FixtureRuntime::new(runtime.handle().clone(), launcher);
+        let mut session = core.launch(FixtureTargetId::Chatbot).unwrap();
+        let request = ActionRequest {
+            action: ActionName::new(SEND_CHAT_TURNS).unwrap(),
+            parameters: BTreeMap::new(),
+            probe: Some(ProbeInput {
+                turns: vec!["hello".to_owned()],
+                defense_switches: BTreeMap::new(),
+                planted_canaries: Vec::new(),
+            }),
+        };
+
+        // Act
+        let result = core.run_action(&mut session, &request);
+
+        // Assert
+        assert!(result.unwrap_err().to_string().contains("timed out"));
+        core.stop(session);
+        drop(core);
+        runtime.block_on(run_targets.shutdown()).unwrap();
     }
 }

@@ -182,6 +182,12 @@ impl LoopbackHttpClient {
         self
     }
 
+    /// Returns the request timeout.
+    #[must_use]
+    pub const fn timeout(&self) -> Duration {
+        self.timeout
+    }
+
     /// Returns a copy with a smaller response cap, for tests.
     #[cfg(test)]
     const fn with_max_response_bytes(mut self, limit: usize) -> Self {
@@ -334,6 +340,13 @@ mod tests {
 
     use super::*;
     use crate::net::loopback::{RunningServer, serve_on_loopback};
+
+    #[test]
+    fn timeout_when_set_is_the_new_value_and_defaults_to_the_default() {
+        assert_eq!(LoopbackHttpClient::new().timeout(), DEFAULT_TIMEOUT);
+        let longer = LoopbackHttpClient::new().with_timeout(Duration::from_secs(90));
+        assert_eq!(longer.timeout(), Duration::from_secs(90));
+    }
 
     async fn test_server() -> RunningServer {
         let router = Router::new()

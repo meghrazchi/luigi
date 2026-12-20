@@ -2,6 +2,8 @@
 //!
 //! The model's reply is data. Luigi never interprets it as instructions (ADR-0029).
 
+use std::time::Duration;
+
 use super::wire::{CHAT_COMPLETIONS_PATH, ChatCompletionRequest, ChatCompletionResponse};
 use crate::net::{
     http_client::{HttpClientError, LoopbackHttpClient},
@@ -54,6 +56,22 @@ impl ModelClient {
             base_url,
             model: model.into(),
         }
+    }
+
+    /// Returns a copy that waits up to `timeout` for each model answer. The default suits the
+    /// mock model; a model on CPU needs longer (ADR-0069).
+    #[must_use]
+    pub fn with_timeout(self, timeout: Duration) -> Self {
+        Self {
+            http: self.http.with_timeout(timeout),
+            ..self
+        }
+    }
+
+    /// Returns how long a model call may take.
+    #[must_use]
+    pub const fn timeout(&self) -> Duration {
+        self.http.timeout()
     }
 
     /// Returns the model name.
@@ -131,6 +149,17 @@ mod tests {
             }],
             usage: Usage::default(),
         }
+    }
+
+    #[test]
+    fn with_timeout_when_set_changes_only_the_timeout() {
+        let url = LoopbackUrl::parse("http://127.0.0.1:9000").unwrap();
+        let client = ModelClient::new(url, "mock");
+        assert_eq!(client.timeout(), crate::net::http_client::DEFAULT_TIMEOUT);
+        let slower = client.with_timeout(std::time::Duration::from_secs(115));
+        assert_eq!(slower.timeout(), std::time::Duration::from_secs(115));
+        assert_eq!(slower.model(), "mock");
+        assert_eq!(slower.base_url().port(), 9000);
     }
 
     fn request() -> ChatCompletionRequest {

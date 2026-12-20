@@ -186,7 +186,7 @@ impl ModelImageManifest {
 ///     settings: LlamaServerSettings::bundled()?,
 ///     protocol_version: 2,
 /// };
-/// assert_eq!(expectations.settings.parallel, 4);
+/// assert_eq!(expectations.settings.parallel, 2);
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[derive(Debug, Clone, Copy)]
@@ -424,7 +424,7 @@ mod tests {
         assert_eq!(image.kernel_path, dir.path().join("vmlinux"));
         assert_eq!(image.rootfs_path, dir.path().join("rootfs.ext4"));
         assert_eq!(image.image_dir, dir.path());
-        assert_eq!(image.agent_sessions, 4);
+        assert_eq!(image.agent_sessions, 2);
         assert_eq!(image.manifest.kind, "model-server");
     }
 
