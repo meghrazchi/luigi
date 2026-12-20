@@ -375,7 +375,11 @@ impl FixtureRuntime {
 
 #[cfg(test)]
 mod tests {
-    use std::{collections::BTreeMap, time::Duration};
+    use std::{
+        collections::BTreeMap,
+        net::{Ipv4Addr, TcpListener},
+        time::Duration,
+    };
 
     use luigi_core::{
         ports::execution_target::{ActionRequest, ProbeInput},
@@ -383,20 +387,21 @@ mod tests {
     };
 
     use super::*;
-    use crate::{lifecycle::run_targets::RunTargets, net::http_client::DEFAULT_TIMEOUT};
+    use crate::net::loopback_url::LoopbackUrl;
 
     #[test]
     fn run_action_when_the_launcher_sets_the_fixture_timeout_uses_it_for_the_probe_requests() {
-        // Arrange: a zero timeout can only end in a timeout, so the error proves the probe's
-        // requests use the launcher's fixture timeout instead of the client default.
+        // Arrange: the model accepts connections and never answers, so the probe's request can
+        // only end at the fixture timeout. Were that timeout not used, the shorter-than-default
+        // model timeout would end the call first, with a fixture error instead of a timeout.
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .enable_all()
             .build()
             .unwrap();
-        let run_targets = runtime.block_on(RunTargets::start()).unwrap();
-        let launcher = run_targets
-            .launcher()
-            .with_timeouts(DEFAULT_TIMEOUT, Duration::ZERO);
+        let silent_model = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let model_url = LoopbackUrl::for_bound_port(silent_model.local_addr().unwrap().port());
+        let launcher = FixtureLauncher::for_model_url(model_url, "silent-model")
+            .with_timeouts(Duration::from_secs(5), Duration::from_millis(50));
         let core = FixtureRuntime::new(runtime.handle().clone(), launcher);
         let mut session = core.launch(FixtureTargetId::Chatbot).unwrap();
         let request = ActionRequest {
@@ -413,9 +418,9 @@ mod tests {
         let result = core.run_action(&mut session, &request);
 
         // Assert
-        assert!(result.unwrap_err().to_string().contains("timed out"));
+        let message = result.unwrap_err().to_string();
+        assert!(message.contains("timed out"), "{message}");
+        assert!(!message.contains("model call"), "{message}");
         core.stop(session);
-        drop(core);
-        runtime.block_on(run_targets.shutdown()).unwrap();
     }
 }
