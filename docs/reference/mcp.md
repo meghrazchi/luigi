@@ -8,7 +8,8 @@
 
 `luigi mcp` serves Luigi's tools to an MCP client such as Claude Code. Each tool calls exactly one `luigi-app` use case,
 the same one its CLI command calls, so a tool and its command always give the same result and need the same role. Every
-run the server starts is a sandbox run on the loopback fixture targets. No tool confirms or starts a live run
+run the server starts is a sandbox run on the fixture targets, in Firecracker guests or on loopback (see the backend
+below). No tool confirms or starts a live run
 ([ADR-0004](../adr/0004-execution-modes.md) rule 4). With `[mcp] allow_live = true` in the configuration file (default
 `false`), `run_scenarios` with `mode = "live"` plans and audits a live run and returns its plan hash for a person to
 confirm in the CLI, and `check_target` checks a live target; see [Live inputs](#live-inputs).
@@ -40,7 +41,7 @@ server's `tools/list` and the use case roles. The "Read-only" column is the tool
 `triage_finding` stores an append-only triage record and an audit entry; it never changes run results or statistics,
 and its `reason` is the words of the person who decided, never text from a target ([ADR-0066](../adr/0066-phase-6-api-data-for-the-mvp-screens.md) b).
 `abort_run` is also annotated as destructive. `check_target` is annotated as open-world, because it sends one request
-to the team's app; every other tool is closed-world: it acts only on Luigi's own database and the loopback fixtures. A
+to the team's app; every other tool is closed-world: it acts only on Luigi's own database and the sandbox fixture targets. A
 live `run_scenarios` only plans and needs `live-requester` on top of `runner`. A caller without the role gets an error result that names the role and says that
 nothing was read or changed.
 

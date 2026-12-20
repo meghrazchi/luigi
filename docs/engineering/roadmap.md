@@ -2,7 +2,7 @@
 
 [← Engineering docs](README.md) · [Implementation plan](implementation-plan.md) · [Engineering standards](engineering-standards.md) · [ADRs](../adr/README.md)
 
-> **Status:** Proposed · **Last updated:** 2026-12-16
+> **Status:** Proposed · **Last updated:** 2026-12-20
 
 The roadmap has two tracks:
 
@@ -15,7 +15,7 @@ Track B starts only when the **MVP gate** has passed, including the full test su
 
 Each phase ends with a `release/*` branch, a docs sync and a tagged version on `main`. A finished phase can also ship
 later, bundled with the next ones ([ADR-0023](../adr/0023-git-flow-and-versioning.md)): `v0.2.0` holds Phases 0–1 and
-`v0.6.0` holds Phases 2a, 2b, 3, 4 and 5. Sizes are relative
+`v0.6.0` holds Phases 2a, 2b, 3, 4 and 5, and `v0.7.0` (the MVP) holds Phases 4b, 6, 2c-1 and 2c-2. Sizes are relative
 (S ≈ 1 week, M ≈ 2–3 weeks, L ≈ 4–6 weeks for one engineer). A phase is done only when **every exit criterion** holds.
 100% coverage, green hooks and parallel tests apply to every phase.
 
@@ -301,9 +301,11 @@ All of these must hold before Track B starts:
   - History: the mock half held (gate runs 50302017315 to 50488715901: 1440 of 1440 attempts finished, every attempt with turns and log lines, none errored or timed out); the local-model half did not yet. In run 50488715901, after the session read-timeout fix, 39 of 1440 attempts had no turn because llama-server did not finish within the model guest's 110 s request timeout (generation fell to about 2 tokens/s with four slots on the 4-vCPU runner), and 5 multi-turn attempts hit their scenario's 180 s timeout (retried). In run 50516122876, with two slots ([ADR-0073](../adr/0073-local-model-runs-two-calls-at-a-time.md)), the local run took 74 minutes and only 7 attempts failed the check (6 model calls past 110 s, 1 scenario timeout), all after a slowdown from about 30 to 2 tokens/s about 55 minutes in. The same slowdown appears in every local run; the model guest now loads its weights into memory and reports its memory ([ADR-0074](../adr/0074-model-weights-in-memory-and-memory-line.md)).
 - [ ] A live run against at least one **real staging LLM app** of the team completes within budget through the allowlist proxy, with all reversible changes rolled back and a run summary the team agrees is meaningful.
   Team-run check: it blocks Track B, not `v0.7.0` ([ADR-0071](../adr/0071-mvp-release-before-owner-run-checks.md)).
-- [ ] **Full tests:** 100% coverage (Rust and UI), mutation testing on core, 24 h fuzzing, escape canaries, parallel E2E, chaos tests, all green; benchmarks within budget.
+- [x] **Full tests:** 100% coverage (Rust and UI), mutation testing on core, 24 h fuzzing, escape canaries, parallel E2E, chaos tests, all green; benchmarks within budget.
+  - Evidence (2026-12-20): nightly run 50452738328 on `develop` 8dd6fef passed every mutation shard (zero missed mutants) and fuzz target; the long campaign 50278846541 had no fuzz crash on any of the four targets (its one missed mutant was killed by #43, issue #45 closed). Coverage, escape canaries, E2E, chaos tests and the benchmarks run in CI on every pull request.
   - Mutation testing and fuzzing run in the nightly workflow ([ADR-0067](../adr/0067-nightly-mutation-testing-and-fuzzing.md), accepted): `cargo-mutants` on `luigi-core`, `luigi-catalog` and `luigi-judge` fails on any missed mutant every night; each fuzz target gets 20 min every night and 25 h in the Saturday campaign. The item holds after a nightly run with zero missed mutants and a Saturday campaign with no crash ([how to run them](mutation-and-fuzz-testing.md)).
-- [ ] Docs synced (`sync-docs` skill), ADR statuses updated.
+- [x] Docs synced (`sync-docs` skill), ADR statuses updated.
+  Done on `release/0.7.0` (2026-12-20): references regenerated, ADR-0061 to ADR-0074 accepted, changelog, README and guide updated.
   The demo dataset moved after the MVP (owner decision, 2026-12-18, [ADR-0071](../adr/0071-mvp-release-before-owner-run-checks.md) History); see "After the MVP: demo dataset". `luigi demo` keeps its live sample run.
 
 ### Still to do after the MVP release
@@ -408,13 +410,13 @@ Starts only after Windows licensing for guest images is in place ([ADR-0028](../
 | P1 Core, catalog, AI probe model | 0.2.0 | Done, released 2026-12-12 |
 | P2a Execution port, mock LLM, fixtures | 0.3.0 | Done, released in 0.6.0 |
 | P2b Firecracker sandbox | 0.3.x | Done, released in 0.6.0: first green `sandbox (kvm)` run on 2026-12-15 (owner: make it a required check) |
-| P2c gVisor, Lima, model image, targets in guests | 0.3.x | Not started |
+| P2c gVisor, Lima, model image, targets in guests | 0.3.x | 2c-1 (targets in guests) and 2c-2 (local model) done, released in 0.7.0; 2c-3 (gVisor, Lima) and 2c-4 (seccomp) not started |
 | P3 Parallel engine, DB logging, rule judge | 0.4.0 | Done, released in 0.6.0 (built before P2c, [ADR-0055](../adr/0055-phase-3-engine-store-and-judge-seams.md)); open: the `load` CI job on an 8-core Linux runner |
 | P4 Stats engine + CLI | 0.5.0 | Released in 0.6.0, including `run resume` (built before P2c, [ADR-0057](../adr/0057-phase-4-stats-run-summary-and-local-fixture-runs.md)); open: the three-user run-summary test |
-| P4b Real LLM app testing (live) | 0.5.x | In progress (wave 1) |
+| P4b Real LLM app testing (live) | 0.5.x | Waves 1 and 2 released in 0.7.0; open: the "real-like" app tests and the staging run (a team-run check) |
 | P5 MCP server | 0.6.0 | Released in 0.6.0 ([ADR-0060](../adr/0060-phase-5-mcp-server.md)); open: the manual Claude Code check |
-| P6 Web UI (AI dashboard) | 0.7.0 | Not started |
-| **MVP gate** | **0.7.0** | Not started (needs P2c, P4b and P6) |
+| P6 Web UI (AI dashboard) | 0.7.0 | Released in 0.7.0; open: the usability test (a team-run check) |
+| **MVP gate** | **0.7.0** | Engineering checks pass (gate run 50575518508), released in 0.7.0 ([ADR-0071](../adr/0071-mvp-release-before-owner-run-checks.md)); open: the team-run checks, which block Track B |
 | P7 AI judge | 0.8.0 | Not started |
 | P8 Team server + live mode | 0.9.0 | Not started |
 | P9 Remaining AI plans | 0.10.0 | Not started |

@@ -75,7 +75,7 @@ finding marked `fixed` or `accepted-risk` whose attack got through again after t
 ([ADR-0066](../adr/0066-phase-6-api-data-for-the-mvp-screens.md)).
 
 Starting and resuming answer `202` once the run is stored, with the run ID and `events_url`; `POST /targets` answers
-`201`. Every run the API starts is a sandbox run on the loopback fixture targets.
+`201`. Every run the API starts is a sandbox run on the fixture targets, on the backend described below.
 
 ## Live mode
 

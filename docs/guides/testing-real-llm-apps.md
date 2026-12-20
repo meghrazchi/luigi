@@ -4,11 +4,11 @@
 [ADR-0061](../adr/0061-phase-4b-live-llm-app-runs.md), [ADR-0062](../adr/0062-phase-4b-live-adapter-wave-1-details.md) ·
 Roadmap: Phase 4b
 
-> **Status:** Phase 4b wave 1 is on `develop`, not yet released. `luigi run --mode live`, the scope file, the
-> `luigi target` commands and evidence keys work in the CLI ([CLI reference](../reference/cli.md)), with the six
-> read-only plans (01, 07, 09, 13, 14 and 30). The plans that change the app (02, 11, 15, 16 and 08) arrive in wave 2,
-> and until then they are skipped with the reason. The web UI screens named below arrive in Phase 6. This guide is kept
-> in sync with the code during the docs sync of each release.
+> **Status:** Released in `v0.7.0`. `luigi run --mode live`, the scope file, the `luigi target` commands and evidence
+> keys work in the CLI ([CLI reference](../reference/cli.md)), with the six read-only plans (01, 07, 09, 13, 14 and 30)
+> and, when the target configuration has a `[seeding]` table, the plans that change the app (02, 11, 15, 16 and 08),
+> with verified rollback. The web UI (`luigi serve`) shows targets and plans live runs, but a person always confirms
+> and starts a live run in the CLI. This guide is kept in sync with the code during the docs sync of each release.
 
 This guide is for team members who want Luigi to check the security of an LLM application they own: a chatbot, a RAG
 assistant, an agent, or an API in front of a model. It covers what to prepare, how to add the app to Luigi, how to run a
@@ -247,7 +247,7 @@ The dry run shows:
 - the canaries that are not planted (those scenarios end `Inconclusive`);
 - the number of attempts (probes × variants × trials; live runs default to 5 trials);
 - the **estimated tokens and cost**, compared with the budget, and the limits;
-- the changes Luigi will make and how each one is undone (wave 2);
+- the changes Luigi will make and how each one is undone;
 - a **plan hash** that identifies exactly this plan, the scope file and the target configuration.
 
 `--format json` gives the same fields. The dry run sends nothing to the app, but it is written to the audit log.
@@ -262,9 +262,10 @@ luigi run --mode live --target support-bot-staging --category 21-ai-ml-llm \
 If you run it in a terminal without `--confirm-live`, Luigi shows the dry run and the hash and asks you to type the
 first 12 characters of the hash. `--authorization` is required either way. If the scope file, the target configuration,
 the scenarios or the options changed since the dry run, the hash changes and the old one is refused. Confirming needs
-the `live-approver` role, and the approval is audited with the authorization reference and the plan hash. In the UI
-(Phase 6), the **Live run confirmation** screen will show the same information and ask for the same code, and a red
-`LIVE` bar stays visible for the whole run. In the CLI, the `LIVE` banner is on every progress line and in the result.
+the `live-approver` role, and the approval is audited with the authorization reference and the plan hash. In the web
+UI, live run planning shows the same audited dry run and plan hash under a red `LIVE` bar, and names the CLI command
+that confirms it; the web UI never starts a live run. In the CLI, the `LIVE` banner is on every progress line and in
+the result.
 
 During the run, attempts execute in parallel within the target's limits, and progress shows completed attempts, tokens
 used, cost so far and failures found. The run stops by itself at the budget.
