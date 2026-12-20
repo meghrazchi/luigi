@@ -710,8 +710,8 @@ mod tests {
 
     /// A launch file in the shape the image build writes, for two slots.
     const LAUNCH_FILE: &[u8] = br#"{"argv": ["/usr/bin/llama-server", "--host", "127.0.0.1",
-        "--port", "8080", "--parallel", "2", "--load-mode", "none", "--no-webui",
-        "--no-cache-prompt", "--no-slots", "--offline"],
+        "--port", "8080", "--parallel", "2", "--load-mode", "none", "--cache-ram", "0",
+        "--no-webui", "--no-cache-prompt", "--no-slots", "--offline"],
         "uid": 65534, "gid": 65534, "environment": {}, "parallel": 2}"#;
 
     fn model_settings() -> ServeSettings {
@@ -741,8 +741,8 @@ mod tests {
                 "mount /models",
                 "read /etc/luigi/llama-server.json up to 16384",
                 "spawn /usr/bin/llama-server --host 127.0.0.1 --port 8080 --parallel 2 \
-                 --load-mode none --no-webui --no-cache-prompt --no-slots --offline as \
-                 65534:65534",
+                 --load-mode none --cache-ram 0 --no-webui --no-cache-prompt --no-slots \
+                 --offline as 65534:65534",
                 "memory reports every 60 s",
                 "spawn /sbin/luigi-guest-agent serve --port 10052 --role model-server --sessions \
                  2 as 65534:65534",

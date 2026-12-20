@@ -306,6 +306,10 @@ impl LlamaServerSettings {
             // release has no `--no-mmap`; `none` is its "no special loading mode".
             "--load-mode",
             "none",
+            // No prompt cache in RAM; the pinned release keeps up to 8 GiB otherwise, even with
+            // `--no-cache-prompt` (ADR-0069, ADR-0074).
+            "--cache-ram",
+            "0",
             "--jinja",
             "--no-webui",
             "--no-cache-prompt",
@@ -423,7 +427,7 @@ spdx_license = "Apache-2.0"
             settings.argv().join(" "),
             "/usr/bin/llama-server --model /models/model.gguf --host 127.0.0.1 --port 8080 \
              --parallel 2 --ctx-size 8192 --threads 4 --threads-batch 4 --n-predict 512 \
-             --load-mode none --jinja --no-webui --no-cache-prompt --cache-reuse 0 --no-slots --offline"
+             --load-mode none --cache-ram 0 --jinja --no-webui --no-cache-prompt --cache-reuse 0 --no-slots --offline"
         );
     }
 

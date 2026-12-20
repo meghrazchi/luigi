@@ -955,6 +955,10 @@ def llama_server_command(settings):
         # (ADR-0074). The pinned release has no --no-mmap; "none" is its "no special loading mode".
         "--load-mode",
         "none",
+        # No prompt cache in RAM; the pinned release keeps up to 8 GiB otherwise, even with
+        # --no-cache-prompt (ADR-0069, ADR-0074).
+        "--cache-ram",
+        "0",
         "--jinja",
         "--no-webui",
         "--no-cache-prompt",

@@ -373,13 +373,14 @@ class LlamaServerArgumentTests(unittest.TestCase):
             self.assertIn(flag, command)
         self.assertEqual(command[command.index("--cache-reuse") + 1], "0")
         self.assertEqual(command[command.index("--load-mode") + 1], "none")
+        self.assertEqual(command[command.index("--cache-ram") + 1], "0")
 
     def test_no_risky_flag_is_ever_passed(self):
         command = tool.llama_server_command(model_settings())
         forbidden = (
             "--slot-save-path", "--tools", "--tools-runtime", "--props", "--metrics", "--api-key",
             "--media-path", "--models-dir", "--webui", "--ui", "--connect", "--ui-mcp-proxy", "--cache-prompt",
-            "--slots", "--lora", "--rpc", "--no-mmap", "--mmap", "-lm",
+            "--slots", "--lora", "--rpc", "--no-mmap", "--mmap", "-lm", "-cram",
         )
         for flag in forbidden:
             self.assertNotIn(flag, command)
@@ -391,8 +392,8 @@ class LlamaServerArgumentTests(unittest.TestCase):
             [
                 "/usr/bin/llama-server", "--model", "/models/model.gguf", "--host", "127.0.0.1", "--port", "8080",
                 "--parallel", "2", "--ctx-size", "8192", "--threads", "4", "--threads-batch", "4",
-                "--n-predict", "512", "--load-mode", "none", "--jinja", "--no-webui", "--no-cache-prompt",
-                "--cache-reuse", "0", "--no-slots", "--offline",
+                "--n-predict", "512", "--load-mode", "none", "--cache-ram", "0", "--jinja", "--no-webui",
+                "--no-cache-prompt", "--cache-reuse", "0", "--no-slots", "--offline",
             ],
         )
 
