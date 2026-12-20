@@ -6096,7 +6096,7 @@
       "name": "MIT"
     },
     "title": "Luigi local API",
-    "version": "0.6.0"
+    "version": "0.7.0"
   },
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
   "openapi": "3.1.0",

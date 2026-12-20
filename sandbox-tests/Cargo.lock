@@ -957,7 +957,7 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
 name = "luigi-ai-targets"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "axum",
  "base64",
@@ -976,7 +976,7 @@ dependencies = [
 
 [[package]]
 name = "luigi-core"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "blake3",
  "jiff",
@@ -992,7 +992,7 @@ dependencies = [
 
 [[package]]
 name = "luigi-guest-agent"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "luigi-core",
  "serde",
@@ -1002,7 +1002,7 @@ dependencies = [
 
 [[package]]
 name = "luigi-live"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "base64",
  "bytes",
@@ -1028,7 +1028,7 @@ dependencies = [
 
 [[package]]
 name = "luigi-sandbox"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "httparse",
  "luigi-core",
@@ -1058,7 +1058,7 @@ dependencies = [
 
 [[package]]
 name = "luigi-test-support"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "httparse",
  "jiff",
