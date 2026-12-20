@@ -445,7 +445,7 @@ dependencies = [
 
 [[package]]
 name = "luigi-ai-targets"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "axum",
  "base64",
@@ -464,7 +464,7 @@ dependencies = [
 
 [[package]]
 name = "luigi-core"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "blake3",
  "jiff",
@@ -480,7 +480,7 @@ dependencies = [
 
 [[package]]
 name = "luigi-guest-agent"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "luigi-core",
  "serde",

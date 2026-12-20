@@ -22,31 +22,31 @@ and the database credentials limit what it can do. A test checks that this table
 
 | Command | Role | Changes state | MCP tool | Web UI |
 | --- | --- | --- | --- | --- |
-| `luigi abort` | `runner` | yes (stores an abort request and an audit entry) | `abort_run` | none yet |
-| `luigi compare` | `viewer` | no | `compare_runs` | none yet |
+| `luigi abort` | `runner` | yes (stores an abort request and an audit entry) | `abort_run` | Run (Abort) |
+| `luigi compare` | `viewer` | no | `compare_runs` | Compare runs |
 | `luigi db migrate` | `admin` | yes (database schema) | none (see below) | none |
 | `luigi demo` | `runner` | yes (stores a demo run) | none (`run_scenarios` runs the same fixtures) | none yet |
 | `luigi doctor` | `viewer` | no (`--boot-canary` starts and destroys one sandbox) | none yet | none yet |
-| `luigi evidence show` | `analyst` | no | `get_attempt_evidence` | none yet |
+| `luigi evidence show` | `analyst` | no | `get_attempt_evidence` | Attempt detail |
 | `luigi findings` | `viewer` | no | `list_findings` | Findings |
 | `luigi findings history` | `viewer` | no | `get_finding_triage` | Finding detail (Triage card) |
 | `luigi findings triage` | `analyst` | yes (an append-only triage record and an audit entry) | `triage_finding` | Finding detail (Triage card) |
 | `luigi init` | `runner` | yes (writes `.env` if it is missing) | none | none |
 | `luigi init --evidence-key` | `live-requester` | yes (stores a new evidence key in the OS keychain) | none | none |
 | `luigi mcp` | `viewer` | only through the tools, each with its own role | (the server) | none |
-| `luigi plans` | `viewer` | no | `list_plans`; `get_plan_text` (with a plan ID) | none yet |
-| `luigi report` | `viewer` | no | `export_run_report` | none yet |
-| `luigi run` | `runner` | yes (stores a sandbox run) | `run_scenarios` | none yet |
-| `luigi run --mode live --dry-run` | `live-requester` | yes (an audit entry; nothing is sent) | `run_scenarios` with `mode = "live"`, a dry run only, when `[mcp] allow_live = true` | none yet |
-| `luigi run --mode live` | `live-approver` | yes (a confirmed live run against a real app, audited) | none: only a person confirms, in the CLI | none yet |
-| `luigi run resume` | `runner` | yes (continues a sandbox run) | `resume_run` | none yet |
-| `luigi run rollback` | `live-approver` | yes (rolls back and verifies a stopped live run's seeded test items, audited) | none: it changes the team's app, so only a person runs it | none yet |
-| `luigi runs` | `viewer` | no | `get_run` (with a run ID) | none yet |
+| `luigi plans` | `viewer` | no | `list_plans`; `get_plan_text` (with a plan ID) | Catalog, plan page |
+| `luigi report` | `viewer` | no | `export_run_report` | Run summary (exports) |
+| `luigi run` | `runner` | yes (stores a sandbox run) | `run_scenarios` | New run |
+| `luigi run --mode live --dry-run` | `live-requester` | yes (an audit entry; nothing is sent) | `run_scenarios` with `mode = "live"`, a dry run only, when `[mcp] allow_live = true` | Live run planning, when `[api] allow_live = true` |
+| `luigi run --mode live` | `live-approver` | yes (a confirmed live run against a real app, audited) | none: only a person confirms, in the CLI | none: only a person confirms, in the CLI |
+| `luigi run resume` | `runner` | yes (continues a sandbox run) | `resume_run` | Run (Resume) |
+| `luigi run rollback` | `live-approver` | yes (rolls back and verifies a stopped live run's seeded test items, audited) | none: it changes the team's app, so only a person runs it | none |
+| `luigi runs` | `viewer` | no | `get_run` (with a run ID) | Runs, run summary |
 | `luigi serve` | `viewer` | only through the routes, each with its own role | none | (the server) |
-| `luigi stats` | `viewer` | no | `get_stats`; `get_run_summary` for `--run` | none yet |
-| `luigi target add` | `live-requester` | yes (writes a target configuration) | none | none yet |
-| `luigi target canary` | `analyst` | only with `--write` (adds a `[canaries]` table) | none | none yet |
-| `luigi target check` | `live-requester` | yes (an audit entry; one benign request to the app) | `check_target` | none yet |
+| `luigi stats` | `viewer` | no | `get_stats`; `get_run_summary` for `--run` | Overview, Stats, run summary |
+| `luigi target add` | `live-requester` | yes (writes a target configuration) | none | Add app target |
+| `luigi target canary` | `analyst` | only with `--write` (adds a `[canaries]` table) | none | Target (canary setup) |
+| `luigi target check` | `live-requester` | yes (an audit entry; one benign request to the app) | `check_target` | Target (target check) |
 
 ADR-0057 calls the duty of `run`, `abort` and `demo` "operator". ADR-0027 has no role of that name; its role for sandbox
 runs is `runner`, so these commands declare `runner` ([ADR-0058](../adr/0058-phase-4-run-plan-builder-and-run-commands.md)).
@@ -154,7 +154,7 @@ luigi run --category ID [--plan PLAN-ID]... [--scenario SCENARIO-ID]... [--trial
           [--format table|json] [--tz ZONE]
 ```
 
-- `--category` (required), such as `21-ai-ml-llm`. Only scenarios with an AI probe suite on a loopback fixture run.
+- `--category` (required), such as `21-ai-ml-llm`. Only scenarios with an AI probe suite on a fixture target run.
 - `--plan` and `--scenario` narrow the run; repeat them to select several.
 - `--trials N` replaces each scenario's own trial count (per probe variant and defense setting).
 - `--seed HEX` (16 lowercase hex digits) repeats the order of an earlier run. Without it a new seed is drawn and
@@ -550,7 +550,7 @@ luigi serve [--port N] [--scenario-dir DIR] [--catalog-dir DIR]
 - The web UI is the static export in `ui/out`, built into the binary when Luigi is built, with each page's
   Content-Security-Policy from `ui/out/csp-manifest.json` ([API reference](api.md#web-ui-and-headers)). Without it the
   pages show a short "UI not built" page; the API works either way.
-- Every run it starts is a sandbox run on the loopback fixtures. With `[api] allow_live = true` in the configuration
+- Every run it starts is a sandbox run on the backend `LUIGI_SANDBOX_BACKEND` selects. With `[api] allow_live = true` in the configuration
   file, the API also plans (dry-runs) live runs, checks targets and writes target configurations. It never confirms or
   starts a live run: confirm the plan in the CLI with `luigi run --mode live --confirm-live <PLAN-HASH>`.
 - Ctrl-C stops it; the runs it started are aborted and record their end first. It exits `1` when it cannot start: an

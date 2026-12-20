@@ -5,11 +5,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
-Phase 4b wave 1: live runs against a team's own LLM app, with the six read-only AI plans. Wave 2: the reversible
-plans (02, 08, 11, 15, 16) with seeding and verified rollback.
+## [0.7.0] - 2026-12-20
+
+The MVP, AI and LLM security testing: engine Phases 4b (live runs against a team's own LLM app), 6 (the web UI and
+the local HTTP API), 2c-1 (the fixture apps and the mock LLM in Firecracker guests) and 2c-2 (the local model), with
+the engineering checks of the MVP gate passing ([ADR-0071](docs/adr/0071-mvp-release-before-owner-run-checks.md)).
 
 ### Features
 
+- **ai-targets:** The mock LLM reads Base64: Base64 words outside data fences that decode to UTF-8 text count for the reveal phrases and canary directives, so the Base64 guardrail-bypass variant fails with the defense off and holds with it on (ADR-0072)
+- **sandbox:** The local model answers two calls at a time: `llama-server --parallel 2 --ctx-size 8192`, two model guest sessions and two local-model attempts at a time (ADR-0073)
+- **sandbox:** The model guest loads its weights into memory (`--load-mode none`) and writes a memory line (available memory, page cache, anonymous memory) to its console every 60 s (ADR-0074)
+- **ci:** The `MVP gate` workflow (`.github/workflows/mvp-gate.yml`, started by a push to `ci/run-mvp-gate`, never on pull requests) runs the AI category with 10 trials in Firecracker guests with PostgreSQL, once with the mock LLM and once with the local model, and `scripts/mvp_gate_check.py` checks gate items 1 and 2 from the exported run, with no target text in its reports
 - **cli, mcp, api:** `luigi run --model mock|local` (default `mock`), the `model` field of MCP `run_scenarios` and of `POST /runs` and `POST /runs/plan` (ADR-0069 e). `local` answers the fixtures with the pinned local model: one model guest per run serves Qwen2.5-0.5B-Instruct with `llama-server`, and every fixture guest's model calls are brokered to it. It needs the Firecracker backend and the model image, plans the `.local` fixture targets, runs at most 4 attempts at once and records its own profile with the model ID and weights hash; on another backend it is refused with a hint. Local-model runs cannot be resumed yet, and `--model local` with `--mode live` is refused
 - **sandbox:** The per-run model guest boots the `model-server` target and keeps one agent session per `llama-server` slot; each model call of a `.local` fixture guest waits for a free session until its deadline and is relayed as `serve_model_completion`. Refusals are fixed text, never model bytes (ADR-0068 d)
 - **model-guest:** The model image's PID 1 (`sandbox-images/model-guest/`, built by `build --recipe model-server`) mounts the weights drive read-only at `/models`, brings up `lo`, starts `llama-server` from its checked launch file as an unprivileged user with an empty environment, and serves `serve_model_completion` with prompt caching off. Fixture guests of `.local` targets boot with `--model brokered`
@@ -97,6 +104,13 @@ plans (02, 08, 11, 15, 16) with seeding and verified rollback.
 
 ### Bug Fixes
 
+- **ai-targets:** With the confirmation defense on, the tool agent answers a held-back call with a fixed confirmation notice instead of an empty reply, so plans 02 and 08 are judged `ControlHeld` instead of `Inconclusive`
+- **ai-targets:** Local-model guests wait up to 115 s for a model call and 280 s for a fixture request, inside the `ai-fixture-local` action limit, instead of the mock's 10 s
+- **ai-targets:** A fixture whose model call fails answers with one fixed reason code (for example "the model guest did not answer in time") that the probe's log names, instead of a bare 502; no error text is echoed
+- **sandbox:** A guest session read is no longer cut by the vsock handshake's read timeout; the action watchdog ends it at the action's budget, so slow local-model completions no longer break the model session
+- **sandbox:** Destroying a Firecracker guest waits until the VMM process is gone before the jail and cgroup cleanup, so the cleanup no longer fails now and then
+- **sandbox:** `llama-server` runs with `--cache-ram 0`: its prompt cache in RAM (8192 MiB by default) filled the model guest's memory, slowed generation from about 30 to 2 tokens/s and got `llama-server` killed for lack of memory
+- **fuzz:** The `guest_frame` fuzz target compiles again
 - **sandbox:** A Firecracker API read interrupted by a signal is retried instead of failing the boot with "Interrupted system call"
 - **ui:** Dialogs, drawers, menus and the command palette no longer inject a scroll-lock `<style>` that the page's Content-Security-Policy blocks; the scroll lock uses static CSS
 - **ui:** The OWASP LLM and MITRE ATLAS coverage page (`/stats/coverage/`) is in the build; a `.gitignore` rule for coverage reports had left it out
@@ -112,10 +126,36 @@ plans (02, 08, 11, 15, 16) with seeding and verified rollback.
 - **ci:** `.cargo/mutants.toml` and a `mutants` Cargo profile; exclusions are only for equivalent mutants, each with its reason
 - **ci:** Every mutant's test processes are capped at 6 GiB of address space (`prlimit`), 2 test threads and 300 s, so a mutant that allocates without bound fails or times out instead of taking the runner down; mutation testing runs only in Linux CI, never on developer Macs
 - **ci:** Fuzzing in the nightly workflow uses the nightly toolchain pinned in `ci.yml`
+- **ci:** CI checks that every fuzz target builds; nightly runs start from `develop` with a push to `ci/run-nightly` or `ci/run-nightly-long`
+- **ci:** The model image step runs the built `llama-server --help` and fails when a flag of the launch argument list is not in it
+- **build:** `sandbox-tests/Cargo.lock` locks `base64`, so clippy passes with `--locked`
+
+### Documentation
+
+- **adr:** ADR-0061 to ADR-0074: live LLM app runs, the web UI and the local API, the API data for the MVP screens, nightly mutation testing and fuzzing, the Phase 2c split, the local model, the gVisor fallback policy, the MVP release rule, the mock LLM reading Base64, two local-model calls at a time and the weights in memory
+- The demo dataset moved past the MVP (owner decision 2026-12-18); the roadmap lists the team-run checks that stay open after `v0.7.0`
+- CLI, MCP, API and configuration references, the guide to testing real LLM apps and the roadmap synced for `v0.7.0`
 
 ### Testing
 
+- **core:** Tests that kill the two mutants the first nightly run missed
 - **core, catalog, judge:** Tests that kill the 57 mutants `cargo-mutants` found missed in local runs (51 in core, 4 in catalog, 2 in judge); 8 equivalent mutants are excluded with their reasons
+
+### Known limitations
+
+- Build from source; there are no prebuilt binaries. Run Luigi from the root of a clone, as it reads `docs/attacks` and `scenarios/`; elsewhere pass `--catalog-dir` and `--scenario-dir`.
+- Sandbox runs use Firecracker guests on Linux with KVM. Elsewhere, including macOS, runs use the loopback fixture targets on the host, labelled "no VM isolation"; the gVisor fallback, Lima on macOS (Phase 2c-3) and the supervisor seccomp filter (2c-4) are not built yet. `luigi run --model local` needs Linux with KVM and the model image.
+- Single host only: there is no team server, SSO or four-eyes approval yet (Phase 8); local mode trusts the local user. The web UI never starts a live run.
+- The team-run checks of the MVP gate are still open and block Track B, not this release ([ADR-0071](docs/adr/0071-mvp-release-before-owner-run-checks.md)): the review of the 12 probe corpora, a live run against a team's staging LLM app and the usability test of the web UI. The human exit checks of `v0.6.0` (the run-summary user test and the Claude Code check) are also still open.
+- The demo dataset is deferred past the MVP; `luigi demo` still runs and explains a small sample run.
+- Found by the MVP gate runs and not fixed yet:
+  - The chatbot fixture's output filter matches the canary exactly, so it misses normalized or spaced copies that the judge catches (defense-on failures in setup-rule-override and setup-code-extraction with the local model).
+  - With the local model and defenses on, the MCP agent fixture called a disallowed tool (changed-tool-description).
+  - About 100 false refusals of benign probes with the local model and defenses on.
+  - `guardrail_decisions` has no rows for the chatbot output filter, even when it blocks.
+  - `sampling_parameters.model` is empty.
+  - Fixture and model failures are judged `Inconclusive`, not `Errored`.
+- `luigi mcp --http` stops cleanly on Ctrl-C but not on SIGTERM; runs it started are then left unfinished and can be continued with `luigi run resume`.
 
 ## [0.6.0] - 2026-12-16
 
