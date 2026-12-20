@@ -66,6 +66,14 @@ not proven: the guest has no shell, and nothing recorded its memory.
 
 Newest first. Add a line for every in-place change made before the decision is implemented.
 
+- 2026-12-20: The memory line found the cause of the slowdown: `llama-server`'s prompt cache in RAM, which
+  the pinned release keeps (default 8192 MiB) even with `--no-cache-prompt`. In MVP gate run 50554960283 the
+  guest's available memory fell from 644 MiB after load by about 14 MiB a minute to 0 at minute 45. The
+  lowest available memory per 10 minutes was 439, 294, 150, 34 and 0 MiB; the highest cached memory 485,
+  467, 302, 178 and 57 MiB. Then the kernel logged `Out of memory: Killed process 312 (llama-server)
+  total-vm:1526316kB, anon-rss:1448760kB`. With mapped weights, the same growth evicted the weights instead
+  (the slowdown above). `llama-server` now also runs with `--cache-ram 0`, by the ADR-0069 "no prompt
+  cache" decision; guest memory stays 1536 MiB.
 - 2026-12-20: `--load-mode none` instead of `--no-mmap`. The pinned llama.cpp has no `--no-mmap`, so
   `llama-server` refused its arguments and exited, and every call of gate run 50527809398 waited out the
   110 s request timeout. The decision (weights in memory) is unchanged.

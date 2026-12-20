@@ -66,6 +66,14 @@ AI category run with this model (Phase 2c-2, [ADR-0068](0068-phase-2c-split-and-
 
 Newest first. Add a line for every in-place change made before the decision is implemented.
 
+- 2026-12-20: `llama-server` also runs with `--cache-ram 0`, and PID 1 refuses a launch file without exactly one
+  `--cache-ram 0` (or with `-cram` or `--cache-ram=`). This carries out the "no prompt cache" decision above:
+  the pinned release keeps a prompt cache in RAM whenever `cache_ram_mib` is not 0, whatever `cache_prompt`
+  says (`common/common.h:670`, default 8192 MiB; `tools/server/server-context.cpp:1647-1655`, which creates
+  it, and `update_prompt_cache`, which saves each slot's prompt into it). `--no-cache-prompt` alone did not stop
+  it. In MVP gate run 50554960283 it grew about 14 MiB a minute until the kernel logged `Out of memory: Killed
+  process 312 (llama-server) total-vm:1526316kB, anon-rss:1448760kB` at 2745 s; see
+  [ADR-0074](0074-model-weights-in-memory-and-memory-line.md) for the memory readings.
 - 2026-12-19: `llama-server` also runs with `--load-mode none` (the weights in memory, not mapped), and PID 1
   refuses a launch file without it, by
   [ADR-0074](0074-model-weights-in-memory-and-memory-line.md) (owner decision).
