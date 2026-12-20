@@ -12,8 +12,9 @@
 //!    standard error in table mode. Ctrl-C and `luigi abort <run-id>` abort the run.
 //! 5. Stop the fixtures and print the result.
 //!
-//! The execution mode is always `sandbox`. Live mode does not exist here: `--live` only explains
-//! that it arrives in Phase 8 with the ADR-0004 guardrails.
+//! The execution mode is `sandbox` unless `--mode live` is given; live runs are in [`live`].
+//! `LUIGI_EXECUTION_MODE=live` and `execution_mode = "live"` in the config file are refused, and
+//! `--live` only explains how to start a live run.
 //!
 //! The process holds the run's lock (ADR-0059 d) from before the run's start is stored until the
 //! run ends, so `luigi run resume` can tell a run that is still driven from one a crash left
@@ -22,32 +23,56 @@
 //! The use case is [`RunCategory`] in `luigi-app`; this module turns the arguments into its
 //! input, gives it Ctrl-C and the progress printer, and renders its result.
 
+pub mod live;
 pub mod resume;
+pub mod rollback;
 
 use std::io::Write;
 
 use luigi_app::{
-    run_category::{RunCategory, RunCategoryInput},
-    running::{RunHooks, RunResult, TargetStarter, session::RunObserver, start_loopback_target},
+    live::{
+        config_file::{LuigiConfig, resolve_mode},
+        error::LiveError,
+    },
+    run_category::{RunCategory, RunCategoryInput, RunPurpose},
+    running::{RunHooks, RunResult, TargetStarter, session::RunObserver, start_run_target},
 };
 pub use luigi_app::{running::RunError as RunCommandError, setup::UNKNOWN_USER};
-use luigi_core::{execution::run::RunStatus, primitives::shuffle::ShuffleSeed};
+use luigi_core::{
+    execution::{
+        mode::ExecutionMode, run::RunStatus, run_model::RunModel, sandbox_backend::SandboxBackend,
+    },
+    primitives::shuffle::ShuffleSeed,
+};
 
-use self::resume::run_resume;
+use self::{
+    live::{refuse, run_live},
+    resume::run_resume,
+};
 use crate::{
     arguments::{
-        DisplayArguments, OutputFormat, RunAction, RunArguments, RunCommand, SourceArguments,
+        DisplayArguments, ModeFilter, ModelChoice, OutputFormat, RunAction, RunArguments,
+        RunCommand, SourceArguments,
     },
     commands::{CHECK_FAILED, CliContext, ExitStatusCode, SUCCESS, USAGE_ERROR},
     output::{OutputError, run_report::render_run_result},
-    planning::{LOOPBACK_PROFILE, PlanSelection},
+    planning::PlanSelection,
     progress::ProgressPrinter,
 };
 
-/// What `luigi run --live` prints. Live mode never runs from this command.
-pub const LIVE_MODE_REFUSAL: &str = "live mode is not available: it arrives in Phase 8 with the \
-     ADR-0004 guardrails (scope file, live-safe scenarios, plan-hash confirmation, four-eyes \
-     approval and rollback); run without --live to use the sandbox fixture targets";
+/// What `luigi run --live` prints. The flag never runs anything.
+pub const LIVE_MODE_REFUSAL: &str = "--live is not a flag of luigi run: a live run uses --mode \
+     live with --target <TARGET-ID>, a scope file entry, --authorization <REF> and a confirmed \
+     plan hash (ADR-0004, ADR-0061); start with --mode live --dry-run, and see \
+     docs/guides/testing-real-llm-apps.md; nothing ran";
+
+/// What `luigi run` prints when live-only flags come without `--mode live`.
+pub const LIVE_FLAGS_WITHOUT_LIVE_MODE: &str = "apply to --mode live only, and this run is a \
+     sandbox run; add --mode live to plan a live run, or leave them out";
+
+/// What `luigi run --mode live` prints when `--model local` is given.
+pub const MODEL_WITH_LIVE_MODE: &str = "--model local applies to sandbox runs only: a live run \
+     sends its probes to the model of its target; leave --model out";
 
 /// What `luigi run` prints when it has no category. Parsing requires `--category` for a new run,
 /// so only hand-built [`RunArguments`] can lack it.
@@ -92,14 +117,15 @@ pub struct RunSettings<'settings> {
     pub sources: &'settings SourceArguments,
     /// How the result is shown.
     pub display: &'settings DisplayArguments,
-    /// The run profile that labels the run.
-    pub profile: &'static str,
-    /// Whether to add the demo explanation.
+    /// Whether this is `luigi demo`: it records the demo profile and adds the demo
+    /// explanation.
     pub is_demo: bool,
+    /// The model behind the fixtures (ADR-0069 e); `luigi demo` always uses the mock.
+    pub model: RunModel,
 }
-/// Runs `luigi run` or `luigi run resume`, whichever was parsed.
+/// Runs `luigi run`, `luigi run resume` or `luigi run rollback`, whichever was parsed.
 ///
-/// Required role: `runner` (ADR-0027, ADR-0059 a).
+/// Required role: `runner` (ADR-0027, ADR-0059 a); `live-approver` for `run rollback`.
 ///
 /// # Errors
 ///
@@ -112,6 +138,9 @@ pub fn run_run_command(
 ) -> Result<ExitStatusCode, OutputError> {
     match &command.action {
         Some(RunAction::Resume(arguments)) => run_resume(arguments, context, out, err),
+        Some(RunAction::Rollback(arguments)) => {
+            rollback::run_rollback(arguments, context, out, err)
+        }
         None => run_run(&command.arguments, context, out, err),
     }
 }
@@ -120,7 +149,7 @@ pub fn run_run_command(
 ///
 /// Required role: `runner` (ADR-0027; see [`crate::roles`]). The result goes to `out`; progress
 /// (table format only) and errors go to `err`. Exit code `0` when the run completed, `1` when it
-/// was aborted or could not run, `2` for `--live`.
+/// was aborted or could not run, `2` for `--live` and for refused live settings.
 ///
 /// # Errors
 ///
@@ -142,6 +171,7 @@ pub fn run_run_command(
 ///     runtime: &runtime,
 ///     interrupt: &ctrl_c,
 ///     progress_sink: &luigi_cli::progress::ProgressSink::stderr,
+///     live: &luigi_cli::live::LiveContext::system(),
 /// };
 /// let Command::Run(command) = CliArguments::try_parse_from(["luigi", "run", "--category", "21-ai-ml-llm", "--live"])?.command else {
 ///     return Ok(());
@@ -149,7 +179,7 @@ pub fn run_run_command(
 /// let arguments = command.arguments;
 /// let (mut out, mut err) = (Vec::new(), Vec::new());
 /// assert_eq!(run_run(&arguments, &context, &mut out, &mut err)?, 2);
-/// assert!(String::from_utf8(err)?.contains("arrives in Phase 8"));
+/// assert!(String::from_utf8(err)?.contains("--mode live"));
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn run_run(
@@ -166,6 +196,30 @@ pub fn run_run(
         writeln!(err, "error: {MISSING_RUN_ARGUMENTS}")?;
         return Ok(USAGE_ERROR);
     };
+    let flag = arguments.live_mode.mode.map(ModeFilter::execution_mode);
+    let mode = LuigiConfig::load(context.environment)
+        .map_err(LiveError::ConfigFile)
+        .and_then(|config| {
+            resolve_mode(flag, context.environment, &config).map_err(LiveError::Mode)
+        });
+    match mode {
+        Ok(ExecutionMode::Live) if arguments.model != ModelChoice::Mock => {
+            writeln!(err, "error: {MODEL_WITH_LIVE_MODE}")?;
+            return Ok(USAGE_ERROR);
+        }
+        Ok(ExecutionMode::Live) => return run_live(arguments, category, context, out, err),
+        Ok(ExecutionMode::Sandbox) => {}
+        Err(error) => return refuse(&error, err),
+    }
+    let live_flags = arguments.live_mode.live_only_flags();
+    if !live_flags.is_empty() {
+        writeln!(
+            err,
+            "error: {} {LIVE_FLAGS_WITHOUT_LIVE_MODE}",
+            live_flags.join(", ")
+        )?;
+        return Ok(USAGE_ERROR);
+    }
     let settings = RunSettings {
         selection: PlanSelection {
             plans: arguments.plans.clone(),
@@ -177,8 +231,8 @@ pub fn run_run(
         seed: arguments.seed,
         sources: &arguments.sources,
         display: &arguments.display,
-        profile: LOOPBACK_PROFILE,
         is_demo: false,
+        model: arguments.model.run_model(),
     };
     execute_local_run(&settings, context, out, err)
 }
@@ -194,7 +248,7 @@ pub(crate) fn execute_local_run(
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<ExitStatusCode, OutputError> {
-    let outcome = plan_and_run(settings, context, &start_loopback_target);
+    let outcome = plan_and_run(settings, context, &start_run_target);
     report_outcome(outcome, settings.display, settings.is_demo, out, err)
 }
 
@@ -240,27 +294,38 @@ fn plan_and_run(
         selection: settings.selection.clone(),
         seed: settings.seed,
         sources: settings.sources.paths(),
-        profile: settings.profile,
+        purpose: if settings.is_demo {
+            RunPurpose::Demo
+        } else {
+            RunPurpose::Standard
+        },
+        model: settings.model,
         trigger: luigi_core::execution::run::RunTrigger::Cli,
     };
     let prepared = RunCategory::prepare(&input, context.environment)?;
+    let backend = prepared.sandbox_backend();
     context.runtime.block_on(async {
-        let hooks = run_hooks(context, settings.display);
+        let hooks = run_hooks(context, settings.display, backend);
         prepared.execute(start_target, hooks).await
     })
 }
 
 /// Ctrl-C, and progress in table format only. Call it inside the runtime.
-pub(crate) fn run_hooks(context: &CliContext<'_>, display: &DisplayArguments) -> RunHooks {
+pub(crate) fn run_hooks(
+    context: &CliContext<'_>,
+    display: &DisplayArguments,
+    backend: SandboxBackend,
+) -> RunHooks {
     RunHooks {
         interrupt: (context.interrupt)(),
-        observer: (display.format == OutputFormat::Table).then(|| progress_printer(context)),
+        observer: (display.format == OutputFormat::Table)
+            .then(|| progress_printer(context, backend)),
     }
 }
 
-/// The progress printer on the context's sink.
-fn progress_printer(context: &CliContext<'_>) -> Box<dyn RunObserver> {
-    Box::new(ProgressPrinter::new((context.progress_sink)()))
+/// The progress printer on the context's sink, for a run on `backend`.
+fn progress_printer(context: &CliContext<'_>, backend: SandboxBackend) -> Box<dyn RunObserver> {
+    Box::new(ProgressPrinter::new((context.progress_sink)()).with_backend(backend))
 }
 
 #[cfg(test)]

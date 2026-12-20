@@ -1,0 +1,55 @@
+---
+source: crates/luigi-api/tests/api/contract.rs
+expression: top
+---
+{
+  "filter": {
+    "category": null,
+    "execution_mode": null,
+    "plan": null,
+    "target": null
+  },
+  "runs": [
+    "01KCGQ7Q8Z000000000000000Z"
+  ],
+  "scope": {
+    "run": "01KCGQ7Q8Z000000000000000Z"
+  },
+  "techniques": [
+    {
+      "key": {
+        "dimension": "technique",
+        "value": "instruction-override"
+      },
+      "split": {
+        "by_mode": [
+          {
+            "execution_mode": "sandbox",
+            "rate": {
+              "counts": {
+                "failed": 1,
+                "held": 1,
+                "inconclusive": 0
+              },
+              "rate": {
+                "decisive": 2,
+                "status": "not-enough-data"
+              }
+            }
+          }
+        ],
+        "overall": {
+          "counts": {
+            "failed": 1,
+            "held": 1,
+            "inconclusive": 0
+          },
+          "rate": {
+            "decisive": 2,
+            "status": "not-enough-data"
+          }
+        }
+      }
+    }
+  ]
+}

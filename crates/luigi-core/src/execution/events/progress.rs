@@ -412,6 +412,7 @@ mod tests {
             RunEventPayload::AttemptFinished {
                 outcome: Outcome::ControlHeld,
                 duration: Milliseconds::new(1),
+                usage: None,
             },
         )
     }
@@ -459,6 +460,35 @@ mod tests {
         assert_eq!(progress.last_sequence(), Some(EventSequence::new(6)));
         assert_eq!(progress.unfinished_attempts(), vec![attempt(2)]);
         assert!(!progress.all_attempts_persisted());
+    }
+
+    #[test]
+    fn new_when_no_event_is_folded_has_not_started_and_counts_nothing() {
+        // Arrange / Act
+        let progress = RunProgress::new(run_id());
+
+        // Assert
+        assert!(!progress.has_started());
+        assert!(!progress.is_unfinished_run());
+        assert_eq!(progress.started_count(), 0);
+    }
+
+    #[test]
+    fn from_events_when_two_attempts_started_counts_both() {
+        // Arrange
+        let events = [
+            run_started(1, 2),
+            scheduled(2, attempt(1)),
+            scheduled(3, attempt(2)),
+            started(4, attempt(1)),
+            started(5, attempt(2)),
+        ];
+
+        // Act
+        let progress = RunProgress::from_events(run_id(), &events).unwrap();
+
+        // Assert
+        assert_eq!(progress.started_count(), 2);
     }
 
     #[test]

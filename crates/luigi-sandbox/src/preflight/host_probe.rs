@@ -12,6 +12,7 @@ use super::{
     firecracker_tools::{ToolVersion, evaluate_tool, probe_tool_version},
     guest_image::evaluate_guest_image,
     kvm::{KVM_DEVICE_PATH, KvmContext, KvmStatus, evaluate_kvm, probe_kvm_device},
+    optional_images::{evaluate_ai_guest_image, evaluate_model_image},
     platform::{classify_platform, evaluate_platform},
     privileges::{current_effective_uid, evaluate_privileges},
     report::{CheckId, CheckStatus, HostSummary, PreflightCheck, PreflightReport},
@@ -23,6 +24,7 @@ use crate::{
         FIRECRACKER_BIN_ENV, JAILER_BIN_ENV, SUDO_BIN_ENV, SandboxConfig, SandboxConfigError,
     },
     images::{
+        catalog::{CatalogExpectations, ImageDirs, OptionalImages},
         manifest::{ImageError, VerifiedImage, verify_guest_image},
         pins::{ArtifactPins, PinsError, bundled_pins_sha256},
     },
@@ -71,6 +73,9 @@ pub trait HostProbe {
         config: &SandboxConfig,
         pins: &ArtifactPins,
     ) -> Result<VerifiedImage, ImageError>;
+    /// Verifies the AI guest and model images named by `config`, as the image catalog does.
+    /// Only called on Linux hosts.
+    fn optional_images(&self, config: &SandboxConfig, pins: &ArtifactPins) -> OptionalImages;
 }
 
 /// The egress probe of the real host.
@@ -212,17 +217,25 @@ impl HostProbe for SystemHostProbe {
             PROTOCOL_VERSION,
         )
     }
+
+    fn optional_images(&self, config: &SandboxConfig, pins: &ArtifactPins) -> OptionalImages {
+        OptionalImages::verify(
+            &ImageDirs::from_config(config),
+            &CatalogExpectations::bundled(pins, PROTOCOL_VERSION),
+        )
+    }
 }
 
 /// Runs all checks in order (platform, kvm, non-root, disk-space, cpu-cores, firecracker,
-/// jailer, guest-image, sudo, egress-deny) and derives what the host can run.
+/// jailer, guest-image, ai-guest-image, model-image, sudo, egress-deny) and derives what the
+/// host can run.
 ///
 /// # Examples
 ///
 /// ```
 /// use luigi_sandbox::preflight::host_probe::{run_preflight, SystemHostProbe};
 /// let report = run_preflight(&SystemHostProbe::new(".".into()));
-/// assert_eq!(report.checks().len(), 10);
+/// assert_eq!(report.checks().len(), 12);
 /// assert_eq!(report.capabilities().len(), 2);
 /// ```
 #[must_use]
@@ -249,15 +262,15 @@ pub fn run_preflight(probe: &dyn HostProbe) -> PreflightReport {
     PreflightReport::new(host, checks, capabilities)
 }
 
-/// The firecracker, jailer, guest-image and sudo checks.
+/// The firecracker, jailer, guest-image, ai-guest-image, model-image and sudo checks.
 ///
-/// Other hosts than Linux never run a binary or read the image. A bad setting or an unreadable
-/// version list fails the first check and leaves the other three unchecked.
+/// Other hosts than Linux never run a binary or read an image. A bad setting or an unreadable
+/// version list fails the first check and leaves the other five unchecked.
 fn sandbox_checks(
     probe: &dyn HostProbe,
     os: &str,
     pins: Result<ArtifactPins, PinsError>,
-) -> [PreflightCheck; 4] {
+) -> [PreflightCheck; 6] {
     if os != "linux" {
         return not_linux_checks(os);
     }
@@ -305,17 +318,28 @@ fn sandbox_checks(
         &config.guest_image_dir,
         os,
     );
+    let optional = probe.optional_images(&config, &pins);
+    let ai_guest_image =
+        evaluate_ai_guest_image(&optional.ai_guest, &config.ai_guest_image_dir, os);
+    let model_image = evaluate_model_image(&optional.model, &config.model_image_dir, os);
     let sudo = evaluate_sudo(
         &probe.sudo_version(&config.sudo_binary),
         &config.sudo_binary,
         SUDO_BIN_ENV,
         os,
     );
-    [firecracker, jailer, guest_image, sudo]
+    [
+        firecracker,
+        jailer,
+        guest_image,
+        ai_guest_image,
+        model_image,
+        sudo,
+    ]
 }
 
-/// The four sandbox checks on a host that cannot run sandboxes. Nothing is read or run.
-fn not_linux_checks(os: &str) -> [PreflightCheck; 4] {
+/// The six sandbox checks on a host that cannot run sandboxes. Nothing is read or run.
+fn not_linux_checks(os: &str) -> [PreflightCheck; 6] {
     let nowhere = Path::new("");
     let tool = |id, name, setting| {
         evaluate_tool(id, name, setting, nowhere, &ToolVersion::Missing, "", os)
@@ -323,16 +347,19 @@ fn not_linux_checks(os: &str) -> [PreflightCheck; 4] {
     let missing_image = Err(ImageError::Missing {
         path: PathBuf::new(),
     });
+    let not_in_catalog = Err(ImageError::NotInCatalog { image: "none" });
     [
         tool(CheckId::Firecracker, "Firecracker", FIRECRACKER_BIN_ENV),
         tool(CheckId::Jailer, "jailer", JAILER_BIN_ENV),
         evaluate_guest_image(&missing_image, nowhere, os),
+        evaluate_ai_guest_image(&not_in_catalog, nowhere, os),
+        evaluate_model_image(&not_in_catalog, nowhere, os),
         evaluate_sudo(&SudoVersion::Missing, nowhere, SUDO_BIN_ENV, os),
     ]
 }
 
-/// The first check fails with `summary`; the other three wait for it.
-fn setup_problem(summary: String, requirement: &str, fix: &str) -> [PreflightCheck; 4] {
+/// The first check fails with `summary`; the other five wait for it.
+fn setup_problem(summary: String, requirement: &str, fix: &str) -> [PreflightCheck; 6] {
     let waiting = |id| {
         PreflightCheck::problem(
             id,
@@ -352,6 +379,8 @@ fn setup_problem(summary: String, requirement: &str, fix: &str) -> [PreflightChe
         ),
         waiting(CheckId::Jailer),
         waiting(CheckId::GuestImage),
+        waiting(CheckId::AiGuestImage),
+        waiting(CheckId::ModelImage),
         waiting(CheckId::Sudo),
     ]
 }
@@ -366,6 +395,7 @@ mod tests {
     use super::*;
     use crate::{
         images::{
+            catalog::BootImage,
             manifest::{GuestImageManifest, ManifestAgent, ManifestFile},
             sha256::sha256_bytes,
         },
@@ -419,12 +449,21 @@ mod tests {
         }
     }
 
+    fn verified_optional_images() -> OptionalImages {
+        let boot = |image| Ok(BootImage::new(image, "/k".into(), "/r".into()));
+        OptionalImages {
+            ai_guest: boot(luigi_core::execution::guest_routing::GuestImage::AiGuest),
+            model: boot(luigi_core::execution::guest_routing::GuestImage::ModelServer),
+        }
+    }
+
     struct FakeHost {
         os: &'static str,
         config: Result<SandboxConfig, SandboxConfigError>,
         firecracker: ToolVersion,
         jailer: ToolVersion,
         image: Result<VerifiedImage, ImageError>,
+        optional: OptionalImages,
         sudo: SudoVersion,
         sandbox_reads: AtomicUsize,
     }
@@ -437,6 +476,7 @@ mod tests {
                 firecracker: found_pinned(),
                 jailer: found_pinned(),
                 image: Ok(verified_image()),
+                optional: verified_optional_images(),
                 sudo: SudoVersion::Classic {
                     version: "1.9.15p5".to_owned(),
                 },
@@ -508,6 +548,10 @@ mod tests {
             self.sandbox_reads.fetch_add(1, Ordering::SeqCst);
             self.image.clone()
         }
+        fn optional_images(&self, _config: &SandboxConfig, _pins: &ArtifactPins) -> OptionalImages {
+            self.sandbox_reads.fetch_add(1, Ordering::SeqCst);
+            self.optional.clone()
+        }
     }
 
     fn statuses(report: &PreflightReport) -> Vec<(CheckId, CheckStatus)> {
@@ -519,7 +563,7 @@ mod tests {
     }
 
     #[test]
-    fn run_preflight_when_host_is_ready_returns_ten_ordered_passes() {
+    fn run_preflight_when_host_is_ready_returns_twelve_ordered_passes() {
         let report = run_preflight(&FakeHost::ready());
         let ids: Vec<CheckId> = report.checks().iter().map(|check| check.id).collect();
         assert_eq!(
@@ -533,6 +577,8 @@ mod tests {
                 CheckId::Firecracker,
                 CheckId::Jailer,
                 CheckId::GuestImage,
+                CheckId::AiGuestImage,
+                CheckId::ModelImage,
                 CheckId::Sudo,
                 CheckId::EgressDeny
             ]
@@ -544,10 +590,7 @@ mod tests {
                 .all(|check| check.status == CheckStatus::Pass)
         );
         assert_eq!(report.host().arch, "x86_64");
-        assert_eq!(
-            report.capabilities()[1].state,
-            CapabilityState::NotInThisVersion
-        );
+        assert_eq!(report.capabilities()[1].state, CapabilityState::Ready);
     }
 
     #[test]
@@ -555,11 +598,11 @@ mod tests {
         let host = FakeHost::on_os("macos");
         let report = run_preflight(&host);
         assert_eq!(host.sandbox_reads.load(Ordering::SeqCst), 0);
-        let sandbox: Vec<CheckStatus> = report.checks()[5..9]
+        let sandbox: Vec<CheckStatus> = report.checks()[5..11]
             .iter()
             .map(|check| check.status)
             .collect();
-        assert_eq!(sandbox, [CheckStatus::Warn; 4]);
+        assert_eq!(sandbox, [CheckStatus::Warn; 6]);
         assert_eq!(
             report.checks()[5].summary,
             "not checked: sandbox runs need Linux"
@@ -589,6 +632,37 @@ mod tests {
     }
 
     #[test]
+    fn run_preflight_when_the_ai_guest_image_is_missing_warns_and_sandbox_runs_need_it() {
+        let host = FakeHost {
+            optional: OptionalImages {
+                ai_guest: Err(ImageError::NotInCatalog { image: "ai-guest" }),
+                model: Err(ImageError::NotInCatalog {
+                    image: "model-server",
+                }),
+            },
+            ..FakeHost::ready()
+        };
+        let report = run_preflight(&host);
+        assert_eq!(
+            statuses(&report)[8..10],
+            [
+                (CheckId::AiGuestImage, CheckStatus::Warn),
+                (CheckId::ModelImage, CheckStatus::Warn)
+            ]
+        );
+        assert!(!report.has_failures());
+        let sandbox_runs = &report.capabilities()[1];
+        assert_eq!(sandbox_runs.state, CapabilityState::NeedsFix);
+        assert!(
+            sandbox_runs
+                .reason
+                .as_deref()
+                .unwrap()
+                .starts_with("ai-guest-image: AI guest image not found")
+        );
+    }
+
+    #[test]
     fn run_preflight_when_jailer_has_another_version_fails_and_sandbox_runs_need_a_fix() {
         let host = FakeHost {
             jailer: ToolVersion::Found {
@@ -610,7 +684,7 @@ mod tests {
             ..FakeHost::ready()
         };
         let report = run_preflight(&host);
-        assert_eq!(statuses(&report)[8], (CheckId::Sudo, CheckStatus::Fail));
+        assert_eq!(statuses(&report)[10], (CheckId::Sudo, CheckStatus::Fail));
         assert_eq!(report.capabilities()[1].state, CapabilityState::NeedsFix);
         assert!(
             report.capabilities()[1]
@@ -628,7 +702,7 @@ mod tests {
             ..FakeHost::ready()
         };
         let report = run_preflight(&host);
-        let checks = &report.checks()[5..9];
+        let checks = &report.checks()[5..11];
         assert_eq!(checks[0].status, CheckStatus::Fail);
         assert_eq!(
             checks[0].summary,
@@ -638,11 +712,13 @@ mod tests {
             checks[0].fix.as_deref(),
             Some("Correct the setting it names.")
         );
-        assert_eq!(checks[1].status, CheckStatus::Warn);
-        assert_eq!(checks[2].status, CheckStatus::Warn);
-        assert_eq!(checks[3].status, CheckStatus::Warn);
+        assert!(
+            checks[1..]
+                .iter()
+                .all(|check| check.status == CheckStatus::Warn)
+        );
         assert_eq!(
-            statuses(&report)[9],
+            statuses(&report)[11],
             (CheckId::EgressDeny, CheckStatus::Pass)
         );
     }
@@ -655,16 +731,18 @@ mod tests {
         assert_eq!(checks[0].status, CheckStatus::Fail);
         assert!(checks[0].summary.contains("version list"));
         assert!(checks[0].fix.as_deref().unwrap().contains("report"));
-        assert_eq!(checks[1].status, CheckStatus::Warn);
-        assert_eq!(checks[2].status, CheckStatus::Warn);
-        assert_eq!(checks[3].status, CheckStatus::Warn);
+        assert!(
+            checks[1..]
+                .iter()
+                .all(|check| check.status == CheckStatus::Warn)
+        );
     }
 
     #[test]
-    fn run_preflight_when_real_host_has_ten_checks_and_non_root_passes() {
+    fn run_preflight_when_real_host_has_twelve_checks_and_non_root_passes() {
         let probe = SystemHostProbe::new(PathBuf::from("."));
         let report = run_preflight(&probe);
-        assert_eq!(report.checks().len(), 10);
+        assert_eq!(report.checks().len(), 12);
         assert_eq!(report.host().os, std::env::consts::OS);
         let non_root = report
             .checks()
@@ -720,6 +798,10 @@ mod tests {
             probe.guest_image(&config, &pins),
             Err(ImageError::Missing { .. })
         ));
+        assert_eq!(
+            probe.optional_images(&config, &pins).ai_guest,
+            Err(ImageError::NotInCatalog { image: "ai-guest" })
+        );
         assert_eq!(
             probe.tool_version(Path::new("/definitely/not/here")),
             ToolVersion::Missing

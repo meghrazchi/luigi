@@ -1,4 +1,5 @@
-//! Runs the KVM-only sandbox suite: `canaries`, `contract` and `boot-benchmark`.
+//! Runs the KVM-only sandbox suite: `canaries`, `contract`, `fixture-contract` and
+//! `boot-benchmark`.
 //!
 //! Exit codes: 0 when every check passes, 1 when a check fails, 2 on a usage or setup error.
 
@@ -6,7 +7,7 @@ use std::{io::Write, process::ExitCode};
 
 use luigi_sandbox_tests::suite_config::{Command, SuiteConfig, parse_command};
 
-const USAGE: &str = "usage: sandbox-kvm-suite canaries | contract | boot-benchmark [--report-json PATH] [--report-markdown PATH]";
+const USAGE: &str = "usage: sandbox-kvm-suite canaries | contract | fixture-contract | boot-benchmark [--report-json PATH] [--report-markdown PATH]";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -51,6 +52,12 @@ fn run(command: &Command, config: &SuiteConfig) -> ExitCode {
     match command {
         Command::Canaries => report(&luigi_sandbox_tests::canaries::run_all(&target)),
         Command::Contract => report(&[luigi_sandbox_tests::kvm_contract::run_contract(&target)]),
+        Command::FixtureContract => report(
+            &luigi_sandbox_tests::fixture_contract::run_fixture_contract(
+                &target,
+                luigi_sandbox_tests::fixture_contract::CLOCK_JUMP,
+            ),
+        ),
         Command::BootBenchmark {
             report_json,
             report_markdown,

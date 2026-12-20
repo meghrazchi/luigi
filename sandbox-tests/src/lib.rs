@@ -3,6 +3,7 @@
 
 pub mod boot_benchmark;
 pub mod canaries;
+pub mod fixture_contract;
 pub mod kvm_contract;
 pub mod percentiles;
 pub mod suite_config;

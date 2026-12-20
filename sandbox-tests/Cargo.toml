@@ -1,6 +1,6 @@
 [package]
 name = "luigi-sandbox-tests"
-description = "KVM-only sandbox suite: escape canaries, the shared contract run and the snapshot boot benchmark."
+description = "KVM-only sandbox suite: escape canaries, the shared contracts in guests and the snapshot boot benchmark."
 version = "0.0.0"
 edition = "2024"
 rust-version = "1.100.1"
@@ -19,6 +19,7 @@ name = "sandbox-kvm-suite"
 path = "src/bin/sandbox-kvm-suite.rs"
 
 [dependencies]
+luigi-ai-targets = { path = "../crates/luigi-ai-targets" }
 luigi-core = { path = "../crates/luigi-core" }
 luigi-sandbox = { path = "../crates/luigi-sandbox" }
 luigi-guest-agent = { path = "../crates/luigi-guest-agent" }

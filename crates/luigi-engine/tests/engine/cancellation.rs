@@ -79,7 +79,9 @@ async fn execute_when_aborted_mid_run_interrupts_every_unfinished_attempt() {
     let events = harness.repository.events(run_id).await;
     assert_eq!(report.status, RunStatus::Aborted);
     assert_eq!(started(&events).len(), 2);
-    assert_eq!(target.executions(), 2);
+    // The abort fires while the second start is written, so the second attempt may see it before
+    // its first step and never reach the target. Both attempts still end `Interrupted` below.
+    assert!((1..=2).contains(&target.executions()));
     assert_every_attempt_finished_once(&events);
     assert!(
         outcomes(&events)

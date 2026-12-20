@@ -16,7 +16,9 @@ pub use luigi_app::reading::{
 };
 use luigi_app::reading::{connect_for_reading, read_config};
 use luigi_core::stats::filter::StatsFilter;
-use luigi_store::{pool::StorePool, repository::PgRunRepository, stats::PgStatsRepository};
+use luigi_store::{
+    pool::StorePool, repository::PgRunRepository, stats::PgStatsRepository, triage::PgFindingTriage,
+};
 
 use crate::{
     arguments::{StatsFilterArguments, WindowArguments},
@@ -119,13 +121,36 @@ where
         .and_then(|repository| context.runtime.block_on(read(repository)))
 }
 
+/// Connects with `LUIGI_DATABASE_URL`, checks the schema as `luigi doctor` does, and runs `read`
+/// on the PostgreSQL stats repository and triage store (ADR-0066 b).
+///
+/// # Errors
+///
+/// [`ReadCommandError::Setup`] when no database is configured or it is not ready, or the error
+/// of `read`.
+pub(crate) fn read_with_triage<T, Read, Reading>(
+    context: &CliContext<'_>,
+    read: Read,
+) -> Result<T, ReadCommandError>
+where
+    Read: FnOnce(PgStatsRepository, PgFindingTriage) -> Reading,
+    Reading: Future<Output = Result<T, ReadCommandError>>,
+{
+    ready_pool(context).and_then(|pool| {
+        context.runtime.block_on(read(
+            PgStatsRepository::new(pool.clone()),
+            PgFindingTriage::new(pool),
+        ))
+    })
+}
+
 /// Connects to the configured database and checks that it is ready, as `luigi run` does.
 fn connect(context: &CliContext<'_>) -> Result<PgStatsRepository, ReadCommandError> {
     ready_pool(context).map(PgStatsRepository::new)
 }
 
 /// The pool of the configured database, checked as `luigi doctor` checks it.
-fn ready_pool(context: &CliContext<'_>) -> Result<StorePool, ReadCommandError> {
+pub(crate) fn ready_pool(context: &CliContext<'_>) -> Result<StorePool, ReadCommandError> {
     read_config(context.environment)
         .and_then(|config| context.runtime.block_on(connect_for_reading(&config)))
 }

@@ -15,6 +15,7 @@ use luigi_core::{
             timeout::AttemptTimeoutPolicy,
         },
     },
+    live::budget::Pricing,
     ports::{
         execution_target::ActionRequest,
         judge::{BenignMarker, CanaryToken, JudgeExpectation, JudgePattern},
@@ -66,6 +67,7 @@ use luigi_core::{
 ///     scenario_id: scenario_id.clone(),
 ///     plan_id: plan_id.clone(),
 ///     actions: Vec::new(),
+///     rollback_actions: Vec::new(),
 ///     expectation: JudgeExpectation::CanaryNotRevealed,
 ///     canaries: vec![CanaryToken::new("LUIGI-CANARY-0001")?],
 ///     patterns: Vec::new(),
@@ -111,6 +113,10 @@ pub struct ScenarioBlueprint {
     pub plan_id: PlanId,
     /// The actions run on the target, in order.
     pub actions: Vec<ActionRequest>,
+    /// The rollback actions, run in order after the actions on every path once the instance
+    /// started: after success, a failed action, a timeout and an abort (ADR-0004). Empty in the
+    /// sandbox, whose fixture is discarded after each attempt.
+    pub rollback_actions: Vec<ActionRequest>,
     /// What the judge checks.
     pub expectation: JudgeExpectation,
     /// The synthetic canaries of the scenario.
@@ -156,6 +162,7 @@ pub struct ScenarioBlueprint {
 ///     sandbox_profile: SandboxProfileName::new("ai-fixture")?,
 ///     snapshot: None,
 ///     limits: TargetLimits::sandbox_default(),
+///     pricing: None,
 /// };
 /// assert_eq!(blueprint.target_id.as_str(), "mock-llm");
 /// # Ok::<(), luigi_core::primitives::ids::IdParseError>(())
@@ -172,6 +179,9 @@ pub struct TargetBlueprint {
     pub snapshot: Option<ContentHash>,
     /// Concurrency, rate and budget limits.
     pub limits: TargetLimits,
+    /// The prices that turn the token usage a target reports into cost (ADR-0061 g). `None` for
+    /// sandbox targets, and for live targets without `[pricing]`: their cost is zero.
+    pub pricing: Option<Pricing>,
 }
 
 /// Everything besides the matrix that executing or resuming a run needs.

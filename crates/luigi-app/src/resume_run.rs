@@ -26,7 +26,6 @@
 
 use std::{future::Future, num::NonZeroU32, sync::Arc};
 
-use luigi_ai_targets::loopback_target::LoopbackFixtureTarget;
 use luigi_core::{
     execution::{
         events::{
@@ -34,6 +33,8 @@ use luigi_core::{
         },
         mode::ExecutionMode,
         run::{Run, RunStatus},
+        run_model::RunModel,
+        sandbox_backend::SandboxBackend,
     },
     ports::{audit_log::AuditLogPort, run_lock::RunLockPort, run_repository::RunRepositoryPort},
     primitives::{
@@ -58,10 +59,11 @@ use crate::{
     progress::RunTally,
     roles::{RequiredRole, UseCase},
     running::{
-        DriveSession, RunError, RunHeader, RunHooks, RunResult, SourcePaths, TargetStarter,
-        drive_on_database, load_sources,
+        DriveSession, RunError, RunHeader, RunHooks, RunResult, SourcePaths, TargetChoice,
+        TargetStarter, drive_on_database, load_sources,
+        run_target::{RunTarget, select_backend, stop_target},
         session::{RunAnnouncement, SessionWork},
-        stop_target, with_run_lock,
+        with_run_lock,
     },
     setup::{Environment, local_actor, ready_pool, store_config},
 };
@@ -130,16 +132,23 @@ impl RecordedRun {
         })
     }
 
-    /// Checks that the run may be resumed and rebuilds its resources (ADR-0059 b, c).
+    /// Checks that the run may be resumed on `selected` and rebuilds its resources (ADR-0059 b,
+    /// c, ADR-0068 f).
     ///
     /// `rebuild` loads today's manifests of the run's category, the first recorded scenario's,
     /// and rebuilds the resources from the recorded facts.
     ///
     /// # Errors
     ///
-    /// [`RunError::LiveRun`], [`RunError::RunFinished`], [`RunError::Rebuild`], and the errors
-    /// of loading the sources.
-    pub(crate) fn check_resumable(&self, rebuild: &Rebuild<'_>) -> Result<RunResources, RunError> {
+    /// [`RunError::LiveRun`], [`RunError::RunFinished`], [`RunError::LocalModelResume`] for a
+    /// local-model run, [`RunError::BackendChanged`] when the run's profile records another
+    /// backend, [`RunError::Rebuild`], and the errors of loading
+    /// the sources.
+    pub(crate) fn check_resumable(
+        &self,
+        selected: SandboxBackend,
+        rebuild: &Rebuild<'_>,
+    ) -> Result<RunResources, RunError> {
         let run_id = self.run.run_id();
         if self.run.execution_mode().is_live() {
             return Err(RunError::LiveRun { run_id });
@@ -148,6 +157,18 @@ impl RecordedRun {
             return Err(RunError::RunFinished {
                 run_id,
                 status: self.status,
+            });
+        }
+        if RunModel::from_run_profile(self.run.profile()) == RunModel::Local {
+            return Err(RunError::LocalModelResume { run_id });
+        }
+        if let Some(recorded) = SandboxBackend::from_run_profile(self.run.profile())
+            && recorded != selected
+        {
+            return Err(RunError::BackendChanged {
+                run_id,
+                recorded,
+                selected,
             });
         }
         let Some(category) = self.scenarios.first().map(|facts| facts.category.clone()) else {
@@ -172,12 +193,13 @@ impl UseCase for ResumeRun {
 }
 
 impl ResumeRun {
-    /// Reads the database settings and the acting user. Nothing is read from the database or
-    /// written yet.
+    /// Selects the sandbox backend and reads the database settings and the acting user. Nothing
+    /// is read from the database or written yet.
     ///
     /// # Errors
     ///
-    /// [`RunError::Store`] when the database settings are missing or invalid.
+    /// [`RunError::Backend`] when no backend can be selected, and [`RunError::Store`] when the
+    /// database settings are missing or invalid.
     ///
     /// # Examples
     ///
@@ -197,9 +219,11 @@ impl ResumeRun {
         input: ResumeRunInput,
         environment: Environment<'_>,
     ) -> Result<PreparedResume, RunError> {
+        let backend = select_backend(environment)?;
         let config = store_config(environment).map_err(RunError::Store)?;
         Ok(PreparedResume {
             input,
+            backend,
             config,
             actor: local_actor(environment),
             ids: Arc::new(SystemIdSource),
@@ -210,14 +234,21 @@ impl ResumeRun {
 /// A resume with its database settings and actor, ready to execute.
 pub struct PreparedResume {
     input: ResumeRunInput,
+    backend: SandboxBackend,
     config: StoreConfig,
     actor: AuditActor,
     ids: Arc<dyn IdSourcePort>,
 }
 
 impl PreparedResume {
-    /// Starts the fixtures, checks, reconciles and drives the run while holding its lock, and
-    /// stops the fixtures.
+    /// The sandbox backend the resume uses, so an adapter can show it before the run ends.
+    #[must_use]
+    pub const fn sandbox_backend(&self) -> SandboxBackend {
+        self.backend
+    }
+
+    /// Starts the run target of the selected backend, checks, reconciles and drives the run
+    /// while holding its lock, and stops the target.
     ///
     /// # Errors
     ///
@@ -230,13 +261,15 @@ impl PreparedResume {
     ) -> Result<RunResult, RunError> {
         let Self {
             input,
+            backend,
             config,
             actor,
             ids,
         } = self;
-        let target = Arc::new(start_target(Arc::clone(&ids)).await?);
+        let target = Arc::new(start_target(TargetChoice::mock(backend), Arc::clone(&ids)).await?);
         let resumed = ResumeOnDatabase {
             input: &input,
+            backend,
             actor,
             target: Arc::clone(&target),
             ids,
@@ -251,8 +284,9 @@ impl PreparedResume {
 /// One resume, ready to run on the database.
 struct ResumeOnDatabase<'input> {
     input: &'input ResumeRunInput,
+    backend: SandboxBackend,
     actor: AuditActor,
-    target: Arc<LoopbackFixtureTarget>,
+    target: Arc<RunTarget>,
     ids: Arc<dyn IdSourcePort>,
     hooks: RunHooks,
 }
@@ -278,7 +312,10 @@ impl ResumeOnDatabase<'_> {
             let session = prepare_resume(
                 &stores,
                 partitions,
-                self.input,
+                ResumeSelection {
+                    input: self.input,
+                    backend: self.backend,
+                },
                 self.actor,
                 Arc::clone(&self.ids),
             )
@@ -292,6 +329,14 @@ impl ResumeOnDatabase<'_> {
         )
         .await
     }
+}
+
+/// What to resume, and on which backend.
+pub(crate) struct ResumeSelection<'input> {
+    /// The run and how to resume it.
+    pub(crate) input: &'input ResumeRunInput,
+    /// The selected sandbox backend; it must be the one the run recorded.
+    pub(crate) backend: SandboxBackend,
 }
 
 /// Where a resume reads and writes the run.
@@ -314,7 +359,7 @@ pub(crate) struct ResumeStores<'stores, Repository, Audit> {
 pub(crate) async fn prepare_resume<Repository, Audit>(
     stores: &ResumeStores<'_, Repository, Audit>,
     partitions: impl Future<Output = Result<(), RunError>> + Send,
-    input: &ResumeRunInput,
+    selection: ResumeSelection<'_>,
     actor: AuditActor,
     ids: Arc<dyn IdSourcePort>,
 ) -> Result<DriveSession, RunError>
@@ -322,10 +367,11 @@ where
     Repository: RunRepositoryPort,
     Audit: AuditLogPort,
 {
+    let ResumeSelection { input, backend } = selection;
     let run_id = input.run_id;
     let events = load_events(stores.repository, run_id).await?;
     let recorded = RecordedRun::from_events(&events).ok_or(RunError::UnknownRun { run_id })?;
-    let resources = recorded.check_resumable(&|category, scenarios| {
+    let resources = recorded.check_resumable(backend, &|category, scenarios| {
         rebuild_from_sources(input, category, scenarios, ids.as_ref())
     })?;
     // Every check passed: from here on the run's log and the audit log are written.
@@ -347,8 +393,11 @@ where
         header: RunHeader {
             run_id,
             profile: recorded.run.profile().to_owned(),
+            sandbox_backend: Some(backend),
             started_at: recorded.run.started_at(),
             seed: recorded.run.shuffle_seed(),
+            execution_mode: ExecutionMode::Sandbox,
+            live: None,
         },
         tally,
     })
@@ -381,6 +430,8 @@ pub struct PlannedResume {
     pub status: RunStatus,
     /// The run profile.
     pub profile: String,
+    /// The sandbox backend the resume would use: the one the run recorded (ADR-0068 f).
+    pub sandbox_backend: SandboxBackend,
     /// The run's scenarios, unchanged since it started, in recorded order.
     pub scenarios: Vec<ScenarioId>,
     /// Finished attempts that are kept and never run again.
@@ -403,19 +454,21 @@ impl UseCase for PlanResume {
 }
 
 impl PlanResume {
-    /// Checks that the run can be resumed, as a resume does before it writes, and says what the
-    /// resume would keep and run again. It takes no lock and writes nothing; `ids` only draws the
+    /// Checks that the run can be resumed on `backend` (see
+    /// [`select_backend`](crate::running::run_target::select_backend)), as a resume does before
+    /// it writes, and says what the resume would keep and run again. It takes no lock and writes nothing; `ids` only draws the
     /// canaries of the rebuilt resources, which are dropped.
     ///
     /// # Errors
     ///
-    /// [`RunError::StillDriven`] when a process holds the run's lock, [`RunError::UnknownRun`],
-    /// [`RunError::LiveRun`], [`RunError::RunFinished`] and [`RunError::Rebuild`] as for a
-    /// resume, and the errors of reading the lock, the events or the sources.
+    /// [`RunError::StillDriven`] when a process holds the run's lock, [`RunError::UnknownRun`], [`RunError::LiveRun`],
+    /// [`RunError::RunFinished`], [`RunError::BackendChanged`] and [`RunError::Rebuild`] as for
+    /// a resume, and the errors of reading the lock, the events or the sources.
     pub async fn run<Repository, Locks>(
         repository: &Repository,
         locks: &Locks,
         input: &ResumeRunInput,
+        backend: SandboxBackend,
         ids: &dyn IdSourcePort,
     ) -> Result<PlannedResume, RunError>
     where
@@ -428,7 +481,7 @@ impl PlanResume {
         }
         let events = load_events(repository, run_id).await?;
         let recorded = RecordedRun::from_events(&events).ok_or(RunError::UnknownRun { run_id })?;
-        let resources = recorded.check_resumable(&|category, scenarios| {
+        let resources = recorded.check_resumable(backend, &|category, scenarios| {
             rebuild_from_sources(input, category, scenarios, ids)
         })?;
         let tally = RunTally::default();
@@ -439,6 +492,7 @@ impl PlanResume {
             execution_mode: recorded.run.execution_mode(),
             status: recorded.status,
             profile: recorded.run.profile().to_owned(),
+            sandbox_backend: backend,
             scenarios: resources
                 .scenarios
                 .iter()

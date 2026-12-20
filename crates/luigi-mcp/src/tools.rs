@@ -13,7 +13,8 @@ use luigi_app::{
     compare::CompareRuns,
     evidence::GetAttemptEvidence,
     findings::ListFindings,
-    plans::ListPlans,
+    live::onboarding::CheckTarget,
+    plans::{GetPlanText, ListPlans},
     report::ExportRunReport,
     resume_run::ResumeRun,
     roles::{RequiredRole, UseCase},
@@ -21,13 +22,15 @@ use luigi_app::{
     run_summary::GetRunSummary,
     runs::GetRun,
     stats::GetStats,
+    triage::{GetFindingTriage, TriageFinding},
 };
 use rmcp::model::ToolAnnotations;
 
 use crate::parameters::{
-    AbortRunParameters, CompareRunsParameters, ExportRunReportParameters,
-    GetAttemptEvidenceParameters, GetRunParameters, GetRunSummaryParameters, GetStatsParameters,
-    ListFindingsParameters, ListPlansParameters, ResumeRunParameters, RunScenariosParameters,
+    AbortRunParameters, CheckTargetParameters, CompareRunsParameters, ExportRunReportParameters,
+    GetAttemptEvidenceParameters, GetFindingTriageParameters, GetPlanTextParameters,
+    GetRunParameters, GetRunSummaryParameters, GetStatsParameters, ListFindingsParameters,
+    ListPlansParameters, ResumeRunParameters, RunScenariosParameters, TriageFindingParameters,
 };
 
 /// One MCP tool.
@@ -46,7 +49,10 @@ use crate::parameters::{
 pub enum Tool {
     /// `list_plans`: the defensive plans and their scenarios.
     ListPlans,
-    /// `run_scenarios`: plan a sandbox run, or start it.
+    /// `get_plan_text`: one plan's sections as plain text.
+    GetPlanText,
+    /// `run_scenarios`: plan a sandbox run, or start it; or plan a live run for a person to
+    /// confirm in the CLI.
     RunScenarios,
     /// `get_run`: one stored run.
     GetRun,
@@ -58,6 +64,10 @@ pub enum Tool {
     CompareRuns,
     /// `list_findings`: what got through.
     ListFindings,
+    /// `get_finding_triage`: one finding's triage state and history.
+    GetFindingTriage,
+    /// `triage_finding`: change one finding's triage state.
+    TriageFinding,
     /// `get_attempt_evidence`: the transcript of one attempt.
     GetAttemptEvidence,
     /// `export_run_report`: every attempt of a run.
@@ -66,22 +76,28 @@ pub enum Tool {
     ResumeRun,
     /// `abort_run`: ask a running run to stop.
     AbortRun,
+    /// `check_target`: send one benign request to a live target and report whether it is ready.
+    CheckTarget,
 }
 
 impl Tool {
     /// Every tool, in the order `tools/list` returns them.
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 15] = [
         Self::ListPlans,
+        Self::GetPlanText,
         Self::RunScenarios,
         Self::GetRun,
         Self::GetRunSummary,
         Self::GetStats,
         Self::CompareRuns,
         Self::ListFindings,
+        Self::GetFindingTriage,
+        Self::TriageFinding,
         Self::GetAttemptEvidence,
         Self::ExportRunReport,
         Self::ResumeRun,
         Self::AbortRun,
+        Self::CheckTarget,
     ];
 
     /// The tool with this name, if there is one.
@@ -105,16 +121,20 @@ impl Tool {
     pub const fn name(self) -> &'static str {
         match self {
             Self::ListPlans => ListPlans::NAME,
+            Self::GetPlanText => GetPlanText::NAME,
             Self::RunScenarios => RunCategory::NAME,
             Self::GetRun => GetRun::NAME,
             Self::GetRunSummary => GetRunSummary::NAME,
             Self::GetStats => GetStats::NAME,
             Self::CompareRuns => CompareRuns::NAME,
             Self::ListFindings => ListFindings::NAME,
+            Self::GetFindingTriage => GetFindingTriage::NAME,
+            Self::TriageFinding => TriageFinding::NAME,
             Self::GetAttemptEvidence => GetAttemptEvidence::NAME,
             Self::ExportRunReport => ExportRunReport::NAME,
             Self::ResumeRun => ResumeRun::NAME,
             Self::AbortRun => AbortRun::NAME,
+            Self::CheckTarget => CheckTarget::NAME,
         }
     }
 
@@ -127,21 +147,26 @@ impl Tool {
     pub const fn required_role(self) -> RequiredRole {
         match self {
             Self::ListPlans => ListPlans::REQUIRED_ROLE,
+            Self::GetPlanText => GetPlanText::REQUIRED_ROLE,
             Self::RunScenarios => RunCategory::REQUIRED_ROLE,
             Self::GetRun => GetRun::REQUIRED_ROLE,
             Self::GetRunSummary => GetRunSummary::REQUIRED_ROLE,
             Self::GetStats => GetStats::REQUIRED_ROLE,
             Self::CompareRuns => CompareRuns::REQUIRED_ROLE,
             Self::ListFindings => ListFindings::REQUIRED_ROLE,
+            Self::GetFindingTriage => GetFindingTriage::REQUIRED_ROLE,
+            Self::TriageFinding => TriageFinding::REQUIRED_ROLE,
             Self::GetAttemptEvidence => GetAttemptEvidence::REQUIRED_ROLE,
             Self::ExportRunReport => ExportRunReport::REQUIRED_ROLE,
             Self::ResumeRun => ResumeRun::REQUIRED_ROLE,
             Self::AbortRun => AbortRun::REQUIRED_ROLE,
+            Self::CheckTarget => CheckTarget::REQUIRED_ROLE,
         }
     }
 
     /// Whether the tool only reads. `run_scenarios`, `resume_run` and `abort_run` can change
-    /// state; their dry runs and refusals do not.
+    /// state; their dry runs and refusals do not. `check_target` sends a request to a real app
+    /// and writes an audit entry. `triage_finding` stores a triage record and an audit entry.
     ///
     /// # Examples
     ///
@@ -154,13 +179,19 @@ impl Tool {
     #[must_use]
     pub const fn is_read_only(self) -> bool {
         match self {
-            Self::RunScenarios | Self::ResumeRun | Self::AbortRun => false,
+            Self::RunScenarios
+            | Self::ResumeRun
+            | Self::AbortRun
+            | Self::CheckTarget
+            | Self::TriageFinding => false,
             Self::ListPlans
+            | Self::GetPlanText
             | Self::GetRun
             | Self::GetRunSummary
             | Self::GetStats
             | Self::CompareRuns
             | Self::ListFindings
+            | Self::GetFindingTriage
             | Self::GetAttemptEvidence
             | Self::ExportRunReport => true,
         }
@@ -177,16 +208,20 @@ impl Tool {
     pub const fn cli_equivalent(self) -> &'static str {
         match self {
             Self::ListPlans => "luigi plans",
+            Self::GetPlanText => "luigi plans <plan-id>",
             Self::RunScenarios => "luigi run",
             Self::GetRun => "luigi runs <run-id>",
             Self::GetRunSummary => "luigi stats --run <run-id>",
             Self::GetStats => "luigi stats",
             Self::CompareRuns => "luigi compare",
             Self::ListFindings => "luigi findings",
+            Self::GetFindingTriage => "luigi findings history",
+            Self::TriageFinding => "luigi findings triage",
             Self::GetAttemptEvidence => "luigi evidence show",
             Self::ExportRunReport => "luigi report",
             Self::ResumeRun => "luigi run resume",
             Self::AbortRun => "luigi abort",
+            Self::CheckTarget => "luigi target check",
         }
     }
 
@@ -201,16 +236,20 @@ impl Tool {
     pub const fn title(self) -> &'static str {
         match self {
             Self::ListPlans => "List defensive plans",
-            Self::RunScenarios => "Plan or start a sandbox run",
+            Self::GetPlanText => "Read a defensive plan",
+            Self::RunScenarios => "Plan or start a sandbox run, or plan a live run",
             Self::GetRun => "Show a run",
             Self::GetRunSummary => "Summarize a run",
             Self::GetStats => "Compute statistics",
             Self::CompareRuns => "Compare two runs",
             Self::ListFindings => "List findings",
+            Self::GetFindingTriage => "Show a finding's triage",
+            Self::TriageFinding => "Triage a finding",
             Self::GetAttemptEvidence => "Show an attempt's evidence",
             Self::ExportRunReport => "Export a run report",
             Self::ResumeRun => "Check or resume an interrupted run",
             Self::AbortRun => "Abort a run",
+            Self::CheckTarget => "Check a live target",
         }
     }
 
@@ -225,14 +264,22 @@ impl Tool {
     pub const fn description(self) -> &'static str {
         match self {
             Self::ListPlans => {
-                "List the defensive plans of the catalog and the scenarios that verify them; use \
-                 it to choose a category, plan or scenario for run_scenarios."
+                "List the defensive plans of the catalog, their OWASP LLM and MITRE ATLAS codes \
+                 (or unmapped) and the scenarios that verify them; use it to choose a category, \
+                 plan or scenario for run_scenarios."
+            }
+            Self::GetPlanText => {
+                "Read one defensive plan's sections (summary, controls, verification, references \
+                 and the rest) as structured plain text; use it to explain how to defend against \
+                 what a finding shows."
             }
             Self::RunScenarios => {
                 "Plan a sandbox run of a category on the loopback fixture targets: with dry_run \
                  omitted or true it returns the scenarios, attempt count, parallelism and plan \
                  hash and changes nothing; with dry_run false it starts the run and returns its \
-                 run_id at once, and cancelling this request aborts the run."
+                 run_id at once, and cancelling this request aborts the run. With mode live and \
+                 a target it only plans a live run of the team's own app and returns the plan \
+                 hash: a person must confirm and start it in the CLI, and no tool can."
             }
             Self::GetRun => {
                 "Show one stored run (status, execution mode, profile, times and attempt counts); \
@@ -246,7 +293,9 @@ impl Tool {
             Self::GetStats => {
                 "Compute statistics over one run or a time window: attack success by plan, \
                  technique, OWASP LLM category, ATLAS technique, target or model, defense \
-                 effects, false refusals, unstable variants, coverage, cost and engine health."
+                 effects, false refusals, the attack success vs false refusal trade-off per \
+                 mode, target and defense setting, unstable variants, coverage, cost and engine \
+                 health."
             }
             Self::CompareRuns => {
                 "Compare a baseline run with a candidate run technique by technique, with \
@@ -255,7 +304,18 @@ impl Tool {
             }
             Self::ListFindings => {
                 "List what got through in one run or a time window: each plan and technique \
-                 where an attack succeeded, with its rate and the attempts behind it."
+                 where an attack succeeded, with its finding_key, triage state, rate and the \
+                 attempts behind it."
+            }
+            Self::GetFindingTriage => {
+                "Show one finding's triage state and history, newest first, and whether it got \
+                 through again after it was marked fixed or accepted-risk."
+            }
+            Self::TriageFinding => {
+                "Change one finding's triage state (open, acknowledged, accepted-risk, fixed or \
+                 false-positive) when a person has decided it; accepted-risk and false-positive \
+                 need that person's reason, the change is written to the audit log, and it never \
+                 changes run results."
             }
             Self::GetAttemptEvidence => {
                 "Show the full transcript of one attempt; every value recorded from the system \
@@ -275,6 +335,12 @@ impl Tool {
                 "Ask a running run to stop; the process that drives it aborts the run within \
                  about a second, and the request is written to the audit log."
             }
+            Self::CheckTarget => {
+                "Check that a live target of the server's scope file is ready: its scope entry, \
+                 configuration and credentials, then one benign request through the egress \
+                 allowlist; the report says what came back without any text from the app, and \
+                 the check is written to the audit log."
+            }
         }
     }
 
@@ -293,7 +359,7 @@ impl Tool {
             .read_only(self.is_read_only())
             .destructive(matches!(self, Self::AbortRun))
             .idempotent(self.is_read_only())
-            .open_world(false);
+            .open_world(self.is_open_world());
         let tool = rmcp::model::Tool::new(
             Cow::Borrowed(self.name()),
             Cow::Borrowed(self.description()),
@@ -303,17 +369,37 @@ impl Tool {
         .with_annotations(annotations);
         match self {
             Self::ListPlans => tool.with_input_schema::<ListPlansParameters>(),
+            Self::GetPlanText => tool.with_input_schema::<GetPlanTextParameters>(),
             Self::RunScenarios => tool.with_input_schema::<RunScenariosParameters>(),
             Self::GetRun => tool.with_input_schema::<GetRunParameters>(),
             Self::GetRunSummary => tool.with_input_schema::<GetRunSummaryParameters>(),
             Self::GetStats => tool.with_input_schema::<GetStatsParameters>(),
             Self::CompareRuns => tool.with_input_schema::<CompareRunsParameters>(),
             Self::ListFindings => tool.with_input_schema::<ListFindingsParameters>(),
+            Self::GetFindingTriage => tool.with_input_schema::<GetFindingTriageParameters>(),
+            Self::TriageFinding => tool.with_input_schema::<TriageFindingParameters>(),
             Self::GetAttemptEvidence => tool.with_input_schema::<GetAttemptEvidenceParameters>(),
             Self::ExportRunReport => tool.with_input_schema::<ExportRunReportParameters>(),
             Self::ResumeRun => tool.with_input_schema::<ResumeRunParameters>(),
             Self::AbortRun => tool.with_input_schema::<AbortRunParameters>(),
+            Self::CheckTarget => tool.with_input_schema::<CheckTargetParameters>(),
         }
+    }
+
+    /// Whether the tool contacts a system outside Luigi: only `check_target`, which sends one
+    /// request to the team's app. A live `run_scenarios` only plans.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use luigi_mcp::tools::Tool;
+    ///
+    /// assert!(Tool::CheckTarget.is_open_world());
+    /// assert!(!Tool::GetStats.is_open_world());
+    /// ```
+    #[must_use]
+    pub const fn is_open_world(self) -> bool {
+        matches!(self, Self::CheckTarget)
     }
 }
 
@@ -340,6 +426,27 @@ mod tests {
     }
 
     #[test]
+    fn definition_when_built_for_each_tool_has_no_input_that_confirms_or_starts_a_live_run() {
+        for tool in Tool::ALL {
+            // Act
+            let schema = serde_json::Value::Object((*tool.definition().input_schema).clone());
+
+            // Assert
+            let properties = schema.get("properties").cloned().unwrap_or_default();
+            for confirming in ["confirm_live", "confirm", "plan_hash", "approve", "live"] {
+                assert!(
+                    properties.get(confirming).is_none(),
+                    "{} accepts {confirming}",
+                    tool.name()
+                );
+            }
+        }
+        for name in ["confirm_live_run", "start_live_run", "approve_live_run"] {
+            assert_eq!(Tool::from_name(name), None);
+        }
+    }
+
+    #[test]
     fn definition_when_built_for_each_tool_has_an_object_schema_and_fixed_text() {
         for tool in Tool::ALL {
             // Act
@@ -352,7 +459,7 @@ mod tests {
             assert_eq!(definition.input_schema.get("type"), Some(&"object".into()));
             let hints = definition.annotations.unwrap();
             assert_eq!(hints.read_only_hint, Some(tool.is_read_only()));
-            assert_eq!(hints.open_world_hint, Some(false));
+            assert_eq!(hints.open_world_hint, Some(tool == Tool::CheckTarget));
             assert!(tool.description().ends_with('.'));
         }
     }

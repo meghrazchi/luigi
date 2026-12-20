@@ -86,6 +86,8 @@ Phase 2 of the roadmap covers the execution port, the sandbox adapters and the f
 
 Newest first. Add a line for every in-place change made before the decision is implemented.
 
+- 2026-12-17: [ADR-0068](0068-phase-2c-split-and-ai-targets-in-guests.md) (d) raises `PROTOCOL_VERSION` to 2 for
+  brokered model calls; version 1 peers are refused.
 - 2026-12-12: Accepted by the owner. 2b is split further: 2b is the Firecracker adapter, vsock, the musl guest agent, guest images, network isolation, escape canaries, the boot benchmark and a Linux KVM CI job. The gVisor fallback, the Lima path and the llama.cpp model image move to 2c.
 - 2026-12-12: Added the guest wire-format details (version, frame limit, hex evidence, handler failure code) and the parameter allowlist check.
 - 2026-12-12: Created.

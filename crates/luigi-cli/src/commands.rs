@@ -14,12 +14,15 @@ pub mod reading;
 pub mod report;
 pub mod run;
 pub mod runs;
+pub mod serve;
 pub mod stats;
+pub mod target;
+pub mod triage;
 
 use luigi_sandbox::preflight::host_probe::HostProbe;
 use tokio::runtime::Runtime;
 
-use crate::progress::ProgressSink;
+use crate::{live::LiveContext, progress::ProgressSink};
 
 /// Builds the host probe for a run. The flag says whether `--boot-canary` was given.
 pub type ProbeFactory<'factory> = &'factory dyn Fn(bool) -> Box<dyn HostProbe>;
@@ -75,6 +78,7 @@ pub const USAGE_ERROR: ExitStatusCode = 2;
 ///     runtime: &runtime,
 ///     interrupt: &luigi_cli::commands::ctrl_c,
 ///     progress_sink: &luigi_cli::progress::ProgressSink::stderr,
+///     live: &luigi_cli::live::LiveContext::system(),
 /// };
 /// assert!((context.environment)("LUIGI_DATABASE_URL").is_none());
 /// # Ok::<(), std::io::Error>(())
@@ -90,4 +94,6 @@ pub struct CliContext<'context> {
     pub interrupt: InterruptSource<'context>,
     /// Where run progress goes. Pass [`ProgressSink::stderr`] for standard error.
     pub progress_sink: &'context dyn Fn() -> ProgressSink,
+    /// The keychain, resolver and terminal of live commands. Pass [`LiveContext::system`].
+    pub live: &'context LiveContext,
 }

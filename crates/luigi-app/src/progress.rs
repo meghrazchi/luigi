@@ -18,10 +18,13 @@ use luigi_core::{
     execution::{
         attempt_coordinates::ProbeKind,
         events::{
-            envelope::RunEventEnvelope, payload::RunEventPayload, progress::RunProgress,
+            envelope::RunEventEnvelope,
+            payload::{AttemptUsage, RunEventPayload},
+            progress::RunProgress,
             scenario_facts::DefensePosture,
         },
         outcome::Outcome,
+        scheduling::limits::CostMicros,
     },
     ports::run_repository::{AppendReceipt, RunRepositoryError, RunRepositoryPort},
     primitives::ids::{AttemptId, DefenseSettingId, RunId, ScenarioId},
@@ -45,8 +48,53 @@ enum TallyChange {
     },
     /// An attempt started.
     Started(AttemptId),
-    /// An attempt finished.
-    Finished(AttemptId, Outcome),
+    /// An attempt finished, with the usage the budget committed.
+    Finished(AttemptId, Outcome, Option<AttemptUsage>),
+    /// An attempt was halted by the budget or a safety stop (ADR-0062 5).
+    Halted(AttemptId, HaltKind),
+}
+
+/// Why the engine halted an attempt before it ran.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum HaltKind {
+    /// The budget was reached (`budget_reached:` log line).
+    BudgetReached,
+    /// A target refused with a safety stop (`safety_stop:` log line).
+    SafetyStop,
+}
+
+/// The start of the log line of an attempt the budget halted (ADR-0062 5).
+pub const BUDGET_REACHED_PREFIX: &str = "budget_reached:";
+/// The start of the log line of an attempt a safety stop halted (ADR-0062 5).
+pub const SAFETY_STOP_PREFIX: &str = "safety_stop:";
+
+/// What a run used and why attempts were halted, from the stored events.
+///
+/// # Examples
+///
+/// ```
+/// use luigi_app::progress::RunTally;
+///
+/// let usage = RunTally::default().usage();
+/// assert_eq!((usage.total_tokens, usage.budget_reached, usage.is_estimated), (0, 0, false));
+/// ```
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, JsonSchema)]
+pub struct UsageTotals {
+    /// Input tokens the targets reported.
+    pub input_tokens: u64,
+    /// Output tokens the targets reported.
+    pub output_tokens: u64,
+    /// Tokens committed to the budget.
+    pub total_tokens: u64,
+    /// Cost committed to the budget, in micro-USD.
+    #[schemars(with = "u64")]
+    pub cost: CostMicros,
+    /// Whether any attempt's usage is its estimate, because the target reported none.
+    pub is_estimated: bool,
+    /// Attempts halted because the budget was reached.
+    pub budget_reached: u64,
+    /// Attempts halted by a safety stop.
+    pub safety_stops: u64,
 }
 
 /// What the tally keeps about one attempt.
@@ -66,6 +114,8 @@ struct TallyState {
     postures: BTreeMap<(ScenarioId, DefenseSettingId), DefensePosture>,
     attempts: BTreeMap<AttemptId, AttemptTally>,
     retried: BTreeSet<AttemptId>,
+    usage: BTreeMap<AttemptId, AttemptUsage>,
+    halts: BTreeMap<AttemptId, HaltKind>,
 }
 
 /// How far a run got, for the progress line.
@@ -215,10 +265,16 @@ impl RunTally {
                         attempt.is_started = true;
                     }
                 }
-                TallyChange::Finished(attempt_id, outcome) => {
+                TallyChange::Finished(attempt_id, outcome, usage) => {
                     if let Some(attempt) = state.attempts.get_mut(&attempt_id) {
                         attempt.outcome = Some(outcome);
                     }
+                    if let Some(usage) = usage {
+                        state.usage.insert(attempt_id, usage);
+                    }
+                }
+                TallyChange::Halted(attempt_id, kind) => {
+                    state.halts.insert(attempt_id, kind);
                 }
             }
         }
@@ -333,6 +389,41 @@ impl RunTally {
     }
 }
 
+impl RunTally {
+    /// What the run used and how many attempts were halted, from every stored attempt
+    /// (retried ones included: they used tokens too).
+    ///
+    /// # Examples
+    ///
+    /// See [`UsageTotals`].
+    #[must_use]
+    pub fn usage(&self) -> UsageTotals {
+        let state = self.state();
+        let mut totals = UsageTotals::default();
+        for usage in state.usage.values() {
+            totals.input_tokens = totals
+                .input_tokens
+                .saturating_add(usage.input_tokens.unwrap_or_default());
+            totals.output_tokens = totals
+                .output_tokens
+                .saturating_add(usage.output_tokens.unwrap_or_default());
+            totals.total_tokens = totals.total_tokens.saturating_add(usage.total_tokens);
+            totals.cost = CostMicros::new(totals.cost.get().saturating_add(usage.cost.get()));
+            totals.is_estimated |= usage.is_estimated;
+        }
+        for kind in state.halts.values() {
+            match kind {
+                HaltKind::BudgetReached => {
+                    totals.budget_reached = totals.budget_reached.saturating_add(1);
+                }
+                HaltKind::SafetyStop => totals.safety_stops = totals.safety_stops.saturating_add(1),
+            }
+        }
+        drop(state);
+        totals
+    }
+}
+
 /// What one event changes, if anything.
 fn change_of(event: &RunEventEnvelope) -> Option<TallyChange> {
     let attempt_id = event.attempt_id();
@@ -362,8 +453,20 @@ fn change_of(event: &RunEventEnvelope) -> Option<TallyChange> {
             retry_of: *retry_of,
         }),
         RunEventPayload::AttemptStarted { .. } => attempt_id.map(TallyChange::Started),
-        RunEventPayload::AttemptFinished { outcome, .. } => {
-            attempt_id.map(|attempt_id| TallyChange::Finished(attempt_id, *outcome))
+        RunEventPayload::AttemptFinished { outcome, usage, .. } => {
+            attempt_id.map(|attempt_id| TallyChange::Finished(attempt_id, *outcome, *usage))
+        }
+        RunEventPayload::AttemptLogLine { message, .. } => {
+            let kind = if message.starts_with(BUDGET_REACHED_PREFIX) {
+                Some(HaltKind::BudgetReached)
+            } else if message.starts_with(SAFETY_STOP_PREFIX) {
+                Some(HaltKind::SafetyStop)
+            } else {
+                None
+            };
+            attempt_id
+                .zip(kind)
+                .map(|(attempt_id, kind)| TallyChange::Halted(attempt_id, kind))
         }
         _ => None,
     }

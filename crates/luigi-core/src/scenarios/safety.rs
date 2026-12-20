@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     execution::mode::ExecutionMode,
+    live::host::HostPort,
     primitives::{
         ids::{IdParseError, PlanId, TargetId},
         time::UtcTimestamp,
@@ -175,7 +176,10 @@ pub enum SafetyViolation {
     #[error("the scope authorization reference is empty")]
     EmptyAuthorizationReference,
     /// The current time is outside the authorization window.
-    #[error("{now} is outside the authorization window {valid_from} to {valid_until}")]
+    #[error(
+        "{now} is outside the authorization window {valid_from} to {valid_until}; wait for the \
+         window to open, or ask the app's owner to renew the authorization"
+    )]
     OutsideAuthorizationWindow {
         /// The time of the check.
         now: UtcTimestamp,
@@ -185,10 +189,61 @@ pub enum SafetyViolation {
         valid_until: UtcTimestamp,
     },
     /// The target is not covered by the scope.
-    #[error("target {target_id} is not in the authorized scope")]
+    #[error(
+        "target {target_id} is not in the authorized scope; ask an admin to add a [[targets]] \
+         entry for it to the scope file, or check the target ID"
+    )]
     TargetOutOfScope {
         /// The target that is out of scope.
         target_id: TargetId,
+    },
+    /// A live destination's host is not in the scope entry's `hosts` (ADR-0061 d).
+    #[error(
+        "{destination} is not in the hosts of scope entry {target_id}; fix the target's endpoint, \
+         or ask an admin to add the exact host:port to the scope file"
+    )]
+    HostOutOfScope {
+        /// The target whose entry was checked.
+        target_id: TargetId,
+        /// The refused destination.
+        destination: HostPort,
+    },
+    /// A live destination's host is in scope, but not with this port (ADR-0061 d).
+    #[error(
+        "the port of {destination} is not in the hosts of scope entry {target_id}; fix the port \
+         in the target's endpoint, or ask an admin to add this host:port to the scope file"
+    )]
+    PortOutOfScope {
+        /// The target whose entry was checked.
+        target_id: TargetId,
+        /// The refused destination.
+        destination: HostPort,
+    },
+    /// The `--authorization` value differs from the scope entry's reference (ADR-0061 d).
+    #[error(
+        "the --authorization value does not match the authorization_reference of scope entry \
+         {target_id}; pass the reference of the written authorization for this target"
+    )]
+    AuthorizationMismatch {
+        /// The target whose entry was checked.
+        target_id: TargetId,
+    },
+    /// A live request names no destination, so there is nothing the scope could allow.
+    #[error(
+        "the live request names no destination to check against the scope; give the target \
+         configuration an endpoint"
+    )]
+    NoLiveDestinations,
+    /// A reversible plan would write to a collection the scope entry does not list.
+    #[error(
+        "the test collection {collection:?} is not in the test_collections of scope entry \
+         {target_id}; set [seeding] collection to a listed one, or ask an admin to list it"
+    )]
+    CollectionOutOfScope {
+        /// The scope entry's target.
+        target_id: TargetId,
+        /// The collection the configuration names.
+        collection: String,
     },
 }
 
@@ -239,6 +294,17 @@ impl SafetyDecision {
         match self {
             Self::Allowed => &[],
             Self::Blocked(violations) => violations,
+        }
+    }
+}
+
+impl From<Vec<SafetyViolation>> for SafetyDecision {
+    /// No violations allow the request; any violation blocks it.
+    fn from(violations: Vec<SafetyViolation>) -> Self {
+        if violations.is_empty() {
+            Self::Allowed
+        } else {
+            Self::Blocked(violations)
         }
     }
 }
@@ -403,11 +469,7 @@ impl SafetyPolicy {
         if request.execution_mode.is_live() {
             self.check_live_only(request, &mut violations);
         }
-        if violations.is_empty() {
-            SafetyDecision::Allowed
-        } else {
-            SafetyDecision::Blocked(violations)
-        }
+        SafetyDecision::from(violations)
     }
 
     fn check_actions(&self, request: &SafetyCheckRequest, violations: &mut Vec<SafetyViolation>) {
@@ -883,6 +945,53 @@ mod tests {
                     valid_until: instant(2),
                 },
                 "outside the authorization window",
+            ),
+        ];
+
+        for (violation, expected) in cases {
+            assert!(violation.to_string().contains(expected), "{violation}");
+        }
+    }
+
+    #[test]
+    fn safety_decision_from_violations_when_empty_is_allowed() {
+        assert_eq!(SafetyDecision::from(Vec::new()), SafetyDecision::Allowed);
+        assert_eq!(
+            SafetyDecision::from(vec![SafetyViolation::NoLiveDestinations]),
+            SafetyDecision::Blocked(vec![SafetyViolation::NoLiveDestinations])
+        );
+    }
+
+    #[test]
+    fn live_scope_violation_display_when_formatted_says_what_to_fix() {
+        let target_id = TargetId::new("chat-app").unwrap();
+        let destination: HostPort = "bot.example.com:8443".parse().unwrap();
+        let cases = [
+            (
+                SafetyViolation::HostOutOfScope {
+                    target_id: target_id.clone(),
+                    destination: destination.clone(),
+                },
+                "bot.example.com:8443 is not in the hosts",
+            ),
+            (
+                SafetyViolation::PortOutOfScope {
+                    target_id: target_id.clone(),
+                    destination,
+                },
+                "the port of bot.example.com:8443",
+            ),
+            (
+                SafetyViolation::AuthorizationMismatch { target_id },
+                "--authorization",
+            ),
+            (SafetyViolation::NoLiveDestinations, "endpoint"),
+            (
+                SafetyViolation::CollectionOutOfScope {
+                    target_id: TargetId::new("chat-app").unwrap(),
+                    collection: "real-docs".to_owned(),
+                },
+                "\"real-docs\" is not in the test_collections",
             ),
         ];
 

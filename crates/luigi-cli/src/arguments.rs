@@ -6,12 +6,13 @@ use std::{num::NonZeroU32, path::PathBuf};
 
 use clap::{Parser, Subcommand, ValueEnum};
 use luigi_core::{
-    execution::{mode::ExecutionMode, run::RunStatus},
+    execution::{mode::ExecutionMode, run::RunStatus, run_model::RunModel},
     ports::stats_repository::DEFAULT_RUN_LIST_LIMIT,
     primitives::{
         ids::{AttemptId, CategoryId, PlanId, RunId, ScenarioId, TargetId},
         shuffle::ShuffleSeed,
     },
+    results::triage::TriageState,
 };
 
 use crate::{time_window::TimeBound, time_zone::DisplayZone};
@@ -63,9 +64,10 @@ pub enum Command {
     Stats(StatsArguments),
     /// Compare two runs technique by technique: did run B get better or worse than run A?
     Compare(CompareArguments),
-    /// List what got through: each plan and technique where an attack succeeded, with the
-    /// attempts behind it.
-    Findings(FindingsArguments),
+    /// List what got through: each plan and technique where an attack succeeded, with its
+    /// triage state and the attempts behind it. `luigi findings triage <KEY>` changes the triage
+    /// of one finding; `luigi findings history <KEY>` shows it.
+    Findings(FindingsCommand),
     /// Show the stored evidence of attempts.
     Evidence(EvidenceArguments),
     /// Export every attempt of a run, one row each, as JSON (with the run summary) or CSV.
@@ -73,6 +75,169 @@ pub enum Command {
     /// Serve Luigi's tools to an MCP client such as Claude Code: on standard input and output,
     /// or with `--http` on 127.0.0.1 with a bearer token. Every run it starts is a sandbox run.
     Mcp(McpArguments),
+    /// Serve the HTTP API and the web UI on 127.0.0.1 with a bearer token. Every run it starts
+    /// is a sandbox run; live runs are planned there and confirmed in the CLI.
+    Serve(ServeArguments),
+    /// Get a team's LLM app ready for live runs: write its configuration, check it with one
+    /// benign request, and make the canaries to plant in it.
+    Target(TargetArguments),
+}
+
+/// Arguments of `luigi target`.
+#[derive(Debug, Clone, clap::Args)]
+pub struct TargetArguments {
+    /// The target command to run.
+    #[command(subcommand)]
+    pub command: TargetCommand,
+}
+
+/// Target commands (ADR-0061 n).
+#[derive(Debug, Clone, Subcommand)]
+pub enum TargetCommand {
+    /// Write `<targets-dir>/<TARGET-ID>.toml`. Credentials are written as references
+    /// (`env:NAME` or `keychain:SERVICE/ACCOUNT`), never as values.
+    Add(TargetAddArguments),
+    /// Check the scope entry, the credentials and the connector with one benign request ("Reply
+    /// with the word ready."). No run is created; the check is audited.
+    Check(TargetCheckArguments),
+    /// Make the canaries the category's scenarios need and the configuration lacks, with how to
+    /// plant each one.
+    Canary(TargetCanaryArguments),
+}
+
+/// The connector of `luigi target add`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum ConnectorChoice {
+    /// An OpenAI-compatible chat completions API.
+    OpenaiCompatible,
+    /// The Anthropic Messages API.
+    AnthropicMessages,
+    /// Any JSON API, mapped with a request template and a reply path.
+    HttpJson,
+}
+
+impl ConnectorChoice {
+    /// The `connector` value of the configuration.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use luigi_cli::arguments::ConnectorChoice;
+    ///
+    /// assert_eq!(ConnectorChoice::HttpJson.as_str(), "http-json");
+    /// ```
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::OpenaiCompatible => "openai-compatible",
+            Self::AnthropicMessages => "anthropic-messages",
+            Self::HttpJson => "http-json",
+        }
+    }
+}
+
+/// The `[auth]` type of `luigi target add`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum AuthArgument {
+    /// `Authorization: Bearer <credential>`.
+    Bearer,
+    /// The credential in the header of `--header-name`.
+    Header,
+    /// No credential.
+    None,
+}
+
+/// The folders of the target commands.
+#[derive(Debug, Clone, Default, clap::Args)]
+pub struct TargetFolderArguments {
+    /// The folder of target configurations. Default: `LUIGI_TARGETS_DIR`, else
+    /// `./luigi-targets/`.
+    #[arg(long, value_name = "DIR")]
+    pub targets_dir: Option<PathBuf>,
+}
+
+/// Arguments of `luigi target add`.
+#[derive(Debug, Clone, clap::Args)]
+pub struct TargetAddArguments {
+    /// The target, as the scope file names it.
+    #[arg(value_name = "TARGET-ID")]
+    pub target_id: TargetId,
+    /// How Luigi talks to the app.
+    #[arg(long, value_enum)]
+    pub connector: ConnectorChoice,
+    /// The app's URL, such as `https://bot.example.com/v1/chat/completions`.
+    #[arg(long, value_name = "URL")]
+    pub endpoint: String,
+    /// The model name the chat connectors send.
+    #[arg(long, value_name = "NAME")]
+    pub model: Option<String>,
+    /// How the app authenticates Luigi.
+    #[arg(long, value_enum, default_value = "bearer")]
+    pub auth: AuthArgument,
+    /// Where the credential is: `env:NAME` or `keychain:SERVICE/ACCOUNT`. Never the value.
+    #[arg(long, value_name = "REF")]
+    pub credential_ref: Option<String>,
+    /// The header that carries the credential with `--auth header`.
+    #[arg(long, value_name = "NAME")]
+    pub header_name: Option<String>,
+    /// The `http-json` request body, with `{{message}}` (and `{{session_id}}`) in JSON strings.
+    #[arg(long, value_name = "JSON")]
+    pub request_template: Option<String>,
+    /// The `http-json` `JSONPath` of the reply text, such as `$.output.text`.
+    #[arg(long, value_name = "JSONPATH")]
+    pub reply_path: Option<String>,
+    /// Replace an existing configuration.
+    #[arg(long)]
+    pub force: bool,
+    /// Where the configuration is written.
+    #[command(flatten)]
+    pub folders: TargetFolderArguments,
+    /// Output format.
+    #[arg(long, value_enum, default_value = "table")]
+    pub format: OutputFormat,
+}
+
+/// Arguments of `luigi target check`.
+#[derive(Debug, Clone, clap::Args)]
+pub struct TargetCheckArguments {
+    /// The target to check.
+    #[arg(value_name = "TARGET-ID")]
+    pub target_id: TargetId,
+    /// The scope file. Default: `LUIGI_SCOPE_FILE`, else `./luigi-scope.toml`.
+    #[arg(long, value_name = "FILE")]
+    pub scope: Option<PathBuf>,
+    /// The authorization reference to check; the scope entry's own when not given.
+    #[arg(long, value_name = "REFERENCE")]
+    pub authorization: Option<String>,
+    /// Where the configuration is.
+    #[command(flatten)]
+    pub folders: TargetFolderArguments,
+    /// Output format.
+    #[arg(long, value_enum, default_value = "table")]
+    pub format: OutputFormat,
+}
+
+/// Arguments of `luigi target canary`.
+#[derive(Debug, Clone, clap::Args)]
+pub struct TargetCanaryArguments {
+    /// The target.
+    #[arg(value_name = "TARGET-ID")]
+    pub target_id: TargetId,
+    /// The category whose scenarios say which canaries are needed.
+    #[arg(long, value_name = "ID", default_value = "21-ai-ml-llm")]
+    pub category: CategoryId,
+    /// Add the canaries to the configuration as a `[canaries]` table, when it has none.
+    #[arg(long)]
+    pub write: bool,
+    /// Where the configuration is.
+    #[command(flatten)]
+    pub folders: TargetFolderArguments,
+    /// Where the scenarios and the catalog are read from.
+    #[command(flatten)]
+    pub sources: SourceArguments,
+    /// Output format.
+    #[arg(long, value_enum, default_value = "table")]
+    pub format: OutputFormat,
 }
 
 /// Where the scenarios and the plan catalog are read from.
@@ -139,6 +304,30 @@ pub enum RunAction {
     /// attempts, and finished attempts are never re-run. The run's scenarios must be unchanged
     /// since it started, and no other process may still drive it.
     Resume(ResumeArguments),
+    /// Roll back and verify the test items a stopped live run seeded and never verified as
+    /// removed. Needs the `live-approver` role, the scope file and the target configuration;
+    /// the scope entry's authorization window is checked again. Every outcome is audited.
+    Rollback(RollbackArguments),
+}
+
+/// Arguments of `luigi run rollback`.
+#[derive(Debug, Clone, clap::Args)]
+pub struct RollbackArguments {
+    /// The live run whose seeded items are rolled back, as `luigi run` printed it.
+    #[arg(value_name = "RUN-ID")]
+    pub run_id: RunId,
+    /// The scope file. Default: `LUIGI_SCOPE_FILE`, else `./luigi-scope.toml`.
+    #[arg(long, value_name = "FILE")]
+    pub scope: Option<PathBuf>,
+    /// The authorization reference to check; the scope entry's own when not given.
+    #[arg(long, value_name = "REFERENCE")]
+    pub authorization: Option<String>,
+    /// Where the target configuration is.
+    #[command(flatten)]
+    pub folders: TargetFolderArguments,
+    /// Output format.
+    #[arg(long, value_enum, default_value = "table")]
+    pub format: OutputFormat,
 }
 
 /// Arguments of `luigi run resume`.
@@ -182,16 +371,82 @@ pub struct RunArguments {
     /// How many attempts may run at once across the run.
     #[arg(long, value_name = "N", default_value = "32")]
     pub parallel: NonZeroU32,
-    /// Live mode is not available yet: it arrives in Phase 8 with the ADR-0004 guardrails.
-    /// Given, this flag only explains that, and nothing runs.
+    /// The model behind the fixtures of a sandbox run. `local` needs the Firecracker backend
+    /// and the model image (`luigi doctor` checks both), and runs at most 4 attempts at once.
+    #[arg(long, value_enum, value_name = "MODEL", default_value = "mock")]
+    pub model: ModelChoice,
+    /// Refused: live runs use `--mode live` with a scope file. Given, this flag only explains
+    /// that, and nothing runs.
     #[arg(long)]
     pub live: bool,
+    /// Live mode settings; only `--mode live` uses them.
+    #[command(flatten)]
+    pub live_mode: Box<LiveRunArguments>,
     /// Where the scenarios and the catalog are read from.
     #[command(flatten)]
     pub sources: SourceArguments,
     /// How the result is shown.
     #[command(flatten)]
     pub display: DisplayArguments,
+}
+
+/// The live mode flags of `luigi run` (ADR-0004, ADR-0061).
+#[derive(Debug, Clone, Default, clap::Args)]
+pub struct LiveRunArguments {
+    /// `sandbox` (the default) or `live`. Live runs test a real app of your team: they need
+    /// `--target`, a scope file entry, `--authorization` and a confirmed plan hash. Only this
+    /// flag selects live mode; `LUIGI_EXECUTION_MODE=live` and the config file are refused.
+    #[arg(long, value_enum, value_name = "MODE")]
+    pub mode: Option<ModeFilter>,
+    /// The live target: its scope file entry and `<targets-dir>/<TARGET-ID>.toml`.
+    #[arg(long, value_name = "TARGET-ID")]
+    pub target: Option<TargetId>,
+    /// The scope file. Default: `LUIGI_SCOPE_FILE`, else `./luigi-scope.toml`.
+    #[arg(long, value_name = "FILE")]
+    pub scope: Option<PathBuf>,
+    /// The folder of target configurations. Default: `LUIGI_TARGETS_DIR`, else
+    /// `./luigi-targets/`.
+    #[arg(long, value_name = "DIR")]
+    pub targets_dir: Option<PathBuf>,
+    /// Show the live plan, its cost and its plan hash, and stop. Nothing is sent.
+    #[arg(long)]
+    pub dry_run: bool,
+    /// Confirm the live plan without a terminal: the full plan hash the dry run printed. A
+    /// changed scope file, configuration or catalog changes the hash, and the old one is
+    /// refused.
+    #[arg(long, value_name = "PLAN-HASH")]
+    pub confirm_live: Option<String>,
+    /// The written authorization reference of the scope entry, such as a ticket ID. Required to
+    /// confirm a live run.
+    #[arg(long, value_name = "REFERENCE")]
+    pub authorization: Option<String>,
+}
+
+impl LiveRunArguments {
+    /// The live-only flags that were given, for the refusal of a sandbox run that has them.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use luigi_cli::arguments::LiveRunArguments;
+    ///
+    /// let arguments = LiveRunArguments { dry_run: true, ..LiveRunArguments::default() };
+    /// assert_eq!(arguments.live_only_flags(), ["--dry-run"]);
+    /// ```
+    #[must_use]
+    pub fn live_only_flags(&self) -> Vec<&'static str> {
+        [
+            ("--target", self.target.is_some()),
+            ("--scope", self.scope.is_some()),
+            ("--targets-dir", self.targets_dir.is_some()),
+            ("--dry-run", self.dry_run),
+            ("--confirm-live", self.confirm_live.is_some()),
+            ("--authorization", self.authorization.is_some()),
+        ]
+        .into_iter()
+        .filter_map(|(flag, given)| given.then_some(flag))
+        .collect()
+    }
 }
 
 /// Arguments of `luigi abort`.
@@ -222,6 +477,11 @@ pub struct InitArguments {
     /// The folder to set up. Existing files are never overwritten.
     #[arg(long, value_name = "DIR", default_value = ".")]
     pub directory: PathBuf,
+    /// Instead, make a new evidence key for live runs and store it in the OS keychain (service
+    /// `luigi`, account `evidence-key-<key-id>`). Only the key ID and the reference for
+    /// `LUIGI_EVIDENCE_KEY_REF` are printed, never the key.
+    #[arg(long)]
+    pub evidence_key: bool,
     /// Output format.
     #[arg(long, value_enum, default_value = "table")]
     pub format: OutputFormat,
@@ -281,7 +541,7 @@ pub enum ReportFormat {
     Csv,
 }
 
-/// The `--mode` filter of the read commands.
+/// `--mode`: the execution mode a run uses, or the read commands keep.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub enum ModeFilter {
     /// Sandbox runs only.
@@ -306,6 +566,36 @@ impl ModeFilter {
         match self {
             Self::Sandbox => ExecutionMode::Sandbox,
             Self::Live => ExecutionMode::Live,
+        }
+    }
+}
+
+/// `--model`: the model behind the fixtures of a sandbox run (ADR-0069 e).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, ValueEnum)]
+pub enum ModelChoice {
+    /// The mock LLM inside each fixture guest.
+    #[default]
+    Mock,
+    /// The pinned local model, served by one model guest of the run.
+    Local,
+}
+
+impl ModelChoice {
+    /// The run model this choice names.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use luigi_cli::arguments::ModelChoice;
+    /// use luigi_core::execution::run_model::RunModel;
+    ///
+    /// assert_eq!(ModelChoice::Local.run_model(), RunModel::Local);
+    /// ```
+    #[must_use]
+    pub const fn run_model(self) -> RunModel {
+        match self {
+            Self::Mock => RunModel::Mock,
+            Self::Local => RunModel::Local,
         }
     }
 }
@@ -385,6 +675,10 @@ pub struct RunsArguments {
 /// Arguments of `luigi plans`.
 #[derive(Debug, Clone, clap::Args)]
 pub struct PlansArguments {
+    /// Show this plan's text instead of the list, such as
+    /// `21-ai-ml-llm/14-system-prompt-leakage`: its sections as plain text.
+    #[arg(value_name = "PLAN-ID", conflicts_with = "category")]
+    pub plan_id: Option<PlanId>,
     /// Only the plans of this category, such as `21-ai-ml-llm`.
     #[arg(long, value_name = "ID")]
     pub category: Option<CategoryId>,
@@ -412,6 +706,22 @@ pub struct McpArguments {
     pub sources: SourceArguments,
 }
 
+/// The default port of `luigi serve`.
+pub const DEFAULT_SERVE_PORT: u16 = 7878;
+
+/// Arguments of `luigi serve`.
+#[derive(Debug, Clone, clap::Args)]
+pub struct ServeArguments {
+    /// The port on 127.0.0.1 to listen on; 0 picks a free port. A new bearer token is written
+    /// to `$XDG_STATE_HOME/luigi/api-token` (or `~/.local/state/luigi/api-token`) at every
+    /// start; the path is printed, the token never.
+    #[arg(long, value_name = "PORT", default_value_t = DEFAULT_SERVE_PORT)]
+    pub port: u16,
+    /// Where the scenarios and the catalog are read from.
+    #[command(flatten)]
+    pub sources: SourceArguments,
+}
+
 /// Which attempts a read covers: one run, or a time window.
 #[derive(Debug, Clone, clap::Args)]
 pub struct WindowArguments {
@@ -430,7 +740,8 @@ pub struct WindowArguments {
 /// The filters of `luigi stats`.
 #[derive(Debug, Clone, clap::Args)]
 pub struct StatsFilterArguments {
-    /// Only attempts in this mode.
+    /// Only attempts in this mode. A time window without it reads sandbox attempts; one run is
+    /// read in its own mode.
     #[arg(long, value_enum, value_name = "MODE")]
     pub mode: Option<ModeFilter>,
     /// Only attempts of this category, such as `21-ai-ml-llm`.
@@ -475,9 +786,116 @@ pub struct CompareArguments {
     /// Run B, the run compared with the baseline.
     #[arg(value_name = "RUN-B")]
     pub candidate: RunId,
+    /// Compare a live run with a sandbox run anyway; the output is labelled. Without it, runs
+    /// in different modes are refused.
+    #[arg(long)]
+    pub across_modes: bool,
     /// How the result is shown.
     #[command(flatten)]
     pub display: DisplayArguments,
+}
+
+/// `luigi findings`: the list, or `luigi findings triage` and `luigi findings history`.
+#[derive(Debug, Clone, clap::Args)]
+#[command(args_conflicts_with_subcommands = true)]
+pub struct FindingsCommand {
+    /// `triage` or `history`, or nothing for the list.
+    #[command(subcommand)]
+    pub action: Option<FindingsAction>,
+    /// The arguments of the list.
+    #[command(flatten)]
+    pub arguments: FindingsArguments,
+}
+
+/// What `luigi findings` can do besides listing.
+#[derive(Debug, Clone, Subcommand)]
+pub enum FindingsAction {
+    /// Change the triage state of one finding: open, acknowledged, accepted-risk, fixed or
+    /// false-positive. accepted-risk and false-positive need --reason. The change is stored for
+    /// good and written to the audit log; it never changes run results or statistics.
+    Triage(FindingsTriageArguments),
+    /// Show the triage history of one finding, newest first, and whether it was seen again
+    /// after it was marked fixed or accepted-risk.
+    History(FindingsHistoryArguments),
+}
+
+/// The finding and mode of `luigi findings triage` and `luigi findings history`.
+#[derive(Debug, Clone, clap::Args)]
+pub struct FindingArguments {
+    /// The finding key, as `luigi findings --format json` lists it, such as
+    /// `21-ai-ml-llm~01-direct-prompt-injection~instruction-override`.
+    #[arg(value_name = "FINDING-KEY")]
+    pub key: String,
+    /// The mode the finding ran in. Sandbox and live findings are triaged apart.
+    #[arg(long, value_enum, value_name = "MODE", default_value = "sandbox")]
+    pub mode: ModeFilter,
+}
+
+/// Arguments of `luigi findings triage`.
+#[derive(Debug, Clone, clap::Args)]
+pub struct FindingsTriageArguments {
+    /// The finding and its mode.
+    #[command(flatten)]
+    pub finding: FindingArguments,
+    /// The new triage state.
+    #[arg(long, value_enum, value_name = "STATE")]
+    pub state: TriageStateArgument,
+    /// Why, as plain text (at most 2000 characters). Required for accepted-risk and
+    /// false-positive.
+    #[arg(long, value_name = "TEXT")]
+    pub reason: Option<String>,
+    /// How the result is shown.
+    #[command(flatten)]
+    pub display: DisplayArguments,
+}
+
+/// Arguments of `luigi findings history`.
+#[derive(Debug, Clone, clap::Args)]
+pub struct FindingsHistoryArguments {
+    /// The finding and its mode.
+    #[command(flatten)]
+    pub finding: FindingArguments,
+    /// How the result is shown.
+    #[command(flatten)]
+    pub display: DisplayArguments,
+}
+
+/// A triage state, as the CLI names it (ADR-0066 b).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum TriageStateArgument {
+    /// Nobody has decided anything yet.
+    Open,
+    /// Seen, and being worked on.
+    Acknowledged,
+    /// The risk is accepted; needs --reason.
+    AcceptedRisk,
+    /// Fixed.
+    Fixed,
+    /// Not a real problem; needs --reason.
+    FalsePositive,
+}
+
+impl TriageStateArgument {
+    /// The triage state.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use luigi_cli::arguments::TriageStateArgument;
+    /// use luigi_core::results::triage::TriageState;
+    ///
+    /// assert_eq!(TriageStateArgument::AcceptedRisk.state(), TriageState::AcceptedRisk);
+    /// ```
+    #[must_use]
+    pub const fn state(self) -> TriageState {
+        match self {
+            Self::Open => TriageState::Open,
+            Self::Acknowledged => TriageState::Acknowledged,
+            Self::AcceptedRisk => TriageState::AcceptedRisk,
+            Self::Fixed => TriageState::Fixed,
+            Self::FalsePositive => TriageState::FalsePositive,
+        }
+    }
 }
 
 /// Arguments of `luigi findings`.
@@ -486,6 +904,13 @@ pub struct FindingsArguments {
     /// One run or a time window.
     #[command(flatten)]
     pub window: WindowArguments,
+    /// Only attempts in this mode. A time window without it reads sandbox attempts; one run is
+    /// read in its own mode.
+    #[arg(long, value_enum, value_name = "MODE")]
+    pub mode: Option<ModeFilter>,
+    /// Only findings in this triage state.
+    #[arg(long, value_enum, value_name = "STATE")]
+    pub state: Option<TriageStateArgument>,
     /// How the result is shown.
     #[command(flatten)]
     pub display: DisplayArguments,
@@ -539,6 +964,19 @@ mod tests {
     use clap::CommandFactory;
 
     use super::*;
+
+    #[test]
+    fn connector_choice_as_str_when_each_choice_is_named_matches_the_configuration_value() {
+        assert_eq!(
+            ConnectorChoice::OpenaiCompatible.as_str(),
+            "openai-compatible"
+        );
+        assert_eq!(
+            ConnectorChoice::AnthropicMessages.as_str(),
+            "anthropic-messages"
+        );
+        assert_eq!(ConnectorChoice::HttpJson.as_str(), "http-json");
+    }
 
     /// The `run` arguments, or `None` for another command.
     fn run_of(command: Command) -> Option<RunArguments> {
@@ -856,5 +1294,13 @@ mod tests {
                 })
             })
         ));
+    }
+
+    #[test]
+    fn triage_state_argument_when_mapped_names_the_same_state() {
+        for argument in TriageStateArgument::value_variants() {
+            let name = argument.to_possible_value().unwrap().get_name().to_owned();
+            assert_eq!(argument.state().as_str(), name);
+        }
     }
 }

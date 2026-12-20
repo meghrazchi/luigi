@@ -239,6 +239,11 @@ Other:
 
 Newest first. Add a line for every in-place change made before the decision is implemented.
 
+- 2026-12-18: [ADR-0068](0068-phase-2c-split-and-ai-targets-in-guests.md) (c): for the `ai-fixture` and `model-server`
+  roles, init brings up the loopback interface `lo` before it starts `serve`, so services can listen on the guest's
+  own `127.0.0.1`. No network device, address or route is added, and the probe image keeps `lo` down.
+- 2026-12-17: [ADR-0068](0068-phase-2c-split-and-ai-targets-in-guests.md) adds guest protocol v2 (brokered model
+  calls) and a multi-session model guest in Phase 2c-2; fixture guests keep no network interface and one session.
 - 2026-12-12: The pinned kernel creates empty `loop0`… devices at boot. `no-host-filesystem` now accepts them
   only while unattached (size 0); an attached or unreadable loop device still fails.
 - 2026-12-12: The pinned kernel mounts devtmpfs on `/dev` before init runs, so init's own mount is busy.

@@ -1,0 +1,149 @@
+<!DOCTYPE html><html lang="en" class="dark"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Luigi — Sign In &amp; Workspace SSO</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'luigi-emerald': '#10B981',
+        'rust-terracotta': '#F97316',
+        'crimson-alert': '#EF4444',
+        'amber-caution': '#F59E0B',
+        'telemetry-blue': '#3B82F6',
+        'deep-slate': '#0F1117',
+        'elevated-charcoal': '#181B23',
+        'muted-steel': '#2A2F3D',
+        'crisp-off-white': '#F3F4F6',
+        'cool-gray': '#9CA3AF',
+        'flow-injection': '#3B82F6',
+        'flow-rag': '#A855F7',
+        'flow-agency': '#F97316',
+        'flow-jailbreak': '#EF4444',
+        'flow-held': '#10B981',
+        'surface': '#0F1117',
+        'on-surface': '#F3F4F6',
+        'surface-container': '#181B23',
+        'on-surface-container': '#F3F4F6',
+        'surface-container-high': '#202430',
+        'on-surface-variant': '#9CA3AF',
+        'outline': '#2A2F3D',
+        'primary': '#10B981',
+        'on-primary': '#002113',
+        'secondary': '#F97316',
+        'on-secondary': '#341100',
+        'tertiary': '#3B82F6',
+        'on-tertiary': '#001A42',
+        'error': '#EF4444',
+        'on-error': '#410002',
+      },
+      borderRadius: {
+        'sm': '4px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'xs': '4px',
+        'sm': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '24px',
+        '2xl': '32px',
+        '3xl': '48px',
+      },
+      fontFamily: {
+        'display': ['"Space Grotesk"', 'sans-serif'],
+        'headline': ['"Space Grotesk"', 'sans-serif'],
+        'title': ['"Geist"', 'sans-serif'],
+        'body': ['"Geist"', 'sans-serif'],
+        'label': ['"Geist"', 'sans-serif'],
+        'mono': ['"Space Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['32px', { lineHeight: '40px', letterSpacing: '-0.5px', fontWeight: '600' }],
+        'headline-lg': ['24px', { lineHeight: '32px', letterSpacing: '-0.25px', fontWeight: '600' }],
+        'headline-md': ['20px', { lineHeight: '28px', letterSpacing: '-0.15px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '500' }],
+        'mono-md': ['13px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'mono-sm': ['11px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '400' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '200ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&amp;family=Geist:wght@400;500;600&amp;family=Space+Mono:wght@400;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body class="bg-surface text-on-surface font-body min-h-[1024px] antialiased flex items-center justify-center p-lg" data-stitch-vh="min-h-[1024px]===min-h-screen">
+  <main id="main-content" class="w-full max-w-md bg-surface-container border border-outline rounded-lg p-2xl flex flex-col gap-xl">
+    <!-- Brand -->
+    <div class="flex flex-col items-center text-center gap-sm">
+      <img src="../../assets/brand/luigi-logo-256.png" alt="Luigi Eagle Logo" class="w-12 h-12 rounded-md object-cover border border-outline">
+      <h1 data-design-text-token="headline-lg" class="font-headline text-headline-lg text-on-surface">Sign in to LUIGI</h1>
+      <p data-design-text-token="body-md" class="text-body-md text-on-surface-variant">
+        Don&#39;t just document your defenses. Prove they work.
+      </p>
+    </div>
+
+    <!-- SSO Primary -->
+    <button type="button" class="w-full py-md px-lg rounded-DEFAULT bg-crisp-off-white text-deep-slate font-medium text-label-lg flex items-center justify-center gap-sm hover:opacity-90">
+      <span class="material-symbols-outlined text-title-md" aria-hidden="true">verified_user</span>
+      <span data-design-text-token="label-lg">Continue with Okta / SAML SSO</span>
+    </button>
+
+    <div class="flex items-center gap-md">
+      <div class="h-px flex-1 bg-outline"></div>
+      <span data-design-text-token="label-sm" class="text-label-sm text-on-surface-variant">or local operator</span>
+      <div class="h-px flex-1 bg-outline"></div>
+    </div>
+
+    <!-- Local Form -->
+    <form class="flex flex-col gap-md">
+      <div class="flex flex-col gap-xs">
+        <label for="email" data-design-text-token="label-sm" class="text-label-sm text-on-surface">Work email</label>
+        <input id="email" type="email" value="sam@luigi-sec.local" class="w-full rounded-DEFAULT bg-surface border border-outline px-md py-sm text-body-md text-on-surface focus:border-primary focus:ring-primary">
+      </div>
+
+      <div class="flex flex-col gap-xs">
+        <label for="password" data-design-text-token="label-sm" class="text-label-sm text-on-surface">Password or API token</label>
+        <input id="password" type="password" value="••••••••••••" class="w-full rounded-DEFAULT bg-surface border border-outline px-md py-sm text-body-md text-on-surface focus:border-primary focus:ring-primary">
+      </div>
+
+      <button type="submit" class="w-full py-sm px-lg rounded-DEFAULT bg-primary text-on-primary font-medium text-label-lg hover:opacity-90">
+        Sign In to Team Server
+      </button>
+    </form>
+
+    <div class="text-center">
+      <span data-design-text-token="label-sm" class="text-label-sm text-on-surface-variant">Sandbox · Local mode available without sign-in</span>
+    </div>
+  </main>
+
+
+</body></html>

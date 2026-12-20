@@ -6,3 +6,4 @@ pub mod document;
 pub mod loader;
 pub mod parser;
 pub mod standards_line;
+pub mod text;

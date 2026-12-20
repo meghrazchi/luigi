@@ -2,7 +2,8 @@
 //! repository. The PostgreSQL path is in `tests/stats/main.rs`.
 
 use luigi_core::{
-    execution::events::scenario_facts::DefensePosture, stats::compare::RunComparison,
+    execution::{events::scenario_facts::DefensePosture, mode::ExecutionMode},
+    stats::compare::RunComparison,
 };
 use luigi_test_support::attempt_facts::AttemptFactBuilder;
 
@@ -26,6 +27,7 @@ fn view() -> ComparisonView {
         baseline: ComparedRun::from_facts(run_id(1), &baseline),
         candidate: ComparedRun::from_facts(run_id(2), &candidate),
         comparison: RunComparison::between(&baseline, &candidate),
+        across_modes: false,
     }
 }
 
@@ -52,6 +54,7 @@ fn render_comparison_when_the_runs_have_no_attempts_says_so() {
         baseline: ComparedRun::from_facts(run_id(1), &[]),
         candidate: ComparedRun::from_facts(run_id(2), &[]),
         comparison: RunComparison::between(&[], &[]),
+        across_modes: false,
     };
 
     // Act
@@ -61,6 +64,27 @@ fn render_comparison_when_the_runs_have_no_attempts_says_so() {
     assert!(table.contains("No technique has decided attack attempts in either run."));
     assert!(table.contains("Run A (baseline): 00"));
     assert!(table.contains("Result: 0 technique(s) worse, 0 better, 0 without"));
+}
+
+#[test]
+fn render_comparison_when_modes_are_mixed_labels_the_runs_and_the_output() {
+    // Arrange
+    let mut mixed = view();
+    mixed.across_modes = true;
+    mixed.candidate.execution_mode = Some(ExecutionMode::Live);
+    mixed.baseline.execution_mode = Some(ExecutionMode::Sandbox);
+
+    // Act
+    let table = rendered(&mixed, OutputFormat::Table);
+    let json: serde_json::Value =
+        serde_json::from_str(&rendered(&mixed, OutputFormat::Json)).unwrap();
+
+    // Assert
+    assert!(table.starts_with("ACROSS MODES: a live run is compared with a sandbox run"));
+    assert!(table.contains(" (sandbox): "));
+    assert!(table.contains(" (live): "));
+    assert_eq!(json["across_modes"], true);
+    assert_eq!(json["candidate"]["execution_mode"], "live");
 }
 
 #[test]

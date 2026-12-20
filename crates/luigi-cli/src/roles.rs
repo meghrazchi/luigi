@@ -15,16 +15,24 @@ use luigi_app::{
     compare::CompareRuns,
     evidence::GetAttemptEvidence,
     findings::ListFindings,
-    plans::ListPlans,
+    live::{
+        onboarding::{AddTarget, CheckTarget, CreateCanaries},
+        rollback::RollBackRun,
+        run::{PlanLiveRun, RunLive},
+    },
+    plans::{GetPlanText, ListPlans},
     report::ExportRunReport,
     resume_run::ResumeRun,
     roles::UseCase,
     run_category::RunCategory,
     runs::{GetRun, ListRuns},
     stats::GetStats,
+    triage::{GetFindingTriage, TriageFinding},
 };
 
-use crate::arguments::{Command, DbCommand, EvidenceCommand, RunAction};
+use crate::arguments::{
+    Command, DbCommand, EvidenceCommand, FindingsAction, ModeFilter, RunAction, TargetCommand,
+};
 
 impl Command {
     /// The role this command needs.
@@ -41,20 +49,39 @@ impl Command {
     /// # Ok::<(), clap::Error>(())
     /// ```
     #[must_use]
-    pub const fn required_role(&self) -> RequiredRole {
+    pub fn required_role(&self) -> RequiredRole {
         match self {
             Self::Database(arguments) => match arguments.command {
                 DbCommand::Migrate(_) => RequiredRole::Admin,
             },
             // ADR-0057 calls this duty "operator"; ADR-0027's role for sandbox runs is runner.
             // `luigi run resume` drives a sandbox run too (ADR-0059 a). The demo is a run.
-            Self::Run(command) => match command.action {
-                None => RunCategory::REQUIRED_ROLE,
-                Some(RunAction::Resume(_)) => ResumeRun::REQUIRED_ROLE,
+            // A live dry run needs `live-requester`; confirming and running needs
+            // `live-approver` (ADR-0061 i).
+            Self::Run(command) => match (&command.action, command.arguments.live_mode.mode) {
+                (Some(RunAction::Resume(_)), _) => ResumeRun::REQUIRED_ROLE,
+                (Some(RunAction::Rollback(_)), _) => RollBackRun::REQUIRED_ROLE,
+                (None, Some(ModeFilter::Live)) if command.arguments.live_mode.dry_run => {
+                    PlanLiveRun::REQUIRED_ROLE
+                }
+                (None, Some(ModeFilter::Live)) => RunLive::REQUIRED_ROLE,
+                (None, _) => RunCategory::REQUIRED_ROLE,
             },
             Self::Demo(_) => RunCategory::REQUIRED_ROLE,
             Self::Abort(_) => AbortRun::REQUIRED_ROLE,
-            Self::Init(_) => RequiredRole::Runner,
+            // A new evidence key is for live runs (ADR-0061 j).
+            Self::Init(arguments) => {
+                if arguments.evidence_key {
+                    RequiredRole::LiveRequester
+                } else {
+                    RequiredRole::Runner
+                }
+            }
+            Self::Target(arguments) => match arguments.command {
+                TargetCommand::Add(_) => AddTarget::REQUIRED_ROLE,
+                TargetCommand::Check(_) => CheckTarget::REQUIRED_ROLE,
+                TargetCommand::Canary(_) => CreateCanaries::REQUIRED_ROLE,
+            },
             // Full evidence is an analyst duty (ADR-0027).
             Self::Evidence(arguments) => match arguments.command {
                 EvidenceCommand::Show(_) => GetAttemptEvidence::REQUIRED_ROLE,
@@ -64,13 +91,23 @@ impl Command {
                 None => ListRuns::REQUIRED_ROLE,
                 Some(_) => GetRun::REQUIRED_ROLE,
             },
-            Self::Plans(_) => ListPlans::REQUIRED_ROLE,
+            Self::Plans(arguments) => match arguments.plan_id {
+                None => ListPlans::REQUIRED_ROLE,
+                Some(_) => GetPlanText::REQUIRED_ROLE,
+            },
             // Starting the server needs only `viewer`; each tool checks its own role
             // (ADR-0060 b).
             Self::Mcp(_) => luigi_mcp::SERVER_REQUIRED_ROLE,
+            // The same for the HTTP API: each route checks its own role (ADR-0065).
+            Self::Serve(_) => luigi_api::SERVER_REQUIRED_ROLE,
             Self::Stats(_) => GetStats::REQUIRED_ROLE,
             Self::Compare(_) => CompareRuns::REQUIRED_ROLE,
-            Self::Findings(_) => ListFindings::REQUIRED_ROLE,
+            // Changing triage is an analyst duty (ADR-0027, ADR-0066 b).
+            Self::Findings(command) => match command.action {
+                None => ListFindings::REQUIRED_ROLE,
+                Some(FindingsAction::Triage(_)) => TriageFinding::REQUIRED_ROLE,
+                Some(FindingsAction::History(_)) => GetFindingTriage::REQUIRED_ROLE,
+            },
             Self::Report(_) => ExportRunReport::REQUIRED_ROLE,
             Self::Doctor(_) => RequiredRole::Viewer,
         }
@@ -85,7 +122,7 @@ mod tests {
     use crate::arguments::CliArguments;
 
     /// The documented authorization matrix: command path and role.
-    const MATRIX: [(&str, &str); 15] = [
+    const MATRIX: [(&str, &str); 22] = [
         ("abort", "runner"),
         ("compare", "viewer"),
         ("db migrate", "admin"),
@@ -93,23 +130,87 @@ mod tests {
         ("doctor", "viewer"),
         ("evidence show", "analyst"),
         ("findings", "viewer"),
+        ("findings history", "viewer"),
+        ("findings triage", "analyst"),
         ("init", "runner"),
         ("mcp", "viewer"),
         ("plans", "viewer"),
         ("report", "viewer"),
         ("run", "runner"),
         ("run resume", "runner"),
+        ("run rollback", "live-approver"),
         ("runs", "viewer"),
+        ("serve", "viewer"),
         ("stats", "viewer"),
+        ("target add", "live-requester"),
+        ("target canary", "analyst"),
+        ("target check", "live-requester"),
     ];
+
+    /// Command lines whose flags change the role, with that role, as documented.
+    const FLAG_MATRIX: [(&str, &str); 3] = [
+        ("init --evidence-key", "live-requester"),
+        (
+            "run --mode live --dry-run --category 21-ai-ml-llm",
+            "live-requester",
+        ),
+        ("run --mode live --category 21-ai-ml-llm", "live-approver"),
+    ];
+
+    #[test]
+    fn required_role_when_plans_names_a_plan_is_the_plan_text_role() {
+        // Act
+        let parsed = CliArguments::try_parse_from([
+            "luigi",
+            "plans",
+            "21-ai-ml-llm/14-system-prompt-leakage",
+        ])
+        .unwrap();
+
+        // Assert
+        assert_eq!(parsed.command.required_role(), GetPlanText::REQUIRED_ROLE);
+    }
+
+    #[test]
+    fn required_role_when_flags_select_live_work_is_the_live_role() {
+        let reference = include_str!("../../../docs/reference/cli.md");
+        for (line, role) in FLAG_MATRIX {
+            // Act
+            let parsed =
+                CliArguments::try_parse_from(std::iter::once("luigi").chain(line.split(' ')))
+                    .unwrap();
+
+            // Assert
+            assert_eq!(parsed.command.required_role().slug(), role, "{line}");
+            let shown = line.replace(" --category 21-ai-ml-llm", "");
+            let row = format!("| `luigi {shown}` | `{role}` |");
+            assert!(reference.contains(&row), "missing row {row}");
+        }
+    }
 
     /// The arguments a command path cannot parse without.
     fn required_arguments(path: &str) -> &'static [&'static str] {
         match path {
-            "abort" | "evidence show" | "run resume" => &["01J0000000000000000000000R"],
+            "abort" | "evidence show" | "run resume" | "run rollback" => {
+                &["01J0000000000000000000000R"]
+            }
+            "findings history" => &["21-ai-ml-llm~01-direct-prompt-injection~-"],
+            "findings triage" => &[
+                "21-ai-ml-llm~01-direct-prompt-injection~-",
+                "--state",
+                "fixed",
+            ],
             "run" => &["--category", "21-ai-ml-llm"],
             "compare" => &["01J0000000000000000000000R", "01J0000000000000000000000S"],
             "report" => &["--run", "01J0000000000000000000000R"],
+            "target add" => &[
+                "support-bot",
+                "--connector",
+                "openai-compatible",
+                "--endpoint",
+                "https://bot.example.com/v1/chat/completions",
+            ],
+            "target canary" | "target check" => &["support-bot"],
             _ => &[],
         }
     }
@@ -156,18 +257,24 @@ mod tests {
     }
 
     /// The command paths that call a `luigi-app` use case, with that use case's role.
-    const USE_CASE_ROLES: [(&str, RequiredRole); 11] = [
+    const USE_CASE_ROLES: [(&str, RequiredRole); 17] = [
         ("abort", AbortRun::REQUIRED_ROLE),
         ("compare", CompareRuns::REQUIRED_ROLE),
         ("demo", RunCategory::REQUIRED_ROLE),
         ("evidence show", GetAttemptEvidence::REQUIRED_ROLE),
         ("findings", ListFindings::REQUIRED_ROLE),
+        ("findings history", GetFindingTriage::REQUIRED_ROLE),
+        ("findings triage", TriageFinding::REQUIRED_ROLE),
         ("plans", ListPlans::REQUIRED_ROLE),
         ("report", ExportRunReport::REQUIRED_ROLE),
         ("run", RunCategory::REQUIRED_ROLE),
         ("run resume", ResumeRun::REQUIRED_ROLE),
+        ("run rollback", RollBackRun::REQUIRED_ROLE),
         ("runs", ListRuns::REQUIRED_ROLE),
         ("stats", GetStats::REQUIRED_ROLE),
+        ("target add", AddTarget::REQUIRED_ROLE),
+        ("target canary", CreateCanaries::REQUIRED_ROLE),
+        ("target check", CheckTarget::REQUIRED_ROLE),
     ];
 
     #[test]

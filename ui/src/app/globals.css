@@ -1,0 +1,76 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/*
+ * Material Symbols Outlined, self-hosted from the @fontsource package (ADR-0063). Declared here
+ * with font-display: block, as in the designs, so icon names never flash as text.
+ */
+@font-face {
+  font-family: "Material Symbols Outlined";
+  font-style: normal;
+  font-weight: 400;
+  font-display: block;
+  src: url("../../node_modules/@fontsource/material-symbols-outlined/files/material-symbols-outlined-latin-400-normal.woff2")
+    format("woff2");
+}
+
+@layer base {
+  html {
+    color-scheme: dark;
+    /* The sticky top bar (56 px) and the LIVE bar never cover a focused element (brief 2.2). */
+    scroll-padding-top: 7rem;
+    /* Keeps the scroll bar's space while a dialog locks scrolling, so the page does not shift. */
+    scrollbar-gutter: stable;
+  }
+
+  /*
+   * Scroll lock of Radix dialogs and menus (react-remove-scroll). Its injected <style> is patched
+   * out because the CSP has no 'unsafe-inline' (ADR-0064, ui/patches/); these are its rules.
+   */
+  body[data-scroll-locked] {
+    overflow: hidden !important;
+    overscroll-behavior: contain;
+    position: relative !important;
+  }
+
+  :focus-visible {
+    outline: 2px solid rgb(var(--color-crisp-off-white));
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
+
+@layer components {
+  /* The designs' shared icon style. */
+  .material-symbols-outlined {
+    font-family: "Material Symbols Outlined";
+    font-weight: normal;
+    font-style: normal;
+    font-size: 24px;
+    letter-spacing: normal;
+    text-transform: none;
+    word-wrap: normal;
+    font-feature-settings: "liga";
+    -webkit-font-smoothing: antialiased;
+    display: inline-block;
+    width: 1em;
+    height: 1em;
+    line-height: 1 !important;
+    box-sizing: content-box;
+    overflow: hidden;
+    white-space: nowrap;
+    direction: ltr;
+    vertical-align: middle;
+  }
+}

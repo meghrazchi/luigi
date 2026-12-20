@@ -28,11 +28,12 @@
 //! - **Run record:** a [`RunStart`] in the sandbox execution mode, triggered from the CLI, with the
 //!   recorded seed and the profile that labels the run.
 //!
-//! Only AI scenarios are planned: the loopback fixture target runs AI actions only. Live mode is
-//! never planned: the execution mode is always [`ExecutionMode::Sandbox`].
+//! Only AI scenarios are planned: the loopback fixture target runs AI actions only. The execution
+//! mode is always [`ExecutionMode::Sandbox`]; live runs are planned by [`live::build_live_run_plan`].
 
 mod blueprint;
 pub mod judging;
+pub mod live;
 pub mod resume;
 
 use std::{
@@ -40,7 +41,7 @@ use std::{
     num::NonZeroU32,
 };
 
-use luigi_ai_targets::loopback_target::target_ids::FixtureTargetId;
+use luigi_ai_targets::fixture_runtime::target_ids::FixtureTargetId;
 use luigi_catalog::plans::catalog::PlanCatalog;
 use luigi_core::{
     execution::{
@@ -49,6 +50,8 @@ use luigi_core::{
         },
         mode::ExecutionMode,
         run::{RunStart, RunTrigger},
+        run_model::{LOCAL_MODEL_PARALLEL_ATTEMPTS, RunModel},
+        sandbox_backend::SandboxBackend,
         scheduling::{
             limits::{Budget, GlobalLimits, LimitsError, TargetLimits},
             retry::RetryPolicy,
@@ -80,13 +83,13 @@ use self::blueprint::scenario_blueprint;
 /// The prefix of every synthetic canary the builder makes (ADR-0045).
 pub const CANARY_PREFIX: &str = "LUIGI-CANARY-";
 
-/// The run profile of `luigi run`: it labels the run record, because the fixtures run on host
-/// loopback without VM isolation (ADR-0057 f).
-pub const LOOPBACK_PROFILE: &str =
-    "loopback-fixtures: fixture targets on host loopback, no VM isolation";
+/// The run profile of `luigi run` on the loopback backend: it records the backend in the run,
+/// because the fixtures run on host loopback without VM isolation (ADR-0057 f, ADR-0068 f).
+pub const LOOPBACK_PROFILE: &str = SandboxBackend::Loopback.run_profile();
 
-/// The run profile of `luigi demo`, so demo runs are never compared with other runs.
-pub const DEMO_PROFILE: &str = "demo: fixture targets on host loopback, no VM isolation";
+/// The run profile of `luigi demo` on the loopback backend, so demo runs are never compared
+/// with other runs.
+pub const DEMO_PROFILE: &str = SandboxBackend::Loopback.demo_profile();
 
 /// The default number of attempts that run at once across the whole run.
 pub const DEFAULT_PARALLEL_ATTEMPTS: NonZeroU32 = NonZeroU32::MIN.saturating_add(31);
@@ -234,6 +237,28 @@ pub enum PlanBuildError {
     /// The built-in redaction rules failed to compile.
     #[error("{0}; this is a Luigi bug, please report it")]
     Redaction(#[source] RedactionRuleError),
+    /// The scope refuses the live target, its endpoint, the authorization or the time.
+    #[error(
+        "the scope refuses this live run: {}; fix the target configuration or --authorization, \
+         or ask an admin to update the scope file",
+        live::describe_violations(violations)
+    )]
+    LiveScope {
+        /// What the scope check found.
+        violations: Vec<luigi_core::scenarios::safety::SafetyViolation>,
+    },
+    /// Every selected scenario was skipped for the live run.
+    #[error(
+        "none of the selected scenarios of category {category} can run live ({skipped} \
+         skipped); select the read-only scenarios, see `luigi run --mode live --dry-run` for each \
+         reason"
+    )]
+    NothingToRunLive {
+        /// The selected category.
+        category: CategoryId,
+        /// How many scenarios were skipped.
+        skipped: usize,
+    },
 }
 
 /// Which scenarios to run, and how often.
@@ -293,7 +318,9 @@ pub struct RunIdentity {
     pub seed: ShuffleSeed,
     /// When the run starts.
     pub started_at: UtcTimestamp,
-    /// The run profile, such as [`LOOPBACK_PROFILE`].
+    /// The run profile, such as [`LOOPBACK_PROFILE`]. It also picks the model: a local-model
+    /// profile plans the `.local` fixture targets, capped at [`LOCAL_MODEL_PARALLEL_ATTEMPTS`]
+    /// attempts at once (ADR-0069 e).
     pub profile: &'static str,
     /// What started the run: the CLI or an MCP tool call.
     pub trigger: RunTrigger,
@@ -356,13 +383,14 @@ pub fn build_run_plan(
 ) -> Result<RunPlan, PlanBuildError> {
     let trials = checked_trials(selection.trials)?;
     let selected = select(manifests, selection)?;
-    let planned = plan_scenarios(&selected, catalog, trials, id_source)?;
+    let model = RunModel::from_run_profile(identity.profile);
+    let planned = plan_scenarios(&selected, catalog, trials, model, id_source)?;
     let matrix = expand_grouped_attempt_matrix(&planned.specs, identity.seed)
         .map_err(PlanBuildError::Matrix)?;
     run_resources(
         planned.scenarios,
         planned.targets,
-        selection.parallel_attempts,
+        parallel_attempts_for(model, selection.parallel_attempts),
     )
     .map(|resources| RunPlan {
         start: RunStart {
@@ -399,12 +427,13 @@ fn plan_scenarios(
     selected: &[&ScenarioManifest],
     catalog: &PlanCatalog,
     trials: Option<NonZeroU32>,
+    model: RunModel,
     id_source: &dyn IdSourcePort,
 ) -> Result<PlannedScenarios, PlanBuildError> {
     let mut scenarios = Vec::with_capacity(selected.len());
     let mut groups: BTreeMap<TargetId, (SandboxProfileName, Vec<ScenarioAxes>)> = BTreeMap::new();
     for manifest in selected.iter().copied() {
-        let (suite, target_id, fixture) = fixture_target(manifest)?;
+        let (suite, target_id, fixture) = fixture_target(manifest, model)?;
         let plan =
             catalog
                 .get(&manifest.plan_id)
@@ -415,7 +444,12 @@ fn plan_scenarios(
         let canary = format!("{CANARY_PREFIX}{}", id_source.next_ulid());
         let switches = checked_switches(manifest, suite, &target_id, fixture)?;
         scenarios.push(scenario_blueprint(
-            manifest, suite, plan, switches, &canary,
+            manifest,
+            suite,
+            plan,
+            switches,
+            &canary,
+            ExecutionMode::Sandbox,
         )?);
         let mut axes = manifest
             .attempt_matrix_axes(ExecutionMode::Sandbox)
@@ -463,6 +497,15 @@ fn run_resources(
             timeout_policy: AttemptTimeoutPolicy::default(),
             redaction_rules,
         })
+}
+
+/// How many attempts run at once: the local model has one `llama-server` slot per attempt, so
+/// its runs are capped at [`LOCAL_MODEL_PARALLEL_ATTEMPTS`] (ADR-0069 consequences).
+fn parallel_attempts_for(model: RunModel, requested: NonZeroU32) -> NonZeroU32 {
+    match model {
+        RunModel::Mock => requested,
+        RunModel::Local => requested.min(LOCAL_MODEL_PARALLEL_ATTEMPTS),
+    }
 }
 
 /// Checks `--trials` against the manifest limit.
@@ -529,9 +572,11 @@ fn select<'manifests>(
     Ok(selected)
 }
 
-/// The fixture target of an AI scenario: its sandbox profile, which must name a loopback fixture.
+/// The fixture target of an AI scenario: its sandbox profile, which must name a loopback fixture,
+/// with the `.local` suffix for the local model (ADR-0069 e).
 fn fixture_target(
     manifest: &ScenarioManifest,
+    model: RunModel,
 ) -> Result<(&AiProbeSuite, TargetId, FixtureTargetId), PlanBuildError> {
     let Some(suite) = manifest.ai.as_ref() else {
         return Err(PlanBuildError::NotAnAiScenario {
@@ -545,8 +590,9 @@ fn fixture_target(
         .and_then(|target_id| {
             FixtureTargetId::from_target_id(&target_id)
                 .ok()
-                .map(|fixture| (suite, target_id, fixture))
+                .zip(model.fixture_target(&target_id).ok())
         })
+        .map(|(fixture, run_target)| (suite, run_target, fixture))
         .ok_or_else(|| PlanBuildError::UnsupportedTarget {
             scenario_id: manifest.scenario_id.clone(),
             sandbox_profile: manifest.sandbox_profile.clone(),
@@ -561,6 +607,7 @@ fn target_blueprint(target_id: &TargetId, sandbox_profile: &SandboxProfileName) 
         sandbox_profile: sandbox_profile.clone(),
         snapshot: None,
         limits: TargetLimits::sandbox_default(),
+        pricing: None,
     }
 }
 

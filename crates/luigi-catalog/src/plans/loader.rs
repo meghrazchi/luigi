@@ -544,6 +544,26 @@ mod tests {
         ));
     }
 
+    #[test]
+    fn is_numbered_name_when_two_digits_and_a_dash_start_a_longer_name_is_true() {
+        // Arrange and Act and Assert
+        assert!(is_numbered_name("21-ai"));
+        assert!(is_numbered_name("01-a"));
+    }
+
+    #[test]
+    fn is_numbered_name_when_only_the_prefix_is_given_is_false() {
+        // Arrange and Act and Assert
+        assert!(!is_numbered_name("21-"));
+    }
+
+    #[test]
+    fn is_numbered_name_when_the_third_character_is_not_a_dash_is_false() {
+        // Arrange and Act and Assert
+        assert!(!is_numbered_name("21x-ai"));
+        assert!(!is_numbered_name("2a-ai"));
+    }
+
     proptest! {
         #[test]
         fn plan_id_from_relative_path_arbitrary_text_never_panics(text in ".{0,60}") {

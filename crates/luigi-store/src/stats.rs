@@ -34,6 +34,7 @@ use luigi_core::{
         mode::ExecutionMode,
         outcome::Outcome,
         run::{RunStatus, RunTrigger},
+        sandbox_backend::SandboxBackend,
     },
     ports::stats_repository::{
         RunListFilter, RunListing, StatsRepositoryError, StatsRepositoryPort,
@@ -245,6 +246,7 @@ fn run_listing(run_id: Uuid, row: ListingRow) -> RunListing {
         run_id: RunId::from_ulid(to_ulid(run_id)),
         status: row.status,
         execution_mode: row.execution_mode,
+        sandbox_backend: SandboxBackend::from_run_profile(&row.profile),
         profile: row.profile,
         trigger: row.trigger,
         started_at: row.started_at,
@@ -345,12 +347,18 @@ impl StatsRepositoryPort for PgStatsRepository {
             FROM runs
             WHERE ($1::text IS NULL OR execution_mode = $1)
                 AND ($2::jsonb = 'null'::jsonb OR status = $2::jsonb #>> '{}')
+                AND ($4::uuid IS NULL OR (started_at, run_id) < (
+                    SELECT cursor_run.started_at, cursor_run.run_id
+                    FROM runs AS cursor_run
+                    WHERE cursor_run.run_id = $4
+                ))
             ORDER BY started_at DESC, run_id DESC
             LIMIT $3
             "#,
             filter.execution_mode.map(ExecutionMode::as_str),
             status,
             i64::from(filter.limit.get()),
+            filter.after_run.map(|run_id| to_uuid(run_id.as_ulid())),
         )
         .fetch_all(self.pool.as_pg_pool())
         .await

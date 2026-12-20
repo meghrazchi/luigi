@@ -194,6 +194,7 @@ pub(super) fn one_payload_of_each_kind(
         RunEventPayload::AttemptFinished {
             outcome: Outcome::ControlHeld,
             duration: Milliseconds::new(40),
+            usage: None,
         },
         RunEventPayload::RunFinished {
             status: RunStatus::Completed,

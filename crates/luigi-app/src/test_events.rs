@@ -24,6 +24,9 @@ pub const FIRST_RUN: u64 = 30;
 /// The later run, compared with [`FIRST_RUN`]. Its attempt 1 has the full transcript.
 pub const SECOND_RUN: u64 = 31;
 
+/// A live run, kept apart from [`stored_runs`]; see [`stored_runs_with_live`].
+pub const LIVE_RUN: u64 = 32;
+
 /// The attempt with the hostile transcript.
 pub const TRANSCRIPT_ATTEMPT: u64 = 1;
 
@@ -82,6 +85,10 @@ struct Script {
 
 impl Script {
     fn start(run: u64, time: &str) -> Self {
+        Self::start_in(run, time, "sandbox")
+    }
+
+    fn start_in(run: u64, time: &str, mode: &str) -> Self {
         let mut script = Self {
             run,
             events: Vec::new(),
@@ -94,7 +101,7 @@ impl Script {
                 "run": {
                     "run_id": run_id(run).to_string(),
                     "trigger": "cli",
-                    "execution_mode": "sandbox",
+                    "execution_mode": mode,
                     "profile": "loopback-fixtures: fixture targets on host loopback, no VM isolation",
                     "shuffle_seed": "00000000000000ff",
                     "scope_hash": null,
@@ -269,6 +276,24 @@ pub fn stored_runs() -> InMemoryStatsRepository {
                 repository.append_events(events).await.unwrap();
             }
         });
+    repository
+}
+
+/// [`stored_runs`] plus [`LIVE_RUN`], a live run with one held attempt.
+///
+/// # Panics
+///
+/// When the test setup fails.
+#[must_use]
+pub fn stored_runs_with_live() -> InMemoryStatsRepository {
+    let repository = stored_runs();
+    let mut live = Script::start_in(LIVE_RUN, "11:00:00", "live");
+    live.attempt(1, ("override", "filters-off", 0), "ControlHeld", None);
+    tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap()
+        .block_on(repository.append_events(live.finish()))
+        .unwrap();
     repository
 }
 

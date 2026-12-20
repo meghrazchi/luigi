@@ -19,6 +19,7 @@ use luigi_core::{
         events::envelope::RunEventEnvelope,
         mode::ExecutionMode,
         run::{RunStatus, RunTrigger},
+        sandbox_backend::SandboxBackend,
     },
     ports::{
         run_repository::{RunRepositoryError, RunRepositoryPort},
@@ -634,6 +635,7 @@ impl From<ExpectedListing> for RunListing {
             run_id: expected.run_id,
             status: expected.status,
             execution_mode: expected.execution_mode,
+            sandbox_backend: SandboxBackend::from_run_profile(&expected.profile),
             profile: expected.profile,
             trigger: expected.trigger,
             started_at: expected.started_at,
@@ -1057,6 +1059,14 @@ impl StatsRepositoryContract {
                 status: Some(RunStatus::Completed),
                 ..RunListFilter::default()
             },
+            RunListFilter {
+                after_run: self.listings.get(1).map(|listing| listing.run_id),
+                ..RunListFilter::default()
+            },
+            RunListFilter {
+                after_run: Some(fixture_run_id(999_999)),
+                ..RunListFilter::default()
+            },
         ];
         let too_many = RunListFilter {
             limit: NonZeroU32::MIN.saturating_add(MAX_RUN_LIST_LIMIT),
@@ -1078,6 +1088,19 @@ impl StatsRepositoryContract {
                             .is_none_or(|mode| mode == listing.execution_mode)
                             && filter.status.is_none_or(|status| status == listing.status)
                     })
+                    .filter(|listing| {
+                        filter.after_run.is_none_or(|cursor| {
+                            self.listings
+                                .iter()
+                                .position(|known| known.run_id == cursor)
+                                .is_some_and(|cursor_at| {
+                                    self.listings
+                                        .iter()
+                                        .position(|known| known.run_id == listing.run_id)
+                                        > Some(cursor_at)
+                                })
+                        })
+                    })
                     .take(usize::try_from(filter.limit.get()).unwrap_or(usize::MAX))
                     .cloned()
                     .collect())
@@ -1093,7 +1116,11 @@ impl StatsRepositoryContract {
             .iter()
             .map(|listed| listed.as_ref().map_or(0, Vec::len))
             .collect();
-        expect_equal(CHECK, &(sizes, observed), &(vec![6, 2, 1, 4, 0], expected))
+        expect_equal(
+            CHECK,
+            &(sizes, observed),
+            &(vec![6, 2, 1, 4, 4, 0, 0], expected),
+        )
     }
 
     /// Check 4: the previous comparable run.

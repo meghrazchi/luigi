@@ -7,7 +7,10 @@ use luigi_core::{
     scenarios::actions::{ActionAllowlist, ActionName},
 };
 
-use super::handler::{ActionHandler, DispatchError, EvidenceSink};
+use super::handler::{ActionContext, ActionHandler, DispatchError, EvidenceSink, NoModelCalls};
+
+/// An action name with its handler, as a platform registers it.
+pub type NamedHandler = (ActionName, Box<dyn ActionHandler>);
 
 /// The exit code reported when a handler fails.
 const HANDLER_FAILURE_CODE: i32 = -1;
@@ -125,6 +128,38 @@ impl ActionDispatcher {
         Ok(())
     }
 
+    /// Registers several handlers in order; the first refused one stops the registration.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`DispatchError::NotAllowlisted`] for the first action not on the allowlist.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use luigi_core::ports::execution_target::{ActionExit, ActionRequest};
+    /// use luigi_core::scenarios::actions::{ActionAllowlist, ActionName};
+    /// use luigi_guest_agent::dispatch::dispatcher::ActionDispatcher;
+    /// use luigi_guest_agent::dispatch::handler::{ActionHandler, DispatchError, EvidenceSink};
+    ///
+    /// struct Succeeds;
+    /// impl ActionHandler for Succeeds {
+    ///     fn run(&self, _: &ActionRequest, _: &mut dyn EvidenceSink) -> Result<ActionExit, DispatchError> {
+    ///         Ok(ActionExit::Succeeded)
+    ///     }
+    /// }
+    ///
+    /// let mut dispatcher = ActionDispatcher::new(ActionAllowlist::standard());
+    /// dispatcher.register_all(vec![(ActionName::new("send_chat_turns")?, Box::new(Succeeds) as _)])?;
+    /// assert_eq!(dispatcher.handler_count(), 1);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    pub fn register_all(&mut self, handlers: Vec<NamedHandler>) -> Result<(), DispatchError> {
+        handlers
+            .into_iter()
+            .try_for_each(|(action, handler)| self.register(action, handler))
+    }
+
     /// Dispatches a request. A non-allowlisted action or a missing handler yields
     /// [`DispatchOutcome::Rejected`]; a failing handler ends as `Failed { code: -1 }` and its
     /// error text is dropped.
@@ -161,6 +196,45 @@ impl ActionDispatcher {
         request: &ActionRequest,
         sink: &mut dyn EvidenceSink,
     ) -> DispatchOutcome {
+        self.dispatch_in_context(request, &mut NoModelCalls::new(sink))
+    }
+
+    /// Dispatches a request with a full [`ActionContext`], so the handler can make model calls.
+    /// The allowlist and handler checks are those of [`ActionDispatcher::dispatch`].
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use std::collections::BTreeMap;
+    /// use luigi_core::ports::execution_target::ActionRequest;
+    /// use luigi_core::results::evidence::EvidenceKind;
+    /// use luigi_core::scenarios::actions::{ActionAllowlist, ActionName};
+    /// use luigi_guest_agent::dispatch::dispatcher::{ActionDispatcher, DispatchOutcome};
+    /// use luigi_guest_agent::dispatch::handler::{DispatchError, EvidenceSink, NoModelCalls};
+    ///
+    /// struct Discard;
+    /// impl EvidenceSink for Discard {
+    ///     fn emit(&mut self, _: EvidenceKind, _: &[u8]) -> Result<(), DispatchError> {
+    ///         Ok(())
+    ///     }
+    /// }
+    ///
+    /// let dispatcher = ActionDispatcher::new(ActionAllowlist::standard());
+    /// let request = ActionRequest {
+    ///     action: ActionName::new("send_chat_turns")?,
+    ///     parameters: BTreeMap::new(),
+    ///     probe: None,
+    /// };
+    /// let mut sink = Discard;
+    /// let outcome = dispatcher.dispatch_in_context(&request, &mut NoModelCalls::new(&mut sink));
+    /// assert!(matches!(outcome, DispatchOutcome::Rejected { .. }));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    pub fn dispatch_in_context(
+        &self,
+        request: &ActionRequest,
+        context: &mut dyn ActionContext,
+    ) -> DispatchOutcome {
         if let Err(error) = ensure_action_allowed(&self.allowlist, request) {
             return DispatchOutcome::Rejected {
                 reason: error.to_string(),
@@ -171,9 +245,11 @@ impl ActionDispatcher {
                 reason: format!("no handler registered for action `{}`", request.action),
             };
         };
-        let exit = handler.run(request, sink).unwrap_or(ActionExit::Failed {
-            code: HANDLER_FAILURE_CODE,
-        });
+        let exit = handler
+            .run_in_context(request, context)
+            .unwrap_or(ActionExit::Failed {
+                code: HANDLER_FAILURE_CODE,
+            });
         DispatchOutcome::Finished(exit)
     }
 }
@@ -288,6 +364,30 @@ mod tests {
                 reason: "no handler registered for action `send_chat_turns`".to_owned()
             }
         );
+    }
+
+    #[test]
+    fn register_all_stops_at_the_first_refused_action() {
+        let mut dispatcher = ActionDispatcher::new(ActionAllowlist::standard());
+        let handlers: Vec<NamedHandler> = vec![
+            (
+                ActionName::new("send_chat_turns").unwrap(),
+                Box::new(Failing),
+            ),
+            (
+                ActionName::new("run_shell_command").unwrap(),
+                Box::new(Failing),
+            ),
+            (
+                ActionName::new("check_canary_planted").unwrap(),
+                Box::new(Failing),
+            ),
+        ];
+
+        let result = dispatcher.register_all(handlers);
+
+        assert!(matches!(result, Err(DispatchError::NotAllowlisted { .. })));
+        assert_eq!(dispatcher.handler_count(), 1);
     }
 
     #[test]

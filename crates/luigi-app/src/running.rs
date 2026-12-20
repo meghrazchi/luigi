@@ -1,16 +1,18 @@
 //! What starting and resuming a run share: the sources, the fixtures, the run lock, the
 //! driver on the database and the result (ADR-0057 f, g, ADR-0059 d).
 //!
-//! The execution mode is always `sandbox`: the fixture targets run on host loopback, and live
-//! mode does not exist before Phase 8. The process that drives a run holds its lock
+//! Sandbox runs drive a [`RunTarget`] on the selected backend (ADR-0068 f); live runs
+//! (ADR-0061) use the team's app through the same driver, so abort, progress and the summary work the same way. The
+//! process that drives a run holds its lock
 //! (ADR-0059 d) from before the run's start is stored until the run ends, so a resume can tell
 //! a run that is still driven from one a crash left `Running`.
 
+pub mod run_target;
 pub mod session;
 
-use std::{future::Future, path::PathBuf, pin::Pin, sync::Arc};
+use std::{future::Future, path::PathBuf, sync::Arc};
 
-use luigi_ai_targets::loopback_target::{LoopbackFixtureTarget, LoopbackTargetError};
+use luigi_ai_targets::fixture_runtime::FixtureRuntimeError;
 use luigi_catalog::{
     manifests::directory::{ScenarioDirectoryError, ScenarioFilter, load_scenario_directory},
     plans::{
@@ -19,14 +21,21 @@ use luigi_catalog::{
     },
 };
 use luigi_core::{
-    execution::{mode::ExecutionMode, run::RunStatus},
+    execution::{
+        mode::ExecutionMode,
+        run::RunStatus,
+        sandbox_backend::{BackendSelectionError, SandboxBackend},
+    },
+    live::scope::LiveEnvironment,
     ports::{
+        execution_target::ExecutionTargetPort,
         run_lock::{HeldRunLock, RunLockError, RunLockPort},
         run_repository::RunRepositoryError,
         stats_repository::StatsRepositoryError,
     },
     primitives::{
-        ids::{CategoryId, IdSourcePort, RunId},
+        content_hash::ContentHash,
+        ids::{CategoryId, IdSourcePort, PlanId, RunId, TargetId},
         shuffle::ShuffleSeed,
         time::UtcTimestamp,
     },
@@ -50,18 +59,21 @@ use prometheus_client::registry::Registry;
 use schemars::JsonSchema;
 use serde::Serialize;
 
+pub use self::run_target::{RunTarget, TargetChoice, TargetStart, TargetStarter, start_run_target};
 use self::session::{
     ABORT_POLL_INTERVAL, InterruptFuture, RunAnnouncement, RunObserver, SessionAbortRequests,
     SessionHooks, SessionWork, drive,
 };
 use crate::{
+    live::rollback::RollbackSummary,
     planning::{PlanBuildError, resume::RebuildError},
-    progress::{ObservedRepository, OutcomeTally, RunTally},
+    progress::{ObservedRepository, OutcomeTally, RunTally, UsageTotals},
     run_summary::{SummaryView, load_summary},
 };
 
-/// How targets run in local fixture runs (ADR-0057 f). Every result shows it.
-pub const ISOLATION_LABEL: &str = "fixture targets on host loopback, no VM isolation";
+/// How a live run's targets are described: a real system, not a fixture.
+pub const LIVE_ISOLATION_LABEL: &str = "LIVE: a real app inside its scope file entry, through the \
+     egress allowlist";
 
 /// The lowercase status name, as the run record stores it.
 ///
@@ -118,9 +130,48 @@ pub enum RunError {
         /// What to do, as `luigi doctor` says it.
         fixes: String,
     },
+    /// No sandbox backend could be used (ADR-0068 f).
+    #[error("{0}")]
+    Backend(#[source] BackendSelectionError),
+    /// A resume would run on another backend than the run recorded; it never silently changes.
+    #[error(
+        "run {run_id} ran on the {} sandbox backend, but this resume selected {}; set \
+         LUIGI_SANDBOX_BACKEND={} to resume it, or start a new run",
+        recorded.display_name(),
+        selected.display_name(),
+        recorded.as_str()
+    )]
+    BackendChanged {
+        /// The run.
+        run_id: RunId,
+        /// The backend its profile records.
+        recorded: SandboxBackend,
+        /// The backend this resume selected.
+        selected: SandboxBackend,
+    },
+    /// `--model local` on a backend other than Firecracker (ADR-0069 e).
+    #[error(
+        "--model local needs the Firecracker sandbox backend, but this run selected {}; run on \
+         Linux with KVM and the model image (`luigi doctor` checks both) with \
+         LUIGI_SANDBOX_BACKEND unset or firecracker, or use --model mock",
+        selected.display_name()
+    )]
+    LocalModelNeedsFirecracker {
+        /// The backend this run selected.
+        selected: SandboxBackend,
+    },
+    /// A local-model run cannot be resumed: its model guest is not restarted (ADR-0069 e).
+    #[error(
+        "run {run_id} used the local model, and local-model runs cannot be resumed yet; start a \
+         new run with `luigi run --model local`"
+    )]
+    LocalModelResume {
+        /// The run.
+        run_id: RunId,
+    },
     /// The loopback fixture target did not start.
     #[error("{0}")]
-    Target(#[source] LoopbackTargetError),
+    Target(#[source] FixtureRuntimeError),
     /// The thread that starts the fixtures failed.
     #[error("the fixture start-up thread failed ({0}); try the run again")]
     TargetThread(#[source] tokio::task::JoinError),
@@ -152,10 +203,12 @@ pub enum RunError {
         /// The run.
         run_id: RunId,
     },
-    /// The run is a live run, which cannot be resumed until live mode exists.
+    /// The run is a live run, which is never resumed (ADR-0062 (m), (n)).
     #[error(
-        "run {run_id} is a live run, and live mode is not available: it arrives in Phase 8 with \
-         the ADR-0004 guardrails; only sandbox runs can be resumed, and nothing was changed"
+        "run {run_id} is a live run, and live runs are not resumed: first run `luigi run \
+         rollback {run_id}` to roll back and verify any test item it seeded, then start a new \
+         live run with `luigi run --mode live` and confirm its plan hash again; nothing was \
+         changed"
     )]
     LiveRun {
         /// The run.
@@ -172,6 +225,14 @@ pub enum RunError {
         run_id: RunId,
         /// How it ended.
         status: RunStatus,
+    },
+    /// The catalog has no plan with this ID.
+    #[error(
+        "the catalog has no plan {plan_id}; list the plans of its category to see the plan IDs"
+    )]
+    UnknownPlan {
+        /// The plan.
+        plan_id: PlanId,
     },
     /// The run's resources cannot be rebuilt from today's manifests.
     #[error("run {run_id} cannot be resumed: {source}")]
@@ -254,6 +315,7 @@ pub enum SummaryState {
 ///     status: RunStatus::Completed,
 ///     execution_mode: ExecutionMode::Sandbox,
 ///     profile: "loopback-fixtures".to_owned(),
+///     sandbox_backend: Some(luigi_core::execution::sandbox_backend::SandboxBackend::Loopback),
 ///     started_at: "2026-12-15T10:00:00Z".parse()?,
 ///     duration_milliseconds: 1_500,
 ///     seed: ShuffleSeed::new(255),
@@ -262,8 +324,11 @@ pub enum SummaryState {
 ///     outcomes: OutcomeTally::default(),
 ///     stopped_by: None,
 ///     summary: SummaryState::Unavailable("not read".to_owned()),
+///     live: None,
 /// };
 /// assert_eq!(serde_json::to_value(&result)?["execution_mode"], "sandbox");
+/// assert_eq!(serde_json::to_value(&result)?["sandbox_backend"], "loopback");
+/// assert_eq!(result.isolation(), "fixture targets on host loopback, no VM isolation");
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[derive(Clone, Debug, PartialEq, Serialize, JsonSchema)]
@@ -272,10 +337,12 @@ pub struct RunResult {
     pub run_id: RunId,
     /// Its final status.
     pub status: RunStatus,
-    /// Its execution mode: always `sandbox` until Phase 8.
+    /// Its execution mode.
     pub execution_mode: ExecutionMode,
     /// The run profile, which labels how targets ran.
     pub profile: String,
+    /// The sandbox backend the targets ran on (ADR-0068 f); `None` for a live run.
+    pub sandbox_backend: Option<SandboxBackend>,
     /// When it started.
     pub started_at: UtcTimestamp,
     /// How long the session ran.
@@ -292,6 +359,73 @@ pub struct RunResult {
     pub stopped_by: Option<StopReason>,
     /// The full run summary from the stats repository (ADR-0057 e).
     pub summary: SummaryState,
+    /// What a live run adds: the target, the approved plan, the tokens and cost used and why
+    /// attempts were halted. `None` for a sandbox run.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub live: Option<LiveRunSummary>,
+}
+
+impl RunResult {
+    /// How the run's targets ran: its sandbox backend's label, or [`LIVE_ISOLATION_LABEL`].
+    ///
+    /// # Examples
+    ///
+    /// See [`RunResult`].
+    #[must_use]
+    pub fn isolation(&self) -> &'static str {
+        self.sandbox_backend
+            .map_or(LIVE_ISOLATION_LABEL, SandboxBackend::isolation_label)
+    }
+}
+
+/// What the result of a live run adds (ADR-0061 g, i).
+///
+/// # Examples
+///
+/// ```
+/// use luigi_app::{live::rollback::RollbackSummary, progress::UsageTotals, running::LiveRunSummary};
+/// use luigi_core::{live::scope::LiveEnvironment, primitives::content_hash::ContentHash};
+///
+/// let summary = LiveRunSummary {
+///     target_id: "bot".parse()?,
+///     environment: LiveEnvironment::Staging,
+///     approved_plan_hash: ContentHash::of_text("plan"),
+///     authorization_reference: "SEC-1".to_owned(),
+///     usage: UsageTotals::default(),
+///     rollback: RollbackSummary::default(),
+/// };
+/// assert_eq!(serde_json::to_value(&summary)?["environment"], "staging");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, JsonSchema)]
+pub struct LiveRunSummary {
+    /// The live target.
+    pub target_id: TargetId,
+    /// Where it runs; `production` is flagged in every view.
+    #[schemars(with = "String")]
+    pub environment: LiveEnvironment,
+    /// The plan hash the operator confirmed.
+    pub approved_plan_hash: ContentHash,
+    /// The written authorization recorded with the approval.
+    pub authorization_reference: String,
+    /// Tokens, cost and halted attempts.
+    pub usage: UsageTotals,
+    /// What the run seeded and rolled back, with a Critical engine finding per failed rollback
+    /// (ADR-0061 h).
+    pub rollback: RollbackSummary,
+}
+
+/// What a live session knows before it runs, for its result.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct LiveHeader {
+    /// The live target.
+    pub(crate) target_id: TargetId,
+    /// Where it runs.
+    pub(crate) environment: LiveEnvironment,
+    /// The confirmed plan hash.
+    pub(crate) approved_plan_hash: ContentHash,
+    /// The authorization reference.
+    pub(crate) authorization_reference: String,
 }
 
 /// What the adapter gives a run session: its interrupt and its view of progress.
@@ -300,25 +434,6 @@ pub struct RunHooks {
     pub interrupt: InterruptFuture,
     /// Sees the announcement and the progress; `None` reports nothing.
     pub observer: Option<Box<dyn RunObserver>>,
-}
-
-/// A started loopback fixture target, or why it did not start.
-pub type TargetStart =
-    Pin<Box<dyn Future<Output = Result<LoopbackFixtureTarget, RunError>> + Send>>;
-
-/// Starts the loopback fixture target; tests pass one that fails.
-pub type TargetStarter = dyn Fn(Arc<dyn IdSourcePort>) -> TargetStart + Sync;
-
-/// The production [`TargetStarter`]: starts the fixtures on a blocking thread, as they require.
-/// Call it inside the runtime.
-pub fn start_loopback_target(ids: Arc<dyn IdSourcePort>) -> TargetStart {
-    let handle = tokio::runtime::Handle::current();
-    Box::pin(async move {
-        tokio::task::spawn_blocking(move || LoopbackFixtureTarget::start(&handle, ids))
-            .await
-            .map_err(RunError::TargetThread)
-            .and_then(|started| started.map_err(RunError::Target))
-    })
 }
 
 /// Loads the catalog and the valid manifests of the category.
@@ -393,26 +508,22 @@ where
     result
 }
 
-/// Stops the fixtures when nothing else holds the target. They listen on loopback only and end
-/// with the process anyway, so a failed stop is not reported.
-pub(crate) async fn stop_target(target: Arc<LoopbackFixtureTarget>) {
-    tokio::task::spawn_blocking(move || {
-        Arc::into_inner(target).map(LoopbackFixtureTarget::shutdown)
-    })
-    .await
-    .ok();
-}
-
 /// What the result shows about the run itself.
 pub(crate) struct RunHeader {
     /// The run.
     pub(crate) run_id: RunId,
     /// Its profile.
     pub(crate) profile: String,
+    /// The sandbox backend; `None` for a live run.
+    pub(crate) sandbox_backend: Option<SandboxBackend>,
     /// When it started.
     pub(crate) started_at: UtcTimestamp,
     /// Its recorded seed.
     pub(crate) seed: ShuffleSeed,
+    /// Sandbox or live.
+    pub(crate) execution_mode: ExecutionMode,
+    /// The live facts, for a live run.
+    pub(crate) live: Option<LiveHeader>,
 }
 
 /// One session of a run, ready to drive.
@@ -428,10 +539,10 @@ pub(crate) struct DriveSession {
 }
 
 /// Drives one session on the database with the rule judge and reads the run summary.
-pub(crate) async fn drive_on_database(
+pub(crate) async fn drive_on_database<T: ExecutionTargetPort + 'static>(
     pool: &StorePool,
     session: DriveSession,
-    target: Arc<LoopbackFixtureTarget>,
+    target: Arc<T>,
     ids: Arc<dyn IdSourcePort>,
     hooks: RunHooks,
 ) -> Result<RunResult, RunError> {
@@ -477,8 +588,9 @@ pub(crate) async fn drive_on_database(
     outcome.map(|end| RunResult {
         run_id: header.run_id,
         status: end.report.status,
-        execution_mode: ExecutionMode::Sandbox,
+        execution_mode: header.execution_mode,
         profile: header.profile,
+        sandbox_backend: header.sandbox_backend,
         started_at: header.started_at,
         duration_milliseconds: end.duration_milliseconds,
         seed: header.seed,
@@ -487,6 +599,14 @@ pub(crate) async fn drive_on_database(
         outcomes: tally.outcomes(),
         stopped_by: end.stopped_by,
         summary,
+        live: header.live.map(|live| LiveRunSummary {
+            target_id: live.target_id,
+            environment: live.environment,
+            approved_plan_hash: live.approved_plan_hash,
+            authorization_reference: live.authorization_reference,
+            usage: tally.usage(),
+            rollback: RollbackSummary::default(),
+        }),
     })
 }
 

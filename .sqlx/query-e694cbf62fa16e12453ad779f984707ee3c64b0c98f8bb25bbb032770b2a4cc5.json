@@ -1,0 +1,95 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT DISTINCT ON (plan_id, technique_id)\n                   plan_id, technique_id, execution_mode, state, actor, reason,\n                   (extract(epoch FROM recorded_at) * 1000000)::bigint\n                       AS \"recorded_at_microseconds!\"\n            FROM finding_triage\n            WHERE execution_mode = $1\n            ORDER BY plan_id, technique_id, recorded_at DESC, record_id DESC\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "plan_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "finding_triage",
+            "name": "plan_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "technique_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "finding_triage",
+            "name": "technique_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "execution_mode",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "finding_triage",
+            "name": "execution_mode"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "state",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "finding_triage",
+            "name": "state"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "actor",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "finding_triage",
+            "name": "actor"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "reason",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "finding_triage",
+            "name": "reason"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "recorded_at_microseconds!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      false,
+      false,
+      false,
+      true,
+      null
+    ]
+  },
+  "hash": "e694cbf62fa16e12453ad779f984707ee3c64b0c98f8bb25bbb032770b2a4cc5"
+}

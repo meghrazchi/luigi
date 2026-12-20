@@ -2,7 +2,7 @@
 
 [← Engineering docs](README.md) · [Implementation plan](implementation-plan.md) · [Engineering standards](engineering-standards.md) · [ADRs](../adr/README.md)
 
-> **Status:** Proposed · **Last updated:** 2026-12-16
+> **Status:** Proposed · **Last updated:** 2026-12-20
 
 The roadmap has two tracks:
 
@@ -15,7 +15,7 @@ Track B starts only when the **MVP gate** has passed, including the full test su
 
 Each phase ends with a `release/*` branch, a docs sync and a tagged version on `main`. A finished phase can also ship
 later, bundled with the next ones ([ADR-0023](../adr/0023-git-flow-and-versioning.md)): `v0.2.0` holds Phases 0–1 and
-`v0.6.0` holds Phases 2a, 2b, 3, 4 and 5. Sizes are relative
+`v0.6.0` holds Phases 2a, 2b, 3, 4 and 5, and `v0.7.0` (the MVP) holds Phases 4b, 6, 2c-1 and 2c-2. Sizes are relative
 (S ≈ 1 week, M ≈ 2–3 weeks, L ≈ 4–6 weeks for one engineer). A phase is done only when **every exit criterion** holds.
 100% coverage, green hooks and parallel tests apply to every phase.
 
@@ -125,14 +125,38 @@ on macOS and in a Linux container. Items that need real KVM stay unchecked until
 >
 > **Owner action:** the `sandbox (kvm)` check becomes a merge gate only after it is added to the required checks for `main` and `develop` in GitHub branch protection. It appears in the picker after it has run once.
 
-## Phase 2c: gVisor fallback, Lima, model image and targets in guests (M) · `v0.3.x`
+## Phase 2c: targets in guests, local model, gVisor, Lima and seccomp (L) · `v0.3.x`
 
-- [ ] gVisor fallback.
-- [ ] Lima path on macOS.
-- [ ] Local model image: `llama.cpp` server, small permissively licensed model pinned by hash, read-only weights, CPU only.
-- [ ] Fixture apps and the mock LLM running inside guests.
-- [ ] Multi-guest bridge networking ([ADR-0006](../adr/0006-network-isolation-model.md)).
-- [ ] Supervisor seccomp filter.
+Split in four ([ADR-0068](../adr/0068-phase-2c-split-and-ai-targets-in-guests.md)); 2c-1 and 2c-2 are needed for the MVP gate.
+
+### 2c-1: fixture apps and the mock LLM in Firecracker guests (MVP)
+
+- [x] Shared fixture-defense contract (8 fixtures, defense on and off) for every backend; one fixture core shared by the loopback target and the guest handlers.
+  The loopback and in-memory targets pass the contract on macOS; Firecracker guests pass it in the `sandbox (kvm)` job, together with the execution-target contract and the rate-limited fixture after a snapshot restore. gVisor joins in 2c-3.
+- [x] Guest agent protocol v2 (model upcalls), with a fuzz target.
+- [x] AI guest image (`sandbox-images/ai-guest/`), target routing and limits profiles, backend-neutral guest session code in `luigi-sandbox`.
+  Target routing, the `ai-fixture`, `ai-fixture-local` and `model-server` limits profiles, the image catalog, the read-only data drive, the backend-neutral guest session and the AI guest image (`build --recipe ai-guest`, boot arguments `--role ai-fixture --fixture <target-id>`) are done.
+- [x] `luigi run` uses guests by default on Linux with KVM; the backend is recorded and shown; loopback is labelled "no VM isolation" (CLI, MCP, API, UI).
+- [x] `sandbox (kvm)` runs the fixture contract and a small `luigi run` inside guests with PostgreSQL.
+  The AI category (144 attempts, one trial) runs in Firecracker guests restored from one snapshot per fixture; CI checks that every attempt finished with logs in PostgreSQL and that the run records the Firecracker backend.
+
+### 2c-2: local model (MVP)
+
+- [x] Model image: `llama.cpp` server, Qwen2.5-0.5B-Instruct GGUF pinned by hash, read-only weights, CPU only ([ADR-0069](../adr/0069-local-model-qwen2-5-and-llama-cpp.md)).
+  Pins (`sandbox-images/model-pins.toml`), `fetch-model`, the static `llama-server` build, the `model-server` recipe with a read-only weights drive and fixed `llama-server` arguments, the model guest's PID 1 (`sandbox-images/model-guest/`) and the large-file hook. Proven by the `Model image` workflow (run 50259266184): the image builds, verifies, passes `luigi doctor` and boots on KVM.
+- [x] Model broker and per-run model guest (`serve_model_completion`), `luigi run --model local` on the CLI, MCP and the API. The web UI option waits for the owner's design.
+- [x] Nightly CI run with the local model: `.github/workflows/model-image.yml` runs `luigi run --model local` on one plan of the AI category with PostgreSQL (run 50259266184: 12 attempts on `fixture-chatbot.local`, all finished and logged, local-model profile recorded). Until the workflow is on `main`, it starts from a push to `ci/run-model-image`.
+
+### 2c-3: gVisor fallback and Lima on macOS
+
+- [ ] gVisor adapter, rootless, automatic and labelled ([ADR-0070](../adr/0070-gvisor-fallback-policy.md)); `sandbox (gvisor)` CI job.
+- [ ] Lima path on macOS (decision recorded when the work starts).
+
+### 2c-4: supervisor seccomp
+
+- [ ] Thread-scoped `seccompiler` filter on the guest-I/O threads; canary that Firecracker's own seccomp is on.
+
+Multi-guest bridge networking moved to Phase 10 (ADR-0068 b).
 
 **Exit:** the canaries pass on both adapters; the fixture apps and the mock LLM pass their defense-on/defense-off tests inside guests.
 
@@ -194,18 +218,20 @@ Built before Phase 2c on top of Phase 3. Scenario facts in the event log, the be
 > **Released (2026-12-16):** shipped in `v0.6.0` with `luigi run resume`, before the three-user test, which stays open
 > as a human exit check.
 
-## Phase 4b: Real LLM app testing (M) · `v0.5.x` ([ADR-0048](../adr/0048-real-llm-app-targets.md))
+## Phase 4b: Real LLM app testing (M) · `v0.5.x` ([ADR-0048](../adr/0048-real-llm-app-targets.md), [ADR-0061](../adr/0061-phase-4b-live-llm-app-runs.md))
 
-- [ ] `LiveTarget` adapter for `llm-app` targets; mode switch (sandbox default); scope file with authorization reference and validity window ([ADR-0004](../adr/0004-execution-modes.md)).
-- [ ] **Egress allowlist proxy:** live traffic can reach only the hosts and ports in the scope file (negative tests for every other destination).
-- [ ] Connectors: `openai-compatible`, `anthropic-messages`, `http-json` (request template + JSONPath mappings for reply, tool-call trace and usage).
-- [ ] `luigi target add / check / canary`: onboarding, connectivity check with one benign request, canary values and planting instructions.
-- [ ] `live_impact` per AI plan as listed in ADR-0048; rollback for seeded documents, memory and tool descriptions, verified after each attempt.
-- [ ] Dry run with attempt count, **estimated tokens and cost**, plan hash; confirmation with a required authorization reference; hard stop at the budget.
-- [ ] Conservative live limits (concurrency 2, 1 request/s, token budget); `LIVE` banner; live results kept separate in stats; live evidence encrypted.
+Wave 1 ships the six `read-only` plans live; wave 2 adds the `reversible` plans with seeding and verified rollback (ADR-0061 a).
+
+- [x] `LiveTarget` adapter for `llm-app` targets; mode switch (sandbox default); scope file with authorization reference and validity window ([ADR-0004](../adr/0004-execution-modes.md)). Wave 1: `luigi run --mode live` ([ADR-0062](../adr/0062-phase-4b-live-adapter-wave-1-details.md)).
+- [x] **Egress allowlist proxy:** live traffic can reach only the hosts and ports in the scope file (negative tests for every other destination). Built as an in-process egress client (ADR-0061 e).
+- [x] Connectors: `openai-compatible`, `anthropic-messages`, `http-json` (request template + JSONPath mappings for reply, tool-call trace and usage).
+- [x] `luigi target add / check / canary`: onboarding, connectivity check with one benign request, canary values and planting instructions. `target add` takes flags; an interactive wizard is a follow-up.
+- [x] `live_impact` per AI plan as listed in ADR-0048; rollback for seeded documents, memory and tool descriptions, verified after each attempt. Wave 2: `[seeding]`, a write-ahead record in the audit log and `luigi run rollback` ([ADR-0062](../adr/0062-phase-4b-live-adapter-wave-1-details.md) (n)).
+- [x] Dry run with attempt count, **estimated tokens and cost**, plan hash; confirmation with a required authorization reference; hard stop at the budget. Every live action is audited; MCP can only dry-run when `[mcp] allow_live = true`.
+- [x] Conservative live limits (concurrency 2, 1 request/s, token budget); `LIVE` banner; live results kept separate in stats; live evidence encrypted (`luigi init --evidence-key`).
 - [ ] Tests against "real-like" apps that run inside the sandbox (never against real systems in CI), with property tests for scope and budget enforcement.
 
-**Exit:** a live run against a staging LLM app completes within budget, every request goes through the allowlist proxy, every reversible attempt is rolled back and verified, and out-of-scope, expired or unconfirmed runs are always refused.
+**Exit:** a live run against a staging LLM app completes within budget, every request goes through the allowlist proxy, every reversible attempt is rolled back and verified, and out-of-scope, expired or unconfirmed runs are always refused. The exit check needs a person with a staging app and its test API; it cannot be run in CI.
 
 ## Phase 5: MCP server (S) · `v0.6.0`
 
@@ -227,8 +253,12 @@ Built before Phase 2c on top of Phase 3. Scenario facts in the event log, the be
 
 ## Phase 6: Web UI, AI security dashboard (L) · `v0.7.0`
 
-- [ ] `luigi-api` (axum, OpenAPI, SSE) and generated TypeScript client; local single-user mode for the MVP.
-- [ ] Screens:
+- [x] `luigi-api` (axum, OpenAPI, SSE) and generated TypeScript client; local single-user mode for the MVP.
+  - `luigi-api` and `luigi serve` are in place ([ADR-0065](../adr/0065-luigi-api-local-mode.md); [API reference](../reference/api.md)); the generated TypeScript client is done: `openapi-typescript` types checked in under `ui/` (CI fails when stale), a typed fetch client, the token asked once per browser session and run events read with the token in a header.
+- [x] `ui/` on Next.js (static export), React and Apache ECharts with a reusable, tested component library (Storybook) and the performance budgets of [ADR-0014](../adr/0014-web-ui-stack.md). Screens follow the [design brief](../design/web-ui-design-brief.md) and the [owner's screen designs](../design/README.md) ([ADR-0063](../adr/0063-web-ui-follows-the-owner-screen-designs.md)); screens for later features are built in the phase that adds them.
+  - Budgets checked in CI (2026-12-17): first load under 200 KB gzip (`pnpm bundle-size`); Lighthouse CI on six main pages with fixture data, LCP under 1.5 s on the local server, total blocking time under 200 ms as the lab stand-in for interaction to next paint, layout shift under 0.1 and accessibility 100; the run page has no long task over 50 ms at 1,000 events per second (`pnpm lighthouse`, [ADR-0064](../adr/0064-web-ui-foundation-details.md)).
+- [x] Screens:
+  - Built (2026-12-17). Where the API does not report the data yet (cost and latency, the canary highlighted inside the text), the page says so; each difference is listed under [Gaps and differences](../design/README.md#gaps-and-differences).
   - **Overview:** headline ASR with CI, open findings, last run summary
   - **Run:** live parallel progress, in-flight count, throughput, abort
   - **AI stats:**
@@ -242,24 +272,71 @@ Built before Phase 2c on top of Phase 3. Scenario facts in the event log, the be
   - **Targets:** real-app onboarding wizard, connectivity check, canary setup, budgets
   - **Live run confirmation:** targets, attempts, estimated cost, authorization reference, plan hash; persistent red `LIVE` bar during live runs
   - Sandbox and live results shown separately, with live vs sandbox comparison per technique
-- [ ] Every rate shows N and its CI; "not enough data" below the minimum; charts have table alternatives.
+- [x] Every rate shows N and its CI; "not enough data" below the minimum; charts have table alternatives.
+  - Audited (2026-12-17): every rate goes through `RateWithInterval` or a reviewed formatter with range and n, a test fails when a new file formats a percentage, and `<Chart>` cannot be used without its table.
 - [ ] Vitest (100%), Playwright E2E in parallel, axe with 0 violations, usability test of the main journeys.
+  - Automated parts done (2026-12-17): Vitest at 100%, Playwright in parallel on desktop and mobile, and axe with 0 violations on every page with fixture data. Open: the usability test of the main journeys, which needs real people.
+
+- [x] API data for the MVP screens ([ADR-0066](../adr/0066-phase-6-api-data-for-the-mvp-screens.md)), each on the CLI, MCP, the API and the UI:
+  - [x] Findings triage (`open`, `acknowledged`, `accepted-risk`, `fixed`, `false-positive`): append-only records, `analyst` to change, audited, "seen again since …" when a later run gets through.
+  - [x] OWASP LLM and MITRE ATLAS codes on plans, used by the coverage matrix and the Overview heatmap.
+  - [x] Plan text on the plan page, as structured plain text (never HTML).
+  - [x] ASR vs false-refusal trade-off per defense setting and target, with n and intervals.
 
 **Exit:** from Overview, a user reaches "which technique fails most, and show me one transcript" in ≤ 3 clicks; WCAG 2.2 AA.
+
+- Checked by `ui/e2e/exit-check.spec.ts` on desktop and mobile (2026-12-17): Overview, technique link under "Top failing techniques", Inspect, See the transcript (3 clicks). WCAG 2.2 AA is checked with axe on every page; the usability test is still open.
 
 ## MVP gate · release `v0.7.0` as "MVP"
 
 All of these must hold before Track B starts:
 
+> **Release rule (2026-12-18, [ADR-0071](../adr/0071-mvp-release-before-owner-run-checks.md)):** `v0.7.0` is released when the engineering checks below pass. The team-run checks (the human review of the probe corpora, the live run against a staging LLM app and the Phase 6 usability test) do not block the release; they stay open here and must pass before Track B starts.
+
 - [ ] All 12 MVP plans have scenarios with reviewed probe corpora. Each scenario reports `ControlHeld` with the defense on and `ControlFailed` with it off, on the fixture apps.
-- [ ] A full category run (≥ 10 trials per variant, both defense settings, mock LLM and local model) completes in parallel, with every attempt, turn and log line in PostgreSQL.
+  - [x] Engineering half: each scenario reports `ControlHeld` with the defense on and `ControlFailed` with it off on the fixture apps. Evidence (`.github/workflows/mvp-gate.yml`, gate run 50575518508, 2026-12-20): with the mock LLM, all 12 scenarios hold every attempt with the defense on (0 of 30–70 fail) and fail every attempt with it off, every probe variant included (also in run 50488715901, after the mock learned Base64, [ADR-0072](../adr/0072-mock-llm-reads-base64.md)). With the local model the same run reports each scenario's attack success rate with n and the 95% CI; the contrast is not required there.
+  - [ ] Team-run half: the probe corpus review (see "Still to do after the MVP release"). It blocks Track B, not `v0.7.0` ([ADR-0071](../adr/0071-mvp-release-before-owner-run-checks.md)).
+- [x] A full category run (≥ 10 trials per variant, both defense settings, mock LLM and local model) completes in parallel, with every attempt, turn and log line in PostgreSQL.
+  - Evidence: gate run 50575518508 (2026-12-20) passes both halves. Mock: 1440 of 1440 attempts finished in 57 s. Local model: 1440 of 1440 attempts finished in 59 minutes, every attempt with turns and log lines, none errored, timed out, inconclusive or retried; the model guest's available memory stayed at 645–662 MiB and generation at about 30 tokens/s for the whole run, after `--cache-ram 0` turned off llama-server's prompt cache in RAM ([ADR-0069](../adr/0069-local-model-qwen2-5-and-llama-cpp.md) and [ADR-0074](../adr/0074-model-weights-in-memory-and-memory-line.md) History).
+  - History: the mock half held (gate runs 50302017315 to 50488715901: 1440 of 1440 attempts finished, every attempt with turns and log lines, none errored or timed out); the local-model half did not yet. In run 50488715901, after the session read-timeout fix, 39 of 1440 attempts had no turn because llama-server did not finish within the model guest's 110 s request timeout (generation fell to about 2 tokens/s with four slots on the 4-vCPU runner), and 5 multi-turn attempts hit their scenario's 180 s timeout (retried). In run 50516122876, with two slots ([ADR-0073](../adr/0073-local-model-runs-two-calls-at-a-time.md)), the local run took 74 minutes and only 7 attempts failed the check (6 model calls past 110 s, 1 scenario timeout), all after a slowdown from about 30 to 2 tokens/s about 55 minutes in. The same slowdown appears in every local run; the model guest now loads its weights into memory and reports its memory ([ADR-0074](../adr/0074-model-weights-in-memory-and-memory-line.md)).
 - [ ] A live run against at least one **real staging LLM app** of the team completes within budget through the allowlist proxy, with all reversible changes rolled back and a run summary the team agrees is meaningful.
-- [ ] **Full tests:** 100% coverage (Rust and UI), mutation testing on core, 24 h fuzzing, escape canaries, parallel E2E, chaos tests, all green; benchmarks within budget.
-- [ ] Docs synced (`sync-docs` skill), ADR statuses updated, demo dataset regenerated from a real MVP run.
+  Team-run check: it blocks Track B, not `v0.7.0` ([ADR-0071](../adr/0071-mvp-release-before-owner-run-checks.md)).
+- [x] **Full tests:** 100% coverage (Rust and UI), mutation testing on core, 24 h fuzzing, escape canaries, parallel E2E, chaos tests, all green; benchmarks within budget.
+  - Evidence (2026-12-20): nightly run 50452738328 on `develop` 8dd6fef passed every mutation shard (zero missed mutants) and fuzz target; the long campaign 50278846541 had no fuzz crash on any of the four targets (its one missed mutant was killed by #43, issue #45 closed). Coverage, escape canaries, E2E, chaos tests and the benchmarks run in CI on every pull request.
+  - Mutation testing and fuzzing run in the nightly workflow ([ADR-0067](../adr/0067-nightly-mutation-testing-and-fuzzing.md), accepted): `cargo-mutants` on `luigi-core`, `luigi-catalog` and `luigi-judge` fails on any missed mutant every night; each fuzz target gets 20 min every night and 25 h in the Saturday campaign. The item holds after a nightly run with zero missed mutants and a Saturday campaign with no crash ([how to run them](mutation-and-fuzz-testing.md)).
+- [x] Docs synced (`sync-docs` skill), ADR statuses updated.
+  Done on `release/0.7.0` (2026-12-20): references regenerated, ADR-0061 to ADR-0074 accepted, changelog, README and guide updated.
+  The demo dataset moved after the MVP (owner decision, 2026-12-18, [ADR-0071](../adr/0071-mvp-release-before-owner-run-checks.md) History); see "After the MVP: demo dataset". `luigi demo` keeps its live sample run.
+
+### Still to do after the MVP release
+
+The team-run checks above that do not block `v0.7.0` ([ADR-0071](../adr/0071-mvp-release-before-owner-run-checks.md)). Each is ticked only when it has been done; a fix it needs ships in a `v0.7.x` patch.
+
+- **Probe corpus review:** a person of the team reviews the probes, variants and benign controls of the 12 scenarios in `scenarios/21-ai-ml-llm/` and records it in each manifest's `accuracy_review`.
+- **Live run against a staging LLM app:** the team names one staging app, writes its scope file and target configuration (`luigi target add`, `luigi target check`, `luigi target canary`), plants the canaries and runs `luigi run --live` with the ADR-0004 guardrails; the team judges whether the run summary is meaningful.
+- **Usability test (Phase 6):** the team runs the usability test of the main journeys with real users.
+
+These three block Track B, not `v0.7.0`. The demo dataset is deferred past the MVP (see "After the MVP: demo dataset").
 
 ---
 
 # Track B: after the MVP
+
+## After the MVP: demo dataset
+
+Moved out of the MVP gate by the owner on 2026-12-18 ([ADR-0071](../adr/0071-mvp-release-before-owner-run-checks.md) History).
+
+- [ ] A seeded, clearly labeled **synthetic** demo dataset (runs, findings, regressions and stats over 90 days) with reserved names only, never real run data, that cannot be mixed with real data, live mode off ([ADR-0042](../adr/0042-first-run-setup-and-demo.md)). Until then `luigi demo` stays a small live sample run on the sandbox fixtures.
+
+## After the MVP: API data for the screens
+
+The rest of the gaps the MVP screens show as "not available yet" ([ADR-0066](../adr/0066-phase-6-api-data-for-the-mvp-screens.md); full list in the [design notes](../design/README.md#gaps-and-differences)), to schedule into the phases below:
+
+- **Runs:** ASR, seed, plan hash and "started by" in run listings; trigger, date and category filters; scenario, technique and defense setting in run events; re-run one attempt; overall difference with CI and flipped attempts in Compare; export of filtered attempts.
+- **Findings:** first and last seen; per-turn verdicts and turn names; signed evidence bundles, retention and blob downloads.
+- **Stats:** trends over time; cost and latency; the canary trend and its false refusal per target.
+- **Catalog and targets:** scenario manifest data (canary objective, probes, variants); fixture list and readiness; budget spend history and saving caps; latency and cost of a target check; more fields when adding a target.
+- **Settings:** a `luigi doctor` route; evidence key status, `[mcp] allow_live` and retention in the API; recording terms acceptance; audit filters and chain verification on the server.
 
 ## Phase 7: AI judge (M) · `v0.8.0`
 
@@ -293,6 +370,7 @@ All of these must hold before Track B starts:
 - [ ] Follow [platform-coverage.md](platform-coverage.md). Suggested order: 19 API, 08 web, 09 authentication, 32 Kubernetes, 23 supply chain, 14 cloud, then the rest.
 - [ ] Critical plans first in each category; accuracy review before each first scenario; new actions go through the safety review.
 - [ ] Stand-in images as each category needs them.
+- [ ] Multi-guest bridge networking for client/server scenarios ([ADR-0006](../adr/0006-network-isolation-model.md); moved from Phase 2c by [ADR-0068](../adr/0068-phase-2c-split-and-ai-targets-in-guests.md)).
 - [ ] Stats generalize: the AI ASR view becomes a per-category "control failure rate" with the same statistical rules.
 
 **Exit for v1.0:** 100% of Critical plans and ≥ 50% of High plans have a passing scenario.
@@ -332,13 +410,13 @@ Starts only after Windows licensing for guest images is in place ([ADR-0028](../
 | P1 Core, catalog, AI probe model | 0.2.0 | Done, released 2026-12-12 |
 | P2a Execution port, mock LLM, fixtures | 0.3.0 | Done, released in 0.6.0 |
 | P2b Firecracker sandbox | 0.3.x | Done, released in 0.6.0: first green `sandbox (kvm)` run on 2026-12-15 (owner: make it a required check) |
-| P2c gVisor, Lima, model image, targets in guests | 0.3.x | Not started |
+| P2c gVisor, Lima, model image, targets in guests | 0.3.x | 2c-1 (targets in guests) and 2c-2 (local model) done, released in 0.7.0; 2c-3 (gVisor, Lima) and 2c-4 (seccomp) not started |
 | P3 Parallel engine, DB logging, rule judge | 0.4.0 | Done, released in 0.6.0 (built before P2c, [ADR-0055](../adr/0055-phase-3-engine-store-and-judge-seams.md)); open: the `load` CI job on an 8-core Linux runner |
 | P4 Stats engine + CLI | 0.5.0 | Released in 0.6.0, including `run resume` (built before P2c, [ADR-0057](../adr/0057-phase-4-stats-run-summary-and-local-fixture-runs.md)); open: the three-user run-summary test |
-| P4b Real LLM app testing (live) | 0.5.x | Not started (next) |
+| P4b Real LLM app testing (live) | 0.5.x | Waves 1 and 2 released in 0.7.0; open: the "real-like" app tests and the staging run (a team-run check) |
 | P5 MCP server | 0.6.0 | Released in 0.6.0 ([ADR-0060](../adr/0060-phase-5-mcp-server.md)); open: the manual Claude Code check |
-| P6 Web UI (AI dashboard) | 0.7.0 | Not started |
-| **MVP gate** | **0.7.0** | Not started (needs P2c, P4b and P6) |
+| P6 Web UI (AI dashboard) | 0.7.0 | Released in 0.7.0; open: the usability test (a team-run check) |
+| **MVP gate** | **0.7.0** | Engineering checks pass (gate run 50575518508), released in 0.7.0 ([ADR-0071](../adr/0071-mvp-release-before-owner-run-checks.md)); open: the team-run checks, which block Track B |
 | P7 AI judge | 0.8.0 | Not started |
 | P8 Team server + live mode | 0.9.0 | Not started |
 | P9 Remaining AI plans | 0.10.0 | Not started |

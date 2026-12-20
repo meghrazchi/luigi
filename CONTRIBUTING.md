@@ -102,9 +102,10 @@ CI (`.github/workflows/ci.yml`) runs the same checks plus a PostgreSQL 17 servic
 Coverage must be 100% for lines, functions and regions ([ADR-0016](docs/adr/0016-test-coverage-policy.md)). The only
 exclusions are generated code and `main()` shims under 10 lines. Today these are the `main.rs` files of `luigi-cli` and
 `luigi-worker`. Each exclusion is listed in `coverage-exclusions.toml` with a reason, applied only through the
-`cargo coverage` alias, and reviewed in the PR. Crates outside the workspace (`fuzz/`, `sandbox-images/guest-agent/` and
-`sandbox-tests/`) are not part of the gate. They hold only OS and KVM glue; the `sandbox (kvm)` CI job runs the real-KVM
-suite ([ADR-0054](docs/adr/0054-firecracker-sandbox-guest-image-and-kvm-ci.md)).
+`cargo coverage` alias, and reviewed in the PR. Crates outside the workspace (`fuzz/`, `sandbox-images/guest-agent/`,
+`sandbox-images/ai-guest/` and `sandbox-tests/`) are not part of the gate. They hold only OS and KVM glue and the wiring
+of guest roles; the `sandbox (kvm)` CI job runs the real-KVM suite
+([ADR-0054](docs/adr/0054-firecracker-sandbox-guest-image-and-kvm-ci.md)).
 
 ## Decisions and ADRs
 

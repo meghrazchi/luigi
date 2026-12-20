@@ -10,7 +10,10 @@ use luigi_app::{
     running::run_status_name as status_name,
     runs::{GetRun, GetRunInput, ListRuns, ListRunsInput},
 };
-use luigi_core::ports::stats_repository::{RunListing, StatsRepositoryPort};
+use luigi_core::{
+    execution::sandbox_backend::SandboxBackend,
+    ports::stats_repository::{RunListing, StatsRepositoryPort},
+};
 use serde_json::{Value, json};
 
 use crate::{
@@ -33,6 +36,7 @@ fn list_input(arguments: &RunsArguments) -> ListRunsInput {
         status: arguments
             .status
             .map(crate::arguments::StatusFilter::run_status),
+        after_run: None,
     }
 }
 
@@ -111,6 +115,7 @@ fn listing_json(listing: &RunListing, zone: &DisplayZone) -> Value {
         "status": status_name(listing.status),
         "execution_mode": listing.execution_mode.as_str(),
         "profile": listing.profile,
+        "sandbox_backend": listing.sandbox_backend,
         "trigger": listing.trigger,
         "started_at": listing.started_at.to_string(),
         "started_at_local": zone.format(listing.started_at),
@@ -155,6 +160,7 @@ pub fn render_runs(
                         "Run",
                         "Status",
                         "Mode",
+                        "Backend",
                         "Started",
                         "Finished attempts",
                         "Profile",
@@ -167,6 +173,10 @@ pub fn render_runs(
                         listing.run_id.to_string(),
                         status_name(listing.status).to_owned(),
                         listing.execution_mode.as_str().to_owned(),
+                        listing
+                            .sandbox_backend
+                            .map_or("-", SandboxBackend::display_name)
+                            .to_owned(),
                         zone.format(listing.started_at),
                         format!(
                             "{} of {} scheduled ({} planned)",

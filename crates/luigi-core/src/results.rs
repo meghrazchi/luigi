@@ -4,4 +4,5 @@ pub mod audit_chain;
 pub mod evidence;
 pub mod finding;
 pub mod redaction;
+pub mod triage;
 pub mod verdict;

@@ -19,6 +19,8 @@ mod calls;
 mod http;
 mod injection;
 mod listing;
+mod live;
+mod triage;
 
 use std::{
     fs,
@@ -54,7 +56,8 @@ use luigi_mcp::{
 };
 use luigi_store::{abort::RunPhase, error::StoreError};
 use luigi_test_support::fakes::{
-    run_lock::InMemoryRunLocks, stats_repository::InMemoryStatsRepository,
+    audit_log::InMemoryAuditLog, finding_triage::InMemoryFindingTriage, run_lock::InMemoryRunLocks,
+    stats_repository::InMemoryStatsRepository,
 };
 use rmcp::{
     ClientHandler, RoleClient, ServiceExt,
@@ -160,6 +163,10 @@ struct FakeStores {
     locks: InMemoryRunLocks,
     /// The abort store.
     abort: FakeAbortStore,
+    /// The audit log, which `triage_finding` writes to.
+    audit: InMemoryAuditLog,
+    /// The triage records.
+    triage: InMemoryFindingTriage,
     /// Whether connecting fails.
     is_down: bool,
 }
@@ -174,6 +181,8 @@ impl FakeStores {
                 phase: Some(RunPhase::Running),
                 ..FakeAbortStore::default()
             },
+            audit: InMemoryAuditLog::new(),
+            triage: InMemoryFindingTriage::new(),
             is_down: false,
         }
     }
@@ -192,6 +201,8 @@ impl Stores for FakeStores {
     type Runs = InMemoryStatsRepository;
     type Locks = InMemoryRunLocks;
     type Abort = FakeAbortStore;
+    type Audit = InMemoryAuditLog;
+    type Triage = InMemoryFindingTriage;
 
     fn connect(&self) -> impl Future<Output = Result<Connected<'_, Self>, RunError>> + Send {
         ready(if self.is_down {
@@ -204,6 +215,8 @@ impl Stores for FakeStores {
                 runs: &self.stats,
                 locks: &self.locks,
                 abort: &self.abort,
+                audit: &self.audit,
+                triage: &self.triage,
             })
         })
     }

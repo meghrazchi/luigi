@@ -1,0 +1,175 @@
+<!DOCTYPE html><html lang="en" class="dark"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Luigi — Setup Wizard</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'luigi-emerald': '#10B981',
+        'rust-terracotta': '#F97316',
+        'crimson-alert': '#EF4444',
+        'amber-caution': '#F59E0B',
+        'telemetry-blue': '#3B82F6',
+        'deep-slate': '#0F1117',
+        'elevated-charcoal': '#181B23',
+        'muted-steel': '#2A2F3D',
+        'crisp-off-white': '#F3F4F6',
+        'cool-gray': '#9CA3AF',
+        'flow-injection': '#3B82F6',
+        'flow-rag': '#A855F7',
+        'flow-agency': '#F97316',
+        'flow-jailbreak': '#EF4444',
+        'flow-held': '#10B981',
+        'surface': '#0F1117',
+        'on-surface': '#F3F4F6',
+        'surface-container': '#181B23',
+        'on-surface-container': '#F3F4F6',
+        'surface-container-high': '#202430',
+        'on-surface-variant': '#9CA3AF',
+        'outline': '#2A2F3D',
+        'primary': '#10B981',
+        'on-primary': '#002113',
+        'secondary': '#F97316',
+        'on-secondary': '#341100',
+        'tertiary': '#3B82F6',
+        'on-tertiary': '#001A42',
+        'error': '#EF4444',
+        'on-error': '#410002',
+      },
+      borderRadius: {
+        'sm': '4px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'xs': '4px',
+        'sm': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '24px',
+        '2xl': '32px',
+        '3xl': '48px',
+      },
+      fontFamily: {
+        'display': ['"Space Grotesk"', 'sans-serif'],
+        'headline': ['"Space Grotesk"', 'sans-serif'],
+        'title': ['"Geist"', 'sans-serif'],
+        'body': ['"Geist"', 'sans-serif'],
+        'label': ['"Geist"', 'sans-serif'],
+        'mono': ['"Space Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['32px', { lineHeight: '40px', letterSpacing: '-0.5px', fontWeight: '600' }],
+        'headline-lg': ['24px', { lineHeight: '32px', letterSpacing: '-0.25px', fontWeight: '600' }],
+        'headline-md': ['20px', { lineHeight: '28px', letterSpacing: '-0.15px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '500' }],
+        'mono-md': ['13px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'mono-sm': ['11px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '400' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '200ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&amp;family=Geist:wght@400;500;600&amp;family=Space+Mono:wght@400;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    .tabular-nums { font-variant-numeric: tabular-nums; }
+  </style>
+</head>
+<body class="bg-surface text-on-surface font-body min-h-[1024px] antialiased flex flex-col justify-center" data-stitch-vh="min-h-[1024px]===min-h-screen">
+  <!-- Full-screen onboarding stepper without side/top nav (Section 4.1) -->
+  <main class="max-w-[1040px] w-full mx-auto px-xl py-2xl flex flex-col gap-xl">
+    <div class="flex items-center justify-between">
+      <div class="flex items-center gap-md">
+        <img src="../../assets/brand/luigi-logo-256.png" alt="Luigi Eagle Logo" class="w-10 h-10 rounded-DEFAULT object-cover border border-outline">
+        <div>
+          <h1 class="font-headline text-headline-lg text-on-surface">Welcome to Luigi</h1>
+          <p class="text-body-md text-on-surface-variant">Get Luigi ready to use on this machine and see a first result.</p>
+        </div>
+      </div>
+      <span class="px-sm py-0.5 rounded-full bg-surface-container border border-outline text-on-surface-variant text-label-sm">Local mode · v0.7.0</span>
+    </div>
+
+    <section class="grid grid-cols-1 md:grid-cols-12 gap-lg items-start">
+      <!-- Left: Step List -->
+      <aside class="md:col-span-4 bg-surface-container border border-outline rounded-lg p-lg flex flex-col gap-xs">
+        <div class="px-md py-sm rounded-DEFAULT flex items-center justify-between text-telemetry-blue">
+          <span class="text-label-lg">1. Welcome and terms</span>
+          <span class="material-symbols-outlined text-label-lg" aria-hidden="true">check_circle</span>
+        </div>
+        <div class="px-md py-sm rounded-DEFAULT flex items-center justify-between text-telemetry-blue">
+          <span class="text-label-lg">2. Database</span>
+          <span class="material-symbols-outlined text-label-lg" aria-hidden="true">check_circle</span>
+        </div>
+        <div class="px-md py-sm rounded-DEFAULT bg-surface-container-high border border-outline flex items-center justify-between text-on-surface font-medium">
+          <span class="text-label-lg">3. This machine</span>
+          <span class="text-label-sm text-on-surface-variant">Current</span>
+        </div>
+        <div class="px-md py-sm rounded-DEFAULT text-on-surface-variant text-label-lg">4. Time zone</div>
+        <div class="px-md py-sm rounded-DEFAULT text-on-surface-variant text-label-lg">5. Live testing (optional)</div>
+        <div class="px-md py-sm rounded-DEFAULT text-on-surface-variant text-label-lg">6. First result (Demo)</div>
+      </aside>
+
+      <!-- Right: Step Content -->
+      <article class="md:col-span-8 bg-surface-container border border-outline rounded-lg p-xl flex flex-col gap-lg">
+        <div>
+          <h2 class="font-title text-headline-md text-on-surface">3. This machine (host checks)</h2>
+          <p class="text-body-md text-on-surface-variant">What this machine can run, and how to fix what is missing.</p>
+        </div>
+
+        <div class="divide-y divide-outline border border-outline rounded-DEFAULT bg-surface px-lg">
+          <div class="py-md flex items-center justify-between">
+            <div><div class="font-mono text-mono-sm text-on-surface">database</div><div class="text-label-sm text-on-surface-variant">PostgreSQL 17.2 · schema up to date</div></div>
+            <span class="text-label-sm text-telemetry-blue font-medium">Ready</span>
+          </div>
+          <div class="py-md flex items-center justify-between">
+            <div><div class="font-mono text-mono-sm text-on-surface">cpu_cores &amp; memory</div><div class="text-label-sm text-on-surface-variant">8 cores · 16 GB RAM · supports 32 parallel attempts</div></div>
+            <span class="text-label-sm text-telemetry-blue font-medium">Ready</span>
+          </div>
+          <div class="py-md flex items-center justify-between">
+            <div><div class="font-mono text-mono-sm text-on-surface">sandbox_vm</div><div class="text-label-sm text-on-surface-variant">Fixture targets run on host loopback (no VM isolation until Phase 2c)</div></div>
+            <span class="text-label-sm text-amber-caution font-medium">Warn</span>
+          </div>
+          <div class="py-md flex items-center justify-between">
+            <div><div class="font-mono text-mono-sm text-on-surface">evidence_key</div><div class="text-label-sm text-on-surface-variant">Optional for sandbox; required before any live run</div></div>
+            <span class="text-label-sm text-on-surface-variant">Not set</span>
+          </div>
+        </div>
+
+        <div class="flex items-center justify-between pt-sm">
+          <button type="button" class="h-10 px-lg rounded-full bg-surface border border-outline text-on-surface-variant text-label-lg">Back</button>
+          <div class="flex items-center gap-sm">
+            <button type="button" class="h-10 px-lg rounded-full bg-surface border border-outline text-on-surface text-label-lg">Check again</button>
+            <button type="button" class="h-10 px-xl rounded-full bg-crisp-off-white text-deep-slate font-medium text-label-lg">Continue</button>
+          </div>
+        </div>
+      </article>
+    </section>
+  </main>
+
+
+</body></html>

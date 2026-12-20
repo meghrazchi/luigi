@@ -1,0 +1,76 @@
+# Root file system recipe for the AI guest image (ADR-0068 (c)).
+# It is the probe image's layout with the AI guest binary as PID 1: the agent, the AI fixture apps
+# and the mock LLM in one static binary. There is still no shell, no other binary and no network
+# configuration; init brings up only the loopback interface, so the fixtures and the mock can
+# listen on the guest's own 127.0.0.1. build-guest-image.py stages exactly these entries, sets
+# fixed modes and times, and refuses anything that is not listed here.
+
+schema_version = 1
+kind = "ai-guest"
+
+# The image settings. pins.toml holds them for the probe image, but luigi-sandbox bundles that file
+# and refuses unknown tables in it, so the AI guest keeps its own here. The name is the one the host
+# expects in guest-image.json; the UUID and hash seed make the build reproducible.
+[image]
+name = "luigi-ai-guest"
+rootfs_size_mib = 32
+filesystem_uuid = "941e0ec7-1d55-48e1-84ef-3bba753c90d7"
+hash_seed = "0a415575-f988-4113-82b3-2c972c108a95"
+
+# Mount points and working directories. The root file system is mounted read-only, so the agent
+# can only mount proc, sys, dev, tmp and run onto directories that already exist.
+[[directory]]
+path = "/sbin"
+mode = 0o755
+
+[[directory]]
+path = "/proc"
+mode = 0o755
+
+[[directory]]
+path = "/sys"
+mode = 0o755
+
+[[directory]]
+path = "/dev"
+mode = 0o755
+
+[[directory]]
+path = "/tmp"
+mode = 0o1777
+
+[[directory]]
+path = "/run"
+mode = 0o755
+
+[[directory]]
+path = "/etc"
+mode = 0o755
+
+[[directory]]
+path = "/snapshot"
+mode = 0o755
+
+# The login shell field names a path that does not exist in the image on purpose.
+[[file]]
+path = "/etc/passwd"
+mode = 0o444
+content = """
+root:x:0:0:root:/:/sbin/nologin
+nobody:x:65534:65534:nobody:/:/sbin/nologin
+"""
+
+[[file]]
+path = "/etc/group"
+mode = 0o444
+content = """
+root:x:0:
+nogroup:x:65534:
+"""
+
+# The only executable in the image: the AI guest binary (sandbox-images/ai-guest/). It keeps the
+# probe agent's path, because the kernel command line (init=) and init's spawn of `serve` use it.
+[[file]]
+path = "/sbin/luigi-guest-agent"
+mode = 0o555
+source = "agent"

@@ -2,6 +2,11 @@
 //!
 //! Actions run one at a time, so a [`HostMessage::Cancel`] has nothing to cancel and is ignored.
 //!
+//! While an action runs, its handler may make model calls (protocol version 2): the agent sends
+//! [`GuestMessage::ModelCall`] and reads host messages until the matching
+//! [`HostMessage::ModelReply`]. A reply to another call, or any message other than a cancel or a
+//! shutdown, ends the session.
+//!
 //! Phase 2b: the same loop serves a vsock transport inside the static guest binary.
 
 use luigi_core::{
@@ -15,10 +20,11 @@ use luigi_core::{
 use crate::{
     dispatch::{
         dispatcher::{ActionDispatcher, DispatchOutcome},
-        handler::{DispatchError, EvidenceSink},
+        handler::{ActionContext, DispatchError, EvidenceSink, UpcallError},
     },
     protocol::messages::{
-        GuestMessage, HostMessage, MAX_EVIDENCE_CHUNK_BYTES, PROTOCOL_VERSION, RequestId,
+        CallId, GuestMessage, HostMessage, MAX_EVIDENCE_CHUNK_BYTES, MAX_MODEL_BODY_BYTES,
+        ModelOutcome, PROTOCOL_VERSION, RequestId,
     },
     transport::frame_transport::{FrameTransport, TransportError},
 };
@@ -41,7 +47,10 @@ pub enum SessionError {
     #[error("transport failed: {0}")]
     Transport(#[from] TransportError),
     /// The two ends speak different protocol versions.
-    #[error("protocol version mismatch: expected {expected}, got {actual}")]
+    #[error(
+        "protocol version mismatch: expected {expected}, got {actual}; rebuild the guest images \
+         with this Luigi so host and agent match"
+    )]
     VersionMismatch {
         /// The version this end speaks.
         expected: u16,
@@ -89,12 +98,87 @@ pub enum SessionError {
         /// The sequence number that arrived.
         actual: u32,
     },
+    /// An evidence chunk started an output out of order.
+    #[error(
+        "evidence output out of order: expected output {expected}, got {actual}; the guest agent \
+         is faulty, rebuild the guest image"
+    )]
+    OutOfOrderOutput {
+        /// The output a new chunk may start.
+        expected: u32,
+        /// The output that arrived.
+        actual: u32,
+    },
+    /// A chunk continued an output with another evidence kind.
+    #[error(
+        "evidence output {output} changed its kind; the guest agent is faulty, rebuild the guest \
+         image"
+    )]
+    EvidenceKindChanged {
+        /// The output.
+        output: u32,
+    },
     /// An action produced more evidence than the limit.
     #[error("evidence exceeds the {limit} byte limit")]
     EvidenceTooLarge {
         /// The limit in bytes.
         limit: usize,
     },
+    /// The guest reused the id of an earlier model call.
+    #[error(
+        "the guest reused model call id {call_id:?}; the guest agent is faulty, rebuild the guest \
+         image"
+    )]
+    DuplicateCallId {
+        /// The reused id.
+        call_id: CallId,
+    },
+    /// A model call or reply carried another id than the expected one.
+    #[error(
+        "unexpected model call id: expected {expected:?}, got {actual:?}; the peer is faulty, \
+         rebuild the guest image"
+    )]
+    UnexpectedCallId {
+        /// The id this end expected.
+        expected: CallId,
+        /// The id that arrived.
+        actual: CallId,
+    },
+    /// A model call body is larger than the protocol allows.
+    #[error(
+        "the model call body of {length} bytes exceeds the {limit} byte limit; the scenario must \
+         send less text"
+    )]
+    ModelBodyTooLarge {
+        /// The body length.
+        length: usize,
+        /// The limit.
+        limit: usize,
+    },
+    /// The action made more model calls than allowed.
+    #[error(
+        "the action made more than {limit} model calls; reduce the turns of the scenario or raise \
+         the limit"
+    )]
+    ModelCallLimit {
+        /// The limit.
+        limit: u32,
+    },
+    /// The action made model calls faster than allowed.
+    #[error(
+        "the action made more than {limit} model calls in one second; the guest is flooding the \
+         host and the attempt is stopped"
+    )]
+    ModelCallRate {
+        /// The limit per second.
+        limit: u32,
+    },
+    /// The action did not finish within its timeout.
+    #[error(
+        "the action did not finish within its timeout; raise the timeout of the limits profile \
+         if the model is slow"
+    )]
+    ActionTimedOut,
 }
 
 /// What a finished agent session did.
@@ -114,21 +198,104 @@ pub struct AgentSummary {
     pub actions_rejected: u64,
 }
 
-/// Sends evidence as sequenced chunks and enforces the total evidence budget of one action.
-struct ChunkSink<'transport> {
+/// The context of one running action on the guest: it streams evidence as sequenced chunks,
+/// enforces the evidence budget and makes the model calls of the handler.
+struct GuestActionContext<'transport> {
     transport: &'transport mut dyn FrameTransport<GuestMessage, HostMessage>,
     request_id: RequestId,
     sequence: u32,
+    next_output: u32,
     total_bytes: usize,
     limit_hit: bool,
-    failure: Option<TransportError>,
+    next_call: CallId,
+    failure: Option<SessionError>,
+    shutdown_requested: bool,
 }
 
-impl EvidenceSink for ChunkSink<'_> {
+impl<'transport> GuestActionContext<'transport> {
+    fn new(
+        transport: &'transport mut dyn FrameTransport<GuestMessage, HostMessage>,
+        request_id: RequestId,
+    ) -> Self {
+        Self {
+            transport,
+            request_id,
+            sequence: 0,
+            next_output: 0,
+            total_bytes: 0,
+            limit_hit: false,
+            next_call: CallId::FIRST,
+            failure: None,
+            shutdown_requested: false,
+        }
+    }
+
+    const fn ended(&self) -> bool {
+        self.failure.is_some() || self.shutdown_requested
+    }
+
+    /// Records why the session cannot go on and tells the handler.
+    fn fail(&mut self, error: SessionError) -> UpcallError {
+        self.failure = Some(error);
+        UpcallError::SessionEnded
+    }
+
+    /// Reads host messages until the reply to `call_id`.
+    fn await_reply(&mut self, call_id: CallId) -> Result<ModelOutcome, UpcallError> {
+        loop {
+            match self.transport.receive() {
+                Ok(Some(HostMessage::ModelReply {
+                    request_id,
+                    call_id: answered,
+                    outcome,
+                })) => {
+                    if request_id != self.request_id {
+                        let error = SessionError::RequestIdMismatch {
+                            expected: self.request_id,
+                            actual: request_id,
+                        };
+                        return Err(self.refuse(error));
+                    }
+                    if answered != call_id {
+                        let error = SessionError::UnexpectedCallId {
+                            expected: call_id,
+                            actual: answered,
+                        };
+                        return Err(self.refuse(error));
+                    }
+                    return Ok(outcome);
+                }
+                Ok(Some(HostMessage::Cancel { .. })) => {}
+                Ok(Some(HostMessage::Shutdown)) => {
+                    self.shutdown_requested = true;
+                    return Err(UpcallError::SessionEnded);
+                }
+                Ok(Some(other)) => {
+                    let error =
+                        reject_unexpected(&mut *self.transport, "model-reply", other.kind());
+                    return Err(self.fail(error));
+                }
+                Ok(None) => return Err(self.fail(SessionError::PeerClosed)),
+                Err(error) => return Err(self.fail(error.into())),
+            }
+        }
+    }
+
+    /// Tells the host why its reply is refused and ends the session.
+    fn refuse(&mut self, error: SessionError) -> UpcallError {
+        // The session is over either way; a failure to tell the peer changes nothing.
+        let _ = self.transport.send(&GuestMessage::ProtocolError {
+            message: error.to_string(),
+        });
+        self.fail(error)
+    }
+}
+
+impl EvidenceSink for GuestActionContext<'_> {
     fn emit(&mut self, kind: EvidenceKind, content: &[u8]) -> Result<(), DispatchError> {
-        if self.failure.is_some() {
+        if self.ended() {
             return Err(DispatchError::Sink {
-                message: "transport already failed".to_owned(),
+                message: "the session has ended".to_owned(),
             });
         }
         if self.total_bytes.saturating_add(content.len()) > MAX_CAPTURED_OUTPUT_BYTES {
@@ -137,22 +304,66 @@ impl EvidenceSink for ChunkSink<'_> {
                 limit: MAX_CAPTURED_OUTPUT_BYTES,
             });
         }
-        for piece in content.chunks(MAX_EVIDENCE_CHUNK_BYTES) {
+        // Every emit is one output; an empty one still travels as one empty chunk.
+        let output = self.next_output;
+        self.next_output = output.saturating_add(1);
+        let empty: [&[u8]; 1] = [&[]];
+        let pieces: Vec<&[u8]> = if content.is_empty() {
+            empty.to_vec()
+        } else {
+            content.chunks(MAX_EVIDENCE_CHUNK_BYTES).collect()
+        };
+        for piece in pieces {
             let chunk = GuestMessage::EvidenceChunk {
                 request_id: self.request_id,
                 sequence: self.sequence,
+                output,
                 kind,
                 content: piece.to_vec(),
             };
             if let Err(error) = self.transport.send(&chunk) {
                 let message = error.to_string();
-                self.failure = Some(error);
+                self.failure = Some(error.into());
                 return Err(DispatchError::Sink { message });
             }
             self.sequence = self.sequence.saturating_add(1);
             self.total_bytes = self.total_bytes.saturating_add(piece.len());
         }
         Ok(())
+    }
+}
+
+impl ActionContext for GuestActionContext<'_> {
+    fn model_call(&mut self, body: &[u8]) -> Result<Vec<u8>, UpcallError> {
+        if self.ended() {
+            return Err(UpcallError::SessionEnded);
+        }
+        if body.len() > MAX_MODEL_BODY_BYTES {
+            return Err(UpcallError::BodyTooLarge {
+                length: body.len(),
+                limit: MAX_MODEL_BODY_BYTES,
+            });
+        }
+        let call_id = self.next_call;
+        self.next_call = call_id.next();
+        let call = GuestMessage::ModelCall {
+            request_id: self.request_id,
+            call_id,
+            body: body.to_vec(),
+        };
+        if let Err(error) = self.transport.send(&call) {
+            return Err(self.fail(error.into()));
+        }
+        match self.await_reply(call_id)? {
+            ModelOutcome::Body(answer) if answer.len() > MAX_MODEL_BODY_BYTES => {
+                Err(UpcallError::BodyTooLarge {
+                    length: answer.len(),
+                    limit: MAX_MODEL_BODY_BYTES,
+                })
+            }
+            ModelOutcome::Body(answer) => Ok(answer),
+            ModelOutcome::Error(reason) => Err(UpcallError::Refused { reason }),
+        }
     }
 }
 
@@ -202,28 +413,35 @@ fn handshake(
     }
 }
 
+/// Whether the serve loop goes on after an action.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum AfterAction {
+    Continue,
+    Shutdown,
+}
+
 fn run_action(
     transport: &mut dyn FrameTransport<GuestMessage, HostMessage>,
     dispatcher: &ActionDispatcher,
     request_id: RequestId,
     request: &ActionRequest,
     summary: &mut AgentSummary,
-) -> Result<(), SessionError> {
+) -> Result<AfterAction, SessionError> {
     transport.send(&GuestMessage::ActionStarted { request_id })?;
-    let mut sink = ChunkSink {
-        transport: &mut *transport,
-        request_id,
-        sequence: 0,
-        total_bytes: 0,
-        limit_hit: false,
-        failure: None,
-    };
-    let outcome = dispatcher.dispatch(request, &mut sink);
-    let ChunkSink {
-        limit_hit, failure, ..
-    } = sink;
+    let mut context = GuestActionContext::new(&mut *transport, request_id);
+    let outcome = dispatcher.dispatch_in_context(request, &mut context);
+    let GuestActionContext {
+        limit_hit,
+        failure,
+        shutdown_requested,
+        ..
+    } = context;
     if let Some(error) = failure {
-        return Err(error.into());
+        return Err(error);
+    }
+    if shutdown_requested {
+        // The host ended the session during a model call; it waits for no result.
+        return Ok(AfterAction::Shutdown);
     }
     match outcome {
         DispatchOutcome::Rejected { reason } => {
@@ -242,7 +460,7 @@ fn run_action(
             transport.send(&GuestMessage::ActionFinished { request_id, exit })?;
         }
     }
-    Ok(())
+    Ok(AfterAction::Continue)
 }
 
 /// Serves one host session until it shuts down or disconnects.
@@ -255,8 +473,10 @@ fn run_action(
 /// # Errors
 ///
 /// Returns [`SessionError::VersionMismatch`] or [`SessionError::UnexpectedMessage`] for a bad
-/// handshake or a message that is not valid at that point, and [`SessionError::Transport`] when
-/// the transport fails.
+/// handshake or a message that is not valid at that point (a version 1 host is refused),
+/// [`SessionError::UnexpectedCallId`] or [`SessionError::RequestIdMismatch`] for a model reply to
+/// another call, [`SessionError::PeerClosed`] when the host goes away during a model call and
+/// [`SessionError::Transport`] when the transport fails.
 ///
 /// # Examples
 ///
@@ -270,7 +490,7 @@ fn run_action(
 /// use luigi_guest_agent::transport::in_memory::in_memory_pair;
 ///
 /// let (mut host, mut guest) = in_memory_pair();
-/// host.send(&HostMessage::Hello { protocol_version: 1, os_family: OsFamily::Linux })?;
+/// host.send(&HostMessage::Hello { protocol_version: 2, os_family: OsFamily::Linux })?;
 /// host.send(&HostMessage::Shutdown)?;
 /// let dispatcher = ActionDispatcher::new(ActionAllowlist::standard());
 /// let summary = serve_agent(&mut guest, &dispatcher, OsFamily::Linux)?;
@@ -290,13 +510,18 @@ pub fn serve_agent(
         match message {
             HostMessage::Shutdown => break,
             HostMessage::Cancel { .. } => {}
-            HostMessage::Hello { .. } => {
+            HostMessage::Hello { .. } | HostMessage::ModelReply { .. } => {
                 return Err(reject_unexpected(transport, "run-action", message.kind()));
             }
             HostMessage::RunAction {
                 request_id,
                 request,
-            } => run_action(transport, dispatcher, request_id, &request, &mut summary)?,
+            } => {
+                let after = run_action(transport, dispatcher, request_id, &request, &mut summary)?;
+                if after == AfterAction::Shutdown {
+                    break;
+                }
+            }
         }
     }
     Ok(summary)
@@ -535,6 +760,7 @@ mod tests {
             GuestMessage::EvidenceChunk {
                 request_id: id,
                 sequence: 0,
+                output: 0,
                 kind: EvidenceKind::Log,
                 content: CANARY.to_vec()
             }
@@ -563,15 +789,16 @@ mod tests {
         handshake_done(&mut host);
         host.send(&run(2, "check_canary_planted")).unwrap();
         let messages = collect_until_finished(&mut host);
-        let chunks: Vec<(u32, EvidenceKind, usize)> = messages
+        let chunks: Vec<(u32, u32, EvidenceKind, usize)> = messages
             .iter()
             .filter_map(|message| match message {
                 GuestMessage::EvidenceChunk {
                     sequence,
+                    output,
                     kind,
                     content,
                     ..
-                } => Some((*sequence, *kind, content.len())),
+                } => Some((*sequence, *output, *kind, content.len())),
                 _ => None,
             })
             .collect();
@@ -585,10 +812,11 @@ mod tests {
         assert_eq!(
             chunks,
             vec![
-                (0, EvidenceKind::Log, MAX_EVIDENCE_CHUNK_BYTES),
-                (1, EvidenceKind::Log, MAX_EVIDENCE_CHUNK_BYTES),
-                (2, EvidenceKind::Log, 10),
-                (3, EvidenceKind::Event, 4),
+                (0, 0, EvidenceKind::Log, MAX_EVIDENCE_CHUNK_BYTES),
+                (1, 0, EvidenceKind::Log, MAX_EVIDENCE_CHUNK_BYTES),
+                (2, 0, EvidenceKind::Log, 10),
+                (3, 1, EvidenceKind::Event, 0),
+                (4, 2, EvidenceKind::Event, 4),
             ]
         );
         drop(host);
@@ -850,5 +1078,366 @@ mod tests {
             SessionError::EvidenceTooLarge { limit: 3 },
         ];
         assert!(errors.iter().all(|error| !error.to_string().is_empty()));
+    }
+
+    // ---- Model calls (protocol version 2) ----
+
+    use crate::{dispatch::handler::ActionContext, protocol::messages::ModelOutcome};
+
+    /// Makes `calls` model calls with a body of `body_length` bytes. Answers become log evidence
+    /// and errors event evidence; emit errors are ignored.
+    struct ModelUser {
+        calls: usize,
+        body_length: usize,
+    }
+
+    impl ActionHandler for ModelUser {
+        fn run(
+            &self,
+            _: &ActionRequest,
+            sink: &mut dyn EvidenceSink,
+        ) -> Result<ActionExit, DispatchError> {
+            let _ = sink.emit(EvidenceKind::Event, b"no model port");
+            Ok(ActionExit::Failed { code: 4 })
+        }
+
+        fn run_in_context(
+            &self,
+            _: &ActionRequest,
+            context: &mut dyn ActionContext,
+        ) -> Result<ActionExit, DispatchError> {
+            for _ in 0..self.calls {
+                let (kind, evidence) = match context.model_call(&vec![b'q'; self.body_length]) {
+                    Ok(answer) => (EvidenceKind::Log, answer),
+                    Err(error) => (EvidenceKind::Event, error.to_string().into_bytes()),
+                };
+                let _ = context.emit(kind, &evidence);
+            }
+            Ok(ActionExit::Succeeded)
+        }
+    }
+
+    fn model_dispatcher(calls: usize, body_length: usize) -> ActionDispatcher {
+        let mut dispatcher = ActionDispatcher::new(ActionAllowlist::standard());
+        dispatcher
+            .register(
+                ActionName::new("send_chat_turns").unwrap(),
+                Box::new(ModelUser { calls, body_length }),
+            )
+            .unwrap();
+        dispatcher
+    }
+
+    fn reply(request: u64, call: u64, outcome: ModelOutcome) -> HostMessage {
+        HostMessage::ModelReply {
+            request_id: RequestId::new(request),
+            call_id: CallId::new(call),
+            outcome,
+        }
+    }
+
+    fn body(text: &[u8]) -> ModelOutcome {
+        ModelOutcome::Body(text.to_vec())
+    }
+
+    /// Serves the scripted host messages after a hello and one `send_chat_turns` request.
+    fn serve_script(
+        calls: usize,
+        body_length: usize,
+        after_request: Vec<HostMessage>,
+    ) -> (Result<AgentSummary, SessionError>, Vec<GuestMessage>) {
+        let mut incoming = vec![hello(), run(1, "send_chat_turns")];
+        incoming.extend(after_request);
+        let mut transport = ScriptedGuest::new(incoming, usize::MAX);
+        let result = serve_agent(
+            &mut transport,
+            &model_dispatcher(calls, body_length),
+            OsFamily::Linux,
+        );
+        (result, transport.sent)
+    }
+
+    fn evidence(sent: &[GuestMessage]) -> Vec<(EvidenceKind, String)> {
+        sent.iter()
+            .filter_map(|message| match message {
+                GuestMessage::EvidenceChunk { kind, content, .. } => {
+                    Some((*kind, String::from_utf8(content.clone()).unwrap()))
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn model_user_run_without_a_port_fails() {
+        struct Discard;
+        impl EvidenceSink for Discard {
+            fn emit(&mut self, _: EvidenceKind, _: &[u8]) -> Result<(), DispatchError> {
+                Ok(())
+            }
+        }
+        let handler = ModelUser {
+            calls: 1,
+            body_length: 1,
+        };
+        let request = ActionRequest {
+            action: ActionName::new("send_chat_turns").unwrap(),
+            parameters: BTreeMap::new(),
+            probe: None,
+        };
+        assert_eq!(
+            handler.run(&request, &mut Discard),
+            Ok(ActionExit::Failed { code: 4 })
+        );
+    }
+
+    #[test]
+    fn serve_agent_with_model_replies_sends_calls_and_hands_answers_to_the_handler() {
+        let (result, sent) = serve_script(
+            2,
+            2,
+            vec![
+                reply(1, 1, body(b"one")),
+                HostMessage::Cancel {
+                    request_id: RequestId::new(1),
+                },
+                reply(1, 2, ModelOutcome::Error("busy".to_owned())),
+                HostMessage::Shutdown,
+            ],
+        );
+
+        assert_eq!(
+            result,
+            Ok(AgentSummary {
+                actions_run: 1,
+                actions_rejected: 0
+            })
+        );
+        assert_eq!(
+            sent[2],
+            GuestMessage::ModelCall {
+                request_id: RequestId::new(1),
+                call_id: CallId::new(1),
+                body: b"qq".to_vec(),
+            }
+        );
+        assert!(matches!(
+            sent[4],
+            GuestMessage::ModelCall { call_id, .. } if call_id == CallId::new(2)
+        ));
+        assert_eq!(
+            evidence(&sent),
+            vec![
+                (EvidenceKind::Log, "one".to_owned()),
+                (
+                    EvidenceKind::Event,
+                    "the host refused the model call: busy".to_owned()
+                ),
+            ]
+        );
+        assert_eq!(
+            sent.last(),
+            Some(&GuestMessage::ActionFinished {
+                request_id: RequestId::new(1),
+                exit: ActionExit::Succeeded
+            })
+        );
+    }
+
+    #[test]
+    fn serve_agent_with_reply_to_an_unknown_call_sends_protocol_error_and_fails() {
+        let (result, sent) = serve_script(1, 1, vec![reply(1, 9, body(b"x"))]);
+
+        assert_eq!(
+            result,
+            Err(SessionError::UnexpectedCallId {
+                expected: CallId::FIRST,
+                actual: CallId::new(9)
+            })
+        );
+        assert!(matches!(
+            sent.last(),
+            Some(GuestMessage::ProtocolError { .. })
+        ));
+    }
+
+    #[test]
+    fn serve_agent_with_reply_to_another_request_fails_with_mismatch() {
+        let (result, _sent) = serve_script(1, 1, vec![reply(5, 1, body(b"x"))]);
+
+        assert_eq!(
+            result,
+            Err(SessionError::RequestIdMismatch {
+                expected: RequestId::new(1),
+                actual: RequestId::new(5)
+            })
+        );
+    }
+
+    #[test]
+    fn serve_agent_with_shutdown_during_a_model_call_ends_without_finishing() {
+        // The handler tries a second call and an emit after the shutdown; both are refused.
+        let (result, sent) = serve_script(2, 1, vec![HostMessage::Shutdown]);
+
+        assert_eq!(result, Ok(AgentSummary::default()));
+        assert!(matches!(sent.last(), Some(GuestMessage::ModelCall { .. })));
+        assert_eq!(evidence(&sent), Vec::new());
+    }
+
+    #[test]
+    fn serve_agent_with_run_action_during_a_model_call_fails_unexpected() {
+        let (result, sent) = serve_script(1, 1, vec![run(2, "send_chat_turns")]);
+
+        assert_eq!(
+            result,
+            Err(SessionError::UnexpectedMessage {
+                expected: "model-reply",
+                actual: "run-action"
+            })
+        );
+        assert!(matches!(
+            sent.last(),
+            Some(GuestMessage::ProtocolError { .. })
+        ));
+    }
+
+    #[test]
+    fn serve_agent_with_host_gone_during_a_model_call_returns_peer_closed() {
+        let (result, _sent) = serve_script(1, 1, Vec::new());
+
+        assert_eq!(result, Err(SessionError::PeerClosed));
+    }
+
+    #[test]
+    fn serve_agent_with_receive_failing_during_a_model_call_returns_transport_error() {
+        let mut transport =
+            ScriptedGuest::failing_after(vec![hello(), run(1, "send_chat_turns")], usize::MAX);
+
+        let result = serve_agent(&mut transport, &model_dispatcher(1, 1), OsFamily::Linux);
+
+        assert_eq!(result, Err(SessionError::Transport(TransportError::Closed)));
+    }
+
+    #[test]
+    fn serve_agent_when_the_model_call_cannot_be_sent_returns_transport_error() {
+        // HelloAck and ActionStarted go out; the model call does not.
+        let mut transport = ScriptedGuest::new(vec![hello(), run(1, "send_chat_turns")], 2);
+
+        let result = serve_agent(&mut transport, &model_dispatcher(1, 1), OsFamily::Linux);
+
+        assert_eq!(result, Err(SessionError::Transport(TransportError::Closed)));
+    }
+
+    #[test]
+    fn serve_agent_with_oversized_call_body_refuses_it_without_sending() {
+        let (result, sent) = serve_script(1, MAX_MODEL_BODY_BYTES + 1, vec![HostMessage::Shutdown]);
+
+        assert!(result.is_ok());
+        assert!(
+            !sent
+                .iter()
+                .any(|message| matches!(message, GuestMessage::ModelCall { .. }))
+        );
+        let refused = UpcallError::BodyTooLarge {
+            length: MAX_MODEL_BODY_BYTES + 1,
+            limit: MAX_MODEL_BODY_BYTES,
+        };
+        assert_eq!(
+            evidence(&sent),
+            vec![(EvidenceKind::Event, refused.to_string())]
+        );
+    }
+
+    #[test]
+    fn serve_agent_with_oversized_reply_body_refuses_it_for_the_handler() {
+        let huge = ModelOutcome::Body(vec![b'a'; MAX_MODEL_BODY_BYTES + 1]);
+        let (result, sent) = serve_script(1, 1, vec![reply(1, 1, huge), HostMessage::Shutdown]);
+
+        assert!(result.is_ok());
+        let refused = UpcallError::BodyTooLarge {
+            length: MAX_MODEL_BODY_BYTES + 1,
+            limit: MAX_MODEL_BODY_BYTES,
+        };
+        assert_eq!(
+            evidence(&sent),
+            vec![(EvidenceKind::Event, refused.to_string())]
+        );
+    }
+
+    #[test]
+    fn serve_agent_with_model_reply_outside_an_action_fails_unexpected() {
+        let mut transport = ScriptedGuest::new(vec![hello(), reply(1, 1, body(b"x"))], usize::MAX);
+
+        let result = serve_agent(&mut transport, &dispatcher(), OsFamily::Linux);
+
+        assert_eq!(
+            result,
+            Err(SessionError::UnexpectedMessage {
+                expected: "run-action",
+                actual: "model-reply"
+            })
+        );
+    }
+
+    #[test]
+    fn serve_agent_with_version_one_host_refuses_it() {
+        let mut transport = ScriptedGuest::new(
+            vec![HostMessage::Hello {
+                protocol_version: 1,
+                os_family: OsFamily::Linux,
+            }],
+            usize::MAX,
+        );
+
+        let result = serve_agent(&mut transport, &dispatcher(), OsFamily::Linux);
+
+        assert_eq!(
+            result,
+            Err(SessionError::VersionMismatch {
+                expected: 2,
+                actual: 1
+            })
+        );
+        assert!(matches!(
+            &transport.sent[..],
+            [GuestMessage::ProtocolError { message }] if message.contains("agent speaks 2, host sent 1")
+        ));
+    }
+
+    #[test]
+    fn serve_agent_with_host_that_never_replies_returns_the_transport_timeout() {
+        let (mut host, guest) = in_memory_pair();
+        let mut guest = guest.with_receive_timeout(std::time::Duration::from_millis(50));
+        host.send(&hello()).unwrap();
+        host.send(&run(1, "send_chat_turns")).unwrap();
+
+        let result = serve_agent(&mut guest, &model_dispatcher(1, 1), OsFamily::Linux);
+
+        assert_eq!(
+            result,
+            Err(SessionError::Transport(TransportError::TimedOut))
+        );
+        drop(host);
+    }
+
+    #[test]
+    fn session_error_display_for_model_call_variants_gives_a_next_step() {
+        let errors = [
+            SessionError::DuplicateCallId {
+                call_id: CallId::FIRST,
+            },
+            SessionError::UnexpectedCallId {
+                expected: CallId::FIRST,
+                actual: CallId::new(2),
+            },
+            SessionError::ModelBodyTooLarge {
+                length: 2,
+                limit: 1,
+            },
+            SessionError::ModelCallLimit { limit: 1 },
+            SessionError::ModelCallRate { limit: 1 },
+            SessionError::ActionTimedOut,
+        ];
+        assert!(errors.iter().all(|error| error.to_string().contains("; ")));
     }
 }

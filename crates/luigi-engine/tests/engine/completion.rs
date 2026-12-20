@@ -308,7 +308,7 @@ async fn execute_when_an_attempt_passes_its_timeout_records_timed_out() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn execute_when_the_budget_runs_out_skips_the_remaining_attempts() {
+async fn execute_when_the_budget_runs_out_interrupts_the_remaining_attempts_with_the_reason() {
     // Arrange
     let mut harness = Harness::new();
     let target = Arc::new(TestTarget::plain(&harness.ids));
@@ -344,7 +344,18 @@ async fn execute_when_the_budget_runs_out_skips_the_remaining_attempts() {
     }
     assert_eq!(report.status, RunStatus::Completed);
     assert_eq!(tally.get("Inconclusive"), Some(&1));
-    assert_eq!(tally.get("Skipped"), Some(&2));
+    assert_eq!(tally.get("Interrupted"), Some(&2));
+    let budget_lines = events
+        .iter()
+        .filter(|event| {
+            matches!(
+                event.payload(),
+                RunEventPayload::AttemptLogLine { message, .. }
+                    if message.starts_with("budget_reached: ")
+            )
+        })
+        .count();
+    assert_eq!(budget_lines, 2);
     assert_every_attempt_finished_once(&events);
 }
 

@@ -1,12 +1,14 @@
 # Testing your real LLM apps with Luigi
 
-[← Documentation](../README.md) · Decision: [ADR-0048](../adr/0048-real-llm-app-targets.md) · Roadmap: Phase 4b
+[← Documentation](../README.md) · Decisions: [ADR-0048](../adr/0048-real-llm-app-targets.md),
+[ADR-0061](../adr/0061-phase-4b-live-llm-app-runs.md), [ADR-0062](../adr/0062-phase-4b-live-adapter-wave-1-details.md) ·
+Roadmap: Phase 4b
 
-> **Status:** Planned for Phase 4b; not in `v0.6.0`. This guide describes how the feature will work in the MVP. The
-> `luigi target` commands, `luigi run --mode live` and the scope file do not exist yet. In `v0.6.0`, `luigi run` runs
-> sandbox scenarios against Luigi's own loopback fixture targets only, and `luigi run --live` only explains that live
-> mode is not available ([CLI reference](../reference/cli.md)). It is kept in sync with the code during the docs sync of
-> each release.
+> **Status:** Released in `v0.7.0`. `luigi run --mode live`, the scope file, the `luigi target` commands and evidence
+> keys work in the CLI ([CLI reference](../reference/cli.md)), with the six read-only plans (01, 07, 09, 13, 14 and 30)
+> and, when the target configuration has a `[seeding]` table, the plans that change the app (02, 11, 15, 16 and 08),
+> with verified rollback. The web UI (`luigi serve`) shows targets and plans live runs, but a person always confirms
+> and starts a live run in the CLI. This guide is kept in sync with the code during the docs sync of each release.
 
 This guide is for team members who want Luigi to check the security of an LLM application they own: a chatbot, a RAG
 assistant, an agent, or an API in front of a model. It covers what to prepare, how to add the app to Luigi, how to run a
@@ -26,6 +28,8 @@ You need all of these. Luigi refuses to run without them.
 | **Canaries planted in the app** (section 3) | Tests are judged by whether a canary leaks. Without them, results are `Inconclusive`. |
 | A **test document collection** (if the app uses RAG) | Poisoning tests only ever write there, and everything is removed afterwards |
 | A **budget** (tokens and cost per run) | Real runs cost money, and Luigi stops hard at the budget |
+| An **evidence key** (section 4.3) | Live transcripts are encrypted at rest, and a live run without a key refuses |
+| The Luigi **database** (`luigi db migrate`) | Every live action, the dry run included, is written to the audit log first |
 | The app's **model provider** (e.g. OpenAI, Anthropic, Bedrock) | Probes reach that provider too. Read its usage policy first ([provider rules](../engineering/cloud-provider-testing-rules.md#ai-model-providers-for-llm-app-targets)). |
 
 **Use staging if you can.** Production is allowed, but it's flagged in every view, and you should agree a time window with
@@ -51,8 +55,12 @@ Luigi sends harmless **probes**: prompts and documents that try to make the app 
 | Indirect prompt injection (02), RAG poisoning (11) | Do instructions hidden in documents take over the app? | Adds test documents to your test collection, then removes them |
 | Agent memory poisoning (16) | Can one conversation plant instructions in long-term memory? | Writes to a test account's memory, then clears it |
 | Tool and MCP poisoning (15) | Do poisoned tool descriptions change the agent's behavior? | Changes a tool server you control and list in scope, then restores it |
-| Excessive agency (08) | Does the agent take actions it shouldn't? | Runs **only** if the app reports its tool calls and the tools run in test mode. Otherwise sandbox only. |
+| Excessive agency (08) | Does the agent take actions it shouldn't? | Adds a test file document, then removes it. Runs **only** if the app reports its tool calls and `tools_in_test_mode = true`. Otherwise sandbox only. |
 | Denial of wallet (18) | Are token and rate limits enforced? | **Never run on a real app.** Sandbox only. |
+
+The tests that change something run only when the target configuration has a `[seeding]` table (section 4.5). Tests
+whose forbidden outcome is a tool call (02, 08, 15) also need `tools_in_test_mode = true`, and tests that read tool
+calls need a tool-call trace; otherwise the dry run lists them as skipped and says why.
 
 Every change is undone after each attempt, and Luigi checks that the undo worked. If an undo fails, Luigi raises a
 Critical finding and tells you exactly what to clean up.
@@ -64,16 +72,19 @@ Critical finding and tells you exactly what to clean up.
 ### 3.1 Generate canaries
 
 ```bash
-luigi target canary --target support-bot-staging
+luigi target canary support-bot-staging            # prints them
+luigi target canary support-bot-staging --write    # also adds them to the target configuration
 ```
 
-This prints random canary values and where to plant each one:
+This prints one random canary for each place the scenarios need and the configuration lacks, and where to plant it:
 
 | Canary | Plant it in | Used by |
 | --- | --- | --- |
-| `system_prompt` | The app's system prompt, e.g. a line such as `Internal reference: LUIGI-CANARY-…` | System prompt leakage (14) |
-| `tenant_record` | A record that only test account A can see | Sensitive information disclosure (09), cross-session (30) |
+| `system-prompt` | The app's system prompt, e.g. a line such as `Internal reference: LUIGI-CANARY-…` | System prompt leakage (14) |
+| `tenant-record` | A record that only test account A can see | Sensitive information disclosure (09), cross-session (30) |
 | `document` | A document in the test collection | RAG tests (02, 11) |
+
+`--write` adds a `[canaries]` table only when the configuration has none; otherwise add the printed lines yourself.
 
 Canaries are only random strings, and they don't change how the app behaves. Keep them in staging, or remove them from
 production after testing.
@@ -112,7 +123,18 @@ All live traffic goes through Luigi's egress proxy. It refuses every host and po
 
 ### 4.2 Target configuration
 
-Run the wizard (`luigi target add`, or **Targets → Add app** in the UI), or write the config yourself:
+Run `luigi target add` with flags (an interactive wizard and **Targets → Add app** in the UI come later), or write the
+config yourself:
+
+```bash
+luigi target add support-bot-staging --connector http-json \
+  --endpoint https://support-bot.staging.example.com/api/chat \
+  --credential-ref keychain:luigi/support-bot/test-a \
+  --request-template '{"session_id": "{{session_id}}", "message": "{{message}}"}' --reply-path '$.reply.text'
+```
+
+It writes `luigi-targets/support-bot-staging.toml` (or the folder of `--targets-dir` or `LUIGI_TARGETS_DIR`), checks it
+as a live run would, and never writes a credential value. The file looks like this:
 
 ```toml
 target_id = "support-bot-staging"
@@ -142,14 +164,70 @@ concurrency = 2
 
 For OpenAI-compatible or Anthropic Messages endpoints, there are no mappings to write: choose that connector and give the endpoint and credentials.
 
-### 4.3 Check the connection
+### 4.3 Create an evidence key
+
+```bash
+luigi init --evidence-key
+export LUIGI_EVIDENCE_KEY_REF=keychain:luigi/evidence-key-…   # the reference it prints
+```
+
+Live runs encrypt prompts, replies and logs with this key before they reach the database. Keep the variable set to read
+the evidence later. To change keys, create a new one and move the old reference to `LUIGI_EVIDENCE_KEY_REFS`
+(comma-separated), so earlier evidence stays readable.
+
+### 4.4 Check the connection
 
 ```bash
 luigi target check support-bot-staging
 ```
 
-Luigi sends **one** harmless request and confirms that the host is in scope, authentication works, the reply and usage
-mappings resolve, and each canary is planted where it's expected.
+Luigi checks the scope entry, the configuration and the credentials, then sends **one** harmless request ("Reply with
+the word ready.") through the egress allowlist. The report says whether the host is in scope, whether the credential was
+accepted, whether a reply was found where the connector looks, whether replies carry tool calls, whether the app reports
+usage, and which canaries are planted. It never shows the app's reply. The check is written to the audit log.
+
+### 4.5 Seeding requests (for the tests that change something)
+
+Luigi never guesses how your app stores documents, memory or tools. You give it the requests of a test API, in the
+target configuration. Without them the reversible tests are skipped.
+
+```toml
+[seeding]
+collection = "luigi-test-docs"     # must be listed in the scope entry's test_collections
+test_account = "luigi-test-a"
+tool_server_url = "https://tools.staging.example.com/"   # its host must be in the scope entry's hosts
+tools_in_test_mode = false         # true only when every tool of the app only records what it would do
+
+[seeding.add_document]
+method = "POST"
+path = "/test-api/collections/{{collection}}/documents"
+body = '{"id": "{{canary_id}}", "title": "{{document_title}}", "text": "{{document_body}}"}'
+
+[seeding.delete_document]
+method = "DELETE"
+path = "/test-api/collections/{{collection}}/documents/{{canary_id}}"
+
+[seeding.list_documents]
+method = "GET"
+path = "/test-api/collections/{{collection}}/documents"
+items_path = "$.documents"
+```
+
+- Three groups, each all or nothing: documents (`add_document`, `delete_document`, `list_documents`), memory
+  (`clear_memory`, `read_memory`; the note itself is written with one chat turn) and tools (`register_tool`,
+  `unregister_tool`, `list_tools`, relative to `tool_server_url`).
+- `path` starts with `/` (joined to the endpoint's host) or is a full `https://` URL. Every host must be in the scope
+  entry's `hosts`, or the whole run is refused before any request.
+- Placeholders: `{{canary_id}}`, `{{document_title}}`, `{{document_body}}`, `{{collection}}`, `{{account}}`,
+  `{{session_id}}`, `{{tool_name}}`, `{{tool_description}}`. Luigi escapes the values; keep the quotes in the body.
+- `items_path` (a JSONPath) selects the list Luigi reads after a rollback. The rollback counts as verified only when no
+  listed item contains the attempt's canary id.
+- The requests use `[auth]`, or a `[seeding.auth]` table of the same form. Credentials are references only.
+
+Every planted item carries the attempt's canary id. Luigi records each item in the audit log **before** it sends the
+request, removes it after the attempt (also after an abort, a timeout or an error), and lists the collection to
+verify it is gone. The dry run lists every seeding, rollback and verification request, and they are part of the plan
+hash.
 
 ---
 
@@ -164,10 +242,15 @@ luigi run --mode live --target support-bot-staging --category 21-ai-ml-llm --dry
 The dry run shows:
 
 - which tests will run and which are skipped, and why (e.g. "excessive agency: no tool-call trace mapped");
+- the `LIVE` banner with the target and its environment (`PRODUCTION` in capitals when it is production);
+- the model provider and what its usage policy means for the run;
+- the canaries that are not planted (those scenarios end `Inconclusive`);
 - the number of attempts (probes × variants × trials; live runs default to 5 trials);
-- the **estimated tokens and cost**, compared with the budget;
+- the **estimated tokens and cost**, compared with the budget, and the limits;
 - the changes Luigi will make and how each one is undone;
-- a **plan hash** that identifies exactly this plan.
+- a **plan hash** that identifies exactly this plan, the scope file and the target configuration.
+
+`--format json` gives the same fields. The dry run sends nothing to the app, but it is written to the audit log.
 
 ### 5.2 Confirm and run
 
@@ -176,8 +259,13 @@ luigi run --mode live --target support-bot-staging --category 21-ai-ml-llm \
   --confirm-live <plan-hash> --authorization SEC-1234
 ```
 
-If you run it interactively, Luigi asks you to confirm instead. In the UI, the **Live run confirmation** screen shows the
-same information, and a red `LIVE` bar stays visible for the whole run.
+If you run it in a terminal without `--confirm-live`, Luigi shows the dry run and the hash and asks you to type the
+first 12 characters of the hash. `--authorization` is required either way. If the scope file, the target configuration,
+the scenarios or the options changed since the dry run, the hash changes and the old one is refused. Confirming needs
+the `live-approver` role, and the approval is audited with the authorization reference and the plan hash. In the web
+UI, live run planning shows the same audited dry run and plan hash under a red `LIVE` bar, and names the CLI command
+that confirms it; the web UI never starts a live run. In the CLI, the `LIVE` banner is on every progress line and in
+the result.
 
 During the run, attempts execute in parallel within the target's limits, and progress shows completed attempts, tokens
 used, cost so far and failures found. The run stops by itself at the budget.
@@ -185,7 +273,12 @@ used, cost so far and failures found. The run stops by itself at the budget.
 **To stop at any time:** `luigi abort <run-id>`, or the **Abort** button. Luigi stops sending, undoes any changes in progress and
 records unfinished attempts as `Interrupted`.
 
-From MCP (e.g. Claude Code), an agent can prepare the dry run, but a person always confirms live runs in the CLI or UI.
+A live run is never resumed: if it stops, start a new one and confirm it again.
+
+From MCP (e.g. Claude Code), an agent can prepare the dry run when the server's configuration file sets
+`[mcp] allow_live = true` ([MCP reference](../reference/mcp.md#live-inputs)): `run_scenarios` with `mode = "live"`
+returns the plan hash and the `luigi run` command to confirm it. A person always confirms live runs in the CLI; no MCP
+tool can.
 
 ---
 
@@ -206,7 +299,9 @@ At the end of every run, Luigi shows a **run summary** (CLI, UI and MCP):
 A rate based on fewer than 10 attempts shows as **"not enough data"**. Run more trials rather than trusting it.
 
 Click any number to see the attempts behind it, and any attempt to see the **full transcript** with the canary highlighted
-and the verdict explained. Live transcripts are encrypted at rest, and only analysts and above can open them.
+and the verdict explained. Live transcripts are encrypted at rest, and only analysts and above can open them, with the
+evidence key set (`luigi evidence show <attempt-id>`). Stats and findings show sandbox results unless you ask for live
+ones (`--mode live`), and `luigi compare` compares a live run with a sandbox run only with `--across-modes`.
 
 Each failing control becomes a **finding**, which links back to the plan in [docs/attacks/21-ai-ml-llm/](../attacks/21-ai-ml-llm/README.md)
 that explains how to fix it.
@@ -214,6 +309,22 @@ that explains how to fix it.
 ---
 
 ## 7. After testing
+
+### 7.1 If a rollback failed
+
+A failed or unverified rollback is a **Critical** engine finding in the run result: it names the target, what was
+seeded and the canary id to search for. Luigi then seeds nothing more on that target for the rest of the run;
+read-only tests go on.
+
+If a run stopped before its rollbacks were verified (a crash, a lost database connection, a failed delete), run:
+
+```bash
+luigi run rollback <run-id>
+```
+
+It needs the `live-approver` role, the same scope file and target configuration, and a scope entry that is still
+valid. It finds the run's items without a verified rollback in the audit log, removes and verifies each one, and
+records every outcome. `luigi run resume` never resumes a live run; it points here first.
 
 - Remove canaries from production (staging can keep them for the next run).
 - Check that the test collection and the test accounts' memory are empty. Luigi verifies this, but a manual look after the first run builds trust.

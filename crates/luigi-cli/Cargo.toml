@@ -19,9 +19,11 @@ luigi-app = { workspace = true }
 luigi-catalog = { workspace = true }
 luigi-core = { workspace = true }
 luigi-engine = { workspace = true }
+luigi-live = { workspace = true }
 luigi-sandbox = { workspace = true }
 luigi-store = { workspace = true }
 luigi-mcp = { workspace = true }
+luigi-api = { workspace = true }
 clap = { workspace = true }
 # Time zones for display only (ADR-0043): the system zone and the IANA database of the host.
 jiff = { workspace = true, features = ["tz-system", "tzdb-zoneinfo"] }
@@ -33,6 +35,11 @@ ulid = { workspace = true }
 
 [dev-dependencies]
 insta = { workspace = true }
+rcgen = { workspace = true }
+rustls = { workspace = true }
+time = { workspace = true }
+tokio = { workspace = true, features = ["io-util", "net", "rt-multi-thread"] }
+tokio-rustls = { workspace = true }
 rmcp = { workspace = true, features = ["client"] }
 luigi-test-support = { workspace = true }
 proptest = { workspace = true }

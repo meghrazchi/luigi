@@ -7,7 +7,10 @@
 
 use luigi_core::{
     execution::mode::ExecutionMode,
-    ports::stats_repository::{StatsRepositoryError, StatsRepositoryPort},
+    ports::{
+        finding_triage::FindingTriageError,
+        stats_repository::{StatsRepositoryError, StatsRepositoryPort},
+    },
     primitives::{
         ids::{AttemptId, CategoryId, PlanId, RunId, TargetId},
         time::{TimeError, UtcTimestamp},
@@ -45,6 +48,53 @@ pub enum ReadError {
     /// A `--since` or `--until` age reaches before the earliest time Luigi can represent.
     #[error("{0}; use a shorter age for --since or --until")]
     Window(#[source] TimeError),
+    /// A page larger than the use case allows was asked for.
+    #[error("a page of {limit} items is above the maximum of {max}; ask for a smaller page")]
+    PageTooLarge {
+        /// The requested page size.
+        limit: u32,
+        /// The largest page.
+        max: u32,
+    },
+    /// A finding key that does not name a plan and technique.
+    #[error(
+        "`{key}` is not a finding key: a finding key is the plan ID with `~` for `/`, then `~` \
+         and the technique ID or `-`, such as `21-ai-ml-llm~01-direct-prompt-injection~\
+         instruction-override`; list the findings to get the keys"
+    )]
+    InvalidFindingKey {
+        /// The key as given.
+        key: String,
+    },
+    /// No finding matches the key in the scope that was read.
+    #[error(
+        "no finding {key} in the runs that were read: the attacks of this plan and technique \
+         were all held, or never ran; list the findings of the same run or window to see what \
+         got through"
+    )]
+    FindingNotFound {
+        /// The key.
+        key: String,
+    },
+    /// The triage store failed (ADR-0066 b).
+    #[error(transparent)]
+    Triage(FindingTriageError),
+    /// The compared runs ran in different modes (ADR-0061 k).
+    #[error(
+        "run {baseline} is a {baseline_mode} run and run {candidate} is a {candidate_mode} run; \
+         live and sandbox results are not comparable as they are, so pass --across-modes \
+         (across_modes in MCP) to compare them anyway with the output labelled"
+    )]
+    MixedModes {
+        /// Run A.
+        baseline: RunId,
+        /// Its mode.
+        baseline_mode: ExecutionMode,
+        /// Run B.
+        candidate: RunId,
+        /// Its mode.
+        candidate_mode: ExecutionMode,
+    },
 }
 
 impl From<StatsRepositoryError> for ReadError {
@@ -154,6 +204,32 @@ pub struct AttemptFilter {
 }
 
 impl AttemptFilter {
+    /// The filter a read uses (ADR-0061 k): a window without a mode reads sandbox attempts
+    /// only, so live and sandbox results never mix by accident; one run is read in its own
+    /// mode.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use luigi_app::reading::{AttemptFilter, ReadScope};
+    /// use luigi_core::execution::mode::ExecutionMode;
+    ///
+    /// let window = ReadScope::Window { since: "2026-12-01T00:00:00Z".parse()?, until: None };
+    /// let filter = AttemptFilter::default().with_default_mode(window);
+    /// assert_eq!(filter.execution_mode, Some(ExecutionMode::Sandbox));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    #[must_use]
+    pub fn with_default_mode(self, scope: ReadScope) -> Self {
+        match (scope, self.execution_mode) {
+            (ReadScope::Window { .. }, None) => Self {
+                execution_mode: Some(ExecutionMode::Sandbox),
+                ..self
+            },
+            _ => self,
+        }
+    }
+
     /// The stats filter, without a time window.
     ///
     /// # Examples

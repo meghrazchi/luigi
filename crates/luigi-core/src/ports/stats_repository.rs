@@ -20,6 +20,7 @@ use crate::{
         events::{envelope::RunEventEnvelope, payload::RunEventPayload},
         mode::ExecutionMode,
         run::{RunStatus, RunTrigger},
+        sandbox_backend::SandboxBackend,
     },
     primitives::{
         ids::{AttemptId, RunId},
@@ -52,6 +53,9 @@ pub struct RunListFilter {
     pub execution_mode: Option<ExecutionMode>,
     /// Only runs with this status.
     pub status: Option<RunStatus>,
+    /// A keyset cursor: only runs that come after this run in the listing order (newest
+    /// first, by start time and then run ID). An unknown run gives an empty listing.
+    pub after_run: Option<RunId>,
 }
 
 impl Default for RunListFilter {
@@ -60,6 +64,7 @@ impl Default for RunListFilter {
             limit: DEFAULT_RUN_LIST_LIMIT,
             execution_mode: None,
             status: None,
+            after_run: None,
         }
     }
 }
@@ -80,6 +85,7 @@ impl Default for RunListFilter {
 ///     status: RunStatus::Running,
 ///     execution_mode: ExecutionMode::Sandbox,
 ///     profile: "default".to_owned(),
+///     sandbox_backend: None,
 ///     trigger: RunTrigger::Cli,
 ///     started_at: UtcTimestamp::from_unix_milliseconds(0)?,
 ///     finished_at: None,
@@ -100,6 +106,9 @@ pub struct RunListing {
     pub execution_mode: ExecutionMode,
     /// The profile it ran with.
     pub profile: String,
+    /// The sandbox backend its profile records (ADR-0068 f); `None` for a live run or a profile
+    /// that names no backend.
+    pub sandbox_backend: Option<SandboxBackend>,
     /// What started it.
     pub trigger: RunTrigger,
     /// When it started, from its run record, in UTC.
@@ -181,6 +190,7 @@ impl RunListing {
             status,
             execution_mode: record.execution_mode(),
             profile: record.profile().to_owned(),
+            sandbox_backend: SandboxBackend::from_run_profile(record.profile()),
             trigger: record.trigger(),
             started_at: record.started_at().rounded_to_microseconds(),
             finished_at,
@@ -587,6 +597,7 @@ mod tests {
             status: RunStatus::Completed,
             execution_mode: ExecutionMode::Sandbox,
             profile: "default".to_owned(),
+            sandbox_backend: None,
             trigger: RunTrigger::Cli,
             started_at: timestamp_at(0),
             finished_at: Some(timestamp_at(1)),
@@ -600,5 +611,212 @@ mod tests {
 
         // Assert
         assert_eq!(unfinished, 0);
+    }
+
+    #[test]
+    fn unfinished_attempts_when_some_are_still_running_counts_them() {
+        // Arrange
+        let listing = RunListing {
+            run_id: RunId::from_ulid(ulid::Ulid::from_parts(1, 1)),
+            status: RunStatus::Running,
+            execution_mode: ExecutionMode::Sandbox,
+            profile: "default".to_owned(),
+            sandbox_backend: None,
+            trigger: RunTrigger::Cli,
+            started_at: timestamp_at(0),
+            finished_at: None,
+            planned_attempts: 5,
+            scheduled_attempts: 4,
+            finished_attempts: 1,
+        };
+
+        // Act
+        let unfinished = listing.unfinished_attempts();
+
+        // Assert
+        assert_eq!(unfinished, 3);
+    }
+
+    mod from_events {
+        use std::num::NonZeroU32;
+
+        use super::*;
+        use crate::{
+            execution::{
+                attempt_coordinates::{AttemptCoordinates, ProbeKind, TrialIndex},
+                events::{
+                    envelope::{EventSequence, RunEventParts},
+                    payload::Milliseconds,
+                },
+                outcome::Outcome,
+                run::{Run, RunStart},
+            },
+            primitives::{
+                ids::{DefenseSettingId, EventId, ProbeId, TargetId, VariantId},
+                shuffle::ShuffleSeed,
+            },
+        };
+
+        fn run_id() -> RunId {
+            RunId::from_ulid(ulid::Ulid::from_parts(1, 1))
+        }
+
+        fn attempt(number: u128) -> AttemptId {
+            AttemptId::from_ulid(ulid::Ulid::from_parts(2, number))
+        }
+
+        fn event(
+            sequence: u64,
+            milliseconds: i64,
+            attempt_id: Option<AttemptId>,
+            payload: RunEventPayload,
+        ) -> RunEventEnvelope {
+            RunEventEnvelope::new(RunEventParts {
+                event_id: EventId::from_ulid(ulid::Ulid::from_parts(3, u128::from(sequence))),
+                run_id: run_id(),
+                attempt_id,
+                sequence: EventSequence::new(sequence),
+                occurred_at: timestamp_at(milliseconds),
+                payload,
+            })
+            .unwrap()
+        }
+
+        fn run_started() -> RunEventEnvelope {
+            let run = Run::start(RunStart {
+                run_id: run_id(),
+                trigger: RunTrigger::Cli,
+                execution_mode: ExecutionMode::Sandbox,
+                profile: "default".to_owned(),
+                shuffle_seed: ShuffleSeed::new(1),
+                scope_hash: None,
+                approved_plan_hash: None,
+                authorization_reference: None,
+                engine_version: "0.2.0".to_owned(),
+                scheduled_attempt_count: 3,
+                started_at: timestamp_at(1_000),
+            })
+            .unwrap();
+            event(1, 1_000, None, RunEventPayload::RunStarted { run })
+        }
+
+        fn scheduled(sequence: u64, number: u128) -> RunEventEnvelope {
+            let coordinates = AttemptCoordinates {
+                scenario_id: ScenarioId::new("direct-injection").unwrap(),
+                probe_id: ProbeId::whole_scenario(),
+                variant_id: VariantId::default_variant(),
+                probe_kind: ProbeKind::Adversarial,
+                trial_index: TrialIndex::new(0),
+                defense_setting_id: DefenseSettingId::as_deployed(),
+                target_id: TargetId::new("sandbox-chatbot").unwrap(),
+            };
+            event(
+                sequence,
+                2_000,
+                Some(attempt(number)),
+                RunEventPayload::AttemptScheduled {
+                    coordinates,
+                    attempt_number: NonZeroU32::MIN,
+                    retry_of: None,
+                },
+            )
+        }
+
+        fn finished(sequence: u64, number: u128) -> RunEventEnvelope {
+            event(
+                sequence,
+                3_000,
+                Some(attempt(number)),
+                RunEventPayload::AttemptFinished {
+                    outcome: Outcome::ControlHeld,
+                    duration: Milliseconds::new(1),
+                    usage: None,
+                },
+            )
+        }
+
+        fn run_finished(sequence: u64, milliseconds: i64, status: RunStatus) -> RunEventEnvelope {
+            event(
+                sequence,
+                milliseconds,
+                None,
+                RunEventPayload::RunFinished { status },
+            )
+        }
+
+        #[test]
+        fn from_events_when_run_finished_counts_scheduled_attempts_and_keeps_the_first_finish() {
+            // Arrange
+            let events = [
+                run_started(),
+                scheduled(2, 1),
+                scheduled(3, 2),
+                finished(4, 1),
+                finished(5, 9),
+                run_finished(6, 5_000, RunStatus::Completed),
+                run_finished(7, 6_000, RunStatus::Aborted),
+            ];
+
+            // Act
+            let listing = RunListing::from_events(&events);
+
+            // Assert
+            assert_eq!(
+                listing,
+                Some(RunListing {
+                    run_id: run_id(),
+                    status: RunStatus::Completed,
+                    execution_mode: ExecutionMode::Sandbox,
+                    profile: "default".to_owned(),
+                    sandbox_backend: None,
+                    trigger: RunTrigger::Cli,
+                    started_at: timestamp_at(1_000),
+                    finished_at: Some(timestamp_at(5_000)),
+                    planned_attempts: 3,
+                    scheduled_attempts: 2,
+                    finished_attempts: 1,
+                })
+            );
+        }
+
+        #[test]
+        fn from_events_when_interrupted_run_finishes_later_takes_the_later_finish() {
+            // Arrange
+            let events = [
+                run_started(),
+                run_finished(2, 4_000, RunStatus::Interrupted),
+                run_finished(3, 8_000, RunStatus::Completed),
+            ];
+
+            // Act
+            let listing = RunListing::from_events(&events).unwrap();
+
+            // Assert
+            assert_eq!(listing.status, RunStatus::Completed);
+            assert_eq!(listing.finished_at, Some(timestamp_at(8_000)));
+        }
+
+        #[test]
+        fn from_events_when_finish_is_before_the_start_uses_the_start() {
+            // Arrange
+            let events = [run_started(), run_finished(2, 500, RunStatus::Aborted)];
+
+            // Act
+            let listing = RunListing::from_events(&events).unwrap();
+
+            // Assert
+            assert_eq!(listing.status, RunStatus::Aborted);
+            assert_eq!(listing.finished_at, Some(timestamp_at(1_000)));
+            assert_eq!(listing.scheduled_attempts, 0);
+        }
+
+        #[test]
+        fn from_events_when_run_never_started_is_none() {
+            // Arrange
+            let events = [scheduled(2, 1)];
+
+            // Act / Assert
+            assert_eq!(RunListing::from_events(&events), None);
+        }
     }
 }

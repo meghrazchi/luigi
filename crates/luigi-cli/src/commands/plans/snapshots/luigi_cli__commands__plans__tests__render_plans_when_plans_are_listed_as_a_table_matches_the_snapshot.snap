@@ -1,10 +1,10 @@
 ---
 source: crates/luigi-cli/src/commands/plans/tests.rs
-assertion_line: 70
 expression: "rendered(&list(0), OutputFormat::Table)"
 ---
-Plan                                     Severity  Scenarios  Title
-21-ai-ml-llm/01-direct-prompt-injection  High      2          Direct prompt injection
-21-ai-ml-llm/14-system-prompt-leakage    High      0          System prompt leakage
+Plan                                          Severity  Scenarios  OWASP LLM    ATLAS                    Title
+21-ai-ml-llm/01-direct-prompt-injection       High      2          LLM01,LLM07  AML.T0051.000,AML.T0054  Direct prompt injection
+21-ai-ml-llm/07-insecure-llm-output-handling  High      1          LLM05        -                        Insecure LLM output handling
+21-ai-ml-llm/14-system-prompt-leakage         High      0          unmapped     -                        System prompt leakage
 
-2 plans, 1 with scenarios. Run a category with `luigi run --category <category>`.
+3 plans, 2 with scenarios. Run a category with `luigi run --category <category>`.

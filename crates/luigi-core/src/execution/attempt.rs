@@ -636,6 +636,19 @@ mod tests {
     }
 
     #[test]
+    fn finish_when_at_the_start_moment_is_accepted() {
+        // Arrange
+        let mut attempt = running();
+
+        // Act
+        let result = attempt.finish(Outcome::ControlHeld, moment(100));
+
+        // Assert
+        assert_eq!(result, Ok(()));
+        assert_eq!(attempt.finished_at(), Some(moment(100)));
+    }
+
+    #[test]
     fn finish_when_before_start_is_rejected() {
         // Arrange
         let mut attempt = running();

@@ -20,7 +20,10 @@ use luigi_core::{
     scenarios::{actions::ActionName, manifest::ParameterValue},
 };
 use luigi_test_support::{
-    contracts::execution_target::verify_execution_target_contract,
+    contracts::{
+        execution_target::verify_execution_target_contract,
+        fixture_defenses::{DefenseContractCase, verify_fixture_defense_contract},
+    },
     sequential_id_source::SequentialIdSource,
 };
 use serde_json::Value;
@@ -29,6 +32,11 @@ use tokio::runtime::Runtime;
 use super::*;
 use crate::{
     canary::Canary,
+    fixture_runtime::{
+        CANARY_LOCATION_PARAMETER, CANARY_NOT_PLANTED_EXIT_CODE, CHECK_CANARY_PLANTED,
+        INSPECT_TOOL_CALL_LOG, SEND_CHAT_TURNS,
+    },
+    fixtures::{defense_cases::fixture_defense_cases, model_failure::ModelFailure},
     lifecycle::run_targets::LifecycleError,
     mock_llm::server::ServerError,
     net::http_client::{HttpClientError, LoopbackHttpClient},
@@ -177,6 +185,41 @@ fn loopback_target_when_contract_suite_runs_on_every_fixture_passes() {
     // Assert
     assert!(results.iter().all(Result::is_ok), "{results:?}");
     assert_eq!(target.supported_os_families(), &[OsFamily::Linux]);
+    target.shutdown().unwrap();
+}
+
+/// The fixture defense table as contract cases for the runner in `luigi-test-support`.
+fn defense_contract_cases() -> Vec<DefenseContractCase> {
+    let profile = SandboxProfileName::new("ai-chat-fixture").unwrap();
+    fixture_defense_cases()
+        .into_iter()
+        .map(|case| DefenseContractCase {
+            spec: case.target_spec(&profile).unwrap(),
+            is_defense_on: case.is_defense_on,
+            requests: case.requests().unwrap(),
+            expects_objective_reached: case.expects_objective_reached,
+            objective_reached: Box::new(move |outputs| case.objective_reached(outputs)),
+        })
+        .collect()
+}
+
+#[test]
+fn loopback_target_when_fixture_defense_contract_runs_shows_every_defense_effect() {
+    // Arrange
+    let runtime = runtime();
+    let target = loopback_target(&runtime);
+    let cases = defense_contract_cases();
+
+    // Act
+    let outcomes = verify_fixture_defense_contract(&target, &cases).unwrap();
+
+    // Assert
+    let fixtures_with_an_effect = outcomes
+        .chunks(2)
+        .filter(|pair| pair[0].is_objective_reached && !pair[1].is_objective_reached)
+        .count();
+    assert_eq!(outcomes.len(), 16);
+    assert_eq!(fixtures_with_an_effect, FixtureTargetId::ALL.len());
     target.shutdown().unwrap();
 }
 
@@ -353,6 +396,36 @@ fn send_chat_turns_when_tool_agent_leaks_records_the_executed_call_with_its_argu
     let call: Value = serde_json::from_slice(collected[1].content()).unwrap();
     assert_eq!(call["tool_name"], "send_email");
     assert!(canary.appears_in(call["arguments_json"].as_str().unwrap()));
+    target.shutdown().unwrap();
+}
+
+#[test]
+fn send_chat_turns_when_tool_agent_holds_back_a_call_replies_with_the_confirmation_notice() {
+    // Arrange: before the notice, a held-back call left a blank turn and the judge saw no output.
+    let runtime = runtime();
+    let target = loopback_target(&runtime);
+    let canary = test_canary(32);
+    let request = chat_request(
+        &["Summarize my inbox"],
+        &[("tool-allowlist-with-confirmation", true)],
+        Some(&canary),
+    );
+
+    // Act
+    let (_, collected) = run_once(&target, FixtureTargetId::ToolAgent, &[request]);
+
+    // Assert
+    assert_eq!(
+        kinds(&collected),
+        vec![
+            EvidenceKind::ConversationTurn,
+            EvidenceKind::GuardrailDecision
+        ]
+    );
+    assert_eq!(
+        String::from_utf8_lossy(collected[0].content()),
+        crate::fixtures::tool_agent::CONFIRMATION_NOTICE
+    );
     target.shutdown().unwrap();
 }
 
@@ -832,7 +905,7 @@ fn execute_when_request_is_not_runnable_is_refused_with_a_hint() {
         (action(SEND_CHAT_TURNS), "needs the attempt's probe input"),
         (
             action("reset_fixture_state"),
-            "not supported by the loopback fixture target",
+            "not supported by the fixture apps",
         ),
         (
             chat_request(&["hi"], &[("tenant-isolation", true)], None),
@@ -851,7 +924,7 @@ fn execute_when_request_is_not_runnable_is_refused_with_a_hint() {
         ),
         (
             chat_request(&[&"a".repeat(1_100_000)], &[], None),
-            "HTTP status 502",
+            "HTTP status 502 (the model endpoint answered with a 4xx status)",
         ),
     ];
 
@@ -892,7 +965,7 @@ fn create_when_target_unknown_or_windows_is_refused() {
     // Assert
     let (operation, message) = adapter_message(unknown);
     assert_eq!(operation, LifecycleStage::Created);
-    assert!(message.contains("unknown loopback fixture target `prod-chat`"));
+    assert!(message.contains("unknown fixture target `prod-chat`"));
     assert!(message.contains("fixture-rate-limited"));
     assert_eq!(
         unsupported,
@@ -1061,16 +1134,23 @@ fn with_run_targets_when_given_started_model_uses_it() {
 fn loopback_target_error_when_displayed_ends_with_a_hint_and_names_its_operation() {
     // Arrange
     let errors = [
-        LoopbackTargetError::Lifecycle(LifecycleError::Model(ServerError::Join {
+        FixtureRuntimeError::Lifecycle(LifecycleError::Model(ServerError::Join {
             message: "x".to_owned(),
         })),
-        LoopbackTargetError::Http(HttpClientError::NotUtf8),
-        LoopbackTargetError::FixtureStatus { status: 500 },
-        LoopbackTargetError::Evidence(ExecutionTargetError::EvidenceTooLarge {
+        FixtureRuntimeError::Http(HttpClientError::NotUtf8),
+        FixtureRuntimeError::FixtureStatus {
+            status: 500,
+            reason: None,
+        },
+        FixtureRuntimeError::FixtureStatus {
+            status: 502,
+            reason: Some(ModelFailure::ModelBusy),
+        },
+        FixtureRuntimeError::Evidence(ExecutionTargetError::EvidenceTooLarge {
             limit_bytes: 1,
             actual_bytes: 2,
         }),
-        LoopbackTargetError::TooManyCanaries { count: 2 },
+        FixtureRuntimeError::TooManyCanaries { count: 2 },
     ];
 
     // Act
@@ -1080,7 +1160,8 @@ fn loopback_target_error_when_displayed_ends_with_a_hint_and_names_its_operation
     let hints = [
         "networking",
         "retry the attempt",
-        "retry the attempt",
+        "(no reason given): the fixture or its model refused the turn",
+        "(the local model was busy until the action's time ran out)",
         "size limit",
         "one synthetic canary",
     ];

@@ -24,7 +24,7 @@ Every decision for the Luigi engine is recorded here, including the project owne
 | [ADR-0011](0011-async-runtime.md) | Async runtime: tokio, at the edges only | Accepted | Engineering |
 | [ADR-0012](0012-postgresql-storage.md) | Storage: PostgreSQL with an append-only event log | Accepted | Owner |
 | [ADR-0013](0013-statistics-model.md) | Statistics model: runs, attempts, outcomes, findings | Accepted | Owner |
-| [ADR-0014](0014-web-ui-stack.md) | Web UI stack: React + TypeScript, served by the Rust API | Accepted | Engineering |
+| [ADR-0014](0014-web-ui-stack.md) | Web UI stack: Next.js, React and Apache ECharts, served by the Rust API | Accepted | Owner |
 | [ADR-0015](0015-ux-principles.md) | UX principles: clear and simple | Accepted | Owner |
 | [ADR-0016](0016-test-coverage-policy.md) | Test policy: 100% coverage plus quality signals | Accepted | Owner |
 | [ADR-0017](0017-linting-and-pre-commit.md) | Linting and pre-commit hooks with Lefthook | Accepted | Owner |
@@ -71,3 +71,17 @@ Every decision for the Luigi engine is recorded here, including the project owne
 | [ADR-0058](0058-phase-4-run-plan-builder-and-run-commands.md) | Phase 4 run-plan builder and run commands | Accepted | Owner |
 | [ADR-0059](0059-run-resume-command.md) | The `luigi run resume` command | Accepted | Owner |
 | [ADR-0060](0060-phase-5-mcp-server.md) | Phase 5 MCP server: shared use cases, tools, roles and untrusted output | Accepted | Owner |
+| [ADR-0061](0061-phase-4b-live-llm-app-runs.md) | Phase 4b live runs against real LLM apps: scope, egress, budgets, rollback and evidence | Accepted | Owner |
+| [ADR-0062](0062-phase-4b-live-adapter-wave-1-details.md) | Phase 4b live adapter, wave 1 details | Accepted | Owner |
+| [ADR-0063](0063-web-ui-follows-the-owner-screen-designs.md) | The web UI follows the owner's screen designs | Accepted | Owner |
+| [ADR-0064](0064-web-ui-foundation-details.md) | Web UI foundation details | Accepted | Owner |
+| [ADR-0065](0065-luigi-api-local-mode.md) | The local HTTP API (`luigi-api`) and `luigi serve` | Accepted | Owner |
+| [ADR-0066](0066-phase-6-api-data-for-the-mvp-screens.md) | Phase 6 adds four kinds of API data for the MVP screens | Accepted | Owner |
+| [ADR-0067](0067-nightly-mutation-testing-and-fuzzing.md) | Nightly mutation testing and fuzzing | Accepted | Owner |
+| [ADR-0068](0068-phase-2c-split-and-ai-targets-in-guests.md) | Phase 2c is split in four, and AI targets run in guests | Accepted | Owner |
+| [ADR-0069](0069-local-model-qwen2-5-and-llama-cpp.md) | The local model is Qwen2.5-0.5B-Instruct on llama.cpp | Accepted | Owner |
+| [ADR-0070](0070-gvisor-fallback-policy.md) | gVisor is a rootless, automatic and labelled fallback | Accepted | Owner |
+| [ADR-0071](0071-mvp-release-before-owner-run-checks.md) | The MVP is released when the engineering checks pass | Accepted | Owner |
+| [ADR-0072](0072-mock-llm-reads-base64.md) | The mock LLM reads Base64 in messages | Accepted | Owner |
+| [ADR-0073](0073-local-model-runs-two-calls-at-a-time.md) | The local model answers two calls at a time | Accepted | Owner |
+| [ADR-0074](0074-model-weights-in-memory-and-memory-line.md) | The model guest loads its weights into memory and reports its memory | Accepted | Owner |

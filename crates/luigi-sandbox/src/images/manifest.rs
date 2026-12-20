@@ -76,8 +76,51 @@ pub enum ImageError {
     /// The image was built from a different pins file.
     #[error("the guest image was built from other pins; rebuild the image")]
     BuiltFromOtherPins,
+    /// The image records something other than the pins or the recipe say.
+    #[error(
+        "the {image} image's {what} differs from the pins; rebuild it with \
+         sandbox-images/build-guest-image.py"
+    )]
+    PinMismatch {
+        /// The image (`model-server`, `ai-guest`, ...).
+        image: &'static str,
+        /// What differs.
+        what: &'static str,
+    },
+    /// The directory holds another image than the one expected.
+    #[error(
+        "the image directory holds '{found}', but '{expected}' is expected there; check the \
+         LUIGI_*_IMAGE_DIR settings"
+    )]
+    WrongImage {
+        /// The expected image name.
+        expected: String,
+        /// The name in the manifest.
+        found: String,
+    },
+    /// The image was built for an architecture without pins.
+    #[error("the image is built for '{arch}', which has no pins; build it for x86_64 or aarch64")]
+    UnknownArch {
+        /// The architecture in the manifest.
+        arch: String,
+    },
+    /// The image is not available on this host.
+    #[error(
+        "the {image} guest image is not available on this host; build it with \
+         sandbox-images/build-guest-image.py and run `luigi doctor`"
+    )]
+    NotInCatalog {
+        /// The image.
+        image: &'static str,
+    },
+    /// The bundled model pins or recipe cannot be used.
+    #[error(transparent)]
+    ModelPins(#[from] super::model_pins::ModelPinsError),
     /// The agent in the image speaks another protocol version.
-    #[error("the guest agent speaks protocol {found}, but this Luigi needs {expected}")]
+    #[error(
+        "the guest agent speaks protocol {found}, but this Luigi needs {expected}; rebuild the \
+         guest image with sandbox-images/build-guest-image.py"
+    )]
     ProtocolMismatch {
         /// Version this Luigi needs.
         expected: u16,
@@ -97,6 +140,71 @@ pub(crate) fn io_error(path: &Path, error: &io::Error) -> ImageError {
             path: path.to_path_buf(),
             message: error.to_string(),
         }
+    }
+}
+
+/// Reads a JSON manifest of at most 64 KiB and parses it.
+pub(crate) fn parse_manifest<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T, ImageError> {
+    let file = File::open(path).map_err(|error| io_error(path, &error))?;
+    let mut text = String::new();
+    let limit = MANIFEST_MAX_BYTES.saturating_add(1);
+    file.take(limit)
+        .read_to_string(&mut text)
+        .map_err(|error| io_error(path, &error))?;
+    if u64::try_from(text.len()).unwrap_or(u64::MAX) > MANIFEST_MAX_BYTES {
+        return Err(malformed(path, "it is larger than 64 KiB".to_owned()));
+    }
+    serde_json::from_str(&text).map_err(|error| malformed(path, error.to_string()))
+}
+
+/// A [`ImageError::Malformed`] for the manifest at `path`.
+pub(crate) fn malformed(path: &Path, message: String) -> ImageError {
+    ImageError::Malformed {
+        path: path.to_path_buf(),
+        message,
+    }
+}
+
+/// Refuses every manifest format but version 1.
+pub(crate) fn check_format(path: &Path, format_version: u32) -> Result<(), ImageError> {
+    if format_version == SUPPORTED_FORMAT_VERSION {
+        Ok(())
+    } else {
+        Err(malformed(
+            path,
+            format!("format_version {format_version} is not supported"),
+        ))
+    }
+}
+
+/// Refuses a manifest whose kernel or root file system has another name than the fixed one.
+pub(crate) fn check_file_names(
+    path: &Path,
+    kernel: &ManifestFile,
+    rootfs: &ManifestFile,
+) -> Result<(), ImageError> {
+    if kernel.file == KERNEL_FILE && rootfs.file == ROOTFS_FILE {
+        Ok(())
+    } else {
+        Err(malformed(
+            path,
+            format!("kernel and rootfs must be named {KERNEL_FILE} and {ROOTFS_FILE}"),
+        ))
+    }
+}
+
+/// Checks that the file at `path` has the SHA-256 `expected`.
+pub(crate) fn check_file_hash(
+    name: &str,
+    path: &Path,
+    expected: &Sha256Digest,
+) -> Result<(), ImageError> {
+    if sha256_file(path)? == *expected {
+        Ok(())
+    } else {
+        Err(ImageError::HashMismatch {
+            file: name.to_owned(),
+        })
     }
 }
 
@@ -190,32 +298,9 @@ impl GuestImageManifest {
     /// ```
     pub fn load(image_dir: &Path) -> Result<Self, ImageError> {
         let path = image_dir.join(MANIFEST_FILE);
-        let file = File::open(&path).map_err(|error| io_error(&path, &error))?;
-        let mut text = String::new();
-        let limit = MANIFEST_MAX_BYTES.saturating_add(1);
-        file.take(limit)
-            .read_to_string(&mut text)
-            .map_err(|error| io_error(&path, &error))?;
-        let malformed = |message: String| ImageError::Malformed {
-            path: path.clone(),
-            message,
-        };
-        if u64::try_from(text.len()).unwrap_or(u64::MAX) > MANIFEST_MAX_BYTES {
-            return Err(malformed("it is larger than 64 KiB".to_owned()));
-        }
-        let manifest: Self =
-            serde_json::from_str(&text).map_err(|error| malformed(error.to_string()))?;
-        if manifest.format_version != SUPPORTED_FORMAT_VERSION {
-            return Err(malformed(format!(
-                "format_version {} is not supported",
-                manifest.format_version
-            )));
-        }
-        if manifest.kernel.file != KERNEL_FILE || manifest.rootfs.file != ROOTFS_FILE {
-            return Err(malformed(format!(
-                "kernel and rootfs must be named {KERNEL_FILE} and {ROOTFS_FILE}"
-            )));
-        }
+        let manifest: Self = parse_manifest(&path)?;
+        check_format(&path, manifest.format_version)?;
+        check_file_names(&path, &manifest.kernel, &manifest.rootfs)?;
         Ok(manifest)
     }
 }
@@ -268,16 +353,8 @@ pub fn verify_guest_image(
     }
     let kernel_path = image_dir.join(KERNEL_FILE);
     let rootfs_path = image_dir.join(ROOTFS_FILE);
-    for (name, path, expected) in [
-        (KERNEL_FILE, &kernel_path, &manifest.kernel.sha256),
-        (ROOTFS_FILE, &rootfs_path, &manifest.rootfs.sha256),
-    ] {
-        if sha256_file(path)? != *expected {
-            return Err(ImageError::HashMismatch {
-                file: name.to_owned(),
-            });
-        }
-    }
+    check_file_hash(KERNEL_FILE, &kernel_path, &manifest.kernel.sha256)?;
+    check_file_hash(ROOTFS_FILE, &rootfs_path, &manifest.rootfs.sha256)?;
     Ok(VerifiedImage {
         image_dir: image_dir.to_path_buf(),
         kernel_path,
@@ -301,7 +378,7 @@ mod tests {
         sha256::sha256_bytes,
     };
 
-    const PROTOCOL: u16 = 1;
+    const PROTOCOL: u16 = luigi_guest_agent::protocol::messages::PROTOCOL_VERSION;
 
     fn pins() -> ArtifactPins {
         ArtifactPins::bundled().unwrap()
@@ -519,6 +596,27 @@ mod tests {
                 found: 9
             }
         );
+    }
+
+    #[test]
+    fn verify_guest_image_when_the_image_has_a_version_one_agent_refuses_it() {
+        // Arrange: an image built before protocol version 2 (ADR-0068 (d)).
+        let mut manifest = good_manifest(&pins());
+        manifest.agent.protocol_version = 1;
+        let dir = image_dir(&manifest);
+
+        // Act
+        let error = verify(dir.path()).unwrap_err();
+
+        // Assert
+        assert_eq!(
+            error,
+            ImageError::ProtocolMismatch {
+                expected: 2,
+                found: 1
+            }
+        );
+        assert!(error.to_string().contains("rebuild the guest image"));
     }
 
     #[test]

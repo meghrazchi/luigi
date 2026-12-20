@@ -1,0 +1,43 @@
+diff --git a/dist/es2015/component.js b/dist/es2015/component.js
+index 4a7ee5b055a3c1e26445977eea909e369aee857b..5fa7ff85bf9512042e2fc11a9cafca53d4fc93a9 100644
+--- a/dist/es2015/component.js
++++ b/dist/es2015/component.js
+@@ -49,5 +49,8 @@ export var RemoveScrollBar = function (_a) {
+      due to singleton nature of <Style
+      */
+     var gap = React.useMemo(function () { return getGapWidth(gapMode); }, [gapMode]);
+-    return React.createElement(Style, { styles: getStyles(gap, !noRelative, gapMode, !noImportant ? '!important' : '') });
++    // Luigi: no injected <style>, which a CSP without 'unsafe-inline' blocks (ADR-0064). The lock
++    // attribute stays; ui/src/app/globals.css holds the static rules.
++    void gap;
++    return null;
+ };
+diff --git a/dist/es2019/component.js b/dist/es2019/component.js
+index 96f6bbb506e7c26e46def0dc1876a34d349ea221..f5acc5c2320db169a811872ac6d5dc392eabccc5 100644
+--- a/dist/es2019/component.js
++++ b/dist/es2019/component.js
+@@ -81,5 +81,8 @@ export const RemoveScrollBar = ({ noRelative, noImportant, gapMode = 'margin' })
+      due to singleton nature of <Style
+      */
+     const gap = React.useMemo(() => getGapWidth(gapMode), [gapMode]);
+-    return React.createElement(Style, { styles: getStyles(gap, !noRelative, gapMode, !noImportant ? '!important' : '') });
++    // Luigi: no injected <style>, which a CSP without 'unsafe-inline' blocks (ADR-0064). The lock
++    // attribute stays; ui/src/app/globals.css holds the static rules.
++    void gap;
++    return null;
+ };
+diff --git a/dist/es5/component.js b/dist/es5/component.js
+index c29d6d8fe783a81bf1468511070f47db5c2fbacc..3d3651f9dbaeeff07e4bb67910090d084369cee6 100644
+--- a/dist/es5/component.js
++++ b/dist/es5/component.js
+@@ -54,6 +54,9 @@ var RemoveScrollBar = function (_a) {
+      due to singleton nature of <Style
+      */
+     var gap = React.useMemo(function () { return (0, utils_1.getGapWidth)(gapMode); }, [gapMode]);
+-    return React.createElement(Style, { styles: getStyles(gap, !noRelative, gapMode, !noImportant ? '!important' : '') });
++    // Luigi: no injected <style>, which a CSP without 'unsafe-inline' blocks (ADR-0064). The lock
++    // attribute stays; ui/src/app/globals.css holds the static rules.
++    void gap;
++    return null;
+ };
+ exports.RemoveScrollBar = RemoveScrollBar;

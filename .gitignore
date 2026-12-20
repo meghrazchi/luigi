@@ -11,7 +11,8 @@
 # UI
 node_modules/
 ui/dist/
-coverage/
+/coverage/
+ui/coverage/
 playwright-report/
 test-results/
 
@@ -35,3 +36,11 @@ lcov.info
 junit.xml
 /sandbox-tests/target/
 /sandbox-images/guest-agent/target/
+/sandbox-images/ai-guest/target/
+
+# Model weights and caches never go in git (ADR-0069 (d)). Weights are cached under
+# ${LUIGI_SANDBOX_ROOT}/cache/models, outside the repository.
+*.gguf
+/cache/
+/sandbox-images/cache/
+/sandbox-images/models/

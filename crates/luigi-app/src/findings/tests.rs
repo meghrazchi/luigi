@@ -1,10 +1,14 @@
 //! Tests of `list_findings` on fixed facts and the in-memory stats repository.
 
-use luigi_test_support::attempt_facts::AttemptFactBuilder;
+use luigi_test_support::{
+    attempt_facts::AttemptFactBuilder, fakes::finding_triage::InMemoryFindingTriage,
+};
 
 use super::*;
 use crate::{
-    test_events::{FailingCall, SECOND_RUN, TRANSCRIPT_ATTEMPT, stored_runs},
+    test_events::{
+        FailingCall, SECOND_RUN, TRANSCRIPT_ATTEMPT, stored_runs, stored_runs_with_live,
+    },
     test_facts::{attempt_id, run_id, sample_facts},
 };
 
@@ -92,15 +96,21 @@ fn run_when_a_stored_run_is_read_names_the_failing_attempt() {
     // Act
     let view = block_on(ListFindings::run(
         &stored_runs(),
+        &InMemoryFindingTriage::new(),
         ListFindingsInput {
             scope: ReadScope::Run(run_id(SECOND_RUN)),
+            execution_mode: None,
+            triage_state: None,
         },
     ))
     .unwrap();
     let failed = block_on(ListFindings::run(
         &FailingCall::new(1),
+        &InMemoryFindingTriage::new(),
         ListFindingsInput {
             scope: ReadScope::Run(run_id(SECOND_RUN)),
+            execution_mode: None,
+            triage_state: None,
         },
     ));
 
@@ -116,10 +126,41 @@ fn run_when_a_stored_run_is_read_names_the_failing_attempt() {
 }
 
 #[test]
+fn run_when_a_window_has_no_mode_lists_sandbox_findings_only() {
+    // Arrange
+    let repository = stored_runs_with_live();
+    let window = ReadScope::Window {
+        since: "2026-12-15T00:00:00Z".parse().unwrap(),
+        until: None,
+    };
+    let read = |execution_mode| {
+        block_on(ListFindings::run(
+            &repository,
+            &InMemoryFindingTriage::new(),
+            ListFindingsInput {
+                scope: window,
+                execution_mode,
+                triage_state: None,
+            },
+        ))
+        .unwrap()
+    };
+
+    // Act
+    let default = read(None);
+    let live = read(Some(ExecutionMode::Live));
+
+    // Assert
+    assert_eq!(default.findings.len(), 1);
+    assert_eq!(live.findings.len(), 0);
+}
+
+#[test]
 fn findings_view_when_serialized_has_a_schema_and_the_viewer_role() {
     // Arrange
     let view = FindingsView {
         scope: ReadScope::Run(run_id(2)),
+        open_findings: 0,
         findings: findings_of(&sample_facts(2, 10)),
     };
 

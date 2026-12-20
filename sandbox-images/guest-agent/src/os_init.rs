@@ -1,17 +1,34 @@
-//! PID 1 OS glue: mount, spawn as an unprivileged user and power off through rustix.
+//! PID 1 OS glue: mount, spawn as an unprivileged user, bring up `lo` and power off through
+//! rustix.
+//!
+//! The AI guest (`sandbox-images/ai-guest/`) and model guest (`sandbox-images/model-guest/`)
+//! binaries compile this same file, so every image shares one copy of the PID 1 glue.
 
 use std::{
     ffi::CString,
-    fs, io,
+    fs,
+    io::{self, Read as _},
     os::unix::process::CommandExt as _,
     process::{Child, Command, Stdio},
+    thread,
+    time::Duration,
 };
 
-use luigi_guest_agent::runtime::guest_init::{AgentChild, InitOps, MountOption, MountSpec};
+use luigi_guest_agent::runtime::{
+    guest_init::{AgentChild, InitOps, MountOption, MountSpec},
+    loopback_link::{LinkAckError, check_link_ack, link_up_request},
+    memory_report::{MEMINFO_PATH, report_memory},
+};
 use rustix::{
     mount::{MountFlags, mount, mount_remount},
+    net::{AddressFamily, RecvFlags, SendFlags, SocketFlags, SocketType, recv, send, socket_with},
     system::{RebootCommand, reboot},
 };
+
+/// The sequence number of the one link-up request.
+const LINK_UP_SEQUENCE: u32 = 1;
+/// Room for the kernel's acknowledgement (header, error code and the echoed request header).
+const LINK_ACK_BUFFER: usize = 256;
 
 /// The real init operations. Only PID 1 as root can use them.
 pub(crate) struct LinuxInitOps;
@@ -77,6 +94,57 @@ impl InitOps for LinuxInitOps {
             .gid(gid)
             .spawn()?;
         Ok(Box::new(SpawnedAgent(child)))
+    }
+
+    fn bring_up_loopback(&self) -> io::Result<()> {
+        // One route netlink request to the kernel (port 0): set IFF_UP on lo and wait for the
+        // acknowledgement. The socket is closed before init starts the agent.
+        let socket = socket_with(
+            AddressFamily::NETLINK,
+            SocketType::RAW,
+            SocketFlags::CLOEXEC,
+            None,
+        )?;
+        let request = link_up_request(LINK_UP_SEQUENCE);
+        send(&socket, &request, SendFlags::empty())?;
+        let mut answer = [0_u8; LINK_ACK_BUFFER];
+        let received = recv(&socket, answer.as_mut_slice(), RecvFlags::empty())?.0;
+        let answer = answer.get(..received).unwrap_or_default();
+        check_link_ack(answer, LINK_UP_SEQUENCE).map_err(|error| match error {
+            LinkAckError::Refused { errno } => io::Error::from_raw_os_error(errno),
+            LinkAckError::Malformed => io::Error::new(io::ErrorKind::InvalidData, error),
+        })
+    }
+
+    fn read_image_file(&self, path: &str, max_bytes: usize) -> io::Result<Vec<u8>> {
+        // Read one byte more than allowed, so an oversized file is refused, never cut short.
+        let limit = u64::try_from(max_bytes)
+            .unwrap_or(u64::MAX)
+            .saturating_add(1);
+        let mut bytes = Vec::new();
+        fs::File::open(path)?.take(limit).read_to_end(&mut bytes)?;
+        if bytes.len() > max_bytes {
+            return Err(io::Error::from(io::ErrorKind::FileTooLarge));
+        }
+        Ok(bytes)
+    }
+
+    fn start_memory_reports(&self, interval: Duration) -> io::Result<()> {
+        // stderr, not stdout: `run_entry` holds the stdout lock until the agent exits. Both are
+        // the console for PID 1. The thread ends when the guest powers off.
+        thread::Builder::new()
+            .name("memory-report".to_owned())
+            .spawn(move || {
+                loop {
+                    // A console that refuses a line changes nothing; the next one is tried.
+                    let _written = report_memory(
+                        &mut || fs::read_to_string(MEMINFO_PATH),
+                        &mut io::stderr().lock(),
+                    );
+                    thread::sleep(interval);
+                }
+            })
+            .map(drop)
     }
 
     fn power_off(&self) -> io::Result<()> {

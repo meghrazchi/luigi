@@ -3,6 +3,7 @@
 
 pub mod arguments;
 pub mod commands;
+pub mod live;
 pub mod output;
 pub mod planning;
 pub mod progress;
@@ -26,13 +27,27 @@ use luigi_sandbox::preflight::host_probe::{HostProbe, SystemHostProbe};
 use tokio::runtime::Runtime;
 
 use crate::{
-    arguments::{CliArguments, Command, DbCommand, EvidenceCommand},
+    arguments::{CliArguments, Command, DbCommand, EvidenceCommand, FindingsAction, TargetCommand},
     commands::{
-        CliContext, ExitStatusCode, SUCCESS, USAGE_ERROR, abort::run_abort, compare::run_compare,
-        ctrl_c, database::run_db_migrate, demo::run_demo, doctor::run_doctor,
-        evidence::run_evidence_show, findings::run_findings, init::run_init, mcp::run_mcp,
-        plans::run_plans, report::run_report, run::run_run_command, runs::run_runs,
+        CliContext, ExitStatusCode, SUCCESS, USAGE_ERROR,
+        abort::run_abort,
+        compare::run_compare,
+        ctrl_c,
+        database::run_db_migrate,
+        demo::run_demo,
+        doctor::run_doctor,
+        evidence::run_evidence_show,
+        findings::run_findings,
+        init::run_init,
+        mcp::run_mcp,
+        plans::run_plans,
+        report::run_report,
+        run::run_run_command,
+        runs::run_runs,
+        serve::run_serve,
         stats::run_stats,
+        target::{run_target_add, run_target_canary, run_target_check},
+        triage::{run_findings_history, run_findings_triage},
     },
     output::OutputError,
     progress::ProgressSink,
@@ -61,6 +76,7 @@ use crate::{
 ///     runtime: &runtime,
 ///     interrupt: &luigi_cli::commands::ctrl_c,
 ///     progress_sink: &luigi_cli::progress::ProgressSink::stderr,
+///     live: &luigi_cli::live::LiveContext::system(),
 /// };
 /// let (mut out, mut err) = (Vec::new(), Vec::new());
 /// let code = luigi_cli::execute(["luigi", "--version"], &context, &mut out, &mut err);
@@ -126,17 +142,29 @@ fn run_command(
         Command::Run(command) => run_run_command(command, context, out, err),
         Command::Abort(arguments) => run_abort(arguments, context, out, err),
         Command::Demo(arguments) => run_demo(arguments, context, out, err),
-        Command::Init(arguments) => run_init(arguments, out, err),
+        Command::Init(arguments) => run_init(arguments, context, out, err),
         Command::Runs(arguments) => run_runs(arguments, context, out, err),
         Command::Stats(arguments) => run_stats(arguments, context, out, err),
         Command::Compare(arguments) => run_compare(arguments, context, out, err),
-        Command::Findings(arguments) => run_findings(arguments, context, out, err),
+        Command::Findings(command) => match &command.action {
+            None => run_findings(&command.arguments, context, out, err),
+            Some(FindingsAction::Triage(triage)) => run_findings_triage(triage, context, out, err),
+            Some(FindingsAction::History(history)) => {
+                run_findings_history(history, context, out, err)
+            }
+        },
         Command::Evidence(arguments) => match &arguments.command {
             EvidenceCommand::Show(show) => run_evidence_show(show, context, out, err),
         },
         Command::Report(arguments) => run_report(arguments, context, out, err),
         Command::Plans(arguments) => run_plans(arguments, out, err),
         Command::Mcp(arguments) => run_mcp(arguments, context, err),
+        Command::Serve(arguments) => run_serve(arguments, context, err),
+        Command::Target(arguments) => match &arguments.command {
+            TargetCommand::Add(add) => run_target_add(add, context, out, err),
+            TargetCommand::Check(check) => run_target_check(check, context, out, err),
+            TargetCommand::Canary(canary) => run_target_canary(canary, context, out, err),
+        },
     }
 }
 
@@ -174,6 +202,7 @@ fn run_on_system_host(
         runtime,
         interrupt: &ctrl_c,
         progress_sink: &ProgressSink::stderr,
+        live: &crate::live::LiveContext::system(),
     };
     execute(args, &context, out, err)
 }
@@ -185,6 +214,7 @@ mod tests {
     use luigi_sandbox::{
         host::sandbox_config::{SandboxConfig, SandboxConfigError},
         images::{
+            catalog::OptionalImages,
             manifest::{ImageError, VerifiedImage},
             pins::ArtifactPins,
         },
@@ -263,6 +293,14 @@ mod tests {
                 path: config.guest_image_dir.clone(),
             })
         }
+        fn optional_images(&self, _config: &SandboxConfig, _pins: &ArtifactPins) -> OptionalImages {
+            OptionalImages {
+                ai_guest: Err(ImageError::NotInCatalog { image: "ai-guest" }),
+                model: Err(ImageError::NotInCatalog {
+                    image: "model-server",
+                }),
+            }
+        }
     }
 
     fn factory(kvm: KvmStatus, os: &'static str) -> impl Fn(bool) -> Box<dyn HostProbe> {
@@ -310,6 +348,7 @@ mod tests {
             runtime: &runtime,
             interrupt: &crate::commands::ctrl_c,
             progress_sink: &crate::progress::ProgressSink::stderr,
+            live: &crate::test_harness::test_live(),
         };
         execute(args.iter().copied(), &context, out, err)
     }
@@ -487,5 +526,31 @@ mod tests {
         let text = String::from_utf8(out).unwrap();
         assert!(text.contains("\"guest-image\""));
         assert!(text.contains("\"database\""));
+    }
+
+    #[test]
+    fn execute_when_abort_has_no_database_or_demo_no_catalog_says_what_is_missing() {
+        // Arrange
+        let folder = tempfile::tempdir().unwrap();
+        let missing = folder.path().join("missing").display().to_string();
+
+        // Act
+        let (abort_code, _, abort_err) =
+            crate::test_harness::luigi_without_database(&["abort", "01J0000000000000000000000R"]);
+        let (demo_code, demo_out, demo_err) =
+            crate::test_harness::luigi_without_database(&["demo", "--catalog-dir", &missing]);
+
+        // Assert
+        assert_eq!(abort_code, 1, "{abort_err}");
+        assert!(
+            abort_err.contains("no database is configured"),
+            "{abort_err}"
+        );
+        assert_ne!(demo_code, 0, "{demo_err}");
+        assert_eq!(demo_out, "");
+        assert!(
+            demo_err.contains("cannot read the catalog root"),
+            "{demo_err}"
+        );
     }
 }

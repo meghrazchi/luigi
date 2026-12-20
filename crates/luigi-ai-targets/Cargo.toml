@@ -11,7 +11,9 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+base64 = { workspace = true }
 luigi-core = { workspace = true }
+luigi-guest-agent = { workspace = true }
 tokio = { workspace = true }
 axum = { workspace = true }
 hyper = { workspace = true }

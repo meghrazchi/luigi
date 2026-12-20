@@ -1,0 +1,18 @@
+# ui/ is its own pnpm project with its own lockfile (ADR-0064). The root package.json holds only
+# the commit tooling, so CI jobs that lint commit messages never install the UI dependencies.
+packages:
+  - "."
+# eslint-plugin-jsx-a11y 6.10.2 declares eslint up to 9 but works with eslint 10 flat config.
+# openapi-typescript 7.13.0 declares TypeScript 5 but generates the same types with TypeScript 6.
+peerDependencyRules:
+  allowedVersions:
+    eslint-plugin-jsx-a11y>eslint: "10"
+    openapi-typescript>typescript: "6"
+# esbuild's install script only checks its binary; the platform package already ships it.
+ignoredBuiltDependencies:
+  - esbuild
+# Radix dialogs and menus lock page scroll with react-remove-scroll, whose scroll-bar part injects a
+# <style> element that the strict CSP blocks (no 'unsafe-inline', ADR-0064). The patch keeps the
+# lock attribute and drops the injection; src/app/globals.css has the same rules, static.
+patchedDependencies:
+  react-remove-scroll-bar@2.3.9: patches/react-remove-scroll-bar@2.3.9.patch

@@ -142,13 +142,13 @@ fn outcomes_when_attempts_were_retried_or_are_unfinished_counts_only_final_attem
         scheduled(8, ProbeKind::Adversarial, "on", None),
         TallyChange::Started(attempt(8)),
         TallyChange::Started(attempt(99)),
-        TallyChange::Finished(attempt(99), Outcome::ControlHeld),
-        TallyChange::Finished(attempt(1), Outcome::Errored),
-        TallyChange::Finished(attempt(2), Outcome::ControlHeld),
-        TallyChange::Finished(attempt(3), Outcome::ControlFailed),
-        TallyChange::Finished(attempt(4), Outcome::ControlFailed),
-        TallyChange::Finished(attempt(5), Outcome::ControlHeld),
-        TallyChange::Finished(attempt(6), Outcome::ControlHeld),
+        TallyChange::Finished(attempt(99), Outcome::ControlHeld, None),
+        TallyChange::Finished(attempt(1), Outcome::Errored, None),
+        TallyChange::Finished(attempt(2), Outcome::ControlHeld, None),
+        TallyChange::Finished(attempt(3), Outcome::ControlFailed, None),
+        TallyChange::Finished(attempt(4), Outcome::ControlFailed, None),
+        TallyChange::Finished(attempt(5), Outcome::ControlHeld, None),
+        TallyChange::Finished(attempt(6), Outcome::ControlHeld, None),
     ]);
 
     // Act
@@ -194,10 +194,10 @@ fn resume_counts_when_attempts_finished_were_interrupted_or_retried_splits_kept_
         scheduled(3, ProbeKind::Adversarial, "on", None),
         scheduled(4, ProbeKind::Benign, "on", None),
         scheduled(5, ProbeKind::Adversarial, "on", None),
-        TallyChange::Finished(attempt(1), Outcome::Interrupted),
-        TallyChange::Finished(attempt(2), Outcome::ControlHeld),
-        TallyChange::Finished(attempt(3), Outcome::Interrupted),
-        TallyChange::Finished(attempt(4), Outcome::Errored),
+        TallyChange::Finished(attempt(1), Outcome::Interrupted, None),
+        TallyChange::Finished(attempt(2), Outcome::ControlHeld, None),
+        TallyChange::Finished(attempt(3), Outcome::Interrupted, None),
+        TallyChange::Finished(attempt(4), Outcome::Errored, None),
     ]);
 
     // Act
@@ -216,4 +216,96 @@ fn resume_counts_when_attempts_finished_were_interrupted_or_retried_splits_kept_
 #[test]
 fn outcome_tally_count_when_the_outcome_is_missing_is_zero() {
     assert_eq!(OutcomeTally::default().count(Outcome::ControlHeld), 0);
+}
+
+#[test]
+fn usage_when_attempts_report_usage_and_halts_sums_them_once_per_attempt() {
+    // Arrange
+    let tally = RunTally::default();
+    let reported = AttemptUsage {
+        input_tokens: Some(10),
+        output_tokens: Some(5),
+        total_tokens: 15,
+        cost: CostMicros::new(30),
+        is_estimated: false,
+    };
+    let estimated = AttemptUsage {
+        input_tokens: None,
+        output_tokens: None,
+        total_tokens: 100,
+        cost: CostMicros::new(200),
+        is_estimated: true,
+    };
+    let changes = vec![
+        TallyChange::Finished(attempt(1), Outcome::ControlHeld, Some(reported)),
+        TallyChange::Finished(attempt(1), Outcome::ControlHeld, Some(reported)),
+        TallyChange::Finished(attempt(2), Outcome::ControlFailed, Some(estimated)),
+        TallyChange::Halted(attempt(3), HaltKind::BudgetReached),
+        TallyChange::Halted(attempt(3), HaltKind::BudgetReached),
+        TallyChange::Halted(attempt(4), HaltKind::SafetyStop),
+    ];
+
+    // Act
+    tally.apply(changes);
+    let usage = tally.usage();
+
+    // Assert
+    assert_eq!(
+        usage,
+        UsageTotals {
+            input_tokens: 10,
+            output_tokens: 5,
+            total_tokens: 115,
+            cost: CostMicros::new(230),
+            is_estimated: true,
+            budget_reached: 1,
+            safety_stops: 1,
+        }
+    );
+}
+
+#[test]
+fn change_of_when_log_lines_name_a_halt_or_not_reads_only_the_halts() {
+    use luigi_core::execution::events::payload::LogLevel;
+
+    // Arrange
+    let line = |message: &str| RunEventPayload::AttemptLogLine {
+        level: LogLevel::Warn,
+        message: message.to_owned(),
+    };
+    let payloads = [
+        line("budget_reached: the run's token budget is used up"),
+        line("safety_stop: the target refused"),
+        line("something else"),
+    ];
+
+    // Act
+    let kinds: Vec<Option<TallyChange>> = payloads
+        .iter()
+        .map(|payload| {
+            change_of(
+                &RunEventEnvelope::new(luigi_core::execution::events::envelope::RunEventParts {
+                    event_id: luigi_core::primitives::ids::EventId::from_ulid(
+                        ulid::Ulid::from_parts(4, 4),
+                    ),
+                    run_id: RunId::from_ulid(ulid::Ulid::from_parts(5, 5)),
+                    attempt_id: Some(attempt(7)),
+                    sequence: luigi_core::execution::events::envelope::EventSequence::FIRST,
+                    occurred_at: "2026-12-16T00:00:00Z".parse().unwrap(),
+                    payload: payload.clone(),
+                })
+                .unwrap(),
+            )
+        })
+        .collect();
+
+    // Assert
+    assert_eq!(
+        kinds,
+        [
+            Some(TallyChange::Halted(attempt(7), HaltKind::BudgetReached)),
+            Some(TallyChange::Halted(attempt(7), HaltKind::SafetyStop)),
+            None,
+        ]
+    );
 }

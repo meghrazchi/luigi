@@ -271,6 +271,20 @@ pub fn encode_request(request: &ApiRequest) -> Result<Vec<u8>, ApiError> {
     Ok(bytes)
 }
 
+/// Reads one chunk, retrying reads that a signal interrupted (`EINTR`).
+///
+/// A signal (for example from reaping a child process) can interrupt a blocking read before
+/// any byte arrives. That is not a socket failure, so the read is tried again; the socket's read
+/// timeout still bounds each attempt.
+fn read_retrying_interrupts(source: &mut impl Read, chunk: &mut [u8]) -> io::Result<usize> {
+    loop {
+        match source.read(chunk) {
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            result => return result,
+        }
+    }
+}
+
 /// Parses a response from the bytes read so far.
 ///
 /// Returns `Ok(None)` while the head or the announced body is incomplete. Without a
@@ -445,8 +459,7 @@ impl FirecrackerApiClient {
         let mut received = Vec::new();
         let mut chunk = [0_u8; READ_CHUNK_BYTES];
         loop {
-            let count = stream
-                .read(&mut chunk)
+            let count = read_retrying_interrupts(stream, &mut chunk)
                 .map_err(|error| ApiError::read(&self.socket_path, &error))?;
             received.extend_from_slice(chunk.get(..count).unwrap_or_default());
             if received.len() > MAX_RESPONSE_BYTES {
@@ -594,6 +607,57 @@ mod tests {
             ApiError::TooLarge.with_request_path("/p"),
             ApiError::TooLarge
         );
+    }
+
+    /// Reader that fails with `Interrupted` a set number of times, then yields its bytes.
+    struct InterruptedReader {
+        interruptions_left: usize,
+        bytes: &'static [u8],
+    }
+
+    impl Read for InterruptedReader {
+        fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+            if self.interruptions_left > 0 {
+                self.interruptions_left = self.interruptions_left.saturating_sub(1);
+                return Err(io::Error::from(io::ErrorKind::Interrupted));
+            }
+            let count = self.bytes.len().min(buffer.len());
+            buffer[..count].copy_from_slice(&self.bytes[..count]);
+            Ok(count)
+        }
+    }
+
+    #[test]
+    fn read_retrying_interrupts_when_a_signal_interrupts_reads_returns_the_bytes() {
+        let mut reader = InterruptedReader {
+            interruptions_left: 3,
+            bytes: b"HTTP",
+        };
+        let mut chunk = [0_u8; 8];
+
+        let count = read_retrying_interrupts(&mut reader, &mut chunk).unwrap();
+
+        assert_eq!(&chunk[..count], b"HTTP");
+        assert_eq!(reader.interruptions_left, 0);
+    }
+
+    #[test]
+    fn read_retrying_interrupts_when_the_read_fails_otherwise_returns_the_error() {
+        let mut source = FailingReader;
+        let mut chunk = [0_u8; 8];
+
+        let error = read_retrying_interrupts(&mut source, &mut chunk).unwrap_err();
+
+        assert_eq!(error.kind(), io::ErrorKind::ConnectionReset);
+    }
+
+    /// Reader that always fails with a reset connection.
+    struct FailingReader;
+
+    impl Read for FailingReader {
+        fn read(&mut self, _buffer: &mut [u8]) -> io::Result<usize> {
+            Err(io::Error::from(io::ErrorKind::ConnectionReset))
+        }
     }
 
     #[test]

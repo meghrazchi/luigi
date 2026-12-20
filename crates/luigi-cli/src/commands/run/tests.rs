@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use luigi_app::running::TargetStart;
+use luigi_app::running::{TargetChoice, TargetStart};
 use luigi_core::primitives::ids::{CategoryId, IdSourcePort};
 
 use super::*;
@@ -118,6 +118,77 @@ fn run_run_when_no_category_was_given_is_a_usage_error() {
     assert!(unwritable.is_err());
 }
 
+#[test]
+fn run_with_the_local_model_in_live_mode_is_a_usage_error_before_anything_runs() {
+    // Act
+    let (code, out, err, _progress) = luigi(
+        &[
+            "run",
+            "--category",
+            "21-ai-ml-llm",
+            "--mode",
+            "live",
+            "--model",
+            "local",
+        ],
+        &no_database,
+    );
+
+    // Assert
+    assert_eq!(code, USAGE_ERROR);
+    assert_eq!(out, "");
+    assert_eq!(err, format!("error: {MODEL_WITH_LIVE_MODE}\n"));
+}
+
+#[test]
+fn run_with_the_local_model_on_loopback_is_refused_with_the_firecracker_hint() {
+    // Arrange
+    let loopback = |name: &str| match name {
+        "LUIGI_SANDBOX_BACKEND" => Some("loopback".to_owned()),
+        _ => closed_database(name),
+    };
+
+    // Act
+    let (code, out, err, _progress) = luigi(
+        &["run", "--category", "21-ai-ml-llm", "--model", "local"],
+        &loopback,
+    );
+
+    // Assert
+    assert_eq!(code, CHECK_FAILED);
+    assert_eq!(out, "");
+    assert!(
+        err.contains("--model local needs the Firecracker sandbox backend"),
+        "{err}"
+    );
+}
+
+#[test]
+fn run_live_refusal_of_the_local_model_when_unwritable_returns_the_output_error() {
+    // Arrange
+    let arguments = RunArguments {
+        model: ModelChoice::Local,
+        live_mode: Box::new(crate::arguments::LiveRunArguments {
+            mode: Some(ModeFilter::Live),
+            ..crate::arguments::LiveRunArguments::default()
+        }),
+        ..parsed_arguments()
+    };
+
+    // Act
+    let result = with_context(&no_database, &SharedBuffer::default(), |context| {
+        run_run(
+            &arguments,
+            context,
+            &mut Vec::new(),
+            &mut FailAfter { remaining: 0 },
+        )
+    });
+
+    // Assert
+    assert!(result.is_err());
+}
+
 fn parsed_arguments() -> RunArguments {
     RunArguments {
         category: Some(category()),
@@ -126,7 +197,9 @@ fn parsed_arguments() -> RunArguments {
         trials: None,
         seed: None,
         parallel: crate::planning::DEFAULT_PARALLEL_ATTEMPTS,
+        model: ModelChoice::Mock,
         live: false,
+        live_mode: Box::default(),
         sources: real_sources(),
         display: DisplayArguments {
             format: OutputFormat::Table,
@@ -228,10 +301,10 @@ fn plan_and_run_when_the_fixtures_do_not_start_reports_why() {
         seed: Some(ShuffleSeed::new(1)),
         sources: &real_sources(),
         display: &display,
-        profile: LOOPBACK_PROFILE,
         is_demo: false,
+        model: luigi_core::execution::run_model::RunModel::Mock,
     };
-    let failing_start = |_ids: Arc<dyn IdSourcePort>| -> TargetStart {
+    let failing_start = |_choice: TargetChoice, _ids: Arc<dyn IdSourcePort>| -> TargetStart {
         Box::pin(std::future::ready(Err(RunCommandError::NotReady {
             fixes: "fixtures refused".to_owned(),
         })))

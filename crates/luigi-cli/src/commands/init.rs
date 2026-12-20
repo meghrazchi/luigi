@@ -3,8 +3,12 @@
 //! Required role: `runner`. The command only writes one file in the given folder, and never
 //! overwrites: an existing `.env` is kept as it is. The file holds no password. Luigi reads its
 //! settings from the environment, so the file is loaded by the shell (or by a tool such as
-//! direnv) before the other commands run. A `luigi.toml` config file does not exist yet, so
-//! `init` does not write one.
+//! direnv) before the other commands run. `init` does not write the config file
+//! (`~/.config/luigi/config.toml`).
+//!
+//! `luigi init --evidence-key` (role `live-requester`) instead makes a new evidence key for live
+//! runs and stores it in the OS keychain (ADR-0061 j). It prints the key ID and the reference to
+//! put in `LUIGI_EVIDENCE_KEY_REF`, never the key.
 
 use std::{
     fs::OpenOptions,
@@ -12,11 +16,14 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use luigi_app::live::evidence_keys::{
+    CreatedEvidenceKey, EVIDENCE_KEY_REF_VARIABLE, create_evidence_key,
+};
 use serde_json::json;
 
 use crate::{
     arguments::{InitArguments, OutputFormat},
-    commands::{CHECK_FAILED, ExitStatusCode, SUCCESS},
+    commands::{CHECK_FAILED, CliContext, ExitStatusCode, SUCCESS},
     output::OutputError,
 };
 
@@ -134,9 +141,19 @@ pub fn write_env_file(directory: &Path) -> Result<(PathBuf, EnvFileStatus), Init
 /// Returns [`OutputError`] when the result or an error message cannot be written.
 pub fn run_init(
     arguments: &InitArguments,
+    context: &CliContext<'_>,
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<ExitStatusCode, OutputError> {
+    if arguments.evidence_key {
+        return match create_evidence_key(context.live.keychain.as_ref()) {
+            Ok(created) => render_evidence_key(&created, arguments.format, out).map(|()| SUCCESS),
+            Err(error) => {
+                writeln!(err, "error: {error}")?;
+                Ok(CHECK_FAILED)
+            }
+        };
+    }
     match write_env_file(&arguments.directory) {
         Ok((path, status)) => render_init(&path, status, arguments.format, out).map(|()| SUCCESS),
         Err(error) => {
@@ -144,6 +161,32 @@ pub fn run_init(
             Ok(CHECK_FAILED)
         }
     }
+}
+
+/// Writes the new evidence key's ID and reference, never the key.
+///
+/// # Errors
+///
+/// Returns [`OutputError`] when writing fails.
+pub fn render_evidence_key(
+    created: &CreatedEvidenceKey,
+    format: OutputFormat,
+    out: &mut dyn Write,
+) -> Result<(), OutputError> {
+    match format {
+        OutputFormat::Json => {
+            serde_json::to_writer_pretty(&mut *out, created)?;
+            writeln!(out)?;
+        }
+        OutputFormat::Table => writeln!(
+            out,
+            "Created evidence key {} in the OS keychain. Live runs encrypt their evidence with \
+             it.\nSet this before a live run, and keep it set to read the evidence:\n  \
+             export {EVIDENCE_KEY_REF_VARIABLE}={}",
+            created.key_id, created.reference
+        )?,
+    }
+    Ok(())
 }
 
 /// Writes the result of `luigi init` as a table or as JSON.

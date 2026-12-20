@@ -53,6 +53,10 @@ pub enum CheckId {
     Jailer,
     /// The guest image is built and matches its recorded hashes.
     GuestImage,
+    /// The AI guest image (fixture apps and mock LLM) is built and verified; sandbox runs need it.
+    AiGuestImage,
+    /// The local model image is built and verified; only `--model local` needs it.
+    ModelImage,
     /// The sudo that starts the jailer can load the narrow jailer rule.
     Sudo,
     /// Sandbox egress is denied.
@@ -82,6 +86,8 @@ impl CheckId {
             Self::Firecracker => "firecracker",
             Self::Jailer => "jailer",
             Self::GuestImage => "guest-image",
+            Self::AiGuestImage => "ai-guest-image",
+            Self::ModelImage => "model-image",
             Self::Sudo => "sudo",
             Self::EgressDeny => "egress-deny",
             Self::Database => "database",
@@ -331,6 +337,8 @@ mod tests {
         assert_eq!(CheckId::Firecracker.slug(), "firecracker");
         assert_eq!(CheckId::Jailer.slug(), "jailer");
         assert_eq!(CheckId::GuestImage.slug(), "guest-image");
+        assert_eq!(CheckId::AiGuestImage.slug(), "ai-guest-image");
+        assert_eq!(CheckId::ModelImage.slug(), "model-image");
         assert_eq!(CheckId::Sudo.slug(), "sudo");
         assert_eq!(CheckId::EgressDeny.slug(), "egress-deny");
         assert_eq!(CheckId::Database.slug(), "database");

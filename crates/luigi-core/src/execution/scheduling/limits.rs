@@ -151,6 +151,7 @@ impl TokenCount {
     Hash,
     Default,
     serde::Serialize,
+    serde::Deserialize,
     schemars::JsonSchema,
 )]
 #[serde(transparent)]

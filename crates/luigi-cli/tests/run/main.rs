@@ -1,5 +1,6 @@
 //! `luigi run`, `luigi abort` and `luigi demo` against the loopback fixtures and a real
-//! PostgreSQL 17 in Docker (ADR-0057 f, g, h).
+//! PostgreSQL 17 in Docker (ADR-0057 f, g, h), and `luigi run --mode live` and `luigi target
+//! check` against an HTTPS test app on 127.0.0.1 (ADR-0061, ADR-0062 m).
 //!
 //! Every test starts its own container through `testcontainers`, so tests share nothing and run
 //! in parallel (ADR-0047). The nextest test group `postgres` limits how many run at once.
@@ -212,13 +213,33 @@ fn luigi_with(
     err: &mut dyn Write,
     progress: &SharedBuffer,
 ) -> u8 {
-    let make_probe = |_boot_canary: bool| -> Box<dyn HostProbe> {
-        Box::new(SystemHostProbe::new(std::env::temp_dir()))
-    };
     let environment = |name: &str| match name {
         "LUIGI_DATABASE_URL" => Some(url.to_owned()),
         "USER" => Some("tester".to_owned()),
         _ => None,
+    };
+    let live = luigi_cli::live::LiveContext {
+        keychain: Arc::new(luigi_test_support::fakes::keychain::MemoryKeychain::default()),
+        resolver: Arc::new(luigi_live::egress::resolver::StaticResolver::new()),
+        terminal: Arc::new(luigi_cli::live::ScriptedTerminal::new(false, [])),
+        environment: Arc::new(|_: &str| None),
+    };
+    luigi_in(runtime, &environment, &live, args, out, err, progress)
+}
+
+/// Runs the CLI with this environment and live context and, unless `args` name their own, the
+/// repository's scenario and catalog folders.
+fn luigi_in(
+    runtime: &Runtime,
+    environment: &dyn Fn(&str) -> Option<String>,
+    live: &luigi_cli::live::LiveContext,
+    args: &[&str],
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+    progress: &SharedBuffer,
+) -> u8 {
+    let make_probe = |_boot_canary: bool| -> Box<dyn HostProbe> {
+        Box::new(SystemHostProbe::new(std::env::temp_dir()))
     };
     let progress_sink = || ProgressSink {
         writer: Box::new(progress.clone()),
@@ -226,14 +247,16 @@ fn luigi_with(
     };
     let context = CliContext {
         make_probe: &make_probe,
-        environment: &environment,
+        environment,
         runtime,
         interrupt: &luigi_cli::commands::ctrl_c,
         progress_sink: &progress_sink,
+        live,
     };
     let scenario_dir = repository_root().join("scenarios").display().to_string();
     let catalog_dir = repository_root().join("docs/attacks").display().to_string();
-    let takes_sources = matches!(args.first(), Some(&("run" | "demo")));
+    let takes_sources =
+        matches!(args.first(), Some(&("run" | "demo"))) && args.get(1) != Some(&"rollback");
     let sources = [
         ("--scenario-dir", scenario_dir.as_str()),
         ("--catalog-dir", catalog_dir.as_str()),
@@ -680,6 +703,7 @@ fn demo_when_run_explains_its_numbers_and_records_the_demo_profile() {
     );
 }
 
+mod live;
 mod resume;
 
 #[test]

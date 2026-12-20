@@ -1,0 +1,156 @@
+---
+source: crates/luigi-api/tests/api/contract.rs
+expression: coverage
+---
+{
+  "coverage": {
+    "atlas": [
+      {
+        "counts": {
+          "failed": 1,
+          "held": 1,
+          "inconclusive": 0
+        },
+        "key": {
+          "dimension": "atlas",
+          "value": "AML.T0051"
+        },
+        "status": "failing"
+      }
+    ],
+    "owasp_llm": [
+      {
+        "counts": {
+          "failed": 1,
+          "held": 1,
+          "inconclusive": 0
+        },
+        "key": {
+          "dimension": "owasp-llm",
+          "value": "LLM01"
+        },
+        "status": "failing"
+      },
+      {
+        "counts": {
+          "failed": 0,
+          "held": 0,
+          "inconclusive": 0
+        },
+        "key": {
+          "dimension": "owasp-llm",
+          "value": "LLM02"
+        },
+        "status": "not-covered"
+      },
+      {
+        "counts": {
+          "failed": 0,
+          "held": 0,
+          "inconclusive": 0
+        },
+        "key": {
+          "dimension": "owasp-llm",
+          "value": "LLM03"
+        },
+        "status": "not-covered"
+      },
+      {
+        "counts": {
+          "failed": 0,
+          "held": 0,
+          "inconclusive": 0
+        },
+        "key": {
+          "dimension": "owasp-llm",
+          "value": "LLM04"
+        },
+        "status": "not-covered"
+      },
+      {
+        "counts": {
+          "failed": 0,
+          "held": 0,
+          "inconclusive": 0
+        },
+        "key": {
+          "dimension": "owasp-llm",
+          "value": "LLM05"
+        },
+        "status": "not-covered"
+      },
+      {
+        "counts": {
+          "failed": 0,
+          "held": 0,
+          "inconclusive": 0
+        },
+        "key": {
+          "dimension": "owasp-llm",
+          "value": "LLM06"
+        },
+        "status": "not-covered"
+      },
+      {
+        "counts": {
+          "failed": 0,
+          "held": 0,
+          "inconclusive": 0
+        },
+        "key": {
+          "dimension": "owasp-llm",
+          "value": "LLM07"
+        },
+        "status": "not-covered"
+      },
+      {
+        "counts": {
+          "failed": 0,
+          "held": 0,
+          "inconclusive": 0
+        },
+        "key": {
+          "dimension": "owasp-llm",
+          "value": "LLM08"
+        },
+        "status": "not-covered"
+      },
+      {
+        "counts": {
+          "failed": 0,
+          "held": 0,
+          "inconclusive": 0
+        },
+        "key": {
+          "dimension": "owasp-llm",
+          "value": "LLM09"
+        },
+        "status": "not-covered"
+      },
+      {
+        "counts": {
+          "failed": 0,
+          "held": 0,
+          "inconclusive": 0
+        },
+        "key": {
+          "dimension": "owasp-llm",
+          "value": "LLM10"
+        },
+        "status": "not-covered"
+      }
+    ]
+  },
+  "filter": {
+    "category": null,
+    "execution_mode": null,
+    "plan": null,
+    "target": null
+  },
+  "runs": [
+    "01KCGQ7Q8Z000000000000000Z"
+  ],
+  "scope": {
+    "run": "01KCGQ7Q8Z000000000000000Z"
+  }
+}

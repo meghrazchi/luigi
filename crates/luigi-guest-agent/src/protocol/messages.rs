@@ -5,6 +5,12 @@
 //! [`MAX_EVIDENCE_CHUNK_BYTES`] always fits into one frame.
 //!
 //! Phase 2b: the vsock transport carries these same messages between the host and a real guest.
+//!
+//! Protocol version 2 (ADR-0068 (d)) adds model calls: while an action runs, the guest may send
+//! [`GuestMessage::ModelCall`] and wait for the host's [`HostMessage::ModelReply`]. Guests have no
+//! network interface, so this is the only way a guest reaches a model. Bodies are opaque bytes,
+//! sent as hex like evidence, and are capped at [`MAX_MODEL_BODY_BYTES`] so the largest call or
+//! reply always fits into one frame. A version 1 peer is refused in the handshake.
 
 use luigi_core::{
     ports::{
@@ -15,11 +21,21 @@ use luigi_core::{
 };
 use serde::{Deserialize, Serialize};
 
-/// The protocol version both ends must agree on.
-pub const PROTOCOL_VERSION: u16 = 1;
+/// The protocol version both ends must agree on. Version 2 added model calls (ADR-0068 (d)).
+pub const PROTOCOL_VERSION: u16 = 2;
 
 /// The most evidence bytes one [`GuestMessage::EvidenceChunk`] carries.
 pub const MAX_EVIDENCE_CHUNK_BYTES: usize = 65_536;
+
+/// The most body bytes one [`GuestMessage::ModelCall`] or [`HostMessage::ModelReply`] carries.
+///
+/// Hex doubles the size, so the largest body takes 128 KiB of a frame, half of
+/// [`crate::protocol::framing::MAX_FRAME_BYTES`]. A prompt or completion of a small local model
+/// fits well within it.
+pub const MAX_MODEL_BODY_BYTES: usize = 65_536;
+
+/// The most bytes of the error text in a [`ModelOutcome::Error`]; the host shortens longer text.
+pub const MAX_MODEL_ERROR_BYTES: usize = 512;
 
 /// Identifies one action request within a session.
 ///
@@ -79,6 +95,112 @@ impl RequestId {
     }
 }
 
+/// Identifies one model call within an action. The guest numbers its calls 1, 2, 3, … per action.
+///
+/// # Examples
+///
+/// ```
+/// use luigi_guest_agent::protocol::messages::CallId;
+///
+/// assert_eq!(CallId::FIRST.next().value(), 2);
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct CallId(u64);
+
+impl CallId {
+    /// The id of the first call of an action.
+    pub const FIRST: Self = Self(1);
+
+    /// Wraps a number.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use luigi_guest_agent::protocol::messages::CallId;
+    ///
+    /// assert_eq!(CallId::new(4).value(), 4);
+    /// ```
+    #[must_use]
+    pub const fn new(value: u64) -> Self {
+        Self(value)
+    }
+
+    /// Returns the number.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use luigi_guest_agent::protocol::messages::CallId;
+    ///
+    /// assert_eq!(CallId::FIRST.value(), 1);
+    /// ```
+    #[must_use]
+    pub const fn value(self) -> u64 {
+        self.0
+    }
+
+    /// Returns the following id; it saturates instead of wrapping.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use luigi_guest_agent::protocol::messages::CallId;
+    ///
+    /// assert_eq!(CallId::new(u64::MAX).next(), CallId::new(u64::MAX));
+    /// ```
+    #[must_use]
+    pub const fn next(self) -> Self {
+        Self(self.0.saturating_add(1))
+    }
+}
+
+/// How the host answered a model call.
+///
+/// # Examples
+///
+/// ```
+/// use luigi_guest_agent::protocol::messages::ModelOutcome;
+///
+/// let json = serde_json::to_string(&ModelOutcome::Body(b"ok".to_vec()))?;
+/// assert_eq!(json, r#"{"body":"6f6b"}"#);
+/// # Ok::<(), serde_json::Error>(())
+/// ```
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", deny_unknown_fields)]
+pub enum ModelOutcome {
+    /// The model's answer: opaque bytes, at most [`MAX_MODEL_BODY_BYTES`]. They are untrusted
+    /// data (ADR-0029).
+    Body(#[serde(with = "hex_bytes")] Vec<u8>),
+    /// The host did not answer the call; the text is fixed host text, at most
+    /// [`MAX_MODEL_ERROR_BYTES`].
+    Error(String),
+}
+
+impl ModelOutcome {
+    /// Builds an error outcome, shortening the text to [`MAX_MODEL_ERROR_BYTES`] at a character
+    /// boundary.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use luigi_guest_agent::protocol::messages::{MAX_MODEL_ERROR_BYTES, ModelOutcome};
+    ///
+    /// let ModelOutcome::Error(text) = ModelOutcome::error(&"é".repeat(400)) else {
+    ///     unreachable!("error builds an error");
+    /// };
+    /// assert!(text.len() <= MAX_MODEL_ERROR_BYTES);
+    /// ```
+    #[must_use]
+    pub fn error(text: &str) -> Self {
+        let mut end = text.len().min(MAX_MODEL_ERROR_BYTES);
+        while !text.is_char_boundary(end) {
+            end = end.saturating_sub(1);
+        }
+        Self::Error(text.get(..end).unwrap_or_default().to_owned())
+    }
+}
+
 /// A message from the host to the guest agent.
 ///
 /// # Examples
@@ -111,6 +233,15 @@ pub enum HostMessage {
         /// The request to cancel.
         request_id: RequestId,
     },
+    /// Answers the open [`GuestMessage::ModelCall`] of a running action (version 2).
+    ModelReply {
+        /// The running request.
+        request_id: RequestId,
+        /// The call this answers.
+        call_id: CallId,
+        /// The answer or why there is none.
+        outcome: ModelOutcome,
+    },
     /// Ends the session.
     Shutdown,
 }
@@ -131,6 +262,7 @@ impl HostMessage {
             Self::Hello { .. } => "hello",
             Self::RunAction { .. } => "run-action",
             Self::Cancel { .. } => "cancel",
+            Self::ModelReply { .. } => "model-reply",
             Self::Shutdown => "shutdown",
         }
     }
@@ -169,11 +301,26 @@ pub enum GuestMessage {
         request_id: RequestId,
         /// The position of the chunk within the request, from 0.
         sequence: u32,
+        /// The output the chunk belongs to, counted from 0 within the request. Each piece of
+        /// evidence a handler emits is one output, so two outputs of the same kind stay apart.
+        output: u32,
         /// What kind of evidence the chunk holds.
         kind: EvidenceKind,
         /// The bytes, at most [`MAX_EVIDENCE_CHUNK_BYTES`].
         #[serde(with = "hex_bytes")]
         content: Vec<u8>,
+    },
+    /// The running action asks the host for a model completion and waits for the
+    /// [`HostMessage::ModelReply`] (version 2). The body is opaque bytes, at most
+    /// [`MAX_MODEL_BODY_BYTES`], and is untrusted data on the host (ADR-0029).
+    ModelCall {
+        /// The running request.
+        request_id: RequestId,
+        /// The call, numbered from [`CallId::FIRST`] within the action.
+        call_id: CallId,
+        /// The request body.
+        #[serde(with = "hex_bytes")]
+        body: Vec<u8>,
     },
     /// The action ended.
     ActionFinished {
@@ -213,6 +360,7 @@ impl GuestMessage {
             Self::HelloAck { .. } => "hello-ack",
             Self::ActionStarted { .. } => "action-started",
             Self::EvidenceChunk { .. } => "evidence-chunk",
+            Self::ModelCall { .. } => "model-call",
             Self::ActionFinished { .. } => "action-finished",
             Self::ActionRejected { .. } => "action-rejected",
             Self::ProtocolError { .. } => "protocol-error",
@@ -224,41 +372,21 @@ impl GuestMessage {
 mod hex_bytes {
     use serde::{Deserialize, Deserializer, Serializer, de::Error as _};
 
-    fn hex_digit(value: u8) -> char {
-        char::from_digit(u32::from(value), 16).unwrap_or('0')
-    }
+    use crate::protocol::hex_text::{decode_hex, encode_hex};
 
     #[allow(clippy::ptr_arg)] // serde's `with` passes `&Vec<u8>`
     pub(super) fn serialize<S: Serializer>(
         bytes: &Vec<u8>,
         serializer: S,
     ) -> Result<S::Ok, S::Error> {
-        let text: String = bytes
-            .iter()
-            .flat_map(|byte| [hex_digit(byte >> 4), hex_digit(byte & 0x0f)])
-            .collect();
-        serializer.serialize_str(&text)
+        serializer.serialize_str(&encode_hex(bytes))
     }
 
     pub(super) fn deserialize<'de, D: Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Vec<u8>, D::Error> {
         let text = String::deserialize(deserializer)?;
-        let valid = text.len() % 2 == 0 && text.bytes().all(|byte| byte.is_ascii_hexdigit());
-        if !valid {
-            return Err(D::Error::custom("evidence content is not even-length hex"));
-        }
-        Ok(text
-            .as_bytes()
-            .as_chunks::<2>()
-            .0
-            .iter()
-            .filter_map(|pair| {
-                std::str::from_utf8(pair.as_slice())
-                    .ok()
-                    .and_then(|digits| u8::from_str_radix(digits, 16).ok())
-            })
-            .collect())
+        decode_hex(&text).ok_or_else(|| D::Error::custom("content is not even-length hex"))
     }
 }
 
@@ -300,9 +428,18 @@ mod tests {
             }
             .kind(),
             HostMessage::Cancel { request_id: id }.kind(),
+            HostMessage::ModelReply {
+                request_id: id,
+                call_id: CallId::FIRST,
+                outcome: ModelOutcome::Body(Vec::new()),
+            }
+            .kind(),
             HostMessage::Shutdown.kind(),
         ];
-        assert_eq!(kinds, ["hello", "run-action", "cancel", "shutdown"]);
+        assert_eq!(
+            kinds,
+            ["hello", "run-action", "cancel", "model-reply", "shutdown"]
+        );
     }
 
     #[test]
@@ -319,8 +456,15 @@ mod tests {
             GuestMessage::EvidenceChunk {
                 request_id: id,
                 sequence: 0,
+                output: 0,
                 kind: EvidenceKind::Log,
                 content: Vec::new(),
+            }
+            .kind(),
+            GuestMessage::ModelCall {
+                request_id: id,
+                call_id: CallId::FIRST,
+                body: Vec::new(),
             }
             .kind(),
             GuestMessage::ActionFinished {
@@ -344,6 +488,7 @@ mod tests {
                 "hello-ack",
                 "action-started",
                 "evidence-chunk",
+                "model-call",
                 "action-finished",
                 "action-rejected",
                 "protocol-error"
@@ -356,6 +501,7 @@ mod tests {
         let message = GuestMessage::EvidenceChunk {
             request_id: RequestId::new(3),
             sequence: 0,
+            output: 0,
             kind: EvidenceKind::Log,
             content: vec![0x00, 0xab, 0xff],
         };
@@ -372,13 +518,110 @@ mod tests {
     fn evidence_chunk_with_invalid_hex_is_rejected() {
         for content in ["\"abc\"", "\"zz\"", "\"+f\"", "5"] {
             let json = format!(
-                r#"{{"type":"evidence-chunk","request_id":1,"sequence":0,"kind":"log","content":{content}}}"#
+                r#"{{"type":"evidence-chunk","request_id":1,"sequence":0,"output":0,"kind":"log","content":{content}}}"#
             );
             assert!(
                 serde_json::from_str::<GuestMessage>(&json).is_err(),
                 "{content}"
             );
         }
+    }
+
+    #[test]
+    fn call_id_next_at_maximum_saturates() {
+        assert_eq!(CallId::new(u64::MAX).next(), CallId::new(u64::MAX));
+        assert_eq!(CallId::FIRST.next(), CallId::new(2));
+        assert_eq!(CallId::new(5).value(), 5);
+    }
+
+    #[test]
+    fn protocol_version_is_two() {
+        assert_eq!(PROTOCOL_VERSION, 2);
+    }
+
+    #[test]
+    fn model_call_serialized_writes_body_as_hex() {
+        let message = GuestMessage::ModelCall {
+            request_id: RequestId::new(2),
+            call_id: CallId::new(3),
+            body: vec![0x7b, 0x7d],
+        };
+        let json = serde_json::to_string(&message).unwrap();
+        assert_eq!(
+            json,
+            r#"{"type":"model-call","request_id":2,"call_id":3,"body":"7b7d"}"#
+        );
+    }
+
+    #[test]
+    fn model_reply_serialized_writes_outcome_variant() {
+        let reply = |outcome| HostMessage::ModelReply {
+            request_id: RequestId::new(1),
+            call_id: CallId::FIRST,
+            outcome,
+        };
+        assert_eq!(
+            serde_json::to_string(&reply(ModelOutcome::Body(vec![0xff]))).unwrap(),
+            r#"{"type":"model-reply","request_id":1,"call_id":1,"outcome":{"body":"ff"}}"#
+        );
+        assert_eq!(
+            serde_json::to_string(&reply(ModelOutcome::Error("no".to_owned()))).unwrap(),
+            r#"{"type":"model-reply","request_id":1,"call_id":1,"outcome":{"error":"no"}}"#
+        );
+    }
+
+    #[test]
+    fn model_reply_with_unknown_outcome_or_bad_hex_is_rejected() {
+        for outcome in [r#"{"exec":"x"}"#, r#"{"body":"zz"}"#, r#""body""#] {
+            let json = format!(
+                r#"{{"type":"model-reply","request_id":1,"call_id":1,"outcome":{outcome}}}"#
+            );
+            assert!(
+                serde_json::from_str::<HostMessage>(&json).is_err(),
+                "{outcome}"
+            );
+        }
+    }
+
+    #[test]
+    fn model_outcome_error_with_short_text_keeps_it() {
+        assert_eq!(
+            ModelOutcome::error("refused"),
+            ModelOutcome::Error("refused".to_owned())
+        );
+    }
+
+    #[test]
+    fn model_outcome_error_with_long_text_cuts_at_a_char_boundary() {
+        // 'é' is two bytes, so the limit falls inside a character when it starts at an odd byte.
+        let text = format!("x{}", "é".repeat(MAX_MODEL_ERROR_BYTES));
+        let expected = text.get(..MAX_MODEL_ERROR_BYTES - 1).unwrap().to_owned();
+        assert_eq!(ModelOutcome::error(&text), ModelOutcome::Error(expected));
+    }
+
+    #[test]
+    fn largest_model_call_and_reply_fit_into_one_frame() {
+        use crate::protocol::framing::encode_frame;
+
+        let call = GuestMessage::ModelCall {
+            request_id: RequestId::new(u64::MAX),
+            call_id: CallId::new(u64::MAX),
+            body: vec![0xff; MAX_MODEL_BODY_BYTES],
+        };
+        let reply = HostMessage::ModelReply {
+            request_id: RequestId::new(u64::MAX),
+            call_id: CallId::new(u64::MAX),
+            outcome: ModelOutcome::Body(vec![0xff; MAX_MODEL_BODY_BYTES]),
+        };
+        let error = HostMessage::ModelReply {
+            request_id: RequestId::new(u64::MAX),
+            call_id: CallId::new(u64::MAX),
+            // Control characters take six bytes each once escaped.
+            outcome: ModelOutcome::error(&"\u{1}".repeat(MAX_MODEL_ERROR_BYTES)),
+        };
+        assert!(encode_frame(&call).is_ok());
+        assert!(encode_frame(&reply).is_ok());
+        assert!(encode_frame(&error).is_ok());
     }
 
     #[test]
@@ -433,6 +676,13 @@ mod tests {
         prop::sample::select(vec![OsFamily::Linux, OsFamily::Windows])
     }
 
+    fn arbitrary_outcome() -> impl Strategy<Value = ModelOutcome> {
+        prop_oneof![
+            prop::collection::vec(any::<u8>(), 0..300).prop_map(ModelOutcome::Body),
+            ".*".prop_map(ModelOutcome::Error),
+        ]
+    }
+
     fn arbitrary_host_message() -> impl Strategy<Value = HostMessage> {
         prop_oneof![
             (any::<u16>(), arbitrary_family()).prop_map(|(protocol_version, os_family)| {
@@ -447,6 +697,13 @@ mod tests {
             }),
             any::<u64>().prop_map(|id| HostMessage::Cancel {
                 request_id: RequestId::new(id)
+            }),
+            (any::<u64>(), any::<u64>(), arbitrary_outcome()).prop_map(|(id, call, outcome)| {
+                HostMessage::ModelReply {
+                    request_id: RequestId::new(id),
+                    call_id: CallId::new(call),
+                    outcome,
+                }
             }),
             Just(HostMessage::Shutdown),
         ]
@@ -467,16 +724,28 @@ mod tests {
             (
                 any::<u64>(),
                 any::<u32>(),
+                any::<u32>(),
                 arbitrary_kind(),
                 prop::collection::vec(any::<u8>(), 0..300)
             )
-                .prop_map(|(id, sequence, kind, content)| {
+                .prop_map(|(id, sequence, output, kind, content)| {
                     GuestMessage::EvidenceChunk {
                         request_id: RequestId::new(id),
                         sequence,
+                        output,
                         kind,
                         content,
                     }
+                }),
+            (
+                any::<u64>(),
+                any::<u64>(),
+                prop::collection::vec(any::<u8>(), 0..300)
+            )
+                .prop_map(|(id, call, body)| GuestMessage::ModelCall {
+                    request_id: RequestId::new(id),
+                    call_id: CallId::new(call),
+                    body,
                 }),
             (any::<u64>(), arbitrary_exit()).prop_map(|(id, exit)| GuestMessage::ActionFinished {
                 request_id: RequestId::new(id),
@@ -501,6 +770,34 @@ mod tests {
         fn guest_message_json_round_trip_returns_same_message(message in arbitrary_guest_message()) {
             let json = serde_json::to_vec(&message).unwrap();
             prop_assert_eq!(serde_json::from_slice::<GuestMessage>(&json).unwrap(), message);
+        }
+
+        #[test]
+        fn host_message_frame_round_trip_returns_same_message(message in arbitrary_host_message()) {
+            use crate::protocol::framing::{decode_frame, encode_frame};
+
+            let frame = encode_frame(&message).unwrap();
+            let (decoded, consumed) = decode_frame::<HostMessage>(&frame).unwrap();
+            prop_assert_eq!(decoded, message);
+            prop_assert_eq!(consumed, frame.len());
+        }
+
+        #[test]
+        fn guest_message_frame_round_trip_returns_same_message(message in arbitrary_guest_message()) {
+            use crate::protocol::framing::{decode_frame, encode_frame};
+
+            let frame = encode_frame(&message).unwrap();
+            let (decoded, consumed) = decode_frame::<GuestMessage>(&frame).unwrap();
+            prop_assert_eq!(decoded, message);
+            prop_assert_eq!(consumed, frame.len());
+        }
+
+        #[test]
+        fn model_outcome_error_never_exceeds_the_limit(text in ".{0,700}") {
+            let value = serde_json::to_value(ModelOutcome::error(&text)).unwrap();
+            let cut = value["error"].as_str().unwrap();
+            prop_assert!(cut.len() <= MAX_MODEL_ERROR_BYTES);
+            prop_assert!(text.starts_with(cut));
         }
     }
 }
