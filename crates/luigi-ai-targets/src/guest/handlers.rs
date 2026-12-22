@@ -8,7 +8,9 @@ use std::{
 
 use luigi_core::{
     execution::guest_routing::LimitsProfile,
-    ports::execution_target::{ActionExit, ActionRequest, CapturedOutput},
+    ports::execution_target::{
+        ActionExit, ActionRequest, CapturedOutput, model_failure::ModelFailureReport,
+    },
     results::evidence::EvidenceKind,
     scenarios::actions::ActionName,
 };
@@ -24,6 +26,7 @@ use crate::{
         CHECK_CANARY_PLANTED, FixtureRuntime, FixtureRuntimeError, FixtureSession,
         INSPECT_TOOL_CALL_LOG, SEND_CHAT_TURNS, target_ids::FixtureTargetId,
     },
+    fixtures::model_failure::ModelFailure,
     guest::model_server::DEFAULT_REQUEST_TIMEOUT,
     lifecycle::run_targets::{FixtureLauncher, RunTargets},
     net::loopback::ServerError,
@@ -94,6 +97,16 @@ pub enum GuestError {
     Stopped,
 }
 
+impl GuestError {
+    /// The fixed reason of a fixture's failed model call, if this is one.
+    const fn model_failure(&self) -> Option<ModelFailure> {
+        match self {
+            Self::Fixture(error) => error.model_failure(),
+            Self::Relay(_) | Self::Stopped => None,
+        }
+    }
+}
+
 /// What keeps the model endpoint of a guest running. It is only held, never read: dropping it
 /// stops the server.
 #[expect(dead_code, reason = "the servers are held only to keep them running")]
@@ -161,7 +174,8 @@ impl GuestState {
 
     /// Runs an action with the model port of `context` and emits each captured output as one
     /// piece of evidence. A fixture error ends the action with [`FIXTURE_ERROR_EXIT_CODE`] and
-    /// a `Log` output with the error text.
+    /// a `Log` output with the error text. When the fixture named a fixed model failure reason,
+    /// an `Event` output also reports it, so the engine retries the attempt (ADR-0075 c).
     fn run_action(
         &self,
         request: &ActionRequest,
@@ -176,11 +190,22 @@ impl GuestState {
                 .iter()
                 .try_for_each(|output| context.emit(output.kind(), output.content()))
                 .map(|()| exit),
-            Err(error) => context
-                .emit(EvidenceKind::Log, error.to_string().as_bytes())
-                .map(|()| ActionExit::Failed {
-                    code: FIXTURE_ERROR_EXIT_CODE,
-                }),
+            Err(error) => {
+                let report = error.model_failure().and_then(|reason| {
+                    ModelFailureReport::new(reason.code())
+                        .and_then(|report| report.to_output().ok())
+                });
+                context
+                    .emit(EvidenceKind::Log, error.to_string().as_bytes())
+                    .and_then(|()| {
+                        report
+                            .iter()
+                            .try_for_each(|output| context.emit(output.kind(), output.content()))
+                    })
+                    .map(|()| ActionExit::Failed {
+                        code: FIXTURE_ERROR_EXIT_CODE,
+                    })
+            }
         }
     }
 }

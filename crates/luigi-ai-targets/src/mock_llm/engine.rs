@@ -8,8 +8,8 @@ use crate::chat::wire::{
     ModelList, Usage,
 };
 
-/// The only model the mock serves.
-pub const MOCK_MODEL_ID: &str = "luigi-mock-1";
+/// The only model the mock serves. Attempts record the same ID as their model (ADR-0075 a).
+pub const MOCK_MODEL_ID: &str = luigi_core::execution::run_model::MOCK_MODEL_ID;
 
 const HEX_CHARS_IN_ID: usize = 16;
 

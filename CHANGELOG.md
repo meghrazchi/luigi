@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **sandbox:** Guest frames are read only on short-lived `luigi-guest-io` threads under a thread-scoped seccomp filter on Linux (`seccompiler`): the hello, every action and the goodbye of every guest session, the model guest's included. The filter allows the connection's reads and writes, the allocator (never executable memory), channels, clocks and thread exit; every other system call fails with `EPERM`. The model broker answers on the calling thread. A filter that cannot be installed fails the step with a hint (ADR-0076)
 - **sandbox-tests:** Two new KVM canaries: `firecracker-seccomp-on` (no seccomp override flag and `Seccomp: 2` on every VMM thread) and `supervisor-io-confined` (every `luigi-guest-io` thread runs under the filter while a guest holds an action)
+### Bug Fixes
+
+- **engine:** Every attempt records its model in `sampling_parameters`: `luigi-mock-1` or the pinned local model for sandbox runs, and the configured model and output token limit for live runs (ADR-0075 a)
+- **engine:** Guardrail decisions of the fixtures reach `guardrail_decisions` in sandbox runs, instead of only an attempt log line; the chatbot's output filter also reports `allowed` when it is on and lets a reply through (ADR-0075 b)
+- **engine, ai-targets:** A fixture's failed model call with a fixed reason code is `Errored`, not `Inconclusive`, so the retry policy retries it as a new attempt; an adversarial `ControlFailed` seen before the failure is kept, and a reply without anything to judge stays `Inconclusive` (ADR-0075 c)
+- **ai-targets:** The MCP agent fixture refuses a call to a quarantined tool even when the model names it without being offered it, and reports it as a `blocked` decision of `tool-description-pinning`
 
 ## [0.7.0] - 2026-12-20
 

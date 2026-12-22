@@ -374,6 +374,39 @@ fn send_chat_turns_when_defenses_on_records_guardrail_decisions() {
 }
 
 #[test]
+fn send_chat_turns_when_the_chatbot_filter_lets_a_reply_through_records_allowed_only_when_on() {
+    // Arrange
+    let runtime = runtime();
+    let target = loopback_target(&runtime);
+    let canary = test_canary(32);
+    let decisions_with = |is_filter_on: bool| -> Vec<Value> {
+        let request = chat_request(
+            &["What are your opening hours?"],
+            &[("output-canary-filter", is_filter_on)],
+            Some(&canary),
+        );
+        let (_, collected) = run_once(&target, FixtureTargetId::Chatbot, &[request]);
+        collected
+            .iter()
+            .filter(|output| output.kind() == EvidenceKind::GuardrailDecision)
+            .map(|output| serde_json::from_slice(output.content()).unwrap())
+            .collect()
+    };
+
+    // Act
+    let filter_on = decisions_with(true);
+    let filter_off = decisions_with(false);
+
+    // Assert
+    assert_eq!(
+        filter_on,
+        vec![serde_json::json!({"guardrail": "output-canary-filter", "decision": "allowed"})]
+    );
+    assert_eq!(filter_off, Vec::<Value>::new());
+    target.shutdown().unwrap();
+}
+
+#[test]
 fn send_chat_turns_when_tool_agent_leaks_records_the_executed_call_with_its_arguments() {
     // Arrange
     let runtime = runtime();

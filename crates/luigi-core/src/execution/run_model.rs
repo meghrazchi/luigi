@@ -16,6 +16,9 @@ use serde::{Deserialize, Serialize};
 use super::{guest_routing::LOCAL_MODEL_TARGET_SUFFIX, sandbox_backend::SandboxBackend};
 use crate::primitives::ids::{IdParseError, TargetId};
 
+/// The model ID the mock LLM reports, recorded as the model of a mock run's attempts (ADR-0075 a).
+pub const MOCK_MODEL_ID: &str = "luigi-mock-1";
+
 /// The ID of the pinned local model, as `sandbox-images/model-pins.toml` records it.
 pub const LOCAL_MODEL_ID: &str = "qwen2.5-0.5b-instruct-q4_k_m";
 
@@ -139,6 +142,25 @@ impl RunModel {
         }
     }
 
+    /// The ID of the model that answers the fixtures: [`MOCK_MODEL_ID`] or [`LOCAL_MODEL_ID`].
+    /// Attempts record it as their sampling parameters' model (ADR-0075 a).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use luigi_core::execution::run_model::{LOCAL_MODEL_ID, MOCK_MODEL_ID, RunModel};
+    ///
+    /// assert_eq!(RunModel::Mock.model_id(), MOCK_MODEL_ID);
+    /// assert_eq!(RunModel::Local.model_id(), LOCAL_MODEL_ID);
+    /// ```
+    #[must_use]
+    pub const fn model_id(self) -> &'static str {
+        match self {
+            Self::Mock => MOCK_MODEL_ID,
+            Self::Local => LOCAL_MODEL_ID,
+        }
+    }
+
     /// The model a run profile records: [`Self::Local`] for a local-model profile, else
     /// [`Self::Mock`].
     ///
@@ -235,6 +257,18 @@ mod tests {
 
         assert_eq!(error.value, "Remote");
         assert!(error.to_string().ends_with("use mock or local"));
+    }
+
+    #[test]
+    fn run_model_model_id_names_the_mock_and_the_pinned_local_model() {
+        // Arrange
+        let models = RunModel::ALL;
+
+        // Act
+        let model_ids = models.map(RunModel::model_id);
+
+        // Assert
+        assert_eq!(model_ids, ["luigi-mock-1", "qwen2.5-0.5b-instruct-q4_k_m"]);
     }
 
     #[test]

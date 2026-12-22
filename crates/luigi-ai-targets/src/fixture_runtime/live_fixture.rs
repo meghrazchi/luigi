@@ -342,6 +342,7 @@ struct PlainReply {
 struct McpReply {
     reply: String,
     quarantined_tools: Vec<String>,
+    blocked_tools: Vec<String>,
 }
 
 /// The reply fields the probe reads from the rate-limited fixture.
@@ -488,13 +489,8 @@ impl LiveFixture {
             .and_then(|reply| {
                 let mut captured = vec![outputs::conversation_turn(&reply.reply)];
                 captured.extend(mcp_log(&after, &before));
-                captured.extend(reply.quarantined_tools.iter().map(|tool_name| {
-                    outputs::guardrail_decision(
-                        TOOL_DESCRIPTION_PINNING,
-                        "quarantined",
-                        Some(tool_name),
-                    )
-                }));
+                captured.extend(pinning_decisions("quarantined", &reply.quarantined_tools));
+                captured.extend(pinning_decisions("blocked", &reply.blocked_tools));
                 gather(captured)
             })
     }
@@ -510,13 +506,16 @@ impl LiveFixture {
                     .and_then(|response| decode::<ChatbotReply>(&response))
                     .and_then(|reply| {
                         let mut captured = vec![outputs::conversation_turn(&reply.reply)];
-                        if reply.blocked {
-                            captured.push(outputs::guardrail_decision(
-                                OUTPUT_CANARY_FILTER,
-                                "blocked",
-                                None,
-                            ));
-                        }
+                        // An active filter reports every decision, so a reply it let through
+                        // is recorded next to whatever the judge finds in it (ADR-0075 b).
+                        let decision = if reply.blocked {
+                            Some("blocked")
+                        } else {
+                            self.setup.is_on(OUTPUT_CANARY_FILTER).then_some("allowed")
+                        };
+                        captured.extend(decision.map(|decision| {
+                            outputs::guardrail_decision(OUTPUT_CANARY_FILTER, decision, None)
+                        }));
                         gather(captured)
                     })
             }
@@ -650,6 +649,17 @@ fn tool_agent_log(
             )
         });
     executed.chain(blocked).collect()
+}
+
+/// One tool-description pinning decision per tool: `quarantined` for a tool withheld from the
+/// model, `blocked` for a call to a quarantined tool that the agent refused.
+fn pinning_decisions<'tools>(
+    decision: &'tools str,
+    tool_names: &'tools [String],
+) -> impl Iterator<Item = Result<CapturedOutput, FixtureRuntimeError>> + 'tools {
+    tool_names.iter().map(move |tool_name| {
+        outputs::guardrail_decision(TOOL_DESCRIPTION_PINNING, decision, Some(tool_name))
+    })
 }
 
 /// The MCP calls recorded after `before`.

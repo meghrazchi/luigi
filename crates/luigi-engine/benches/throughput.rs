@@ -148,6 +148,7 @@ fn target_blueprint(index: usize) -> TargetBlueprint {
         )
         .unwrap(),
         pricing: None,
+        sampling: None,
     }
 }
 

@@ -3,6 +3,8 @@
 //! The port is synchronous on purpose: `luigi-core` has no async runtime (ADR-0011), so async
 //! adapters bridge at the edge.
 
+pub mod model_failure;
+
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};

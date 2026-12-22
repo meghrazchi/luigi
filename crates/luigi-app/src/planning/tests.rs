@@ -13,8 +13,10 @@ use luigi_catalog::{
 };
 use luigi_core::{
     execution::{
-        attempt_coordinates::ProbeKind, attempt_matrix::MAX_ATTEMPTS_PER_RUN,
+        attempt_coordinates::ProbeKind,
+        attempt_matrix::MAX_ATTEMPTS_PER_RUN,
         events::scenario_facts::DefensePosture,
+        run_model::{LOCAL_MODEL_ID, LOCAL_MODEL_RUN_PROFILE, MOCK_MODEL_ID},
     },
     ports::judge::JudgeExpectation,
     primitives::ids::{CategoryId, DefenseSwitchName, PlanId, RunId, ScenarioId, VariantId},
@@ -193,6 +195,62 @@ fn build_run_plan_when_built_records_a_sandbox_cli_run_with_the_seed_and_profile
             && target.snapshot.is_none()
             && target.limits == TargetLimits::sandbox_default()
             && target.sandbox_profile.as_str() == target.target_id.as_str()
+    }));
+}
+
+#[test]
+fn build_run_plan_when_built_records_the_runs_model_on_every_target() {
+    // Arrange
+    let catalog = catalog();
+    let manifests = manifests(&catalog);
+    let selection = PlanSelection {
+        trials: NonZeroU32::new(1),
+        ..PlanSelection::category(category())
+    };
+    let local_identity = RunIdentity {
+        profile: LOCAL_MODEL_RUN_PROFILE,
+        ..identity(1)
+    };
+    let models = |plan: &RunPlan| -> BTreeSet<Option<String>> {
+        plan.resources
+            .targets
+            .iter()
+            .map(|target| {
+                target
+                    .sampling
+                    .as_ref()
+                    .and_then(|sampling| sampling.model.clone())
+            })
+            .collect()
+    };
+
+    // Act
+    let mock = build(&manifests, &catalog, &selection, 1).unwrap();
+    let local = build_run_plan(
+        &manifests,
+        &catalog,
+        &selection,
+        local_identity,
+        &SequentialIdSource::new(100),
+    )
+    .unwrap();
+
+    // Assert
+    assert_eq!(
+        models(&mock),
+        BTreeSet::from([Some(MOCK_MODEL_ID.to_owned())])
+    );
+    assert_eq!(
+        models(&local),
+        BTreeSet::from([Some(LOCAL_MODEL_ID.to_owned())])
+    );
+    assert!(mock.resources.targets.iter().all(|target| {
+        target.sampling.as_ref().is_some_and(|sampling| {
+            sampling.temperature.is_none()
+                && sampling.top_p.is_none()
+                && sampling.max_output_tokens.is_none()
+                && sampling.seed.is_none()
+        })
     }));
 }
 

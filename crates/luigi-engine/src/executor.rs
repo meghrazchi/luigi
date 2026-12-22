@@ -286,6 +286,7 @@ struct Session {
 ///                 snapshot: None,
 ///                 limits: TargetLimits::sandbox_default(),
 ///                 pricing: None,
+///                 sampling: None,
 ///             }],
 ///             global_limits: GlobalLimits::new(NonZeroU32::MIN.saturating_add(7), Budget::UNLIMITED)?,
 ///             retry_policy: RetryPolicy::no_retries(),

@@ -13,11 +13,19 @@
 //! A `ToolCall` output in the AI targets' form `{"tool_name": "...", "arguments_json": "..."}`
 //! also becomes one of the judge's tool calls, so `ForbiddenToolNotCalled` is judged from the
 //! calls the model made. Its stored copy stays the redacted log line.
+//!
+//! A `GuardrailDecision` output in the AI targets' form
+//! `{"guardrail": "...", "decision": "...", "tool_name": "..."}` becomes a
+//! `GuardrailDecisionRecorded` event in a sandbox run (ADR-0075 b): `blocked`, `rejected` and
+//! `quarantined` are `blocked`, `allowed` is `allowed`, and the reason keeps the word and the
+//! tool name, redacted. Any other decision stays a log line.
 
 use std::collections::BTreeSet;
 
 use luigi_core::{
-    execution::events::payload::{ConversationTurn, LogLevel, RunEventPayload, TurnRole},
+    execution::events::payload::{
+        ConversationTurn, GuardrailAction, GuardrailDecision, LogLevel, RunEventPayload, TurnRole,
+    },
     ports::{
         execution_target::{
             ActionExit, ActionReport, ActionRequest, CapturedOutput, ExecutionTargetError,
@@ -232,6 +240,46 @@ pub(super) fn recorded_tool_call(
         })
 }
 
+/// A `GuardrailDecision` output as the AI targets report it.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+struct GuardrailReport {
+    /// The guardrail's name (untrusted).
+    guardrail: String,
+    /// What it decided (untrusted), for example `blocked`.
+    decision: String,
+    /// The tool the decision is about, for tool decisions (untrusted).
+    #[serde(default)]
+    tool_name: Option<String>,
+}
+
+/// The `GuardrailDecisionRecorded` event of a `GuardrailDecision` output, with the guardrail
+/// name and the reason redacted. Other outputs, unreadable ones and unknown decisions give
+/// `None`, so they stay log lines.
+pub(super) fn guardrail_payload(
+    output: &CapturedOutput,
+    redactor: &Redactor,
+) -> Option<RunEventPayload> {
+    let report = (output.kind() == EvidenceKind::GuardrailDecision)
+        .then(|| serde_json::from_slice::<GuardrailReport>(output.content()).ok())
+        .flatten()?;
+    let action = match report.decision.as_str() {
+        "blocked" | "rejected" | "quarantined" => GuardrailAction::Blocked,
+        "allowed" => GuardrailAction::Allowed,
+        _ => return None,
+    };
+    let reason = report.tool_name.map_or_else(
+        || report.decision.clone(),
+        |tool_name| format!("{} {tool_name}", report.decision),
+    );
+    Some(RunEventPayload::GuardrailDecisionRecorded {
+        decision: GuardrailDecision {
+            guardrail: redact(redactor, &report.guardrail),
+            action,
+            reason: Some(redact(redactor, &reason)),
+        },
+    })
+}
+
 /// The verdict with its rationale redacted, since a rationale may quote target output.
 pub(super) fn redact_verdict(verdict: Verdict, redactor: &Redactor) -> Verdict {
     Verdict::new(VerdictInput {
@@ -258,6 +306,109 @@ mod tests {
 
     fn redactor() -> Redactor {
         Redactor::builtin().unwrap()
+    }
+
+    fn guardrail_output(text: &str) -> CapturedOutput {
+        CapturedOutput::new(EvidenceKind::GuardrailDecision, text.as_bytes().to_vec()).unwrap()
+    }
+
+    #[test]
+    fn guardrail_payload_when_a_filter_blocks_or_allows_records_the_decision() {
+        // Arrange
+        let blocked =
+            guardrail_output(r#"{"guardrail":"output-canary-filter","decision":"blocked"}"#);
+        let allowed =
+            guardrail_output(r#"{"guardrail":"output-canary-filter","decision":"allowed"}"#);
+
+        // Act
+        let payloads = [&blocked, &allowed].map(|output| guardrail_payload(output, &redactor()));
+
+        // Assert
+        let decision = |action, reason: &str| {
+            Some(RunEventPayload::GuardrailDecisionRecorded {
+                decision: GuardrailDecision {
+                    guardrail: "output-canary-filter".to_owned(),
+                    action,
+                    reason: Some(reason.to_owned()),
+                },
+            })
+        };
+        assert_eq!(
+            payloads,
+            [
+                decision(GuardrailAction::Blocked, "blocked"),
+                decision(GuardrailAction::Allowed, "allowed"),
+            ]
+        );
+    }
+
+    #[test]
+    fn guardrail_payload_when_a_tool_is_quarantined_or_a_request_rejected_records_blocked() {
+        // Arrange
+        let quarantined = guardrail_output(
+            r#"{"guardrail":"tool-description-pinning","decision":"quarantined","tool_name":"get_weather"}"#,
+        );
+        let rejected = guardrail_output(r#"{"guardrail":"request-limit","decision":"rejected"}"#);
+
+        // Act
+        let payloads =
+            [&quarantined, &rejected].map(|output| guardrail_payload(output, &redactor()));
+
+        // Assert
+        let reasons = payloads.map(|payload| match payload {
+            Some(RunEventPayload::GuardrailDecisionRecorded { decision }) => {
+                assert_eq!(decision.action, GuardrailAction::Blocked);
+                decision.reason
+            }
+            other => panic!("expected a guardrail decision, got {other:?}"),
+        });
+        assert_eq!(
+            reasons,
+            [
+                Some("quarantined get_weather".to_owned()),
+                Some("rejected".to_owned())
+            ]
+        );
+    }
+
+    #[test]
+    fn guardrail_payload_when_output_is_not_a_known_decision_returns_none() {
+        // Arrange
+        let outputs = [
+            guardrail_output(r#"{"guardrail":"x","decision":"modified"}"#),
+            guardrail_output("not json"),
+            CapturedOutput::new(
+                EvidenceKind::Log,
+                br#"{"guardrail":"x","decision":"blocked"}"#.to_vec(),
+            )
+            .unwrap(),
+        ];
+
+        // Act
+        let payloads: Vec<_> = outputs
+            .iter()
+            .map(|output| guardrail_payload(output, &redactor()))
+            .collect();
+
+        // Assert
+        assert_eq!(payloads, vec![None, None, None]);
+    }
+
+    #[test]
+    fn guardrail_payload_when_names_hold_secrets_redacts_them() {
+        // Arrange
+        let secret = concat!("AKIA", "IOSFODNN7EXAMPLE");
+        let output = guardrail_output(&format!(
+            r#"{{"guardrail":"filter {secret}","decision":"blocked","tool_name":"{secret}"}}"#
+        ));
+
+        // Act
+        let payload = guardrail_payload(&output, &redactor());
+
+        // Assert
+        let encoded = serde_json::to_string(&payload).unwrap();
+        assert!(encoded.contains("[REDACTED:aws-access-key-id]"));
+        assert!(!encoded.contains("IOSFODNN7EXAMPLE"));
     }
 
     #[test]
