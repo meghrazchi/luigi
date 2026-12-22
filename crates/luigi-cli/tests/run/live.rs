@@ -23,10 +23,12 @@ use tokio::runtime::Runtime;
 
 use super::{FailingWriter, Server, SharedBuffer, luigi_in, runtime};
 
-// The test app of `luigi-app`; this binary uses only its OpenAI-compatible path.
+// The real-like app of `luigi-app`; this binary uses only its OpenAI-compatible path.
 #[allow(dead_code)]
 #[path = "../../../luigi-app/tests/live/test_app.rs"]
 mod test_app;
+
+mod real_like;
 
 use self::test_app::{APP_HOST, OPENAI_PATH, SYSTEM_PROMPT_CANARY, TestApp};
 

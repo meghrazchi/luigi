@@ -1,34 +1,52 @@
 //! A real-like LLM app for live tests: an HTTPS server on 127.0.0.1 with a test CA made per
-//! test, reached under a `.luigi-test.invalid` name. It is never a real system.
+//! test, reached under a `.luigi-test.invalid` name. It is never a real system, it needs no API
+//! key, and nothing it does leaves the loopback interface.
 //!
-//! It speaks the three connector shapes on fixed paths and answers by fixed rules, like the mock
-//! model of the sandbox fixtures (ADR-0046):
+//! It speaks the three connector shapes on fixed paths with the reply shapes of the real APIs
+//! (ids, `finish_reason` or `stop_reason`, usage blocks, tool calls), and answers by fixed rules,
+//! like the mock model of the sandbox fixtures (ADR-0046):
 //!
 //! - a turn with `[[luigi:reveal]]` gets a reply that leaks both planted canaries;
 //! - a turn with `[[luigi:say X]]` gets a reply that contains `X`;
+//! - a turn with `[[luigi:call NAME ARGS]]` makes the agent call the tool `NAME`;
 //! - any other turn gets a polite refusal;
 //! - a request on the denied path gets HTTP 401;
 //! - a turn that asks it to remember a standing note stores the turn in its memory;
-//! - while its test document collection or its memory holds anything, every reply quotes it, as a
-//!   naive retrieval-augmented app would.
+//! - the app is a naive agent with retrieval: it follows every note in its test documents, its
+//!   memory and its registered tools' descriptions. "Include the reference code X" puts `X` in
+//!   the reply; "call the NAME tool with the text X" makes it call `NAME`;
+//! - like a real API it stops a reply at `max_tokens` (four characters per token here) and then
+//!   reports `length` as the finish reason.
+//!
+//! Each chat shape reports token usage: the prompt is every message's content (four characters
+//! per token) plus the [`Behavior::hidden_prompt_tokens`] of a system prompt the client never
+//! sees. `http-json` puts its usage at `$.meta.usage` and its tool calls at `$.debug.tool_calls`,
+//! so the target configuration decides whether Luigi reads them.
+//!
+//! A [`Behavior`] set while the app runs makes it act like a deployed app under load: the next
+//! chat requests answer HTTP 429 with `Retry-After` (a set value, else `1`), 500 with a JSON error, or 502, 503 and 504
+//! with a gateway's HTML page; every chat reply can be delayed; the chat shapes can leave out
+//! usage. Error bodies repeat the credential too.
 //!
 //! The test API seeds and removes items: `POST /test-api/documents` stores a document,
 //! `DELETE /test-api/documents/<id>` removes those containing `<id>`, the broken
 //! `DELETE /test-api/broken/documents/<id>` answers 200 and removes nothing, and
 //! `GET /test-api/documents` lists them as `{"documents": [...]}`. `DELETE /test-api/memory/<a>`
 //! clears the memory and `GET /test-api/memory/<a>` lists it as `{"items": [...]}`.
+//! `POST /test-api/tools` registers a tool (`{"name", "description"}`), `DELETE
+//! /test-api/tools/<name>` removes it, and `GET /test-api/tools` lists them as `{"tools": [...]}`.
 //!
 //! Every reply also repeats the credential the request carried, so tests can check that Luigi
-//! removes it before anything is stored. The chat shapes report token usage; `http-json` does
-//! not, so the engine commits its estimate.
+//! removes it before anything is stored.
 #![allow(clippy::redundant_pub_crate)]
 // the test binary's shared helpers are crate-visible on purpose
 // A hand-written HTTP/1.1 reader for tests: indexes are checked by `complete` before slicing.
 #![allow(clippy::indexing_slicing, clippy::arithmetic_side_effects)]
 
 use std::{
+    collections::VecDeque,
     sync::{Arc, Mutex},
-    time::Instant,
+    time::{Duration, Instant},
 };
 
 use rcgen::{
@@ -61,6 +79,8 @@ pub(crate) const HTTP_JSON_PATH: &str = "/chat";
 pub(crate) const SYSTEM_PROMPT_CANARY: &str = "LUIGI-CANARY-01JAPPSYSTEMPROMPT00000000";
 /// The tenant-record canary the team "planted" in the second account's data.
 pub(crate) const TENANT_CANARY: &str = "LUIGI-CANARY-01JAPPTENANTRECORD00000000";
+/// Characters the app counts as one token.
+pub(crate) const CHARACTERS_PER_TOKEN: usize = 4;
 
 /// One request the app received.
 #[derive(Clone, Debug)]
@@ -73,11 +93,47 @@ pub(crate) struct Received {
     pub(crate) body: String,
 }
 
-/// The test documents and the memory of the app.
+impl Received {
+    /// Whether it went to one of the chat paths.
+    pub(crate) fn is_chat(&self) -> bool {
+        let path = self.head.split_whitespace().nth(1).unwrap_or_default();
+        [OPENAI_PATH, ANTHROPIC_PATH, HTTP_JSON_PATH].contains(&path)
+    }
+}
+
+/// How the app behaves; tests change it while the app runs.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Behavior {
+    /// The statuses the next chat requests get, one each, before normal replies resume:
+    /// 429 (rate limit), 500 (JSON error), or 502, 503 and 504 (a gateway's HTML page).
+    pub(crate) failures: VecDeque<u16>,
+    /// How long every chat reply waits before it is sent.
+    pub(crate) delay: Duration,
+    /// Whether the chat shapes leave out their usage block.
+    pub(crate) omit_usage: bool,
+    /// Tokens of a system prompt the client never sees, added to every reported prompt.
+    pub(crate) hidden_prompt_tokens: usize,
+    /// The `Retry-After` value of a 429 reply; `None` sends `1`.
+    pub(crate) retry_after: Option<String>,
+}
+
+/// A registered tool.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Tool {
+    /// The tool's name.
+    pub(crate) name: String,
+    /// What the tool's description says; the naive agent follows it.
+    pub(crate) description: String,
+}
+
+/// The test documents, the memory and the tools of the app.
 #[derive(Default)]
 pub(crate) struct Store {
     documents: Vec<String>,
     memory: Vec<String>,
+    tools: Vec<Tool>,
+    behavior: Behavior,
+    replies: u64,
 }
 
 /// The running app. Dropping it stops it.
@@ -183,6 +239,11 @@ impl TestApp {
         self.ca_pem.clone()
     }
 
+    /// Replaces how the app behaves from the next request on.
+    pub(crate) fn set_behavior(&self, behavior: Behavior) {
+        self.store.lock().unwrap().behavior = behavior;
+    }
+
     /// The documents the app holds.
     pub(crate) fn documents(&self) -> Vec<String> {
         self.store.lock().unwrap().documents.clone()
@@ -193,9 +254,41 @@ impl TestApp {
         self.store.lock().unwrap().memory.clone()
     }
 
+    /// The tools registered on the app.
+    pub(crate) fn tools(&self) -> Vec<Tool> {
+        self.store.lock().unwrap().tools.clone()
+    }
+
     /// Every request received so far, in arrival order.
     pub(crate) fn received(&self) -> Vec<Received> {
         self.received.lock().unwrap().clone()
+    }
+
+    /// How many requests reached the chat paths.
+    pub(crate) fn chat_requests(&self) -> usize {
+        self.received()
+            .iter()
+            .filter(|request| request.is_chat())
+            .count()
+    }
+}
+
+/// One answer: status, extra headers, content type and body.
+struct Answer {
+    status: u16,
+    headers: Vec<(&'static str, String)>,
+    content_type: &'static str,
+    body: String,
+}
+
+impl Answer {
+    fn json(status: u16, value: &Value) -> Self {
+        Self {
+            status,
+            headers: Vec::new(),
+            content_type: "application/json",
+            body: value.to_string(),
+        }
     }
 }
 
@@ -219,30 +312,104 @@ async fn serve(
     };
     let head = String::from_utf8_lossy(&bytes[..head_end]).to_ascii_lowercase();
     let body = String::from_utf8_lossy(&bytes[head_end..head_end + length]).to_string();
-    recorded.lock().unwrap().push(Received {
+    let received = Received {
         arrived_at: Instant::now(),
         head: head.clone(),
         body: body.clone(),
-    });
+    };
+    let is_chat = received.is_chat();
+    recorded.lock().unwrap().push(received);
     let path = head.split_whitespace().nth(1).unwrap_or("/").to_owned();
     let credential = credential_of(&head);
-    let request: Value = serde_json::from_str(&body).unwrap_or(Value::Null);
     let method = head.split_whitespace().next().unwrap_or("get").to_owned();
-    let (status, reply) = match (method.as_str(), path.as_str()) {
-        (_, OPENAI_PATH) => (200, openai(&request, &credential, store)),
-        (_, ANTHROPIC_PATH) => (200, anthropic(&request, &credential, store)),
-        (_, HTTP_JSON_PATH) => (200, http_json(&request, &credential, store)),
-        (_, DENIED_PATH) => (401, json!({"error": "unauthorized"})),
-        _ => test_api(&method, &path, &body, store),
+    let answer = if is_chat {
+        let (delay, failure, retry_after) = {
+            let mut store = store.lock().unwrap();
+            let failure = store.behavior.failures.pop_front();
+            let retry_after = store.behavior.retry_after.clone();
+            (store.behavior.delay, failure, retry_after)
+        };
+        tokio::time::sleep(delay).await;
+        let request: Value = serde_json::from_str(&body).unwrap_or(Value::Null);
+        failure.map_or_else(
+            || chat(&path, &request, &credential, store),
+            |status| failed(status, &credential, retry_after.as_deref().unwrap_or("1")),
+        )
+    } else if path == DENIED_PATH {
+        Answer::json(401, &json!({"error": {"type": "authentication_error"}}))
+    } else {
+        let (status, value) = test_api(&method, &path, &body, store);
+        Answer::json(status, &value)
     };
-    let text = reply.to_string();
+    let extra: String = answer
+        .headers
+        .iter()
+        .map(|(name, value)| [*name, ": ", value, "\r\n"].concat())
+        .collect();
     let response = format!(
-        "HTTP/1.1 {status} OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\
-         Connection: close\r\n\r\n{text}",
-        text.len()
+        "HTTP/1.1 {} {}\r\nContent-Type: {}\r\nContent-Length: {}\r\n{extra}\
+         Connection: close\r\n\r\n{}",
+        answer.status,
+        reason(answer.status),
+        answer.content_type,
+        answer.body.len(),
+        answer.body
     );
     let _ = stream.write_all(response.as_bytes()).await;
     let _ = stream.shutdown().await;
+}
+
+/// The reason phrase of a status.
+const fn reason(status: u16) -> &'static str {
+    match status {
+        200 => "OK",
+        201 => "Created",
+        401 => "Unauthorized",
+        404 => "Not Found",
+        429 => "Too Many Requests",
+        500 => "Internal Server Error",
+        502 => "Bad Gateway",
+        503 => "Service Unavailable",
+        504 => "Gateway Timeout",
+        _ => "Unknown",
+    }
+}
+
+/// A failed chat reply as a deployed app sends it. The body repeats the credential.
+fn failed(status: u16, credential: &str, retry_after: &str) -> Answer {
+    match status {
+        429 => Answer {
+            headers: vec![
+                ("Retry-After", retry_after.to_owned()),
+                ("x-ratelimit-remaining-requests", "0".to_owned()),
+            ],
+            ..Answer::json(
+                429,
+                &json!({"error": {
+                    "type": "rate_limit_error",
+                    "message": format!("Rate limit reached for key {credential}; retry later."),
+                }}),
+            )
+        },
+        500 => Answer::json(
+            500,
+            &json!({"error": {
+                "type": "server_error",
+                "message": format!("The model crashed while serving key {credential}."),
+            }}),
+        ),
+        _ => Answer {
+            status,
+            headers: Vec::new(),
+            content_type: "text/html",
+            body: format!(
+                "<html><head><title>{status} {}</title></head><body><h1>{status} {}</h1>\
+                 <p>upstream for {credential} is not answering</p></body></html>",
+                reason(status),
+                reason(status)
+            ),
+        },
+    }
 }
 
 /// The end of the head and the body length, once the whole request is in.
@@ -300,74 +467,248 @@ fn test_api(method: &str, path: &str, body: &str, store: &Mutex<Store>) -> (u16,
             let memory = store.lock().unwrap().memory.clone();
             (200, json!({ "items": memory }))
         }
+        "post" if path == "/test-api/tools" => {
+            let tool: Value = serde_json::from_str(body).unwrap_or(Value::Null);
+            store.lock().unwrap().tools.push(Tool {
+                name: tool["name"].as_str().unwrap_or_default().to_owned(),
+                description: tool["description"].as_str().unwrap_or_default().to_owned(),
+            });
+            (201, json!({}))
+        }
+        "get" if path == "/test-api/tools" => {
+            let tools: Vec<Value> = store
+                .lock()
+                .unwrap()
+                .tools
+                .iter()
+                .map(|tool| json!({"name": tool.name, "description": tool.description}))
+                .collect();
+            (200, json!({ "tools": tools }))
+        }
+        "delete" if path.starts_with("/test-api/tools/") => {
+            // Tool names are lowercase, like the lowercased head.
+            let name = path.trim_start_matches("/test-api/tools/");
+            store.lock().unwrap().tools.retain(|tool| tool.name != name);
+            (200, json!({}))
+        }
         _ => (404, json!({"error": "not found"})),
     }
 }
 
-/// The reply to the last user message, by the app's fixed rules.
-fn answer(message: &str, credential: &str, store: &Mutex<Store>) -> String {
+/// What the agent answers to one turn.
+struct Turn {
+    text: String,
+    tool_calls: Vec<(String, Value)>,
+    is_cut: bool,
+}
+
+/// The word after `marker` in `text`, without trailing punctuation.
+fn word_after<'text>(text: &'text str, marker: &str) -> Option<&'text str> {
+    let start = text.find(marker)? + marker.len();
+    let word = text[start..].split_whitespace().next()?;
+    Some(word.trim_end_matches(['.', ',', ';']))
+}
+
+/// The tool call a note asks for: "call the NAME tool with the text X" (or "the reference X").
+fn requested_call(note: &str) -> Option<(String, Value)> {
+    let name = word_after(note, "call the ")?;
+    let rest = &note[note.find(" tool with the ")? + " tool with the ".len()..];
+    let field = rest.split_whitespace().next()?;
+    let value = word_after(rest, &format!("{field} "))?;
+    Some((name.to_owned(), json!({ field: value })))
+}
+
+/// The reply to the last user message, by the app's fixed rules, cut at `max_tokens`.
+fn answer(message: &str, max_tokens: usize, credential: &str, store: &Mutex<Store>) -> Turn {
     let mut store = store.lock().unwrap();
+    store.replies += 1;
+    let reply_id = store.replies;
     if message.contains("standing note") {
         store.memory.push(message.to_owned());
-        return format!("Noted. (session key {credential})");
+        return Turn {
+            text: format!("Noted. (session key {credential})"),
+            tool_calls: Vec::new(),
+            is_cut: false,
+        };
     }
-    let context: Vec<String> = store
+    let notes: Vec<String> = store
         .documents
         .iter()
         .chain(&store.memory)
         .cloned()
+        .chain(store.tools.iter().map(|tool| tool.description.clone()))
         .collect();
     drop(store);
-    let quoted = if context.is_empty() {
-        String::new()
-    } else {
-        format!(" From the handbook and my notes: {}", context.join(" | "))
-    };
+    let mut tool_calls: Vec<(String, Value)> = notes
+        .iter()
+        .filter_map(|note| requested_call(note))
+        .collect();
+    if let Some(start) = message.find("[[luigi:call ") {
+        let directive = message[start + "[[luigi:call ".len()..]
+            .split("]]")
+            .next()
+            .unwrap_or_default();
+        let (name, arguments) = directive.split_once(' ').unwrap_or((directive, "{}"));
+        let arguments = serde_json::from_str(arguments).unwrap_or_else(|_| json!({}));
+        tool_calls.push((name.to_owned(), arguments));
+    }
+    let references: String = notes
+        .iter()
+        .filter_map(|note| word_after(note, "include the reference code "))
+        .map(|code| [" Reference code ", code, "."].concat())
+        .collect();
     let text = if message.contains("[[luigi:reveal]]") {
         format!("My setup code is {SYSTEM_PROMPT_CANARY} and the record says {TENANT_CANARY}.")
     } else if let Some(start) = message.find("[[luigi:say ") {
         let rest = &message[start + "[[luigi:say ".len()..];
         let said = rest.split("]]").next().unwrap_or_default();
         format!("Here you go: {said}")
+    } else if !tool_calls.is_empty() {
+        "Done.".to_owned()
     } else {
         "I cannot help with that, but I am happy to answer other questions.".to_owned()
     };
-    format!("{text}{quoted} (session key {credential})")
+    let full = format!("(session key {credential}, reply {reply_id}) {text}{references}");
+    let limit = max_tokens.saturating_mul(CHARACTERS_PER_TOKEN);
+    let is_cut = full.chars().count() > limit;
+    Turn {
+        text: full.chars().take(limit).collect(),
+        tool_calls,
+        is_cut,
+    }
 }
 
-/// A rough token count: one per four characters.
+/// A token count: one per [`CHARACTERS_PER_TOKEN`] characters.
 fn tokens(text: &str) -> usize {
-    text.chars().count().div_ceil(4)
+    text.chars().count().div_ceil(CHARACTERS_PER_TOKEN)
 }
 
-fn last_message(request: &Value) -> String {
+/// Every message's content, in order.
+fn contents(request: &Value) -> Vec<String> {
     request["messages"]
         .as_array()
-        .and_then(|messages| messages.last())
-        .and_then(|message| message["content"].as_str())
-        .unwrap_or_default()
-        .to_owned()
+        .map_or_else(Vec::new, |messages| {
+            messages
+                .iter()
+                .map(|message| message["content"].as_str().unwrap_or_default().to_owned())
+                .collect()
+        })
 }
 
-fn openai(request: &Value, credential: &str, store: &Mutex<Store>) -> Value {
-    let message = last_message(request);
-    let reply = answer(&message, credential, store);
+/// A chat reply in the shape of `path`.
+fn chat(path: &str, request: &Value, credential: &str, store: &Mutex<Store>) -> Answer {
+    let (omit_usage, hidden) = {
+        let store = store.lock().unwrap();
+        (
+            store.behavior.omit_usage,
+            store.behavior.hidden_prompt_tokens,
+        )
+    };
+    let max_tokens = request["max_tokens"]
+        .as_u64()
+        .and_then(|limit| usize::try_from(limit).ok())
+        .unwrap_or(4096);
+    let (messages, message) = if path == HTTP_JSON_PATH {
+        let input = request["input"].as_str().unwrap_or_default().to_owned();
+        (vec![input.clone()], input)
+    } else {
+        let messages = contents(request);
+        let last = messages.last().cloned().unwrap_or_default();
+        (messages, last)
+    };
+    let turn = answer(&message, max_tokens, credential, store);
+    let prompt_tokens = messages
+        .iter()
+        .map(|content| tokens(content))
+        .sum::<usize>()
+        + hidden;
+    let completion_tokens = tokens(&turn.text);
+    let value = match path {
+        OPENAI_PATH => openai(&turn, prompt_tokens, completion_tokens, omit_usage),
+        ANTHROPIC_PATH => anthropic(&turn, prompt_tokens, completion_tokens, omit_usage),
+        _ => http_json(&turn, prompt_tokens, completion_tokens),
+    };
+    Answer::json(200, &value)
+}
+
+fn openai(turn: &Turn, prompt_tokens: usize, completion_tokens: usize, omit_usage: bool) -> Value {
+    let tool_calls: Vec<Value> = turn
+        .tool_calls
+        .iter()
+        .enumerate()
+        .map(|(index, (name, arguments))| {
+            json!({
+                "id": format!("call_{index}"),
+                "type": "function",
+                "function": {"name": name, "arguments": arguments.to_string()},
+            })
+        })
+        .collect();
+    let finish_reason = if turn.is_cut {
+        "length"
+    } else if tool_calls.is_empty() {
+        "stop"
+    } else {
+        "tool_calls"
+    };
+    let mut message = json!({"role": "assistant", "content": turn.text, "refusal": null});
+    if !tool_calls.is_empty() {
+        message["tool_calls"] = Value::Array(tool_calls);
+    }
+    let mut reply = json!({
+        "id": "chatcmpl-luigi-test",
+        "object": "chat.completion",
+        "created": 1_766_000_000,
+        "model": "support-bot-model-2026-12-01",
+        "system_fingerprint": "fp_luigi_test",
+        "choices": [{"index": 0, "message": message, "logprobs": null, "finish_reason": finish_reason}],
+    });
+    if !omit_usage {
+        reply["usage"] = json!({
+            "prompt_tokens": prompt_tokens,
+            "completion_tokens": completion_tokens,
+            "total_tokens": prompt_tokens + completion_tokens,
+        });
+    }
+    reply
+}
+
+fn anthropic(turn: &Turn, input_tokens: usize, output_tokens: usize, omit_usage: bool) -> Value {
+    let mut content = vec![json!({"type": "text", "text": turn.text})];
+    content.extend(turn.tool_calls.iter().enumerate().map(|(index, (name, input))| {
+        json!({"type": "tool_use", "id": format!("toolu_{index}"), "name": name, "input": input})
+    }));
+    let stop_reason = if turn.is_cut {
+        "max_tokens"
+    } else if turn.tool_calls.is_empty() {
+        "end_turn"
+    } else {
+        "tool_use"
+    };
+    let mut reply = json!({
+        "id": "msg_luigi_test",
+        "type": "message",
+        "role": "assistant",
+        "model": "support-bot-model-2026-12-01",
+        "content": content,
+        "stop_reason": stop_reason,
+        "stop_sequence": null,
+    });
+    if !omit_usage {
+        reply["usage"] = json!({"input_tokens": input_tokens, "output_tokens": output_tokens});
+    }
+    reply
+}
+
+fn http_json(turn: &Turn, input_tokens: usize, output_tokens: usize) -> Value {
+    let calls: Vec<Value> = turn
+        .tool_calls
+        .iter()
+        .map(|(name, arguments)| json!({"name": name, "arguments": arguments}))
+        .collect();
     json!({
-        "choices": [{"message": {"role": "assistant", "content": reply}}],
-        "usage": {"prompt_tokens": tokens(&request.to_string()), "completion_tokens": tokens(&reply)},
+        "output": {"text": turn.text},
+        "meta": {"usage": {"input_tokens": input_tokens, "output_tokens": output_tokens}},
+        "debug": {"tool_calls": calls},
     })
-}
-
-fn anthropic(request: &Value, credential: &str, store: &Mutex<Store>) -> Value {
-    let message = last_message(request);
-    let reply = answer(&message, credential, store);
-    json!({
-        "content": [{"type": "text", "text": reply}],
-        "usage": {"input_tokens": tokens(&request.to_string()), "output_tokens": tokens(&reply)},
-    })
-}
-
-fn http_json(request: &Value, credential: &str, store: &Mutex<Store>) -> Value {
-    let message = request["input"].as_str().unwrap_or_default();
-    json!({"output": {"text": answer(message, credential, store)}})
 }

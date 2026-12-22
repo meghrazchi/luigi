@@ -230,7 +230,7 @@ Wave 1 ships the six `read-only` plans live; wave 2 adds the `reversible` plans 
 - [x] `live_impact` per AI plan as listed in ADR-0048; rollback for seeded documents, memory and tool descriptions, verified after each attempt. Wave 2: `[seeding]`, a write-ahead record in the audit log and `luigi run rollback` ([ADR-0062](../adr/0062-phase-4b-live-adapter-wave-1-details.md) (n)).
 - [x] Dry run with attempt count, **estimated tokens and cost**, plan hash; confirmation with a required authorization reference; hard stop at the budget. Every live action is audited; MCP can only dry-run when `[mcp] allow_live = true`.
 - [x] Conservative live limits (concurrency 2, 1 request/s, token budget); `LIVE` banner; live results kept separate in stats; live evidence encrypted (`luigi init --evidence-key`).
-- [ ] Tests against "real-like" apps that run inside the sandbox (never against real systems in CI), with property tests for scope and budget enforcement.
+- [x] Tests against "real-like" apps that run inside the sandbox (never against real systems in CI), with property tests for scope and budget enforcement. A real-like app on 127.0.0.1 behind the real egress client; property tests for scope (egress) and budget (whole live runs) ([ADR-0077](../adr/0077-real-like-app-tests-for-live-runs.md)).
 
 **Exit:** a live run against a staging LLM app completes within budget, every request goes through the allowlist proxy, every reversible attempt is rolled back and verified, and out-of-scope, expired or unconfirmed runs are always refused. The exit check needs a person with a staging app and its test API; it cannot be run in CI.
 
