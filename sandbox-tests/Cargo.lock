@@ -1011,6 +1011,7 @@ dependencies = [
  "http-body-util",
  "hyper",
  "hyper-util",
+ "jiff",
  "keyring",
  "keyring-core",
  "luigi-core",
