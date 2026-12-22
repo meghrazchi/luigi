@@ -5,6 +5,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
+### Features
+
+- **sandbox:** Guest frames are read only on short-lived `luigi-guest-io` threads under a thread-scoped seccomp filter on Linux (`seccompiler`): the hello, every action and the goodbye of every guest session, the model guest's included. The filter allows the connection's reads and writes, the allocator (never executable memory), channels, clocks and thread exit; every other system call fails with `EPERM`. The model broker answers on the calling thread. A filter that cannot be installed fails the step with a hint (ADR-0076)
+- **sandbox-tests:** Two new KVM canaries: `firecracker-seccomp-on` (no seccomp override flag and `Seccomp: 2` on every VMM thread) and `supervisor-io-confined` (every `luigi-guest-io` thread runs under the filter while a guest holds an action)
+
 ## [0.7.0] - 2026-12-20
 
 The MVP, AI and LLM security testing: engine Phases 4b (live runs against a team's own LLM app), 6 (the web UI and

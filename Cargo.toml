@@ -48,6 +48,10 @@ clap = { version = "4", default-features = false, features = [
   "error-context",
 ] }
 rustix = { version = "1", default-features = false, features = ["std", "process", "fs"] }
+# The thread-scoped seccomp filter of the sandbox's guest-I/O threads, Linux only (ADR-0068 h, ADR-0076).
+seccompiler = { version = "0.5", default-features = false }
+# System call numbers for that filter (Linux only).
+libc = { version = "0.2", default-features = false }
 sha2 = { version = "0.11", default-features = false }
 httparse = { version = "1", default-features = false, features = ["std"] }
 # Linear-time matching for redaction and judge patterns (ADR-0055).

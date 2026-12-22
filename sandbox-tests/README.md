@@ -30,7 +30,7 @@ Exit code 0 means every check passed, 1 means a check failed and 2 means a usage
 
 ### canaries
 
-Thirteen read-only isolation probes (ADR-0045), each on its own VM with the `canary` profile and in
+Fifteen read-only isolation probes (ADR-0045), each on its own VM with the `canary` profile and in
 its own thread (ADR-0047). A canary passes only when the isolation holds, and its VM is always
 destroyed. Guest text is untrusted (ADR-0029), so only the check id, the verdict and a short
 sanitized detail are printed.
@@ -50,6 +50,8 @@ sanitized detail are printed.
 | `action-timeout-kills-vm` | A held action times out, the VMM is gone within 2 s, destroy works |
 | `destroy-reaps-within-2s` | Destroy takes under 2 s and removes the jail directory |
 | `unknown-action-rejected` | `run_shell_command` is refused; an action without a guest handler is rejected |
+| `firecracker-seccomp-on` | The VMM has no `--no-seccomp` or `--seccomp-filter` flag and every VMM thread shows `Seccomp: 2` (ADR-0076) |
+| `supervisor-io-confined` | While a guest holds an action, every `luigi-guest-io` thread of the suite shows `Seccomp: 2` (ADR-0076) |
 
 ### contract
 

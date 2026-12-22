@@ -3,7 +3,9 @@
 //! Every action runs through [`luigi_guest_agent::session::host_session::HostSession::run_action_with`]
 //! with the guest's broker, inside a watchdog that cuts the connection off when the action's
 //! budget is spent, so a guest that drips bytes cannot hold the host. The broker also sees the
-//! action's deadline. Nothing here depends on the backend.
+//! action's deadline. The hello, every action and the goodbye read guest frames on a confined
+//! [`guest_io_thread`](super::guest_io_thread) thread (ADR-0076); the broker answers on the
+//! calling thread. Nothing here depends on the backend.
 
 use std::time::Duration;
 
@@ -16,7 +18,10 @@ use luigi_guest_agent::session::{
 };
 
 use super::{
-    action_watchdog::ActionWatchdog, guest_transport::GuestTransport, step_error::StepError,
+    action_watchdog::ActionWatchdog,
+    guest_io_thread::{on_guest_io_thread, run_relayed_action},
+    guest_transport::GuestTransport,
+    step_error::StepError,
 };
 
 /// A connected agent session that answers model calls through its broker.
@@ -58,7 +63,8 @@ impl<T: GuestTransport> BrokeredSession<T> {
     ///
     /// # Errors
     ///
-    /// Returns [`StepError`] with fixed text when the hello fails, or a timeout.
+    /// Returns [`StepError`] with fixed text when the hello fails or the guest-I/O thread cannot
+    /// be confined, or a timeout.
     ///
     /// # Examples
     ///
@@ -68,7 +74,8 @@ impl<T: GuestTransport> BrokeredSession<T> {
         os_family: OsFamily,
         broker: Box<dyn ModelBroker + Send>,
     ) -> Result<Self, StepError> {
-        let session = HostSession::connect(transport, os_family)?;
+        let session = on_guest_io_thread(move || HostSession::connect(transport, os_family))
+            .and_then(|connected| connected.map_err(StepError::from))?;
         Ok(Self { session, broker })
     }
 
@@ -78,7 +85,7 @@ impl<T: GuestTransport> BrokeredSession<T> {
     ///
     /// Returns [`StepError::TimedOut`] when the budget is spent (the connection is then cut off,
     /// and the backend must stop the guest), and [`StepError::Failed`] with fixed text when the
-    /// session breaks or the watchdog cannot be armed.
+    /// session breaks, the watchdog cannot be armed or the guest-I/O thread cannot be confined.
     ///
     /// # Examples
     ///
@@ -100,11 +107,11 @@ impl<T: GuestTransport> BrokeredSession<T> {
         // The watchdog is the hard limit for the whole action: socket timeouts only limit a
         // single read, so a guest that drips bytes could otherwise run past the budget.
         ActionWatchdog::arm(transport.interrupter(), budget).and_then(|watchdog| {
-            let outcome = self.session.run_action_with(request, self.broker.as_mut());
+            let outcome = run_relayed_action(&mut self.session, request, self.broker.as_mut());
             if watchdog.disarm() {
                 Err(StepError::TimedOut)
             } else {
-                outcome.map_err(StepError::from)
+                outcome
             }
         })
     }
@@ -115,7 +122,8 @@ impl<T: GuestTransport> BrokeredSession<T> {
     ///
     /// See [`BrokeredSession`].
     pub fn end(self) {
-        let _ended = self.session.shutdown();
+        let session = self.session;
+        let _ended = on_guest_io_thread(move || session.shutdown());
     }
 }
 
