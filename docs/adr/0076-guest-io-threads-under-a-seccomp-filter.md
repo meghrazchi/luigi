@@ -2,9 +2,9 @@
 
 [← ADR index](README.md)
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-22
-- **Decider:** Engineering proposal: needs owner approval
+- **Decider:** Project owner (approved 2026-12-22)
 
 ## Context
 
@@ -114,4 +114,5 @@ dependencies of `luigi-sandbox` on Linux only. `deny.toml` already allows both l
 
 Newest first. Add a line for every in-place change made before the decision is implemented.
 
+- 2026-12-22: Accepted: the project owner approved the engineering proposal.
 - 2026-12-22: Created.
