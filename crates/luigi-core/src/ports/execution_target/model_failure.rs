@@ -5,7 +5,7 @@
 //! The engine reads only the code, never free text, and ends the attempt `Errored` so the retry
 //! policy retries it.
 
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 
 use crate::{
     ports::execution_target::{CapturedOutput, ExecutionTargetError},
@@ -19,7 +19,7 @@ pub const MODEL_FAILURE_CHECK: &str = "model-failure";
 pub const MAX_MODEL_FAILURE_REASON_CHARS: usize = 64;
 
 /// The wire form of a model failure report.
-#[derive(Serialize, Deserialize)]
+#[derive(Deserialize)]
 struct ReportBody {
     check: String,
     reason: String,
@@ -240,7 +240,11 @@ mod tests {
             let from_shaped = ModelFailureReport::from_output(&shaped);
 
             // Assert
-            prop_assert!(from_raw.is_none_or(|report| ModelFailureReport::new(report.reason()).is_some()));
+            let revalidated = from_raw
+                .as_ref()
+                .map(ModelFailureReport::reason)
+                .and_then(ModelFailureReport::new);
+            prop_assert_eq!(revalidated, from_raw);
             prop_assert_eq!(from_shaped, ModelFailureReport::new(&reason));
         }
     }

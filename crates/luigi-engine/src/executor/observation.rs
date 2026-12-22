@@ -355,18 +355,20 @@ mod tests {
             [&quarantined, &rejected].map(|output| guardrail_payload(output, &redactor()));
 
         // Assert
-        let reasons = payloads.map(|payload| match payload {
-            Some(RunEventPayload::GuardrailDecisionRecorded { decision }) => {
-                assert_eq!(decision.action, GuardrailAction::Blocked);
-                decision.reason
-            }
-            other => panic!("expected a guardrail decision, got {other:?}"),
-        });
+        let blocked = |guardrail: &str, reason: &str| {
+            Some(RunEventPayload::GuardrailDecisionRecorded {
+                decision: GuardrailDecision {
+                    guardrail: guardrail.to_owned(),
+                    action: GuardrailAction::Blocked,
+                    reason: Some(reason.to_owned()),
+                },
+            })
+        };
         assert_eq!(
-            reasons,
+            payloads,
             [
-                Some("quarantined get_weather".to_owned()),
-                Some("rejected".to_owned())
+                blocked("tool-description-pinning", "quarantined get_weather"),
+                blocked("request-limit", "rejected"),
             ]
         );
     }

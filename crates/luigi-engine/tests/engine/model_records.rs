@@ -115,11 +115,15 @@ async fn execute_when_the_target_has_sampling_settings_records_them_after_each_s
         })
         .collect();
     assert_eq!(recorded, vec![&sampling, &sampling, &sampling]);
+    // Attempts run in parallel, so compare each record with its own attempt's previous event.
     for (index, event) in events.iter().enumerate() {
         if event.kind() == RunEventKind::SamplingParametersRecorded {
-            let previous = &events[index - 1];
+            let previous = events[..index]
+                .iter()
+                .rev()
+                .find(|earlier| earlier.attempt_id() == event.attempt_id())
+                .unwrap();
             assert_eq!(previous.kind(), RunEventKind::AttemptStarted);
-            assert_eq!(previous.attempt_id(), event.attempt_id());
         }
     }
 }
@@ -195,9 +199,10 @@ async fn execute_when_the_model_failed_records_errored_and_retries_as_a_new_atte
         run_plan.resources.retry_policy = two_attempts_on_errored();
         run_plan
     };
+    // The report comes first, so the outputs after it are still recorded.
     let outputs = vec![
-        output(EvidenceKind::Log, "fixture answered with HTTP status 502"),
         model_failure_output(),
+        output(EvidenceKind::Log, "fixture answered with HTTP status 502"),
     ];
 
     // Act
