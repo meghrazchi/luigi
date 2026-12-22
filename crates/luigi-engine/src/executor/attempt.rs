@@ -32,7 +32,8 @@ use luigi_core::{
     ports::{
         evidence_sealer::{EvidenceSealerPort, SEALING_FAILED_MARKER},
         execution_target::{
-            ExecutionTargetError, ExecutionTargetPort, model_failure::ModelFailureReport,
+            CapturedOutput, ExecutionTargetError, ExecutionTargetPort,
+            model_failure::ModelFailureReport,
         },
         judge::{
             JudgeError, JudgeExpectation, JudgeInput, JudgePort, RecordedToolCall, TranscriptEntry,
@@ -45,6 +46,7 @@ use luigi_core::{
     },
     results::{
         evidence::{BlobRef, Evidence},
+        redaction::redactor::Redactor,
         verdict::Verdict,
     },
 };
@@ -220,17 +222,7 @@ where
             RunEventPayload::AttemptStarted { sandbox_id: None },
         )
         .await;
-    if let Some(sampling) = &job.sampling {
-        context
-            .writer
-            .emit(
-                Some(job.attempt_id),
-                RunEventPayload::SamplingParametersRecorded {
-                    parameters: SamplingParameters::clone(sampling),
-                },
-            )
-            .await;
-    }
+    record_sampling(&context.writer, job).await;
     let stop_flag = CancellationToken::new();
     let mut work = {
         let target = Arc::clone(&context.target);
@@ -536,16 +528,15 @@ where
                 .emit(attempt_id, RunEventPayload::EvidenceRecorded { evidence })
                 .await;
         }
-        // Guardrail decisions become their own events in a sandbox run; a live run keeps every
-        // output as a sealed log line (ADR-0061 j, ADR-0075 b).
-        let payload = (!context.execution_mode.is_live())
-            .then(|| guardrail_payload(output, redactor))
-            .flatten()
-            .unwrap_or_else(|| output_payload(output.kind(), output_index, stored));
+        let payload = stored_payload(
+            context.execution_mode,
+            redactor,
+            output,
+            output_index,
+            stored,
+        );
         writer.emit(attempt_id, payload).await;
-        if recorded.model_failure.is_none() {
-            recorded.model_failure = ModelFailureReport::from_output(output);
-        }
+        recorded.note_model_failure(output);
         if let Some(usage) = token_usage(output) {
             context
                 .metrics
@@ -569,6 +560,46 @@ where
         });
     }
     recorded
+}
+
+impl RecordedOutputs {
+    /// Keeps the first model failure the target reported (ADR-0075 c).
+    fn note_model_failure(&mut self, output: &CapturedOutput) {
+        if self.model_failure.is_none() {
+            self.model_failure = ModelFailureReport::from_output(output);
+        }
+    }
+}
+
+/// The event that stores one output. Guardrail decisions become their own events in a sandbox
+/// run; a live run keeps every output as a sealed log line (ADR-0061 j, ADR-0075 b). Not
+/// generic, so every target shares one copy.
+fn stored_payload(
+    execution_mode: ExecutionMode,
+    redactor: &Redactor,
+    output: &CapturedOutput,
+    output_index: usize,
+    stored: String,
+) -> RunEventPayload {
+    (!execution_mode.is_live())
+        .then(|| guardrail_payload(output, redactor))
+        .flatten()
+        .unwrap_or_else(|| output_payload(output.kind(), output_index, stored))
+}
+
+/// Records the attempt's sampling settings, when its target has any (ADR-0075 a). Not generic,
+/// so every target shares one copy.
+async fn record_sampling(writer: &WriterHandle, job: &AttemptJob) {
+    if let Some(sampling) = &job.sampling {
+        writer
+            .emit(
+                Some(job.attempt_id),
+                RunEventPayload::SamplingParametersRecorded {
+                    parameters: SamplingParameters::clone(sampling),
+                },
+            )
+            .await;
+    }
 }
 
 /// Emits one attempt log line.
