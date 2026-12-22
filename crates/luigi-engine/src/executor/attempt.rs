@@ -110,6 +110,8 @@ pub(super) struct AttemptCompletion {
     pub(super) job: AttemptJob,
     /// Its outcome.
     pub(super) outcome: Outcome,
+    /// In a live run, why the attempt's real usage passed its reservation (ADR-0077).
+    pub(super) budget_overrun: Option<String>,
 }
 
 /// The outcome and the usage the target reported.
@@ -185,8 +187,26 @@ where
     let (outcome, actual) = execute(&context, &job, estimate, span.clone())
         .instrument(span)
         .await;
+    let budget_overrun = overrun(context.execution_mode, job.attempt_id, estimate, actual);
+    if let Some(reason) = &budget_overrun {
+        context
+            .writer
+            .emit(
+                Some(job.attempt_id),
+                RunEventPayload::AttemptLogLine {
+                    level: LogLevel::Warn,
+                    message: format!("{BUDGET_OVERRUN}: {reason}"),
+                },
+            )
+            .await;
+    }
     {
         let mut scheduler = context.scheduler();
+        if budget_overrun.is_some() {
+            // Stop admission before the slot is freed, as for a safety block: no queued attempt
+            // may start after an overrun (ADR-0077).
+            scheduler.cancel();
+        }
         if outcome == Outcome::BlockedBySafetyPolicy {
             // Stop admission before the slot is freed (ADR-0061 d): the dispatcher learns of the
             // block only when it joins this task, and until then it could admit a queued attempt
@@ -200,7 +220,35 @@ where
     context
         .metrics
         .record_attempt(outcome, context.execution_mode);
-    AttemptCompletion { job, outcome }
+    AttemptCompletion {
+        job,
+        outcome,
+        budget_overrun,
+    }
+}
+
+/// The start of the warning of a live attempt whose real usage passed its reservation.
+const BUDGET_OVERRUN: &str = "budget_overrun";
+
+/// Why a live attempt's real usage passed its reservation, or `None` when it did not or the run
+/// is not live (ADR-0077).
+fn overrun(
+    execution_mode: ExecutionMode,
+    attempt_id: AttemptId,
+    reserved: Usage,
+    actual: Usage,
+) -> Option<String> {
+    let passed = actual.tokens > reserved.tokens || actual.cost > reserved.cost;
+    (execution_mode.is_live() && passed).then(|| {
+        format!(
+            "attempt {attempt_id} used {} tokens and {} micro-USD, more than the {} tokens and {} \
+             micro-USD it reserved; the run's usage may pass the budget by that excess",
+            actual.tokens.get(),
+            actual.cost.get(),
+            reserved.tokens.get(),
+            reserved.cost.get()
+        )
+    })
 }
 
 /// Records the attempt's events and returns its outcome and the usage to commit.

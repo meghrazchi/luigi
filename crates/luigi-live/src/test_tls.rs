@@ -292,6 +292,12 @@ async fn serve_one(
         "/chat" => json_response("200 OK", CHAT_REPLY),
         "/chat-no-usage" => json_response("200 OK", CHAT_REPLY_WITHOUT_USAGE),
         "/chat-fails" => json_response("500 Internal Server Error", FAILURE_BODY),
+        "/chat-busy" => b"HTTP/1.1 429 Too Many Requests\r\nRetry-After: 30\r\n\
+                           Content-Length: 0\r\n\r\n"
+            .to_vec(),
+        "/chat-closed" => b"HTTP/1.1 503 Service Unavailable\r\nRetry-After: 86400\r\n\
+                             Content-Length: 0\r\n\r\n"
+            .to_vec(),
         "/seed/not-json" => b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nno".to_vec(),
         "/seed/empty" => json_response("200 OK", "{}"),
         _ => {

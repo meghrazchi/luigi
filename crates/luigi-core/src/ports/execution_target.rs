@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    execution::mode::ExecutionMode,
+    execution::{mode::ExecutionMode, scheduling::retry::RequestedWait},
     ports::{
         evidence_sealer::EvidenceSealerPort,
         os_family::OsFamily,
@@ -558,6 +558,13 @@ pub trait ExecutionTargetPort: Send + Sync {
     /// The sealer for this adapter's evidence, if its evidence must be encrypted at rest. The
     /// live adapter returns one (ADR-0061 j); the engine refuses a live run without it.
     fn evidence_sealer(&self) -> Option<&dyn EvidenceSealerPort> {
+        None
+    }
+
+    /// The wait this adapter asks for before the engine retries one of its attempts, for example
+    /// from the HTTP `Retry-After` header of a live app (ADR-0077). Sandboxes ask for none, so
+    /// the retry policy's back-off alone applies.
+    fn requested_retry_wait(&self) -> Option<RequestedWait> {
         None
     }
 }

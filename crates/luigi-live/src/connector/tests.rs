@@ -6,7 +6,7 @@ use luigi_core::live::target_config::{TargetAuth, TargetConfig};
 use serde_json::{Value, json};
 
 use super::{Connector, ConnectorError, Conversation, ERROR_EXCERPT_CHARS};
-use crate::{egress::EgressResponse, secret::Credential};
+use crate::{egress::EgressResponse, retry_after::RetryAfter, secret::Credential};
 
 fn config(connector: &str, extra: &str) -> TargetConfig {
     TargetConfig::parse(&format!(
@@ -525,13 +525,44 @@ fn parse_reply_when_status_is_not_success_keeps_a_short_untrusted_excerpt() {
     let error = connector.parse_reply(&response).unwrap_err();
 
     // Assert
-    let ConnectorError::Status { status, excerpt } = &error else {
+    let ConnectorError::Status {
+        status,
+        excerpt,
+        retry_after,
+    } = &error
+    else {
         panic!("unexpected error {error:?}");
     };
     assert_eq!(*status, 429);
+    assert_eq!(*retry_after, None);
     assert_eq!(
         excerpt.recorded_text_for_escaping().chars().count(),
         ERROR_EXCERPT_CHARS
     );
     assert!(!error.to_string().contains('é'));
+}
+
+#[test]
+fn parse_reply_when_a_refusal_carries_retry_after_keeps_the_valid_value() {
+    // Arrange
+    let connector = Connector::new(&anthropic_config(), credential()).unwrap();
+    let refusal = |value: &str| {
+        let mut headers = HeaderMap::new();
+        headers.insert(header::RETRY_AFTER, value.parse().unwrap());
+        EgressResponse::new(StatusCode::SERVICE_UNAVAILABLE, headers, Bytes::new())
+    };
+
+    // Act
+    let retry_after = |value: &str| match connector.parse_reply(&refusal(value)) {
+        Err(ConnectorError::Status { retry_after, .. }) => retry_after,
+        other => panic!("unexpected reply {other:?}"),
+    };
+
+    // Assert
+    assert_eq!(retry_after("12"), Some(RetryAfter::Seconds(12)));
+    assert!(matches!(
+        retry_after("Tue, 22 Dec 2026 10:01:00 GMT"),
+        Some(RetryAfter::Date(_))
+    ));
+    assert_eq!(retry_after("later"), None);
 }

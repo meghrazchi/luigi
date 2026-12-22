@@ -270,6 +270,8 @@ match). No live content is ever sent to a model judge or placed in a prompt Luig
 
 ## History
 
+- 2026-12-22: (g) Hard stop refined by [ADR-0077](0077-real-like-app-tests-for-live-runs.md): an attempt that reports
+  more than it reserved halts admission with a `budget_overrun:` line, and live retries honour `Retry-After`.
 - 2026-12-16: Added (p), the wave-1 details decided while building.
 - 2026-12-16: Accepted by the project owner.
 - 2026-12-16: Created.

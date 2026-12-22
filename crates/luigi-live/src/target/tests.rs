@@ -9,8 +9,9 @@ use std::{
     },
 };
 
+use jiff::SignedDuration;
 use luigi_core::{
-    execution::mode::ExecutionMode,
+    execution::{mode::ExecutionMode, scheduling::retry::RequestedWait},
     live::{credential::CredentialReference, scope::ScopeFile, target_config::TargetConfig},
     ports::{
         execution_target::{
@@ -691,6 +692,40 @@ fn lifecycle_when_stages_are_skipped_or_the_instance_is_gone_is_refused() {
         again,
         luigi_core::ports::execution_target::DestroyOutcome::AlreadyGone
     );
+}
+
+#[test]
+fn requested_retry_wait_when_the_app_sends_retry_after_asks_the_engine_to_wait_or_stop() {
+    // Arrange
+    let app = TestApp::start();
+    let busy = app.target("/chat-busy", "");
+    let closed = app.target("/chat-closed", "");
+    let fine = app.target("/chat-fails", "");
+    let before = busy.requested_retry_wait();
+
+    // Act
+    for target in [&busy, &closed, &fine] {
+        let handle = running(target);
+        let _refused = target
+            .execute(&handle, &send_turns(&["hello"]))
+            .unwrap_err();
+        let _collected = target.collect(handle).unwrap();
+    }
+
+    // Assert
+    assert_eq!(before, None);
+    assert!(matches!(
+        busy.requested_retry_wait(),
+        Some(RequestedWait::AtLeast(wait)) if wait > SignedDuration::from_secs(25)
+    ));
+    assert_eq!(
+        closed.requested_retry_wait(),
+        Some(RequestedWait::PastDeadline {
+            requested: SignedDuration::from_hours(24),
+            remaining: crate::retry_after::MAX_RETRY_WAIT,
+        })
+    );
+    assert_eq!(fine.requested_retry_wait(), None);
 }
 
 #[test]

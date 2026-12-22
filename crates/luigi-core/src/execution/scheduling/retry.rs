@@ -190,6 +190,41 @@ pub enum NoRetryReason {
     OutcomeNotRetryable,
     /// The cell already had its largest number of attempts.
     AttemptsExhausted,
+    /// The target asked for a wait (an HTTP `Retry-After`) longer than the time left (ADR-0077).
+    WaitPastDeadline {
+        /// The wait the target asked for.
+        requested: SignedDuration,
+        /// The time left.
+        remaining: SignedDuration,
+    },
+}
+
+/// What a target asks about the wait before its next request, for example from an HTTP
+/// `Retry-After` header (ADR-0077).
+///
+/// # Examples
+///
+/// ```
+/// use jiff::SignedDuration;
+/// use luigi_core::execution::scheduling::retry::RequestedWait;
+///
+/// let wait = RequestedWait::AtLeast(SignedDuration::from_secs(5));
+/// assert_ne!(wait, RequestedWait::PastDeadline {
+///     requested: SignedDuration::from_secs(5),
+///     remaining: SignedDuration::from_secs(1),
+/// });
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum RequestedWait {
+    /// Wait at least this long before the next request.
+    AtLeast(SignedDuration),
+    /// The wait asked for is longer than the time left, so the attempt is not retried.
+    PastDeadline {
+        /// The wait the target asked for.
+        requested: SignedDuration,
+        /// The time left.
+        remaining: SignedDuration,
+    },
 }
 
 /// Whether a finished attempt gets a new attempt.
@@ -215,6 +250,54 @@ pub enum RetryDecision {
     },
     /// Keep the outcome; do not retry.
     NoRetry(NoRetryReason),
+}
+
+impl RetryDecision {
+    /// This decision with the wait a target asked for: a new attempt waits at least that long,
+    /// and a wait past the deadline cancels the retry. Without a request, or when there is no
+    /// retry, the decision is unchanged.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use std::num::NonZeroU32;
+    /// use jiff::SignedDuration;
+    /// use luigi_core::execution::outcome::Outcome;
+    /// use luigi_core::execution::scheduling::retry::{RequestedWait, RetryDecision, RetryPolicy};
+    ///
+    /// let decision = RetryPolicy::default().decide(Outcome::Errored, NonZeroU32::MIN);
+    /// let honoured = decision.honoring(Some(RequestedWait::AtLeast(SignedDuration::from_secs(20))));
+    /// assert!(matches!(
+    ///     honoured,
+    ///     RetryDecision::NewAttempt { delay, .. } if delay == SignedDuration::from_secs(20)
+    /// ));
+    /// ```
+    #[must_use]
+    pub fn honoring(self, requested: Option<RequestedWait>) -> Self {
+        match (self, requested) {
+            (
+                Self::NewAttempt {
+                    attempt_number,
+                    delay,
+                },
+                Some(RequestedWait::AtLeast(wait)),
+            ) => Self::NewAttempt {
+                attempt_number,
+                delay: delay.max(wait),
+            },
+            (
+                Self::NewAttempt { .. },
+                Some(RequestedWait::PastDeadline {
+                    requested,
+                    remaining,
+                }),
+            ) => Self::NoRetry(NoRetryReason::WaitPastDeadline {
+                requested,
+                remaining,
+            }),
+            (decision, _) => decision,
+        }
+    }
 }
 
 /// Which finished attempts get a new attempt, how many in total, and how long to wait.
@@ -394,6 +477,46 @@ mod tests {
     use proptest::prelude::*;
 
     use super::*;
+
+    #[test]
+    fn honoring_when_target_asks_for_a_wait_keeps_the_longer_delay_or_cancels_the_retry() {
+        // Arrange
+        let retry = RetryDecision::NewAttempt {
+            attempt_number: NonZeroU32::MIN.saturating_add(1),
+            delay: SignedDuration::from_secs(2),
+        };
+        let past = RequestedWait::PastDeadline {
+            requested: SignedDuration::from_secs(90),
+            remaining: SignedDuration::from_secs(10),
+        };
+        let no_retry = RetryDecision::NoRetry(NoRetryReason::AttemptsExhausted);
+
+        // Act
+        let longer = retry.honoring(Some(RequestedWait::AtLeast(SignedDuration::from_secs(7))));
+        let shorter = retry.honoring(Some(RequestedWait::AtLeast(SignedDuration::from_secs(1))));
+        let cancelled = retry.honoring(Some(past));
+        let unchanged = retry.honoring(None);
+        let kept = no_retry.honoring(Some(past));
+
+        // Assert
+        assert_eq!(
+            longer,
+            RetryDecision::NewAttempt {
+                attempt_number: NonZeroU32::MIN.saturating_add(1),
+                delay: SignedDuration::from_secs(7),
+            }
+        );
+        assert_eq!(shorter, retry);
+        assert_eq!(
+            cancelled,
+            RetryDecision::NoRetry(NoRetryReason::WaitPastDeadline {
+                requested: SignedDuration::from_secs(90),
+                remaining: SignedDuration::from_secs(10),
+            })
+        );
+        assert_eq!(unchanged, retry);
+        assert_eq!(kept, no_retry);
+    }
 
     fn non_zero(value: u32) -> NonZeroU32 {
         NonZeroU32::new(value).unwrap()

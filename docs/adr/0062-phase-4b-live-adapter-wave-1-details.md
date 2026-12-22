@@ -184,6 +184,9 @@ ADR-0061 h). Accepted by the project owner on 2026-12-17; marked items are stric
 
 ## History
 
+- 2026-12-22: Item 5 extended by [ADR-0077](0077-real-like-app-tests-for-live-runs.md): in live runs an attempt that
+  reports more usage than it reserved also halts the run (`budget_overrun:`), and a `Retry-After` past the time left
+  refuses the retry (`retry_refused:`).
 - 2026-12-17: Section (n) accepted by the project owner.
 - 2026-12-16: Added (n), the wave 2 details (seeding, verified rollback, `luigi run rollback`); pending owner approval.
 - 2026-12-16: Section (m) accepted by the project owner.
