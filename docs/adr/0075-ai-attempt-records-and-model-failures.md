@@ -2,9 +2,9 @@
 
 [← ADR index](README.md)
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-22
-- **Decider:** Engineering proposal: needs owner approval
+- **Decider:** Engineering proposal, approved by the project owner on 2026-12-22
 
 ## Context
 
@@ -100,4 +100,5 @@ line:
 
 Newest first. Add a line for every in-place change made before the decision is implemented.
 
+- 2026-12-22: Accepted. The project owner approved (a), (b) and (c) as proposed.
 - 2026-12-22: Created after the `v0.7.0` MVP gate findings.

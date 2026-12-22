@@ -86,4 +86,5 @@ Every decision for the Luigi engine is recorded here, including the project owne
 | [ADR-0073](0073-local-model-runs-two-calls-at-a-time.md) | The local model answers two calls at a time | Accepted | Owner |
 | [ADR-0074](0074-model-weights-in-memory-and-memory-line.md) | The model guest loads its weights into memory and reports its memory | Accepted | Owner |
 | [ADR-0075](0075-ai-attempt-records-and-model-failures.md) | AI attempts record their model and guardrail decisions, and model failures are retried | Proposed | Engineering |
+| [ADR-0075](0075-ai-attempt-records-and-model-failures.md) | AI attempts record their model and guardrail decisions, and model failures are retried | Accepted | Engineering |
 | [ADR-0076](0076-guest-io-threads-under-a-seccomp-filter.md) | Guest frames are read on confined threads under a thread-scoped seccomp filter | Accepted | Owner |
