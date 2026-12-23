@@ -154,7 +154,8 @@ Split in four ([ADR-0068](../adr/0068-phase-2c-split-and-ai-targets-in-guests.md
 
 ### 2c-4: supervisor seccomp
 
-- [ ] Thread-scoped `seccompiler` filter on the guest-I/O threads; canary that Firecracker's own seccomp is on.
+- [x] Thread-scoped `seccompiler` filter on the guest-I/O threads; canary that Firecracker's own seccomp is on.
+  Done ([ADR-0076](../adr/0076-guest-io-threads-under-a-seccomp-filter.md)): every hello, action and goodbye reads guest frames on a `luigi-guest-io` thread under an allowlist filter; the `firecracker-seccomp-on` and `supervisor-io-confined` canaries join the KVM suite. Verified on real Firecracker in `sandbox (kvm)` ([CI run 50988273113](https://github.com/meghrazchi/luigi/actions/runs/50988273113), PR #47: 15 of 15 canaries).
 
 Multi-guest bridge networking moved to Phase 10 (ADR-0068 b).
 
@@ -410,7 +411,7 @@ Starts only after Windows licensing for guest images is in place ([ADR-0028](../
 | P1 Core, catalog, AI probe model | 0.2.0 | Done, released 2026-12-12 |
 | P2a Execution port, mock LLM, fixtures | 0.3.0 | Done, released in 0.6.0 |
 | P2b Firecracker sandbox | 0.3.x | Done, released in 0.6.0: first green `sandbox (kvm)` run on 2026-12-15 (owner: make it a required check) |
-| P2c gVisor, Lima, model image, targets in guests | 0.3.x | 2c-1 (targets in guests) and 2c-2 (local model) done, released in 0.7.0; 2c-3 (gVisor, Lima) and 2c-4 (seccomp) not started |
+| P2c gVisor, Lima, model image, targets in guests | 0.3.x | 2c-1 (targets in guests) and 2c-2 (local model) done, released in 0.7.0; 2c-3 (gVisor, Lima) not started; 2c-4 (seccomp) done, verified in `sandbox (kvm)` |
 | P3 Parallel engine, DB logging, rule judge | 0.4.0 | Done, released in 0.6.0 (built before P2c, [ADR-0055](../adr/0055-phase-3-engine-store-and-judge-seams.md)); open: the `load` CI job on an 8-core Linux runner |
 | P4 Stats engine + CLI | 0.5.0 | Released in 0.6.0, including `run resume` (built before P2c, [ADR-0057](../adr/0057-phase-4-stats-run-summary-and-local-fixture-runs.md)); open: the three-user run-summary test |
 | P4b Real LLM app testing (live) | 0.5.x | Waves 1 and 2 released in 0.7.0; open: the "real-like" app tests and the staging run (a team-run check) |

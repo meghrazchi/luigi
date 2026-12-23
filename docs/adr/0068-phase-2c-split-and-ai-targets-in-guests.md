@@ -104,6 +104,8 @@ guests keep no network interface, and the `no-network-interface-configured` cana
 
 Newest first. Add a line for every in-place change made before the decision is implemented.
 
+- 2026-12-22: (h) The 2c-4 details (which threads, the allowlist, `EPERM`, fail closed, the canaries) are in
+  [ADR-0076](0076-guest-io-threads-under-a-seccomp-filter.md).
 - 2026-12-18: (d) 2c-2 engineering details of the model guest and the broker. The model guest's PID 1
   (`luigi-model-guest`, role `model-server`) mounts the data drive `/dev/vdb` read-only (ext4, `nosuid,nodev,noexec`)
   at `/models`, brings up `lo`, then starts `llama-server` from `/etc/luigi/llama-server.json` with an empty

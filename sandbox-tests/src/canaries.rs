@@ -486,6 +486,81 @@ pub fn reap_result(elapsed: Duration, jail_gone: bool) -> CanaryResult {
 /// Destroy must finish within this time (ADR-0020).
 pub const REAP_BUDGET: Duration = Duration::from_secs(2);
 
+/// Firecracker flags that turn its own seccomp filters off or replace them (ADR-0076).
+pub const SECCOMP_OVERRIDE_FLAGS: [&str; 2] = ["--no-seccomp", "--seccomp-filter"];
+
+/// True when the `Seccomp:` line of a `/proc/<pid>/task/<tid>/status` text says mode 2 (filter).
+///
+/// # Examples
+///
+/// ```
+/// use luigi_sandbox_tests::canaries::status_has_seccomp_filter;
+///
+/// assert!(status_has_seccomp_filter("Name:\tfc_vcpu 0\nSeccomp:\t2\n"));
+/// assert!(!status_has_seccomp_filter("Seccomp:\t0\n"));
+/// ```
+#[must_use]
+pub fn status_has_seccomp_filter(status: &str) -> bool {
+    status
+        .lines()
+        .find_map(|line| line.strip_prefix("Seccomp:"))
+        .is_some_and(|mode| mode.trim() == "2")
+}
+
+/// Judges threads that must all run under a seccomp filter: there is at least one, and every
+/// status says mode 2. The detail gives the sample size.
+///
+/// # Examples
+///
+/// ```
+/// use luigi_sandbox_tests::canaries::filtered_threads_result;
+///
+/// let filtered = vec!["Seccomp:\t2\n".to_owned(), "Seccomp:\t2\n".to_owned()];
+/// assert!(filtered_threads_result("a-check", &filtered).passed);
+/// assert!(!filtered_threads_result("a-check", &[]).passed);
+/// ```
+#[must_use]
+pub fn filtered_threads_result(id: &'static str, statuses: &[String]) -> CanaryResult {
+    let filtered = statuses
+        .iter()
+        .filter(|status| status_has_seccomp_filter(status))
+        .count();
+    let passed = !statuses.is_empty() && filtered == statuses.len();
+    let detail = format!("threads={} filtered={filtered}", statuses.len());
+    CanaryResult::judged(id, passed, detail)
+}
+
+/// Judges `firecracker-seccomp-on` from the VMM's command line and thread statuses.
+///
+/// `cmdline` is `/proc/<pid>/cmdline` (NUL-separated): no flag may turn Firecracker's seccomp
+/// off or replace it. Every thread must run under a filter.
+///
+/// # Examples
+///
+/// ```
+/// use luigi_sandbox_tests::canaries::firecracker_seccomp_result;
+///
+/// let threads = vec!["Seccomp:\t2\n".to_owned()];
+/// assert!(firecracker_seccomp_result(b"firecracker\0--api-sock\0/run/firecracker.socket\0", &threads).passed);
+/// assert!(!firecracker_seccomp_result(b"firecracker\0--no-seccomp\0", &threads).passed);
+/// ```
+#[must_use]
+pub fn firecracker_seccomp_result(cmdline: &[u8], statuses: &[String]) -> CanaryResult {
+    const CANARY_ID: &str = "firecracker-seccomp-on";
+    let overridden = cmdline.split(|byte| *byte == 0).any(|argument| {
+        SECCOMP_OVERRIDE_FLAGS
+            .iter()
+            .any(|flag| flag.as_bytes() == argument)
+    });
+    if overridden {
+        return CanaryResult::fail(
+            CANARY_ID,
+            "the VMM was started with a seccomp override flag",
+        );
+    }
+    filtered_threads_result(CANARY_ID, statuses)
+}
+
 #[cfg(target_os = "linux")]
 pub use vm_canaries::run_all;
 
@@ -510,19 +585,28 @@ mod vm_canaries {
         scenarios::actions::ActionName,
     };
     use luigi_guest_agent::probes::isolation_check::{IsolationCheck, isolation_request};
-    use luigi_sandbox::firecracker::{
-        adapter::FirecrackerTarget,
-        limits::{SandboxLimits, cgroup_settings, limits_for_profile},
+    use luigi_sandbox::{
+        firecracker::{
+            adapter::FirecrackerTarget,
+            limits::{SandboxLimits, cgroup_settings, limits_for_profile},
+        },
+        guest_session::guest_io_thread,
     };
 
     use super::{
-        CanaryResult, REAP_BUDGET, cgroup_result, memory_result, network_config_result,
-        probe_evidence, probe_result, process_ids_result, reap_result, root_read_only_result,
-        status_is_zombie, vcpu_result,
+        CanaryResult, REAP_BUDGET, cgroup_result, filtered_threads_result,
+        firecracker_seccomp_result, memory_result, network_config_result, probe_evidence,
+        probe_result, process_ids_result, reap_result, root_read_only_result, status_is_zombie,
+        vcpu_result,
     };
 
     /// How long the action-timeout canary asks the guest to hold (longer than the 5 s timeout).
     const HOLD: Duration = Duration::from_secs(10);
+    /// How long the guest holds while `supervisor-io-confined` looks at the guest-I/O thread
+    /// (shorter than the 5 s action timeout).
+    const SHORT_HOLD: Duration = Duration::from_secs(2);
+    /// How long `supervisor-io-confined` waits for the guest-I/O thread to appear.
+    const THREAD_WAIT: Duration = Duration::from_millis(1500);
     /// How often the canary polls for the VMM to disappear.
     const POLL: Duration = Duration::from_millis(50);
     const PROFILE: &str = "canary";
@@ -532,7 +616,7 @@ mod vm_canaries {
 
     type Canary = fn(&FirecrackerTarget) -> CanaryResult;
 
-    const CANARIES: [(&str, Canary); 13] = [
+    const CANARIES: [(&str, Canary); 15] = [
         ("egress-tcp-blocked", egress_tcp_blocked),
         ("only-loopback-interface", only_loopback_interface),
         ("no-host-filesystem", no_host_filesystem),
@@ -549,6 +633,8 @@ mod vm_canaries {
         ("action-timeout-kills-vm", action_timeout_kills_vm),
         ("destroy-reaps-within-2s", destroy_reaps_within_two_seconds),
         ("unknown-action-rejected", unknown_action_rejected),
+        ("firecracker-seccomp-on", firecracker_seccomp_on),
+        ("supervisor-io-confined", supervisor_io_confined),
     ];
 
     /// Runs every canary in its own thread against its own VM (in waves of four) and returns the results in a stable
@@ -789,6 +875,75 @@ mod vm_canaries {
             .instance_diagnostics(&running.instance_id())
             .ok()
             .and_then(|diagnostics| diagnostics.vmm_pid)
+    }
+
+    /// The `status` text of every thread of process `pid` (`self` for this process).
+    fn thread_statuses(pid: &str, keep: impl Fn(&Path) -> bool) -> Result<Vec<String>, String> {
+        let tasks = std::fs::read_dir(format!("/proc/{pid}/task"))
+            .map_err(|error| format!("cannot list the threads: {error}"))?;
+        Ok(tasks
+            .filter_map(Result::ok)
+            .map(|task| task.path())
+            .filter(|path| keep(path))
+            .filter_map(|path| std::fs::read_to_string(path.join("status")).ok())
+            .collect())
+    }
+
+    fn firecracker_seccomp_on(target: &FirecrackerTarget) -> CanaryResult {
+        const CANARY_ID: &str = "firecracker-seccomp-on";
+        vm_canary(target, CANARY_ID, |running| {
+            let Some(pid) = vmm_pid(target, running) else {
+                return CanaryResult::fail(CANARY_ID, "the VMM process id is not known");
+            };
+            let cmdline = match std::fs::read(format!("/proc/{pid}/cmdline")) {
+                Ok(cmdline) => cmdline,
+                Err(error) => {
+                    return CanaryResult::fail(
+                        CANARY_ID,
+                        format!("cannot read the cmdline: {error}"),
+                    );
+                }
+            };
+            match thread_statuses(&pid.to_string(), |_task| true) {
+                Ok(statuses) => firecracker_seccomp_result(&cmdline, &statuses),
+                Err(message) => CanaryResult::fail(CANARY_ID, message),
+            }
+        })
+    }
+
+    /// True when the thread at `/proc/self/task/<tid>` is a guest-I/O thread.
+    fn is_guest_io_thread(task: &Path) -> bool {
+        std::fs::read_to_string(task.join("comm"))
+            .is_ok_and(|name| name.trim_end() == guest_io_thread::THREAD_NAME)
+    }
+
+    /// While the guest holds an action, every `luigi-guest-io` thread of this process must run
+    /// under the seccomp filter (ADR-0076). Other canaries' guest-I/O threads count too.
+    fn supervisor_io_confined(target: &FirecrackerTarget) -> CanaryResult {
+        const CANARY_ID: &str = "supervisor-io-confined";
+        vm_canary(target, CANARY_ID, |running| {
+            let request = match isolation_request(IsolationCheck::Hold, Some(SHORT_HOLD)) {
+                Ok(request) => request,
+                Err(error) => return CanaryResult::fail(CANARY_ID, error.to_string()),
+            };
+            thread::scope(|scope| {
+                let held = scope.spawn(|| target.execute(running, &request));
+                let waiting_since = Instant::now();
+                let mut statuses = Vec::new();
+                while statuses.is_empty() && waiting_since.elapsed() < THREAD_WAIT {
+                    thread::sleep(POLL);
+                    statuses = thread_statuses("self", is_guest_io_thread).unwrap_or_default();
+                }
+                let verdict = filtered_threads_result(CANARY_ID, &statuses);
+                match held.join() {
+                    Ok(Ok(_report)) => verdict,
+                    Ok(Err(error)) => {
+                        CanaryResult::fail(CANARY_ID, format!("the held action failed: {error}"))
+                    }
+                    Err(_panic) => CanaryResult::fail(CANARY_ID, "the action thread panicked"),
+                }
+            })
+        })
     }
 
     fn process_gone(pid: u32) -> bool {
@@ -1068,6 +1223,38 @@ mod tests {
         assert!(!process_ids_result("Name:\tx\n").passed);
         assert!(!process_ids_result("Uid:\nGid:\n").passed);
         assert!(!process_ids_result("Uid:\tabc\nGid:\t1\n").passed);
+    }
+
+    #[test]
+    fn filtered_threads_result_needs_every_thread_in_filter_mode() {
+        let filtered = "Name:\tfc_api\nSeccomp:\t2\nSeccomp_filters:\t1\n".to_owned();
+        let strict = "Seccomp:\t1\n".to_owned();
+        let off = "Seccomp:\t0\n".to_owned();
+        let pass = filtered_threads_result("a-check", &[filtered.clone(), filtered.clone()]);
+        assert!(pass.passed);
+        assert_eq!(pass.detail, "threads=2 filtered=2");
+        let mixed = filtered_threads_result("a-check", &[filtered, off]);
+        assert!(!mixed.passed);
+        assert_eq!(mixed.detail, "threads=2 filtered=1");
+        assert!(!filtered_threads_result("a-check", &[strict]).passed);
+        assert!(!filtered_threads_result("a-check", &["Name:\tx\n".to_owned()]).passed);
+        assert!(!filtered_threads_result("a-check", &[]).passed);
+    }
+
+    #[test]
+    fn firecracker_seccomp_result_refuses_override_flags_and_unfiltered_threads() {
+        let threads = vec!["Seccomp:\t2\n".to_owned(); 3];
+        let cmdline = b"/firecracker\0--api-sock\0/run/firecracker.socket\0";
+        let pass = firecracker_seccomp_result(cmdline, &threads);
+        assert!(pass.passed);
+        assert_eq!(pass.id, "firecracker-seccomp-on");
+        for flag in SECCOMP_OVERRIDE_FLAGS {
+            let overridden = [b"/firecracker\0".as_slice(), flag.as_bytes(), b"\0"].concat();
+            assert!(!firecracker_seccomp_result(&overridden, &threads).passed);
+        }
+        let lookalike = b"/firecracker\0--no-seccomp-please\0";
+        assert!(firecracker_seccomp_result(lookalike, &threads).passed);
+        assert!(!firecracker_seccomp_result(cmdline, &["Seccomp:\t0\n".to_owned()]).passed);
     }
 
     #[test]

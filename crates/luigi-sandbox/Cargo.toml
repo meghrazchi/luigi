@@ -24,6 +24,9 @@ rustix = { workspace = true }
 # The Firecracker adapter and its HTTP client only exist on Linux (ADR-0054).
 [target.'cfg(target_os = "linux")'.dependencies]
 httparse = { workspace = true }
+# The guest-I/O threads' seccomp filter (ADR-0076).
+seccompiler = { workspace = true }
+libc = { workspace = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }

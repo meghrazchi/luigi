@@ -616,6 +616,21 @@ mod tests {
     }
 
     #[test]
+    fn jailer_command_and_sudoers_rule_never_turn_firecracker_seccomp_off() {
+        // Firecracker's own seccomp filters stay on (ADR-0076); the KVM suite's
+        // `firecracker-seccomp-on` canary checks the running VMM.
+        let command = jailer_command(&settings(), JAIL_ID, &default_limits()).expect("command");
+        for flag in ["--no-seccomp", "--seccomp-filter", "--seccomp-level"] {
+            assert!(
+                !strings(&command)
+                    .iter()
+                    .any(|argument| argument.contains(flag))
+            );
+            assert!(!SUDOERS_TEMPLATE.contains(flag), "template allows {flag}");
+        }
+    }
+
+    #[test]
     fn sudoers_template_has_cleanup_rules_and_placeholders() {
         for needle in [
             "@LUIGI_USER@",
