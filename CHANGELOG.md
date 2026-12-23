@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **sandbox:** Guest frames are read only on short-lived `luigi-guest-io` threads under a thread-scoped seccomp filter on Linux (`seccompiler`): the hello, every action and the goodbye of every guest session, the model guest's included. The filter allows the connection's reads and writes, the allocator (never executable memory), channels, clocks and thread exit; every other system call fails with `EPERM`. The model broker answers on the calling thread. A filter that cannot be installed fails the step with a hint (ADR-0076)
 - **sandbox-tests:** Two new KVM canaries: `firecracker-seccomp-on` (no seccomp override flag and `Seccomp: 2` on every VMM thread) and `supervisor-io-confined` (every `luigi-guest-io` thread runs under the filter while a guest holds an action)
+
 ### Bug Fixes
 
 - **engine:** Every attempt records its model in `sampling_parameters`: `luigi-mock-1` or the pinned local model for sandbox runs, and the configured model and output token limit for live runs (ADR-0075 a)
