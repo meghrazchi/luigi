@@ -1,4 +1,5 @@
-//! The shared `ExecutionTargetPort` contract suite against real Firecracker (ADR-0054 (f)).
+//! The shared `ExecutionTargetPort` contract suite against a real sandbox: Firecracker
+//! (ADR-0054 (f)) or gVisor (ADR-0079).
 
 use luigi_test_support::contracts::execution_target::ContractViolation;
 
@@ -47,14 +48,14 @@ pub fn contract_result(outcome: Result<(), ContractViolation>) -> CanaryResult {
 #[cfg(target_os = "linux")]
 #[must_use]
 pub fn run_contract(
-    target: &luigi_sandbox::firecracker::adapter::FirecrackerTarget,
+    target: &dyn luigi_core::ports::execution_target::ExecutionTargetPort,
 ) -> CanaryResult {
     contract_result(verify(target))
 }
 
 #[cfg(target_os = "linux")]
 fn verify(
-    target: &luigi_sandbox::firecracker::adapter::FirecrackerTarget,
+    target: &dyn luigi_core::ports::execution_target::ExecutionTargetPort,
 ) -> Result<(), ContractViolation> {
     use std::collections::BTreeMap;
 
