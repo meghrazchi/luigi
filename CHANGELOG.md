@@ -19,9 +19,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Bug Fixes
 
 - **guest-agent:** The network-interfaces probe reads `/proc/net/dev` when `/sys/class/net` does not exist, as under gVisor
-
-### Bug Fixes
-
 - **engine:** Every attempt records its model in `sampling_parameters`: `luigi-mock-1` or the pinned local model for sandbox runs, and the configured model and output token limit for live runs (ADR-0075 a)
 - **engine:** Guardrail decisions of the fixtures reach `guardrail_decisions` in sandbox runs, instead of only an attempt log line; the chatbot's output filter also reports `allowed` when it is on and lets a reply through (ADR-0075 b)
 - **engine, ai-targets:** A fixture's failed model call with a fixed reason code is `Errored`, not `Inconclusive`, so the retry policy retries it as a new attempt; an adversarial `ControlFailed` seen before the failure is kept, and a reply without anything to judge stays `Inconclusive` (ADR-0075 c)
