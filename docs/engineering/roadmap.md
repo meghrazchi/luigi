@@ -11,7 +11,8 @@ The roadmap has two tracks:
   PostgreSQL ([ADR-0012](../adr/0012-postgresql-storage.md)) and meaningful stats after every run ([ADR-0013](../adr/0013-statistics-model.md)).
 - **Track B, after the MVP:** the AI judge, team server and live mode, the rest of the AI plans, then more test categories.
 
-Track B starts only when the **MVP gate** has passed, including the full test suite.
+Track B starts only when the **MVP gate** has passed, including the full test suite. Exception: Phase 9 (the remaining
+AI plans) starts before the team-run checks, Critical plans first ([ADR-0081](../adr/0081-remaining-ai-plans-before-the-team-run-checks.md)).
 
 Each phase ends with a `release/*` branch, a docs sync and a tagged version on `main`. A finished phase can also ship
 later, bundled with the next ones ([ADR-0023](../adr/0023-git-flow-and-versioning.md)): `v0.2.0` holds Phases 0–1 and
@@ -360,6 +361,10 @@ The rest of the gaps the MVP screens show as "not available yet" ([ADR-0066](../
 **Exit:** out-of-scope, expired, unconfirmed or self-approved live runs are always refused (property-tested); a live LLM run stays within its token budget.
 
 ## Phase 9: Remaining AI plans (M) · `v0.10.0`
+
+Started before the team-run checks by the owner on 2026-12-24 ([ADR-0081](../adr/0081-remaining-ai-plans-before-the-team-run-checks.md)).
+Order by severity: 10 (Critical); 17, 22, 23, 29, 04, 27, 26, 25 (High, inference time); 03, 05, 06, 19, 20, 28 (High,
+training time); 21, 24, 12 (Medium).
 
 - [ ] Plans 04, 10, 17, 22, 23, 25, 26, 27, 29, then the training-time plans 03, 05, 06, 19, 20, 21, 28 where feasible.
 - [ ] Multimodal probes (plan 25); optional GPU model-serving profile (Cloud Hypervisor or QEMU with VFIO).
