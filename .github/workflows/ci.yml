@@ -540,6 +540,16 @@ jobs:
           logged="$(sql "SELECT count(DISTINCT attempt_id) FROM attempt_logs WHERE run_id = '${run_id}'")"
           profile="$(sql "SELECT profile FROM runs WHERE run_id = '${run_id}'")"
           outcomes="$(sql "SELECT outcome || '=' || count(*) FROM attempts WHERE run_id = '${run_id}' GROUP BY outcome ORDER BY outcome")"
+          # Where an engine problem happened, with only the engine's own log lines: target text
+          # stays out (ADR-0029), and cat -v shows control bytes as visible escapes.
+          sql "SELECT concat_ws(' ', a.scenario_id, a.variant_id, a.defense_setting_id, 'attempt',
+              a.attempt_number, a.outcome || ':', l.message)
+            FROM attempts a JOIN attempt_logs l ON l.attempt_id = a.attempt_id
+            WHERE a.run_id = '${run_id}' AND a.outcome IN ('Errored', 'TimedOut', 'Interrupted')
+              AND (l.message LIKE 'action \`%' OR l.message LIKE 'the execution target%'
+                OR l.message LIKE 'the target''s model call%' OR l.message LIKE 'the judge could not%'
+                OR l.message LIKE 'rollback action%' OR l.message LIKE 'live evidence%')
+            ORDER BY a.attempt_id, l.line_number" | cat -v
           python3 -I - "${report}" "${scheduled}" "${finished}" "${logged}" "${profile}" "${outcomes}" <<'PY'
           import json
           import sys
