@@ -1,6 +1,6 @@
 //! Sandbox adapters (Firecracker with jailer and vsock, and rootless gVisor, on Linux), the
-//! backend-neutral guest session, guest image pins, host configuration and host preflight checks
-//! (ADR-0054, ADR-0070).
+//! backend-neutral guest session, guest image pins, host configuration, host preflight checks
+//! (ADR-0054, ADR-0070) and the Lima VM that runs sandboxes on macOS (ADR-0080).
 #![forbid(unsafe_code)]
 
 #[cfg(target_os = "linux")]
@@ -11,6 +11,7 @@ pub mod guest_session;
 pub mod gvisor;
 pub mod host;
 pub mod images;
+pub mod lima;
 pub mod preflight;
 
 /// Returns the Cargo package name of this crate.
