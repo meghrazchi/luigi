@@ -104,4 +104,5 @@ downloads about 0.9 GB and needs Lima. Run it on a Mac with at least 20 GB free:
 LUIGI_LIMA_INTEGRATION=1 cargo test -p luigi-sandbox --test lima_integration -- --nocapture
 ```
 
-It uses its own Lima home in a temporary folder and deletes the VM at the end.
+Its Lima home is a new folder `lt-<pid>` under `LUIGI_LIMA_TEST_PARENT` (default `/tmp`); it refuses to
+run when that folder exists, and deletes the VM and only that folder at the end.

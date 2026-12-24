@@ -1,9 +1,11 @@
 //! Opt-in end-to-end test of the Lima path on a real Mac (ADR-0080).
 //!
 //! It runs only when `LUIGI_LIMA_INTEGRATION=1` is set, `limactl` 2.3.0 or later is installed
-//! and at least 20 GB is free: it downloads the pinned Ubuntu image (about 0.9 GB). It uses its
-//! own Lima home under `/tmp` (short, because Lima's socket paths are limited in length) and
-//! deletes the VM at the end, also when an assertion fails.
+//! and at least 20 GB is free: it downloads the pinned Ubuntu image (about 0.9 GB). Its Lima home
+//! is a new folder `lt-<pid>` under `LUIGI_LIMA_TEST_PARENT`, else under `/tmp` (short,
+//! because Lima's socket paths are limited in length). The test refuses to run when that folder
+//! already exists, and at the end deletes the VM and only that folder, also when an assertion
+//! fails.
 
 use std::{
     path::{Path, PathBuf},
@@ -59,8 +61,12 @@ fn skip_reason(settings: &LimaSettings) -> Option<String> {
     if !LimactlState::read(&SystemHostCommand, settings).is_ready() {
         return Some("limactl 2.3.0 or later is not installed".to_owned());
     }
-    let free = free_disk_bytes(Path::new("/tmp")).unwrap_or_default();
-    (free < REQUIRED_FREE_BYTES).then(|| format!("only {free} bytes free in /tmp"))
+    let free = settings
+        .lima_home
+        .as_deref()
+        .and_then(|home| home.ancestors().find_map(free_disk_bytes))
+        .unwrap_or_default();
+    (free < REQUIRED_FREE_BYTES).then(|| format!("only {free} bytes free for the Lima home"))
 }
 
 /// Runs `script` with `bash -c` inside the VM.
@@ -76,7 +82,8 @@ fn in_vm(
 
 #[test]
 fn lima_vm_lifecycle_on_a_real_mac_is_idempotent_isolated_and_picks_the_backend() {
-    let lima_home = PathBuf::from(format!("/tmp/luigi-lima-{}", std::process::id()));
+    let parent = std::env::var("LUIGI_LIMA_TEST_PARENT").unwrap_or_else(|_| "/tmp".to_owned());
+    let lima_home = Path::new(&parent).join(format!("lt-{}", std::process::id()));
     let settings = LimaSettings {
         lima_home: Some(lima_home.clone()),
         ..LimaSettings::from_environment(&|name| std::env::var(name).ok())
@@ -85,6 +92,12 @@ fn lima_vm_lifecycle_on_a_real_mac_is_idempotent_isolated_and_picks_the_backend(
         eprintln!("skipped: {reason}");
         return;
     }
+    assert!(
+        !lima_home.exists(),
+        "{} exists already; the test only uses a folder it creates",
+        lima_home.display()
+    );
+    std::fs::create_dir_all(&lima_home).expect("create the test's Lima home");
     let _cleanup = Cleanup {
         settings: settings.clone(),
         lima_home: lima_home.clone(),
