@@ -31,7 +31,8 @@ use luigi_app::{
 };
 
 use crate::arguments::{
-    Command, DbCommand, EvidenceCommand, FindingsAction, ModeFilter, RunAction, TargetCommand,
+    Command, DbCommand, EvidenceCommand, FindingsAction, LimaCommand, ModeFilter, RunAction,
+    TargetCommand,
 };
 
 impl Command {
@@ -110,6 +111,14 @@ impl Command {
             },
             Self::Report(_) => ExportRunReport::REQUIRED_ROLE,
             Self::Doctor(_) => RequiredRole::Viewer,
+            // The Lima VM is a sandbox resource on the machine where the CLI runs (ADR-0080 i):
+            // reading its state is a `viewer` check like `doctor`, changing it a `runner` duty.
+            Self::Lima(arguments) => match arguments.command {
+                LimaCommand::Status(_) => RequiredRole::Viewer,
+                LimaCommand::Start(_) | LimaCommand::Stop(_) | LimaCommand::Delete(_) => {
+                    RequiredRole::Runner
+                }
+            },
         }
     }
 }
@@ -122,7 +131,7 @@ mod tests {
     use crate::arguments::CliArguments;
 
     /// The documented authorization matrix: command path and role.
-    const MATRIX: [(&str, &str); 22] = [
+    const MATRIX: [(&str, &str); 26] = [
         ("abort", "runner"),
         ("compare", "viewer"),
         ("db migrate", "admin"),
@@ -133,6 +142,10 @@ mod tests {
         ("findings history", "viewer"),
         ("findings triage", "analyst"),
         ("init", "runner"),
+        ("lima delete", "runner"),
+        ("lima start", "runner"),
+        ("lima status", "viewer"),
+        ("lima stop", "runner"),
         ("mcp", "viewer"),
         ("plans", "viewer"),
         ("report", "viewer"),
