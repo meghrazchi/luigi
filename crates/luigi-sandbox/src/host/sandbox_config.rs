@@ -8,6 +8,8 @@ pub const SANDBOX_ROOT_ENV: &str = "LUIGI_SANDBOX_ROOT";
 pub const FIRECRACKER_BIN_ENV: &str = "LUIGI_FIRECRACKER_BIN";
 /// Environment variable naming the jailer binary.
 pub const JAILER_BIN_ENV: &str = "LUIGI_JAILER_BIN";
+/// Environment variable naming the pinned `runsc` of the gVisor backend (ADR-0079 a).
+pub const RUNSC_BIN_ENV: &str = "LUIGI_RUNSC_BIN";
 /// Environment variable naming the sudo binary used by the narrow jailer launcher.
 pub const SUDO_BIN_ENV: &str = "LUIGI_SUDO_BIN";
 /// Environment variable naming the guest image directory.
@@ -25,6 +27,8 @@ pub const DEFAULT_SANDBOX_ROOT: &str = "/srv/luigi";
 pub const DEFAULT_FIRECRACKER_BIN: &str = "/usr/local/bin/firecracker";
 /// Default jailer binary.
 pub const DEFAULT_JAILER_BIN: &str = "/usr/local/bin/jailer";
+/// Default `runsc` binary: the pinned release with its `gvisor-bin/` helpers next to it.
+pub const DEFAULT_RUNSC_BIN: &str = "/usr/local/lib/luigi-gvisor/runsc";
 /// Default sudo binary.
 pub const DEFAULT_SUDO_BIN: &str = "/usr/bin/sudo";
 /// Default parent cgroup name.
@@ -91,6 +95,8 @@ pub struct SandboxConfig {
     pub jailer_binary: PathBuf,
     /// Sudo binary used by the narrow privileged launcher.
     pub sudo_binary: PathBuf,
+    /// The pinned `runsc` of the gVisor backend, run rootless (never through sudo).
+    pub runsc_binary: PathBuf,
     /// Directory holding the kernel, root file system and manifest.
     pub guest_image_dir: PathBuf,
     /// The AI guest image directory (`LUIGI_AI_GUEST_IMAGE_DIR`).
@@ -134,6 +140,7 @@ impl SandboxConfig {
             path_setting(lookup, FIRECRACKER_BIN_ENV, DEFAULT_FIRECRACKER_BIN)?;
         let jailer_binary = path_setting(lookup, JAILER_BIN_ENV, DEFAULT_JAILER_BIN)?;
         let sudo_binary = path_setting(lookup, SUDO_BIN_ENV, DEFAULT_SUDO_BIN)?;
+        let runsc_binary = path_setting(lookup, RUNSC_BIN_ENV, DEFAULT_RUNSC_BIN)?;
         let guest_image_dir = image_setting(
             lookup,
             GUEST_IMAGE_DIR_ENV,
@@ -164,6 +171,7 @@ impl SandboxConfig {
             firecracker_binary,
             jailer_binary,
             sudo_binary,
+            runsc_binary,
             guest_image_dir,
             ai_guest_image_dir,
             model_image_dir,
@@ -311,6 +319,10 @@ mod tests {
         assert_eq!(config.jailer_binary, PathBuf::from("/usr/local/bin/jailer"));
         assert_eq!(config.sudo_binary, PathBuf::from("/usr/bin/sudo"));
         assert_eq!(
+            config.runsc_binary,
+            PathBuf::from("/usr/local/lib/luigi-gvisor/runsc")
+        );
+        assert_eq!(
             config.guest_image_dir,
             PathBuf::from("/srv/luigi/images/luigi-guest-agent")
         );
@@ -334,6 +346,7 @@ mod tests {
             ("LUIGI_FIRECRACKER_BIN", "/opt/fc"),
             ("LUIGI_JAILER_BIN", "/opt/jl"),
             ("LUIGI_SUDO_BIN", "/opt/sudo"),
+            ("LUIGI_RUNSC_BIN", "/opt/gvisor/runsc"),
             ("LUIGI_GUEST_IMAGE_DIR", "/data/img"),
             ("LUIGI_AI_GUEST_IMAGE_DIR", "/data/ai"),
             ("LUIGI_MODEL_IMAGE_DIR", "/data/model"),
@@ -349,6 +362,7 @@ mod tests {
         assert_eq!(config.ai_guest_image_dir, PathBuf::from("/data/ai"));
         assert_eq!(config.model_image_dir, PathBuf::from("/data/model"));
         assert_eq!(config.firecracker_binary, PathBuf::from("/opt/fc"));
+        assert_eq!(config.runsc_binary, PathBuf::from("/opt/gvisor/runsc"));
         assert_eq!(config.parent_cgroup, "ci_1-a");
     }
 
@@ -360,6 +374,7 @@ mod tests {
             "LUIGI_FIRECRACKER_BIN",
             "LUIGI_JAILER_BIN",
             "LUIGI_SUDO_BIN",
+            "LUIGI_RUNSC_BIN",
         ];
 
         // Act and assert

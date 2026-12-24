@@ -89,7 +89,7 @@ pub fn probe_tool_version(binary: &Path) -> ToolVersion {
 
 /// What running a command printed, before any parsing.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) enum CommandOutput {
+pub(crate) enum CommandOutput {
     /// The command exited successfully and printed this text (lossy UTF-8, capped).
     Printed(String),
     /// There is no file at the path.
@@ -116,7 +116,7 @@ fn run_probe(binary: &Path, args: &[&str], timeout: Duration) -> ToolVersion {
 }
 
 /// Runs `binary` with `args` without a shell, waits at most `timeout` and returns its output.
-pub(super) fn run_for_output(binary: &Path, args: &[&str], timeout: Duration) -> CommandOutput {
+pub(crate) fn run_for_output(binary: &Path, args: &[&str], timeout: Duration) -> CommandOutput {
     let spawned = Command::new(binary)
         .args(args)
         .stdin(Stdio::null())

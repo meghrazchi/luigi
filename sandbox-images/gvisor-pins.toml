@@ -1,0 +1,89 @@
+# Pinned gVisor release for the rootless gVisor backend (ADR-0070, ADR-0079).
+# Separate from pins.toml: luigi-sandbox records the SHA-256 of pins.toml in every guest image, so a
+# gVisor update must not invalidate the guest images.
+# The archive hashes were computed from the release archives after checking them against the
+# release's own SHA-512 files. `runsc` starts the helper binaries in `gvisor-bin/` next to it and
+# refuses to run without them, so both are installed together and every file is pinned.
+# `fetch-gvisor` checks the archive and every file; `luigi doctor` checks the version line and the
+# hash of every installed file. Each file is a [[gvisor.<arch>.files]] table with its hash on the
+# line before its path.
+
+schema_version = 1
+
+[gvisor]
+release = "20261214.0"
+# The first line `runsc --version` prints.
+version_line = "runsc version release-20261214.0"
+
+[gvisor.x86_64]
+url = "https://storage.googleapis.com/gvisor/releases/release/20261214.0/x86_64/gvisor.tar.bz2"
+archive_sha256 = "b5bd0807826324586e85176de56cecbcd19ef8504fa406f063336c91921c191e"
+
+[[gvisor.x86_64.files]]
+sha256 = "3335f54e8fe03a51854f9670017a125c2fee6604f36495858285402bbd564978"
+path = "runsc"
+
+[[gvisor.x86_64.files]]
+sha256 = "5cc83a20ea3c0b19fa0b2aaf1d4cae11452847d62f5edb7d932b43757130caa1"
+path = "gvisor-bin/checkpointgofer"
+
+[[gvisor.x86_64.files]]
+sha256 = "163f199cd7158d57fc0894c1afd05272589a665c0b1e48be51bbabcdf9d89bb2"
+path = "gvisor-bin/gvisor-proc-umounter"
+
+[[gvisor.x86_64.files]]
+sha256 = "cca5b6012a092e3ac71534418b7f8e514405e2916c684fb890e337f335a244d8"
+path = "gvisor-bin/gvisor-sentry-prewarmer"
+
+[[gvisor.x86_64.files]]
+sha256 = "a9baecf35266a8e44fa846c3c6394577aef1044698b073d188184f51bf68c475"
+path = "gvisor-bin/gvisor_sentry"
+
+[[gvisor.x86_64.files]]
+sha256 = "c2ca0e5bf1f00140b0764b6785d362eb300dcc671d6bf62cc46e6e85ecfca1a4"
+path = "gvisor-bin/runsc-fd-parking"
+
+[[gvisor.x86_64.files]]
+sha256 = "e3e10d6e722a7beae78d2dbf2c726b0eb1d2e73330a107c81ffc94abd760bcfa"
+path = "gvisor-bin/runsc-metric-server"
+
+[[gvisor.x86_64.files]]
+sha256 = "b984d2e0b817a878b2b8351f66b5f93739fe11d3d42ca556fa6a863c81baa835"
+path = "gvisor-bin/runsc-netgofer"
+
+
+[gvisor.aarch64]
+url = "https://storage.googleapis.com/gvisor/releases/release/20261214.0/aarch64/gvisor.tar.bz2"
+archive_sha256 = "2d29d9f370685c7c16409392a293432075e65e76cbf8ac1f2179c6ce12b6118b"
+
+[[gvisor.aarch64.files]]
+sha256 = "a6d605c9f26493260990ae65f5d772f40e84ac14dfa1f365b4ffa5a754734eb2"
+path = "runsc"
+
+[[gvisor.aarch64.files]]
+sha256 = "7694e90b6ead68d44da74b90c06a9879d692f4e0f3ff26d4cf4af3f2003ed2a7"
+path = "gvisor-bin/checkpointgofer"
+
+[[gvisor.aarch64.files]]
+sha256 = "7154424b537e4e468456c852a6103e5264574dbe0c7241cdbdaa70af47eb1c5e"
+path = "gvisor-bin/gvisor-proc-umounter"
+
+[[gvisor.aarch64.files]]
+sha256 = "1bbe2fa50f27c85a4c295cadd868e4fcbbe2aebb8c5b3aa0e57f324ae9d23557"
+path = "gvisor-bin/gvisor-sentry-prewarmer"
+
+[[gvisor.aarch64.files]]
+sha256 = "63860fede32aa8428f19c0f4c2a24a4d8fea163cc7fd847b03145c0b9aa8e5d7"
+path = "gvisor-bin/gvisor_sentry"
+
+[[gvisor.aarch64.files]]
+sha256 = "abc21f5e35a4f1f12e14c566bc26fdd2f9e6ae98e5a31bd9dd7b85193ab01ff2"
+path = "gvisor-bin/runsc-fd-parking"
+
+[[gvisor.aarch64.files]]
+sha256 = "a59ab14a694fca9b947644a1b168d6f8bb0768acecd63e275a4c4c089c88093d"
+path = "gvisor-bin/runsc-metric-server"
+
+[[gvisor.aarch64.files]]
+sha256 = "497993e2ca63f1b85960c45f7a2539e759ab6d0c7a7228cb49748fd8160c2c06"
+path = "gvisor-bin/runsc-netgofer"
