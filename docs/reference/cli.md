@@ -165,7 +165,7 @@ luigi run --category ID [--plan PLAN-ID]... [--scenario SCENARIO-ID]... [--trial
   `local` is the pinned local model (Qwen2.5-0.5B-Instruct): one model guest per run serves it with `llama-server`, and
   each fixture guest's model calls are brokered to it. It needs the Firecracker backend and the model image (`luigi
   doctor` checks both); on any other backend the run is refused before anything starts, with a hint. A local-model run
-  plans the `.local` fixture targets (such as `fixture-chatbot.local`), runs at most 4 attempts at once (one per
+  plans the `.local` fixture targets (such as `fixture-chatbot.local`), runs at most 2 attempts at once (one per
   `llama-server` slot), and records its own profile with the model ID and the SHA-256 of its weights:
   `firecracker-local-model: fixture targets in Firecracker guests, microVM isolation, model
   qwen2.5-0.5b-instruct-q4_k_m sha256:<hash>`, so its results are never compared with mock runs. Local-model runs cannot

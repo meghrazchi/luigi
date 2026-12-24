@@ -26,6 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **ai-targets:** The MCP agent fixture refuses a call to a quarantined tool even when the model names it without being offered it, and reports it as a `blocked` decision of `tool-description-pinning`
 - **live:** The live budget is a strict hard cap: each attempt reserves its worst case (estimated input plus `max_output_tokens` per turn, and its cost) before it starts, and an attempt whose app reports more than it reserved logs `budget_overrun:` and halts the run, so every attempt not yet started ends `Interrupted` with `budget_reached:` and no retry starts. Only the attempts already running can pass the budget, by their excess (one attempt at `concurrency = 1`). Sandbox runs are unchanged (ADR-0077)
 - **live:** Live retries honour the app's `Retry-After` header (delta-seconds or HTTP date): the retry waits at least as long as asked; a wait longer than 15 minutes or than the scope window has left cancels the run's remaining retries with a `retry_refused:` line. Sandbox retries are unchanged (ADR-0077)
+- **cli, mcp, api:** The `--model` help, the `model` description of MCP `run_scenarios` and of `POST /runs` and `POST /runs/plan`, and the CLI and MCP references say a local-model run runs at most 2 attempts at once, as the code does since ADR-0073 (they said 4); tests tie each text to `LOCAL_MODEL_PARALLEL_ATTEMPTS`
 
 ### Testing
 
