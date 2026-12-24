@@ -8,6 +8,7 @@ mod cancellation;
 mod completion;
 mod failures;
 mod live;
+mod model_records;
 mod postgres;
 mod recovery;
 mod rollback;
@@ -595,6 +596,7 @@ fn target_blueprint(index: usize, limits: TargetLimits) -> TargetBlueprint {
         snapshot: None,
         limits,
         pricing: None,
+        sampling: None,
     }
 }
 

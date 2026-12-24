@@ -47,6 +47,7 @@ use luigi_catalog::plans::catalog::PlanCatalog;
 use luigi_core::{
     execution::{
         attempt_matrix::{AttemptMatrixSpec, expand_grouped_attempt_matrix},
+        events::payload::SamplingParameters,
         mode::ExecutionMode,
         run::RunStart,
         scheduling::{
@@ -638,6 +639,18 @@ fn estimates_of(
     (estimates, estimated_usage)
 }
 
+/// The sampling settings of a live target: its configured model and the output token limit sent
+/// with each request (ADR-0075 a).
+fn live_sampling(config: &TargetConfig) -> SamplingParameters {
+    SamplingParameters {
+        model: config.model.clone(),
+        temperature: None,
+        top_p: None,
+        max_output_tokens: Some(u64::from(config.max_output_tokens.get())),
+        seed: None,
+    }
+}
+
 /// The run resources of a live run: one target with the configuration's limits and prices.
 fn live_resources(
     scenarios: Vec<ScenarioBlueprint>,
@@ -667,6 +680,7 @@ fn live_resources(
                             snapshot: None,
                             limits,
                             pricing: config.pricing,
+                            sampling: Some(live_sampling(config)),
                         })
                         .collect(),
                     global_limits,

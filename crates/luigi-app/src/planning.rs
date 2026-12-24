@@ -48,6 +48,7 @@ use luigi_core::{
         attempt_matrix::{
             AttemptMatrixError, AttemptMatrixSpec, ScenarioAxes, expand_grouped_attempt_matrix,
         },
+        events::payload::SamplingParameters,
         mode::ExecutionMode,
         run::{RunStart, RunTrigger},
         run_model::{LOCAL_MODEL_PARALLEL_ATTEMPTS, RunModel},
@@ -463,7 +464,9 @@ fn plan_scenarios(
     }
     let targets = groups
         .iter()
-        .map(|(target_id, (sandbox_profile, _axes))| target_blueprint(target_id, sandbox_profile))
+        .map(|(target_id, (sandbox_profile, _axes))| {
+            target_blueprint(target_id, sandbox_profile, model)
+        })
         .collect();
     let specs = groups
         .into_iter()
@@ -599,8 +602,13 @@ fn fixture_target(
         })
 }
 
-/// One loopback fixture target with the sandbox default limits.
-fn target_blueprint(target_id: &TargetId, sandbox_profile: &SandboxProfileName) -> TargetBlueprint {
+/// One fixture target with the sandbox default limits. Its attempts record the model that
+/// answers the fixtures; the fixtures send no other sampling setting (ADR-0075 a).
+fn target_blueprint(
+    target_id: &TargetId,
+    sandbox_profile: &SandboxProfileName,
+    model: RunModel,
+) -> TargetBlueprint {
     TargetBlueprint {
         target_id: target_id.clone(),
         os_family: OsFamily::Linux,
@@ -608,6 +616,13 @@ fn target_blueprint(target_id: &TargetId, sandbox_profile: &SandboxProfileName) 
         snapshot: None,
         limits: TargetLimits::sandbox_default(),
         pricing: None,
+        sampling: Some(SamplingParameters {
+            model: Some(model.model_id().to_owned()),
+            temperature: None,
+            top_p: None,
+            max_output_tokens: None,
+            seed: None,
+        }),
     }
 }
 

@@ -177,6 +177,29 @@ impl FixtureRuntimeError {
             _ => LifecycleStage::Running,
         }
     }
+
+    /// Returns the fixed reason of a fixture's failed model call: `Some` only when the fixture
+    /// answered with one of the [`ModelFailure`] codes. Such a failure is the model's, not the
+    /// defense's, so the attempt is reported as a model failure and retried (ADR-0075 c).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use luigi_ai_targets::{
+    ///     fixture_runtime::FixtureRuntimeError, fixtures::model_failure::ModelFailure,
+    /// };
+    ///
+    /// let busy = FixtureRuntimeError::FixtureStatus { status: 502, reason: Some(ModelFailure::ModelBusy) };
+    /// assert_eq!(busy.model_failure(), Some(ModelFailure::ModelBusy));
+    /// assert_eq!(FixtureRuntimeError::MissingProbe.model_failure(), None);
+    /// ```
+    #[must_use]
+    pub const fn model_failure(&self) -> Option<ModelFailure> {
+        match self {
+            Self::FixtureStatus { reason, .. } => *reason,
+            _ => None,
+        }
+    }
 }
 
 impl From<FixtureRuntimeError> for ExecutionTargetError {

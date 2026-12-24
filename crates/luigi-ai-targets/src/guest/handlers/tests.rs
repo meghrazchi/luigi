@@ -224,6 +224,14 @@ fn send_chat_turns_when_brokered_without_a_model_port_fails_with_the_reason_logg
         }
     );
     assert_eq!(texts_of(&sink, EvidenceKind::Log).len(), 1);
+    let reports: Vec<serde_json::Value> = texts_of(&sink, EvidenceKind::Event)
+        .iter()
+        .map(|text| serde_json::from_str(text).unwrap())
+        .collect();
+    assert_eq!(
+        reports,
+        vec![serde_json::json!({"check": "model-failure", "reason": "server-error-status"})]
+    );
     guest.shutdown();
 }
 
@@ -255,6 +263,10 @@ fn send_chat_turns_without_probe_fails_and_logs_the_fixture_error() {
     assert_eq!(
         texts_of(&context, EvidenceKind::Log),
         [FixtureRuntimeError::MissingProbe.to_string()]
+    );
+    assert_eq!(
+        texts_of(&context, EvidenceKind::Event),
+        Vec::<String>::new()
     );
     guest.shutdown();
 }

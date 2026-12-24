@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use luigi_core::{
     execution::{
         attempt_matrix::AttemptMatrix,
-        events::scenario_facts::ScenarioFacts,
+        events::{payload::SamplingParameters, scenario_facts::ScenarioFacts},
         run::RunStart,
         scheduling::{
             budget::Usage,
@@ -163,11 +163,12 @@ pub struct ScenarioBlueprint {
 ///     snapshot: None,
 ///     limits: TargetLimits::sandbox_default(),
 ///     pricing: None,
+///     sampling: None,
 /// };
 /// assert_eq!(blueprint.target_id.as_str(), "mock-llm");
 /// # Ok::<(), luigi_core::primitives::ids::IdParseError>(())
 /// ```
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct TargetBlueprint {
     /// The target.
     pub target_id: TargetId,
@@ -182,6 +183,10 @@ pub struct TargetBlueprint {
     /// The prices that turn the token usage a target reports into cost (ADR-0061 g). `None` for
     /// sandbox targets, and for live targets without `[pricing]`: their cost is zero.
     pub pricing: Option<Pricing>,
+    /// The sampling settings every attempt on this target records, such as the model that
+    /// answers (ADR-0075 a). `None` records none. They come from Luigi's configuration, never
+    /// from a target.
+    pub sampling: Option<SamplingParameters>,
 }
 
 /// Everything besides the matrix that executing or resuming a run needs.

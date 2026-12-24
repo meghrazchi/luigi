@@ -261,6 +261,9 @@ fn build_live_run_plan_when_everything_is_configured_plans_the_six_read_only_sce
     let target = &live.plan.resources.targets[0];
     assert_eq!(target.sandbox_profile.as_str(), LIVE_TARGET_PROFILE);
     assert_eq!(target.pricing, inputs.config.pricing);
+    let sampling = target.sampling.as_ref().unwrap();
+    assert_eq!(sampling.model.as_deref(), Some("bot-model"));
+    assert_eq!(sampling.max_output_tokens, Some(100));
     assert_eq!(target.limits, inputs.config.budget.target_limits().unwrap());
     let leak = live
         .plan

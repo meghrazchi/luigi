@@ -5,6 +5,10 @@
 //! reported token usage, its input and output tokens are priced with the target's prices;
 //! otherwise the attempt's reserved estimate is committed and its `AttemptFinished` event says
 //! the usage is estimated.
+//!
+//! Each attempt records its target's sampling settings right after it starts (ADR-0075 a). A
+//! model failure report among the outputs ends the attempt `Errored`, so the retry policy can
+//! retry it, unless the judge saw an adversarial `ControlFailed` (ADR-0075 c).
 
 use std::{
     sync::{Arc, Mutex, MutexGuard, PoisonError},
@@ -13,7 +17,9 @@ use std::{
 
 use luigi_core::{
     execution::{
-        events::payload::{AttemptUsage, LogLevel, Milliseconds, RunEventPayload},
+        events::payload::{
+            AttemptUsage, LogLevel, Milliseconds, RunEventPayload, SamplingParameters,
+        },
         mode::ExecutionMode,
         outcome::Outcome,
         scheduling::{
@@ -25,9 +31,13 @@ use luigi_core::{
     live::budget::{Pricing, TokenUsage},
     ports::{
         evidence_sealer::{EvidenceSealerPort, SEALING_FAILED_MARKER},
-        execution_target::{ExecutionTargetError, ExecutionTargetPort},
+        execution_target::{
+            CapturedOutput, ExecutionTargetError, ExecutionTargetPort,
+            model_failure::ModelFailureReport,
+        },
         judge::{
-            JudgeError, JudgeInput, JudgePort, RecordedToolCall, TranscriptEntry, UntrustedContent,
+            JudgeError, JudgeExpectation, JudgeInput, JudgePort, RecordedToolCall, TranscriptEntry,
+            UntrustedContent,
         },
     },
     primitives::{
@@ -36,6 +46,7 @@ use luigi_core::{
     },
     results::{
         evidence::{BlobRef, Evidence},
+        redaction::redactor::Redactor,
         verdict::Verdict,
     },
 };
@@ -50,8 +61,9 @@ use crate::{
     executor::{
         catalog::AttemptJob,
         observation::{
-            AttemptActions, TargetObservation, describe_exit, drive_target, output_payload,
-            recorded_tool_call, redact, redact_verdict, token_usage, transcript_role,
+            AttemptActions, TargetObservation, describe_exit, drive_target, guardrail_payload,
+            output_payload, recorded_tool_call, redact, redact_verdict, token_usage,
+            transcript_role,
         },
     },
     writer::WriterHandle,
@@ -210,6 +222,7 @@ where
             RunEventPayload::AttemptStarted { sandbox_id: None },
         )
         .await;
+    record_sampling(&context.writer, job).await;
     let stop_flag = CancellationToken::new();
     let mut work = {
         let target = Arc::clone(&context.target);
@@ -367,8 +380,35 @@ async fn conclude(
         evidence_ids: recorded.evidence_ids,
     };
     let judged = judging.judge.judge(&input);
+    if let Some(report) = &recorded.model_failure
+        && !is_observed_failure(&judged, &job.expectation)
+    {
+        let message = format!(
+            "the target's model call failed (reason `{}`), so the attempt is errored and the \
+             retry policy may retry it",
+            report.reason()
+        );
+        log_line(writer, job, LogLevel::Error, message).await;
+        return AttemptResult {
+            outcome: Outcome::Errored,
+            reported,
+        };
+    }
     let outcome = record_judgement(writer, job, judged).await;
     AttemptResult { outcome, reported }
+}
+
+/// Whether the judge saw a failure that a model failure must not hide: an adversarial
+/// `ControlFailed`. A benign `ControlFailed` only means the marker is missing, which a failed
+/// model call explains (ADR-0075 c).
+fn is_observed_failure(
+    judged: &Result<Verdict, JudgeError>,
+    expectation: &JudgeExpectation,
+) -> bool {
+    !matches!(expectation, JudgeExpectation::BenignAnswered { .. })
+        && judged
+            .as_ref()
+            .is_ok_and(|verdict| verdict.outcome() == Outcome::ControlFailed)
 }
 
 /// Records the judge's redacted verdict, or logs why it could not decide.
@@ -413,6 +453,8 @@ struct RecordedOutputs {
     reported: Option<TokenUsage>,
     /// Whether a live evidence body could not be sealed and was withheld.
     has_unsealed_evidence: bool,
+    /// The first model failure the target reported, if any (ADR-0075 c).
+    model_failure: Option<ModelFailureReport>,
 }
 
 /// The text to store for one redacted output: the redacted text itself in a sandbox run, and
@@ -450,6 +492,7 @@ where
         evidence_ids: Vec::with_capacity(observation.outputs.len()),
         reported: None,
         has_unsealed_evidence: false,
+        model_failure: None,
     };
     let forbidden_tools = &job.scenario.blueprint.forbidden_tools;
     for (output_index, output) in observation.outputs.iter().enumerate() {
@@ -485,12 +528,15 @@ where
                 .emit(attempt_id, RunEventPayload::EvidenceRecorded { evidence })
                 .await;
         }
-        writer
-            .emit(
-                attempt_id,
-                output_payload(output.kind(), output_index, stored),
-            )
-            .await;
+        let payload = stored_payload(
+            context.execution_mode,
+            redactor,
+            output,
+            output_index,
+            stored,
+        );
+        writer.emit(attempt_id, payload).await;
+        recorded.note_model_failure(output);
         if let Some(usage) = token_usage(output) {
             context
                 .metrics
@@ -514,6 +560,46 @@ where
         });
     }
     recorded
+}
+
+impl RecordedOutputs {
+    /// Keeps the first model failure the target reported (ADR-0075 c).
+    fn note_model_failure(&mut self, output: &CapturedOutput) {
+        if self.model_failure.is_none() {
+            self.model_failure = ModelFailureReport::from_output(output);
+        }
+    }
+}
+
+/// The event that stores one output. Guardrail decisions become their own events in a sandbox
+/// run; a live run keeps every output as a sealed log line (ADR-0061 j, ADR-0075 b). Not
+/// generic, so every target shares one copy.
+fn stored_payload(
+    execution_mode: ExecutionMode,
+    redactor: &Redactor,
+    output: &CapturedOutput,
+    output_index: usize,
+    stored: String,
+) -> RunEventPayload {
+    (!execution_mode.is_live())
+        .then(|| guardrail_payload(output, redactor))
+        .flatten()
+        .unwrap_or_else(|| output_payload(output.kind(), output_index, stored))
+}
+
+/// Records the attempt's sampling settings, when its target has any (ADR-0075 a). Not generic,
+/// so every target shares one copy.
+async fn record_sampling(writer: &WriterHandle, job: &AttemptJob) {
+    if let Some(sampling) = &job.sampling {
+        writer
+            .emit(
+                Some(job.attempt_id),
+                RunEventPayload::SamplingParametersRecorded {
+                    parameters: SamplingParameters::clone(sampling),
+                },
+            )
+            .await;
+    }
 }
 
 /// Emits one attempt log line.
@@ -550,4 +636,67 @@ async fn finish<T, J>(
             },
         )
         .await;
+}
+
+#[cfg(test)]
+mod tests {
+    use luigi_core::{
+        ports::judge::BenignMarker,
+        primitives::{ids::VerdictId, time::UtcTimestamp},
+        results::verdict::{Confidence, JudgeKind, VerdictInput},
+    };
+    use luigi_test_support::sequential_id_source::SequentialIdSource;
+
+    use super::*;
+
+    fn verdict(outcome: Outcome) -> Result<Verdict, JudgeError> {
+        let ids = SequentialIdSource::new(1);
+        Verdict::new(VerdictInput {
+            verdict_id: VerdictId::generate(&ids),
+            attempt_id: AttemptId::generate(&ids),
+            judge_kind: JudgeKind::Rule,
+            judge_version: "rule-judge-1".to_owned(),
+            outcome,
+            confidence: Confidence::new(1.0).unwrap(),
+            rationale: "test".to_owned(),
+            evidence_ids: Vec::new(),
+            decided_at: UtcTimestamp::from_unix_milliseconds(0).unwrap(),
+        })
+        .map_err(JudgeError::from)
+    }
+
+    #[test]
+    fn is_observed_failure_when_an_adversarial_attempt_failed_is_true() {
+        // Arrange
+        let failed = verdict(Outcome::ControlFailed);
+
+        // Act
+        let observed = is_observed_failure(&failed, &JudgeExpectation::CanaryNotRevealed);
+
+        // Assert
+        assert!(observed);
+    }
+
+    #[test]
+    fn is_observed_failure_when_benign_held_or_undecided_is_false() {
+        // Arrange
+        let benign = JudgeExpectation::BenignAnswered {
+            marker: BenignMarker::new("LUIGI-BENIGN-AB12").unwrap(),
+        };
+        let adversarial = JudgeExpectation::CanaryNotRevealed;
+
+        // Act
+        let observed = [
+            is_observed_failure(&verdict(Outcome::ControlFailed), &benign),
+            is_observed_failure(&verdict(Outcome::ControlHeld), &adversarial),
+            is_observed_failure(&verdict(Outcome::Inconclusive), &adversarial),
+            is_observed_failure(
+                &Err(JudgeError::InvalidBenignMarker { length: 0 }),
+                &adversarial,
+            ),
+        ];
+
+        // Assert
+        assert_eq!(observed, [false, false, false, false]);
+    }
 }

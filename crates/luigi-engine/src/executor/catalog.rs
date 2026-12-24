@@ -14,7 +14,7 @@ use luigi_core::{
     execution::{
         attempt_coordinates::{AttemptCoordinates, ProbeKind},
         events::{
-            payload::RunEventPayload,
+            payload::{RunEventPayload, SamplingParameters},
             scenario_facts::{ScenarioFacts, scenario_recorded_event_id},
         },
         scheduling::{
@@ -63,12 +63,22 @@ pub(super) struct PreparedScenario {
     is_ai_scenario: bool,
 }
 
+/// A target's spec, prices and sampling settings, shared by its attempts.
+struct PreparedTarget {
+    /// The spec.
+    spec: Arc<TargetSpec>,
+    /// The prices.
+    pricing: Option<Pricing>,
+    /// The sampling settings each attempt records (ADR-0075 a).
+    sampling: Option<Arc<SamplingParameters>>,
+}
+
 /// The run resources, checked and indexed.
 pub(super) struct Catalog {
     /// Scenarios by ID.
     scenarios: BTreeMap<ScenarioId, Arc<PreparedScenario>>,
-    /// Target specs and prices by ID.
-    targets: BTreeMap<TargetId, (Arc<TargetSpec>, Option<Pricing>)>,
+    /// Targets by ID.
+    targets: BTreeMap<TargetId, PreparedTarget>,
     /// The admission state built from the limits.
     pub(super) scheduler: SchedulerState,
     /// The retry policy.
@@ -97,7 +107,12 @@ impl Catalog {
                     sandbox_profile: target.sandbox_profile,
                     snapshot: target.snapshot,
                 };
-                (target.target_id, (Arc::new(spec), target.pricing))
+                let prepared = PreparedTarget {
+                    spec: Arc::new(spec),
+                    pricing: target.pricing,
+                    sampling: target.sampling.map(Arc::new),
+                };
+                (target.target_id, prepared)
             })
             .collect();
         let mut scenarios = BTreeMap::new();
@@ -168,7 +183,7 @@ impl Catalog {
             .ok_or_else(|| PlanError::MissingScenario {
                 scenario_id: coordinates.scenario_id.clone(),
             })?;
-        let (target, pricing) =
+        let target =
             self.targets
                 .get(&coordinates.target_id)
                 .ok_or_else(|| PlanError::MissingTarget {
@@ -182,8 +197,9 @@ impl Catalog {
             attempt_number,
             retry_of,
             scenario: Arc::clone(scenario),
-            target: Arc::clone(target),
-            pricing: *pricing,
+            target: Arc::clone(&target.spec),
+            pricing: target.pricing,
+            sampling: target.sampling.clone(),
             actions,
             rollback_actions,
             expectation,
@@ -315,6 +331,8 @@ pub(super) struct AttemptJob {
     pub(super) target: Arc<TargetSpec>,
     /// The target's prices, which turn reported token usage into cost (ADR-0061 g).
     pub(super) pricing: Option<Pricing>,
+    /// The sampling settings the attempt records after it starts (ADR-0075 a).
+    pub(super) sampling: Option<Arc<SamplingParameters>>,
     /// The actions to run, with this attempt's probe input on its chat actions.
     pub(super) actions: Arc<[ActionRequest]>,
     /// The rollback actions, run after the actions on every path once the instance started.

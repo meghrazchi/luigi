@@ -108,6 +108,35 @@ impl ModelFailure {
         }
     }
 
+    /// The fixed code of the reason, as the fixture's 502 body and the model failure report
+    /// carry it (ADR-0075 c).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use luigi_ai_targets::fixtures::model_failure::ModelFailure;
+    ///
+    /// assert_eq!(ModelFailure::ModelBusy.code(), "model-busy");
+    /// ```
+    #[must_use]
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::TimedOut => "timed-out",
+            Self::NotSent => "not-sent",
+            Self::ReplyTooLarge => "reply-too-large",
+            Self::ReplyNotACompletion => "reply-not-a-completion",
+            Self::NoModelPort => "no-model-port",
+            Self::SessionEnded => "session-ended",
+            Self::ModelBusy => "model-busy",
+            Self::ModelGuestUnreachable => "model-guest-unreachable",
+            Self::NoAnswerInTime => "no-answer-in-time",
+            Self::ModelServerFailed => "model-server-failed",
+            Self::CallTooLarge => "call-too-large",
+            Self::ClientErrorStatus => "client-error-status",
+            Self::ServerErrorStatus => "server-error-status",
+        }
+    }
+
     /// The fixed description of the reason.
     ///
     /// # Examples
@@ -145,6 +174,8 @@ impl fmt::Display for ModelFailure {
 
 #[cfg(test)]
 mod tests {
+    use luigi_core::ports::execution_target::model_failure::ModelFailureReport;
+
     use super::*;
 
     fn refused(status: u16, excerpt: &str) -> ModelClientError {
@@ -287,6 +318,8 @@ mod tests {
         assert_eq!(texts.len(), all.len());
         for reason in all {
             let code = serde_json::to_value(reason).unwrap();
+            assert_eq!(code, reason.code());
+            assert!(ModelFailureReport::new(reason.code()).is_some());
             let back: ModelFailure = serde_json::from_value(code).unwrap();
             assert_eq!(back, reason);
         }
