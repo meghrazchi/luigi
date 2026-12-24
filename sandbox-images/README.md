@@ -27,7 +27,11 @@ The model image (the local model behind `luigi run --model local`) is described 
 - `ai-guest/`: the static musl AI guest binary (the agent plus the AI fixture apps and the mock LLM). It is
   outside the Cargo workspace and compiles the OS glue files of `guest-agent/`.
 - `tests/`: unit tests of the pure functions of the build script (guest agent and model image).
-- `host/`: the jailer sudoers template.
+- `host/`: the jailer sudoers template and the `luigi-gvisor` AppArmor profile, which allows user namespaces for
+  the gVisor install folder only.
+- `gvisor-pins.toml`: the pinned gVisor release: the archive hash and the hash of `runsc` and every `gvisor-bin/`
+  helper per architecture ([ADR-0079](../docs/adr/0079-gvisor-backend-runsc-pinning-bundle-and-limits.md)). It is
+  separate from `pins.toml`, so a gVisor upgrade does not change the images.
 
 ## What the image contains
 
@@ -56,14 +60,20 @@ Always run the script as `python3 -I sandbox-images/build-guest-image.py ...`. E
 - `fetch-firecracker --arch {x86_64,aarch64} --dest DIR` downloads the pinned release archive, verifies its
   SHA-256, and extracts exactly `firecracker` and `jailer` to `DIR/firecracker` and `DIR/jailer` (mode 0755).
   CI uses this.
+- `fetch-gvisor --arch {x86_64,aarch64} --dest DIR` downloads the pinned gVisor archive over https, verifies its
+  SHA-256, extracts only `runsc` and the pinned `gvisor-bin/` helpers (mode 0755) and checks each file against
+  `gvisor-pins.toml`; a file that does not match is deleted. Install the result as root into
+  `/usr/local/lib/luigi-gvisor` (see the [system requirements](../docs/guides/system-requirements.md)).
 - `build --arch ARCH --out DIR [--recipe guest-agent] [--agent-binary PATH] [--cache DIR] [--check-reproducible]`
   (the default recipe) downloads and
   verifies the kernel (`--cache` keeps it between runs and re-verifies it), builds the agent with
   `cargo build --locked --release --target <arch>-unknown-linux-musl` unless `--agent-binary` is given,
   checks that the agent is static (no `PT_INTERP` program header), stages the root file system, builds
-  `DIR/rootfs.ext4`, copies the kernel to `DIR/vmlinux` and writes `DIR/guest-image.json`.
+  `DIR/rootfs.ext4`, copies the kernel to `DIR/vmlinux`, keeps a copy of the agent as `DIR/luigi-guest-agent`
+  (the gVisor backend runs it) and writes `DIR/guest-image.json`.
   `--check-reproducible` builds the ext4 twice from the same staging folder and fails when the hashes differ.
-- `verify --dir DIR` recomputes the hashes against the manifest and the pins. A folder with `model-image.json`
+- `verify --dir DIR` recomputes the hashes against the manifest and the pins, and checks the agent copy against
+  the manifest's agent hash when the folder has one. A folder with `model-image.json`
   is checked as a model image (both pin files, the weights hash and the fixed `llama-server` arguments).
 - `build --recipe ai-guest ...` builds the AI guest image the same way: see [AI guest image](#ai-guest-image).
 - `fetch-model [--cache DIR]`, `build-llama-server` and `build --recipe model-server`: see
