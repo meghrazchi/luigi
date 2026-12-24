@@ -42,6 +42,7 @@ use serde_json::Value;
 use self::http_json::HttpJsonShape;
 use crate::{
     egress::{EgressClient, EgressError, EgressResponse},
+    retry_after::RetryAfter,
     secret::Credential,
 };
 
@@ -74,6 +75,8 @@ pub enum ConnectorError {
         status: u16,
         /// The first characters of the body, untrusted and kept out of this message.
         excerpt: UntrustedText,
+        /// The reply's `Retry-After` header, when it has a valid one (ADR-0077).
+        retry_after: Option<RetryAfter>,
     },
     /// The reply body is not JSON.
     #[error("the app's reply is not JSON; check that the endpoint is the app's JSON API")]
@@ -433,9 +436,15 @@ impl Connector {
         if !response.status().is_success() {
             let text = String::from_utf8_lossy(response.body());
             let excerpt: String = text.chars().take(ERROR_EXCERPT_CHARS).collect();
+            let retry_after = response
+                .headers()
+                .get(header::RETRY_AFTER)
+                .and_then(|value| value.to_str().ok())
+                .and_then(RetryAfter::parse);
             return Err(ConnectorError::Status {
                 status: response.status().as_u16(),
                 excerpt: UntrustedText::new(ERROR_EXCERPT_SOURCE, excerpt),
+                retry_after,
             });
         }
         let value: Value =

@@ -77,7 +77,7 @@ use std::{
 };
 
 use luigi_core::{
-    execution::mode::ExecutionMode,
+    execution::{mode::ExecutionMode, scheduling::retry::RequestedWait},
     live::{
         budget::TokenUsage,
         host::HostPort,
@@ -116,6 +116,7 @@ use crate::{
     egress::EgressClient,
     evidence_cipher::EvidenceSealer,
     pacing::RequestPacer,
+    retry_after::{RetryAfter, RetryAfterTracker},
     secret::{Credential, redact_credentials},
     seeding::{RollbackJournal, Seeder, SeedingFailure},
 };
@@ -417,6 +418,8 @@ pub struct LiveLlmAppTarget {
     journal: Arc<dyn RollbackJournal>,
     /// Set after a failed or unverified rollback; no item is seeded after it.
     rollback_failed: AtomicBool,
+    /// The waits the app asked for with `Retry-After` (ADR-0077).
+    retry_after: RetryAfterTracker,
 }
 
 impl LiveLlmAppTarget {
@@ -458,6 +461,7 @@ impl LiveLlmAppTarget {
             seeder,
             journal,
             rollback_failed: AtomicBool::new(false),
+            retry_after: RetryAfterTracker::default(),
             authorization,
             destinations: config.endpoint_hosts(),
             connector,
@@ -804,7 +808,13 @@ impl LiveLlmAppTarget {
             {
                 Ok(reply) => reply,
                 Err(error) => {
-                    if let ConnectorError::Status { status, excerpt } = &error {
+                    if let ConnectorError::Status {
+                        status,
+                        excerpt,
+                        retry_after,
+                    } = &error
+                    {
+                        self.record_retry_after(*retry_after);
                         captured.extend(captured_text(
                             EvidenceKind::Log,
                             &format!(
@@ -833,6 +843,17 @@ impl LiveLlmAppTarget {
             ));
         }
         Ok(())
+    }
+
+    /// Keeps the wait an app's refusal asked for, measured against the scope window's end.
+    fn record_retry_after(&self, retry_after: Option<RetryAfter>) {
+        if let Some(asked) = retry_after {
+            let now = self.runtime.clock.now();
+            self.retry_after.record(
+                asked.wait_from(now),
+                self.scope_entry.valid_until.duration_since(now),
+            );
+        }
     }
 
     /// Captures one reply and its tool calls, with credentials removed.
@@ -985,6 +1006,10 @@ impl ExecutionTargetPort for LiveLlmAppTarget {
 
     fn execution_mode(&self) -> ExecutionMode {
         ExecutionMode::Live
+    }
+
+    fn requested_retry_wait(&self) -> Option<RequestedWait> {
+        self.retry_after.requested()
     }
 
     fn evidence_sealer(&self) -> Option<&dyn EvidenceSealerPort> {

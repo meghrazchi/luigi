@@ -193,6 +193,7 @@ fn check_failure_auth_when_the_app_refuses_the_credential_is_rejected() {
         CheckFailure::Request(ConnectorError::Status {
             status,
             excerpt: UntrustedText::new("reply", ""),
+            retry_after: None,
         })
     };
 

@@ -16,6 +16,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **engine:** Guardrail decisions of the fixtures reach `guardrail_decisions` in sandbox runs, instead of only an attempt log line; the chatbot's output filter also reports `allowed` when it is on and lets a reply through (ADR-0075 b)
 - **engine, ai-targets:** A fixture's failed model call with a fixed reason code is `Errored`, not `Inconclusive`, so the retry policy retries it as a new attempt; an adversarial `ControlFailed` seen before the failure is kept, and a reply without anything to judge stays `Inconclusive` (ADR-0075 c)
 - **ai-targets:** The MCP agent fixture refuses a call to a quarantined tool even when the model names it without being offered it, and reports it as a `blocked` decision of `tool-description-pinning`
+- **live:** The live budget is a strict hard cap: each attempt reserves its worst case (estimated input plus `max_output_tokens` per turn, and its cost) before it starts, and an attempt whose app reports more than it reserved logs `budget_overrun:` and halts the run, so every attempt not yet started ends `Interrupted` with `budget_reached:` and no retry starts. Only the attempts already running can pass the budget, by their excess (one attempt at `concurrency = 1`). Sandbox runs are unchanged (ADR-0077)
+- **live:** Live retries honour the app's `Retry-After` header (delta-seconds or HTTP date): the retry waits at least as long as asked; a wait longer than 15 minutes or than the scope window has left cancels the run's remaining retries with a `retry_refused:` line. Sandbox retries are unchanged (ADR-0077)
+
+### Testing
+
+- **live:** Live runs are tested end to end against a real-like LLM app on 127.0.0.1 (never a real system, no API key): the real API reply shapes with usage and tool calls, replies cut at `max_tokens`, a naive agent that follows seeded notes, HTTP 429 with a set `Retry-After`, 500 and gateway 502/503/504 replies, slow replies, replies without usage and usage above the estimate, and a test API for documents, memory and tools (ADR-0077)
+- **live:** New tests cover rate limits, server errors and engine retries, the egress time limit, the estimate committed when an app reports no usage, forbidden tool calls with seeded documents and tools rolled back and verified on all three connectors, `Retry-After` in both forms and past the time left, and a run that stops after the first attempt reporting more than it reserved
+- **cli:** `luigi run --mode live` with PostgreSQL refuses an expired scope, an out-of-scope endpoint host or port, a concurrency above the LIVE limit and a stale plan hash before any request and audits each refusal; a confirmed run stops at the budget, retries refused requests and rolls back and verifies the tools it registered
+- **live:** Property tests: no request ever reaches a host and port outside the scope entry (egress client, any URL spelling), and committed tokens and cost never pass the budget in whole live runs with any connector, usage mode, concurrency and budget, unless an app reports more than an attempt reserved, and then only by the excess of the attempts in flight
+
+### Documentation
+
+- **guide:** `items_path` should select the list itself, not each item, or an empty list counts as an unverified rollback
 
 ## [0.7.0] - 2026-12-20
 

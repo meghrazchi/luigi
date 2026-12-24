@@ -6,7 +6,13 @@
 //! live scope window). Every attempt that has not started then ends `Interrupted` with a log line
 //! that starts with its reason (`budget_reached` or `safety_stop`); attempts in flight finish, and
 //! their retries are not scheduled. A blocked attempt cancels admission itself before it frees
-//! its slot, so no queued attempt can take that slot before the dispatcher sees the block.
+//! its slot, so no queued attempt can take that slot before the dispatcher sees the block. In a
+//! live run, an attempt whose real usage passed its reservation (a budget overrun) halts the run
+//! the same way, with the `budget_reached` reason (ADR-0077).
+//!
+//! A retry waits for the retry policy's back-off, or longer when the target asks for a longer
+//! wait (an HTTP `Retry-After`); when the wait asked for is longer than the time left, the
+//! attempt is not retried and its log says why (`retry_refused`, ADR-0077).
 
 use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
@@ -21,7 +27,7 @@ use luigi_core::{
         outcome::Outcome,
         scheduling::{
             admission::{AdmissionDecision, AdmissionTicket, RefusalReason, outcome_on_cancel},
-            retry::{RetryDecision, RetryPolicy},
+            retry::{NoRetryReason, RetryDecision, RetryPolicy},
         },
     },
     ports::{execution_target::ExecutionTargetPort, judge::JudgePort},
@@ -47,6 +53,10 @@ const BUDGET_REACHED: &str = "budget_reached";
 /// The reason, at the start of its log line, that an attempt ended `Interrupted` because an
 /// earlier attempt was blocked by the safety policy (ADR-0061 d).
 const SAFETY_STOP: &str = "safety_stop";
+
+/// The start of the log line of an attempt that is not retried because the target asked for a
+/// wait longer than the time left (ADR-0077).
+const RETRY_REFUSED: &str = "retry_refused";
 
 /// How many queued attempts one admission pass looks at, so a saturated target does not block
 /// attempts for other targets.
@@ -276,12 +286,45 @@ where
             );
             self.halt(&message).await;
         }
+        if let Some(overrun) = &completion.budget_overrun
+            && !self.is_halted
+        {
+            let message = format!(
+                "{BUDGET_REACHED}: {overrun}, so no further attempt of this run starts; raise the \
+                 budget or `max_output_tokens` margin in the target configuration (ADR-0077)"
+            );
+            self.halt(&message).await;
+        }
         if self.is_halted {
             return;
         }
         let decision = self
             .retry_policy
-            .decide(completion.outcome, completion.job.attempt_number);
+            .decide(completion.outcome, completion.job.attempt_number)
+            .honoring(self.context.target.requested_retry_wait());
+        if let RetryDecision::NoRetry(NoRetryReason::WaitPastDeadline {
+            requested,
+            remaining,
+        }) = decision
+        {
+            let message = format!(
+                "{RETRY_REFUSED}: the target asked to wait {}s before its next request \
+                 (Retry-After), longer than the {}s left, so attempt {} is not retried",
+                requested.as_secs(),
+                remaining.as_secs(),
+                completion.job.attempt_id
+            );
+            self.context
+                .writer
+                .emit(
+                    Some(completion.job.attempt_id),
+                    RunEventPayload::AttemptLogLine {
+                        level: LogLevel::Warn,
+                        message,
+                    },
+                )
+                .await;
+        }
         if let RetryDecision::NewAttempt {
             attempt_number,
             delay,

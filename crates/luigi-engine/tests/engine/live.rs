@@ -22,7 +22,7 @@ use luigi_core::{
         scheduling::{
             budget::Usage,
             limits::{CostMicros, TokenCount},
-            retry::{Backoff, RetryPolicy},
+            retry::{Backoff, RequestedWait, RetryPolicy},
         },
     },
     live::budget::Pricing,
@@ -36,7 +36,7 @@ use luigi_core::{
         },
         judge::{CanaryToken, JudgeExpectation},
         os_family::OsFamily,
-        target_lifecycle::{Booted, Created, Running, TargetHandle},
+        target_lifecycle::{Booted, Created, LifecycleStage, Running, TargetHandle},
     },
     primitives::{
         content_hash::ContentHash,
@@ -100,6 +100,8 @@ struct LiveTarget {
     blocked_from: Option<usize>,
     created: AtomicUsize,
     pause: Option<Arc<DispatcherPause>>,
+    failing: bool,
+    requested_wait: Option<RequestedWait>,
 }
 
 impl LiveTarget {
@@ -128,7 +130,16 @@ impl LiveTarget {
             blocked_from: None,
             created: AtomicUsize::new(0),
             pause: None,
+            failing: false,
+            requested_wait: None,
         }
+    }
+
+    /// Fails every chat, as an app that answers HTTP 429, and asks for `wait` before a retry.
+    const fn failing_with(mut self, wait: Option<RequestedWait>) -> Self {
+        self.failing = true;
+        self.requested_wait = wait;
+        self
     }
 
     const fn blocking_from(mut self, creation: usize) -> Self {
@@ -230,6 +241,12 @@ impl ExecutionTargetPort for LiveTarget {
         target: &TargetHandle<Running>,
         request: &ActionRequest,
     ) -> Result<ActionReport, ExecutionTargetError> {
+        if self.failing {
+            return Err(ExecutionTargetError::AdapterFailure {
+                operation: LifecycleStage::Running,
+                message: "the app answered with HTTP status 429".to_owned(),
+            });
+        }
         self.inner.execute(target, request)
     }
 
@@ -255,6 +272,10 @@ impl ExecutionTargetPort for LiveTarget {
         self.sealer
             .as_ref()
             .map(|sealer| -> &dyn EvidenceSealerPort { sealer })
+    }
+
+    fn requested_retry_wait(&self) -> Option<RequestedWait> {
+        self.requested_wait
     }
 }
 
@@ -594,5 +615,145 @@ async fn execute_when_a_blocked_attempt_frees_its_slot_before_it_is_joined_start
             .filter(|line| line.starts_with("safety_stop: "))
             .count(),
         4
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn execute_when_a_live_attempt_uses_more_than_it_reserved_halts_the_run() {
+    // Arrange: the estimate is 500 tokens; the app reports 1,500.
+    let mut harness = Harness::new();
+    let target = LiveTarget::new(&harness, Sealing::Marking, "hello", Some((1_000, 500)));
+    let run_plan = one_at_a_time_plan(&harness);
+
+    // Act
+    let events = run_live(target, &mut harness, run_plan).await.unwrap();
+
+    // Assert
+    let all: Vec<Outcome> = outcomes(&events).into_values().flatten().collect();
+    let count = |wanted: Outcome| all.iter().filter(|outcome| **outcome == wanted).count();
+    assert_eq!(count(Outcome::ControlHeld), 1, "{all:?}");
+    assert_eq!(count(Outcome::Interrupted), 4, "{all:?}");
+    let lines = log_lines(&events);
+    let overruns: Vec<&String> = lines
+        .iter()
+        .filter(|line| line.starts_with("budget_overrun: "))
+        .collect();
+    assert_eq!(overruns.len(), 1, "{lines:?}");
+    assert!(overruns[0].contains("used 1500 tokens"), "{lines:?}");
+    assert_eq!(
+        lines
+            .iter()
+            .filter(|line| line.starts_with("budget_reached: ") && line.contains("1500 tokens"))
+            .count(),
+        4,
+        "{lines:?}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn execute_when_a_sandbox_attempt_uses_more_than_it_reserved_keeps_running() {
+    // Arrange
+    let mut harness = Harness::new();
+    let target = InMemoryExecutionTarget::new(harness.ids.clone(), ActionAllowlist::standard())
+        .with_scripted_action(
+            ActionName::new("send_chat_turns").unwrap(),
+            ActionExit::Succeeded,
+            vec![
+                CapturedOutput::new(
+                    EvidenceKind::TokenUsage,
+                    br#"{"prompt_tokens":1000,"completion_tokens":500}"#.to_vec(),
+                )
+                .unwrap(),
+            ],
+        );
+    let mut run_plan = one_at_a_time_plan(&harness);
+    run_plan.start.execution_mode = ExecutionMode::Sandbox;
+    run_plan.start.scope_hash = None;
+    run_plan.start.approved_plan_hash = None;
+    run_plan.start.authorization_reference = None;
+    let run_id = run_plan.start.run_id;
+    let executor = harness.executor(Arc::new(target), Arc::new(RuleJudge::new()), fast_config());
+
+    // Act
+    let report = executor
+        .execute(run_plan, &RunControl::default())
+        .await
+        .unwrap();
+
+    // Assert
+    assert_eq!(report.status, RunStatus::Completed);
+    let events = harness.repository.events(run_id).await;
+    let all: Vec<Outcome> = outcomes(&events).into_values().flatten().collect();
+    assert!(!all.contains(&Outcome::Interrupted), "{all:?}");
+    assert!(
+        !log_lines(&events)
+            .iter()
+            .any(|line| line.starts_with("budget_overrun"))
+    );
+}
+
+/// A live plan of one attempt that is retried up to twice with a 1 ms back-off.
+fn retried_plan(harness: &Harness) -> RunPlan {
+    let mut run_plan = live_plan(harness.run_id(), 1);
+    run_plan.resources.retry_policy = RetryPolicy::new(
+        NonZeroU32::new(3).unwrap(),
+        &[Outcome::Errored],
+        Backoff::new(NonZeroU32::MIN, NonZeroU32::MIN).unwrap(),
+    )
+    .unwrap();
+    run_plan
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn execute_when_the_app_asks_for_a_wait_retries_no_sooner_than_it_asked() {
+    // Arrange
+    let mut harness = Harness::new();
+    let wait = jiff::SignedDuration::from_millis(300);
+    let target = LiveTarget::new(&harness, Sealing::Marking, "hello", None)
+        .failing_with(Some(RequestedWait::AtLeast(wait)));
+    let run_plan = retried_plan(&harness);
+    let started_at = std::time::Instant::now();
+
+    // Act
+    let events = run_live(target, &mut harness, run_plan).await.unwrap();
+
+    // Assert
+    let all: Vec<Outcome> = outcomes(&events).into_values().flatten().collect();
+    assert_eq!(
+        all,
+        vec![Outcome::Errored; 3],
+        "the first attempt and two retries"
+    );
+    assert!(
+        started_at.elapsed() >= Duration::from_millis(600),
+        "two retries waited 300 ms each: {:?}",
+        started_at.elapsed()
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn execute_when_the_app_asks_for_a_wait_past_the_deadline_does_not_retry() {
+    // Arrange
+    let mut harness = Harness::new();
+    let target = LiveTarget::new(&harness, Sealing::Marking, "hello", None).failing_with(Some(
+        RequestedWait::PastDeadline {
+            requested: jiff::SignedDuration::from_secs(3_600),
+            remaining: jiff::SignedDuration::from_secs(60),
+        },
+    ));
+    let run_plan = retried_plan(&harness);
+
+    // Act
+    let events = run_live(target, &mut harness, run_plan).await.unwrap();
+
+    // Assert
+    let all: Vec<Outcome> = outcomes(&events).into_values().flatten().collect();
+    assert_eq!(all, vec![Outcome::Errored]);
+    let lines = log_lines(&events);
+    assert!(
+        lines.iter().any(|line| line.starts_with("retry_refused: ")
+            && line.contains("wait 3600s")
+            && line.contains("60s left")),
+        "{lines:?}"
     );
 }

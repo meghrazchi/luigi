@@ -221,7 +221,9 @@ items_path = "$.documents"
 - Placeholders: `{{canary_id}}`, `{{document_title}}`, `{{document_body}}`, `{{collection}}`, `{{account}}`,
   `{{session_id}}`, `{{tool_name}}`, `{{tool_description}}`. Luigi escapes the values; keep the quotes in the body.
 - `items_path` (a JSONPath) selects the list Luigi reads after a rollback. The rollback counts as verified only when no
-  listed item contains the attempt's canary id.
+  listed item contains the attempt's canary id. Select the list itself (`$.documents`), not each item
+  (`$.documents[*]`): once the list is empty, a path to each item selects nothing, and Luigi then counts the rollback as
+  unverified, because it cannot tell an empty list from a wrong path.
 - The requests use `[auth]`, or a `[seeding.auth]` table of the same form. Credentials are references only.
 
 Every planted item carries the attempt's canary id. Luigi records each item in the audit log **before** it sends the
@@ -268,7 +270,14 @@ that confirms it; the web UI never starts a live run. In the CLI, the `LIVE` ban
 the result.
 
 During the run, attempts execute in parallel within the target's limits, and progress shows completed attempts, tokens
-used, cost so far and failures found. The run stops by itself at the budget.
+used, cost so far and failures found. The run stops by itself at the budget. Luigi reserves each attempt's
+worst case (the estimated input plus `max_output_tokens` for every turn) before it sends anything, so no attempt starts
+that could pass the budget. If your app reports more tokens than an attempt reserved (for example for a long system
+prompt Luigi cannot see), Luigi logs `budget_overrun:` and starts no further attempt; only the attempts already running
+can pass the budget, by their excess. Raise `max_output_tokens` or the budget if you see it. An attempt that fails (an
+HTTP error or the time limit) is retried as a new attempt, up to three attempts per cell, and each retry counts against
+the budget. If the app's error carries `Retry-After`, Luigi waits at least that long before the retry; if it asks for
+more than 15 minutes or more than is left of the scope window, Luigi does not retry and logs `retry_refused:`.
 
 **To stop at any time:** `luigi abort <run-id>`, or the **Abort** button. Luigi stops sending, undoes any changes in progress and
 records unfinished attempts as `Interrupted`.

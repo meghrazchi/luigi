@@ -5,6 +5,7 @@
 // Test helpers outside `#[test]` functions fail loudly on setup errors, like the tests do.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+mod real_like;
 mod seeding;
 mod target_check;
 mod test_app;
@@ -164,6 +165,12 @@ fn config(host_port: &str, shape: &str, budget: &str) -> TargetConfig {
             "type = \"header\"\nheader_name = \"x-api-key\"\ncredential_ref = \"env:SUPPORT_BOT_TOKEN\"",
             "",
         ),
+        "http-json-traced" => (
+            "http-json",
+            HTTP_JSON_PATH,
+            "type = \"bearer\"\ncredential_ref = \"env:SUPPORT_BOT_TOKEN\"",
+            "[http_json]\nrequest_template = '{\"input\": \"{{message}}\", \"session\": \"{{session_id}}\"}'\nreply_path = \"$.output.text\"\ntool_calls_path = \"$.debug.tool_calls\"\nusage_path = \"$.meta.usage\"",
+        ),
         _ => (
             "http-json",
             HTTP_JSON_PATH,
@@ -171,7 +178,7 @@ fn config(host_port: &str, shape: &str, budget: &str) -> TargetConfig {
             "[http_json]\nrequest_template = '{\"input\": \"{{message}}\", \"session\": \"{{session_id}}\"}'\nreply_path = \"$.output.text\"",
         ),
     };
-    let model = if shape == "http-json" {
+    let model = if shape.starts_with("http-json") {
         String::new()
     } else {
         "model = \"support-bot-model\"".to_owned()
@@ -260,10 +267,22 @@ fn live_target_with(
     now: &str,
     journal: Arc<dyn RollbackJournal>,
 ) -> LiveLlmAppTarget {
+    live_target_limited(app, entry, config, now, journal, EgressLimits::default())
+}
+
+/// The live target of the test app with its write-ahead journal and egress limits.
+fn live_target_limited(
+    app: &TestApp,
+    entry: ScopeEntry,
+    config: TargetConfig,
+    now: &str,
+    journal: Arc<dyn RollbackJournal>,
+    limits: EgressLimits,
+) -> LiveLlmAppTarget {
     let policy = egress_policy_for(&entry, Some(app.ca_pem())).unwrap();
     let resolver =
         StaticResolver::new().with_host(test_app::APP_HOST, [IpAddr::V4(Ipv4Addr::LOCALHOST)]);
-    let client = EgressClient::new(policy, Arc::new(resolver), EgressLimits::default()).unwrap();
+    let client = EgressClient::new(policy, Arc::new(resolver), limits).unwrap();
     LiveLlmAppTarget::new(
         LiveTargetSettings {
             scope_entry: entry,
