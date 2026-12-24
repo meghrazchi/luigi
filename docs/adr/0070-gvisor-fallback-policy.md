@@ -50,4 +50,6 @@ and canaries must pass on Firecracker.
 
 Newest first. Add a line for every in-place change made before the decision is implemented.
 
+- 2026-12-24: [ADR-0079](0079-gvisor-backend-runsc-pinning-bundle-and-limits.md) records how `runsc` is pinned and
+  installed, the OCI bundle, the limits mapping, the image reuse and the canaries that apply.
 - 2026-12-17: Created.
