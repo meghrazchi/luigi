@@ -519,6 +519,13 @@ mod tests {
             status.lima_check().summary,
             "Lima not installed (`limactl` not found)"
         );
+        assert_eq!(
+            status.rows().last(),
+            Some(&(
+                "Next",
+                "Run `brew install lima`, then `luigi lima start`.".to_owned()
+            ))
+        );
     }
 
     #[test]

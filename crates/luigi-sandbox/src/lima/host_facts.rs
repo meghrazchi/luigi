@@ -458,6 +458,25 @@ mod tests {
     }
 
     #[test]
+    fn versions_and_chips_display_and_parse_every_form() {
+        assert_eq!(MacosVersion::parse("26").unwrap().to_string(), "26.0");
+        assert_eq!(MacosVersion::parse("15.3.1").unwrap().to_string(), "15.3.1");
+        assert_eq!(
+            LimaVersion::parse("limactl version 2.3.1")
+                .unwrap()
+                .to_string(),
+            "2.3.1"
+        );
+        assert_eq!(
+            MacChip::parse(" Apple M4 Max "),
+            MacChip::Apple { generation: 4 }
+        );
+        assert_eq!(MacChip::parse("Intel(R) Xeon(R)"), MacChip::Intel);
+        assert_eq!(MacChip::parse("Apple Mx"), MacChip::Unknown);
+        assert!(NestedVirtualization::Available.is_available());
+    }
+
+    #[test]
     fn parse_rejects_versions_with_unreadable_parts() {
         assert!(MacosVersion::parse("15.x").is_none());
         assert!(MacosVersion::parse("15.1.y").is_none());
