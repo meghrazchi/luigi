@@ -191,12 +191,18 @@ impl GvisorTarget {
             GvisorPins::bundled(),
             &probe,
         )
-        .and_then(|checked| Self::from_checked(checked, &SystemIdSource.next_ulid().to_string()))
+        .and_then(Self::from_checked)
         .map_err(unavailable)
     }
 
-    /// Builds the real target from a checked configuration and images in a new folder.
-    fn from_checked(checked: (SandboxConfig, ImageCatalog), name: &str) -> Result<Self, String> {
+    /// Builds the real target from a checked configuration and images in a fresh folder named
+    /// by a new ULID.
+    fn from_checked(checked: (SandboxConfig, ImageCatalog)) -> Result<Self, String> {
+        Self::from_checked_in(checked, &SystemIdSource.next_ulid().to_string())
+    }
+
+    /// Builds the real target from a checked configuration and images in the folder `name`.
+    fn from_checked_in(checked: (SandboxConfig, ImageCatalog), name: &str) -> Result<Self, String> {
         let (config, images) = checked;
         let work_root = config.sandbox_root.join("gvisor").join(name);
         std::fs::create_dir_all(&work_root).map_err(|error| {

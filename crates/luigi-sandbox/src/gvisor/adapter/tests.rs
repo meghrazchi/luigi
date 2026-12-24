@@ -650,6 +650,18 @@ fn destroy_when_runsc_kill_fails_kills_runsc_run_directly() {
 }
 
 #[test]
+fn destroy_when_runsc_run_outlives_runsc_kill_kills_it_directly() {
+    let sandbox = fixture_with_limits(|limits| limits.destroy_timeout = Duration::from_millis(50));
+    sandbox.launcher.set_mode(LaunchMode::Lingers);
+    let handle = running(&sandbox);
+
+    let outcome = sandbox.target.destroy(&handle.instance_id()).unwrap();
+
+    assert!(destroyed(&outcome));
+    assert_eq!(sandbox.launcher.live_count(), 0);
+}
+
+#[test]
 fn destroy_when_runsc_run_survives_every_kill_returns_an_error() {
     let sandbox = fixture_with_limits(|limits| limits.destroy_timeout = Duration::from_millis(50));
     sandbox.launcher.set_mode(LaunchMode::Unkillable);
@@ -818,14 +830,20 @@ fn from_checked_creates_its_folder_or_explains_why_it_cannot() {
     let blocked = (config, checked.1.clone());
     fs::write(directory.path().join("gvisor"), b"blocker").unwrap();
 
-    let error = GvisorTarget::from_checked(blocked, "first").err().unwrap();
+    let error = GvisorTarget::from_checked_in(blocked, "first")
+        .err()
+        .unwrap();
     fs::remove_file(directory.path().join("gvisor")).unwrap();
-    let target = GvisorTarget::from_checked(checked, "second").unwrap();
+    let target = GvisorTarget::from_checked(checked).unwrap();
 
     assert!(error.contains("cannot be created"), "{error}");
-    let root = directory.path().join("gvisor/second");
+    let root = target.backend().settings().work_root.clone();
     assert!(root.is_dir());
-    assert_eq!(target.backend().settings().work_root, root);
+    assert_eq!(
+        root.parent(),
+        Some(directory.path().join("gvisor").as_path())
+    );
+    assert_eq!(root.file_name().unwrap().len(), 26);
     drop(target);
     assert!(!root.exists());
 }

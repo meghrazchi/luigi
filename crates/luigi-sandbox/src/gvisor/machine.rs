@@ -335,8 +335,10 @@ impl GvisorMachine {
         }
         let config = oci_config(&self.arguments, &self.rootfs, &self.limits);
         let path = bundle.join("config.json");
-        let text = serde_json::to_vec_pretty(&config)?;
-        fs::write(&path, text).map_err(io_at("write", &path))
+        serde_json::to_vec_pretty(&config)
+            .map_err(std::io::Error::other)
+            .and_then(|text| fs::write(&path, text))
+            .map_err(io_at("write", &path))
     }
 
     /// Kills every process of the sandbox and waits for `runsc run` to end. Best effort: the
@@ -367,9 +369,9 @@ impl GuestMachine for GvisorMachine {
     /// Writes the bundle and starts `runsc run`; the agent answers on the socket pair.
     fn boot(&mut self) -> Result<(), StepError> {
         self.boot_started = Instant::now();
-        self.write_bundle()?;
-        let (host_end, guest_end) = UnixStream::pair()
-            .map_err(io_at("create the agent socket pair for", &self.work_dir))?;
+        let (host_end, guest_end) = self.write_bundle().and_then(|()| {
+            UnixStream::pair().map_err(io_at("create the agent socket pair for", &self.work_dir))
+        })?;
         let command = RunscCommand::run(
             &self.settings.runsc_binary,
             &self.state_dir(),
@@ -400,8 +402,8 @@ impl GuestMachine for GvisorMachine {
         stream
             .set_read_timeout(Some(left))
             .and_then(|()| stream.set_write_timeout(Some(left)))
-            .map_err(io_at("bound the agent connection of", &self.work_dir))?;
-        Ok(host_vsock_transport(stream))
+            .map_err(io_at("bound the agent connection of", &self.work_dir))
+            .map(|()| host_vsock_transport(stream))
     }
 
     fn record_start(&mut self, elapsed: Duration) {

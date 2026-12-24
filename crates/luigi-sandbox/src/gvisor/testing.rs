@@ -65,6 +65,8 @@ pub(super) enum LaunchMode {
     SpawnFails,
     /// `runsc run` exits at once (the container could not be created).
     ExitsAtOnce,
+    /// The agent serves, and `runsc run` outlives `runsc kill` until it is killed directly.
+    Lingers,
     /// The agent serves, but `runsc run` survives every kill.
     Unkillable,
 }
@@ -177,7 +179,6 @@ pub(super) fn bundle_of(command: &RunscCommand) -> PathBuf {
 
 struct FakeProcess {
     ended: Arc<AtomicBool>,
-    guest: Option<UnixStream>,
     is_unkillable: bool,
 }
 
@@ -201,18 +202,12 @@ impl ContainerProcess for FakeProcess {
         Ok(true)
     }
 
-    fn kill(&mut self, timeout: Duration) -> Result<(), LaunchError> {
+    fn kill(&mut self, _timeout: Duration) -> Result<(), LaunchError> {
         if self.is_unkillable {
             return Err(LaunchError::KillTimedOut { pid: RUNSC_PID });
         }
-        if let Some(guest) = &self.guest {
-            let _closed = guest.shutdown(Shutdown::Both);
-        }
-        if self.wait_for_exit(timeout)? {
-            Ok(())
-        } else {
-            Err(LaunchError::KillTimedOut { pid: RUNSC_PID })
-        }
+        self.ended.store(true, Ordering::SeqCst);
+        Ok(())
     }
 }
 
@@ -239,33 +234,31 @@ impl ContainerLauncher for FakeContainerLauncher {
             ended.store(true, Ordering::SeqCst);
             return Ok(Box::new(FakeProcess {
                 ended,
-                guest: None,
                 is_unkillable: false,
             }));
         }
         let guest = agent_end.try_clone().unwrap();
         let dispatcher = (locked(&self.shared.dispatcher))();
         let thread_ended = Arc::clone(&ended);
-        let is_unkillable = mode == LaunchMode::Unkillable;
+        let ends_with_the_agent = mode == LaunchMode::Normal;
         thread::spawn(move || {
             let mut transport =
                 StreamTransport::<UnixStream, GuestMessage, HostMessage>::new(agent_end);
             let _served = serve_agent(&mut transport, &dispatcher, OsFamily::Linux);
-            if !is_unkillable {
+            if ends_with_the_agent {
                 thread_ended.store(true, Ordering::SeqCst);
             }
         });
         locked(&self.shared.containers).insert(
             container_of(command),
             LiveContainer {
-                guest: guest.try_clone().ok(),
+                guest: Some(guest),
                 ended: Arc::clone(&ended),
             },
         );
         Ok(Box::new(FakeProcess {
             ended,
-            guest: Some(guest),
-            is_unkillable,
+            is_unkillable: mode == LaunchMode::Unkillable,
         }))
     }
 

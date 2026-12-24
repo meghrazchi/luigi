@@ -16,7 +16,7 @@ use std::{
         unix::{fs::OpenOptionsExt, net::UnixStream},
     },
     path::Path,
-    process::{Child, Command, Stdio},
+    process::{Child, Command, ExitStatus, Stdio},
     thread,
     time::{Duration, Instant},
 };
@@ -134,16 +134,17 @@ fn spawn(mut process: Command, program: &Path) -> Result<Child, LaunchError> {
     })
 }
 
-/// Waits until `child` exits or `timeout` passes; true when it exited.
-fn wait_child(child: &mut Child, timeout: Duration) -> Result<bool, LaunchError> {
+/// Waits until `child` exits or `timeout` passes; the exit status when it exited. A failed
+/// `waitpid` counts as "not exited yet", so the caller's timeout path (kill) still runs.
+fn wait_child(child: &mut Child, timeout: Duration) -> Option<ExitStatus> {
     // A timeout too large to represent means "no deadline".
     let deadline = Instant::now().checked_add(timeout);
     loop {
-        if io_result(child.try_wait(), Path::new("runsc"))?.is_some() {
-            return Ok(true);
+        if let Ok(Some(status)) = child.try_wait() {
+            return Some(status);
         }
         if deadline.is_some_and(|limit| Instant::now() >= limit) {
-            return Ok(false);
+            return None;
         }
         thread::sleep(POLL_INTERVAL);
     }
@@ -160,17 +161,17 @@ impl ContainerProcess for RunscProcess {
     }
 
     fn has_exited(&mut self) -> Result<bool, LaunchError> {
-        wait_child(&mut self.child, Duration::ZERO)
+        Ok(wait_child(&mut self.child, Duration::ZERO).is_some())
     }
 
     fn wait_for_exit(&mut self, timeout: Duration) -> Result<bool, LaunchError> {
-        wait_child(&mut self.child, timeout)
+        Ok(wait_child(&mut self.child, timeout).is_some())
     }
 
     fn kill(&mut self, timeout: Duration) -> Result<(), LaunchError> {
         // An exited child cannot be signalled; the wait below still reaps it.
         let _signalled = self.child.kill();
-        if wait_child(&mut self.child, timeout)? {
+        if wait_child(&mut self.child, timeout).is_some() {
             Ok(())
         } else {
             Err(LaunchError::KillTimedOut {
@@ -187,15 +188,14 @@ impl ContainerLauncher for RunscLauncher {
         agent_end: UnixStream,
         log: &Path,
     ) -> Result<Box<dyn ContainerProcess>, LaunchError> {
-        let opened = io_result(
-            OpenOptions::new()
-                .create(true)
-                .append(true)
-                .mode(LOG_MODE)
-                .open(log),
-            log,
-        )?;
-        let output = io_result(agent_end.try_clone(), log)?;
+        // The agent reads its standard input and writes its standard output on the same socket.
+        let streams = OpenOptions::new()
+            .create(true)
+            .append(true)
+            .mode(LOG_MODE)
+            .open(log)
+            .and_then(|opened| agent_end.try_clone().map(|output| (opened, output)));
+        let (opened, output) = io_result(streams, log)?;
         let mut process = build_command(command);
         process
             .stdin(Stdio::from(OwnedFd::from(agent_end)))
@@ -216,21 +216,19 @@ impl ContainerLauncher for RunscLauncher {
             .stdout(Stdio::null())
             .stderr(Stdio::null());
         let mut child = spawn(process, &command.binary)?;
-        if !wait_child(&mut child, timeout)? {
-            let _killed = child.kill();
-            let _reaped = child.wait();
-            return Err(LaunchError::TimedOut {
-                program: command.binary.clone(),
-            });
-        }
-        let status = io_result(child.wait(), &command.binary)?;
-        if status.success() {
-            Ok(())
-        } else {
-            Err(LaunchError::Failed {
+        match wait_child(&mut child, timeout) {
+            Some(status) if status.success() => Ok(()),
+            Some(status) => Err(LaunchError::Failed {
                 program: command.binary.clone(),
                 status: status.to_string(),
-            })
+            }),
+            None => {
+                let _killed = child.kill();
+                let _reaped = child.wait();
+                Err(LaunchError::TimedOut {
+                    program: command.binary.clone(),
+                })
+            }
         }
     }
 }

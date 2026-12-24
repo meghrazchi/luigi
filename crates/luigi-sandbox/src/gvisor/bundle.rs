@@ -85,21 +85,13 @@ pub fn build_rootfs(agent: &Path, expected: &Sha256Digest, rootfs: &Path) -> Res
 }
 
 fn write_rootfs(agent: &Path, expected: &Sha256Digest, rootfs: &Path) -> Result<(), StepError> {
-    for (folder, mode) in DIRECTORIES {
-        let path = rootfs.join(folder);
-        fs::create_dir_all(&path).map_err(io_at("create", &path))?;
-        set_mode(&path, mode)?;
-    }
-    for (file, content) in [("etc/passwd", PASSWD), ("etc/group", GROUP)] {
-        let path = rootfs.join(file);
-        fs::write(&path, content).map_err(io_at("write", &path))?;
-        set_mode(&path, 0o444)?;
-    }
     let installed = rootfs.join(AGENT_PATH_IN_ROOTFS.trim_start_matches('/'));
-    fs::copy(agent, &installed).map_err(io_at("copy the image's agent binary to", &installed))?;
-    set_mode(&installed, 0o555)?;
-    let actual = sha256_file(&installed)?;
-    if actual == *expected {
+    write_tree(agent, rootfs, &installed).map_err(io_at(
+        "build the gVisor root file system from the image's agent in",
+        rootfs,
+    ))?;
+    // An unreadable copy counts as a mismatch: either way the sandboxes must not run it.
+    if sha256_file(&installed).is_ok_and(|actual| actual == *expected) {
         Ok(())
     } else {
         Err(StepError::Failed(format!(
@@ -110,9 +102,30 @@ fn write_rootfs(agent: &Path, expected: &Sha256Digest, rootfs: &Path) -> Result<
     }
 }
 
-fn set_mode(path: &Path, mode: u32) -> Result<(), StepError> {
+/// Sets the permission bits of `path`.
+fn set_mode(path: &Path, mode: u32) -> std::io::Result<()> {
     fs::set_permissions(path, fs::Permissions::from_mode(mode))
-        .map_err(io_at("set the mode of", path))
+}
+
+/// Creates the folders and files of the root file system with their modes, then copies the
+/// agent to `installed`.
+fn write_tree(agent: &Path, rootfs: &Path, installed: &Path) -> std::io::Result<()> {
+    DIRECTORIES
+        .iter()
+        .try_for_each(|(folder, mode)| {
+            let path = rootfs.join(folder);
+            fs::create_dir_all(&path).and_then(|()| set_mode(&path, *mode))
+        })
+        .and_then(|()| {
+            [("etc/passwd", PASSWD), ("etc/group", GROUP)]
+                .iter()
+                .try_for_each(|(file, content)| {
+                    let path = rootfs.join(file);
+                    fs::write(&path, content).and_then(|()| set_mode(&path, 0o444))
+                })
+        })
+        .and_then(|()| fs::copy(agent, installed))
+        .and_then(|_copied| set_mode(installed, 0o555))
 }
 
 /// The agent command line of a sandbox of `image` routed for `target_id`: `serve --stdio`
@@ -408,7 +421,10 @@ mod tests {
             mismatch.to_string().contains("rebuild the image"),
             "{mismatch}"
         );
-        assert!(missing.to_string().contains("agent binary"), "{missing}");
+        assert!(
+            missing.to_string().contains("root file system"),
+            "{missing}"
+        );
         assert!(!rootfs.exists());
     }
 
@@ -421,6 +437,6 @@ mod tests {
         let error =
             build_rootfs(&blocker, &sha256_bytes(b"x"), &blocker.join("rootfs")).unwrap_err();
 
-        assert!(error.to_string().contains("could not create"), "{error}");
+        assert!(error.to_string().contains("could not build"), "{error}");
     }
 }
