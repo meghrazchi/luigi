@@ -957,5 +957,14 @@ mod tests {
             SudoVersion::Missing
         );
         let _config = probe.sandbox_config();
+        let missing_runsc = SandboxConfig::from_lookup(
+            &|name| (name == "LUIGI_RUNSC_BIN").then(|| "/definitely/not/runsc".to_owned()),
+            1000,
+            1000,
+        )
+        .unwrap();
+        let runsc = probe.runsc_facts(&missing_runsc, &GvisorPins::bundled().unwrap());
+        assert_eq!(runsc.version, RunscVersion::Missing);
+        let _namespaces = probe.user_namespace_facts();
     }
 }

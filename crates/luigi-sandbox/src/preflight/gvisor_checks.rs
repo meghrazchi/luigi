@@ -516,6 +516,8 @@ mod tests {
             Err(GvisorPinsError::HashMismatch { .. })
         ));
         assert_eq!(broken.version, RunscVersion::NotRunnable);
+        let absent = probe_runsc(&folder.path().join("absent"), &pins, "x86_64");
+        assert_eq!(absent.version, RunscVersion::Missing);
     }
 
     #[test]
