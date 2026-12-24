@@ -224,8 +224,11 @@ class AiGuestBuildTests(unittest.TestCase):
                     recipe="ai-guest",
                 )
             written = json.loads((folder / "out" / "guest-image.json").read_text(encoding="utf-8"))
+            agent_copy = (folder / "out" / "luigi-guest-agent").read_bytes()
+            tool.verify_agent_copy(folder / "out", manifest)
 
         self.assertEqual(manifest, written)
+        self.assertEqual(agent_copy, static_elf())
         self.assertEqual(manifest["image_name"], "luigi-ai-guest")
         self.assertEqual(manifest["agent"]["sha256"], hashlib.sha256(static_elf()).hexdigest())
         self.assertEqual(manifest["agent"]["protocol_version"], 2)

@@ -6,6 +6,7 @@ Python standard library, never a shell, and never runs a downloaded file.
 
 Commands:
     fetch-firecracker --arch ARCH --dest DIR
+    fetch-gvisor --arch ARCH --dest DIR
     fetch-model [--cache DIR]
     build-llama-server --arch ARCH --out DIR [--engine docker|podman] [--cache DIR]
     build --arch ARCH --out DIR [--recipe guest-agent|ai-guest|model-server] [--agent-binary PATH] [--cache DIR]
@@ -51,6 +52,9 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 PINS_PATH = REPO_ROOT / "sandbox-images" / "pins.toml"
 ROOTFS_SPEC_PATH = REPO_ROOT / "sandbox-images" / "guest-agent-rootfs.toml"
 MODEL_PINS_PATH = REPO_ROOT / "sandbox-images" / "model-pins.toml"
+GVISOR_PINS_PATH = REPO_ROOT / "sandbox-images" / "gvisor-pins.toml"
+GVISOR_RUNSC_FILE = "runsc"
+GVISOR_FILE_PATTERN = re.compile(r"^(runsc|gvisor-bin/[A-Za-z0-9][A-Za-z0-9._-]*)$")
 MODEL_ROOTFS_SPEC_PATH = REPO_ROOT / "sandbox-images" / "model-rootfs.toml"
 AGENT_MANIFEST_PATH = REPO_ROOT / "sandbox-images" / "guest-agent" / "Cargo.toml"
 
@@ -471,6 +475,109 @@ def fetch_firecracker(pins, arch, dest):
     with tempfile.TemporaryDirectory(prefix="luigi-fc-") as work:
         archive = download_verified(entry["url"], entry["sha256"], Path(work) / "firecracker.tgz")
         return extract_firecracker(archive, pins["firecracker"]["version"], arch, dest)
+
+
+# ----------------------------------------------------------------------------------------------
+# gVisor (runsc) release archive (ADR-0079)
+# ----------------------------------------------------------------------------------------------
+
+
+def gvisor_pins_error(message):
+    """A BuildError about gvisor-pins.toml."""
+    return BuildError(f"gvisor-pins.toml: {message}")
+
+
+def validate_gvisor_pins(pins):
+    """Check the shape of gvisor-pins.toml; raise BuildError naming the first problem."""
+    if pins.get("schema_version") != 1:
+        raise gvisor_pins_error("schema_version must be 1")
+    table = pins.get("gvisor")
+    if not isinstance(table, dict):
+        raise gvisor_pins_error("the [gvisor] table is missing")
+    release = table.get("release")
+    if not isinstance(release, str) or not re.fullmatch(r"[0-9]{8}\.[0-9]+", release):
+        raise gvisor_pins_error("gvisor.release must look like 20261214.0")
+    if table.get("version_line") != f"runsc version release-{release}":
+        raise gvisor_pins_error("gvisor.version_line must be 'runsc version release-<release>'")
+    for arch in ARCHES:
+        entry = table.get(arch)
+        if not isinstance(entry, dict):
+            raise gvisor_pins_error(f"the [gvisor.{arch}] table is missing")
+        url = entry.get("url")
+        if not isinstance(url, str) or urllib.parse.urlparse(url).scheme != "https":
+            raise gvisor_pins_error(f"gvisor.{arch}.url must be an https URL")
+        validate_sha256(entry.get("archive_sha256"), f"gvisor.{arch}.archive_sha256")
+        files = entry.get("files")
+        if not isinstance(files, list) or not all(
+            isinstance(item, dict) and set(item) == {"sha256", "path"} for item in files
+        ):
+            raise gvisor_pins_error(
+                f"gvisor.{arch}.files must be [[gvisor.{arch}.files]] tables with sha256 and path"
+            )
+        names = [item["path"] for item in files]
+        if GVISOR_RUNSC_FILE not in names:
+            raise gvisor_pins_error(f"gvisor.{arch}.files must pin runsc")
+        if len(set(names)) != len(names):
+            raise gvisor_pins_error(f"gvisor.{arch}.files pins a file twice")
+        for item in files:
+            name = item["path"]
+            if not isinstance(name, str) or not GVISOR_FILE_PATTERN.match(name):
+                raise gvisor_pins_error(f"gvisor.{arch}.files names an unexpected file: {name}")
+            validate_sha256(item["sha256"], f"gvisor.{arch}.files {name}")
+
+
+def load_gvisor_pins(path):
+    """Load and validate gvisor-pins.toml; each arch's files become {path: sha256}."""
+    try:
+        pins = tomllib.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, tomllib.TOMLDecodeError) as error:
+        raise gvisor_pins_error(f"cannot read {path}: {error}") from error
+    validate_gvisor_pins(pins)
+    for arch in ARCHES:
+        entry = pins["gvisor"][arch]
+        entry["files"] = {item["path"]: item["sha256"] for item in entry["files"]}
+    return pins
+
+
+def extract_gvisor(archive, files, dest):
+    """Extract exactly the pinned files from a verified gVisor archive into dest (mode 0755).
+
+    files maps each archive member name (runsc, gvisor-bin/...) to its pinned SHA-256. Every
+    extracted file is hashed; a file that does not match is deleted and BuildError raised.
+    """
+    dest = Path(dest)
+    (dest / "gvisor-bin").mkdir(parents=True, exist_ok=True)
+    try:
+        with tarfile.open(archive, "r:bz2") as tar:
+            selected = select_safe_members(tar.getnames(), {name: name for name in files})
+            for name, member in selected.items():
+                info = tar.getmember(member)
+                if not info.isreg() or info.size > MAX_DOWNLOAD_BYTES:
+                    raise BuildError(f"archive member {member} is not a regular file of normal size")
+                data_filter = getattr(tarfile, "data_filter", None)
+                if data_filter is not None:
+                    data_filter(info, str(dest))
+                source = tar.extractfile(info)
+                target = dest / name
+                with open(target, "wb") as out:
+                    shutil.copyfileobj(source, out)
+                target.chmod(0o755)
+                if sha256_file(target) != files[name]:
+                    target.unlink()
+                    raise BuildError(f"{name} does not match its pinned SHA-256")
+    except (tarfile.TarError, OSError) as error:
+        raise BuildError(f"cannot extract the gVisor archive: {error}") from error
+    return {name: dest / name for name in files}
+
+
+def fetch_gvisor(pins, arch, dest, opener=None):
+    """Download, verify and extract the pinned runsc and its gvisor-bin/ helpers."""
+    entry = pins["gvisor"][arch]
+    with tempfile.TemporaryDirectory(prefix="luigi-gvisor-") as work:
+        archive = download_verified(
+            entry["url"], entry["archive_sha256"], Path(work) / "gvisor.tar.bz2", opener
+        )
+        return extract_gvisor(archive, entry["files"], dest)
 
 
 # ----------------------------------------------------------------------------------------------
@@ -1461,6 +1568,10 @@ def build_image(pins, pins_sha256, arch, out_dir, agent_binary, cache, check_rep
             if sha256_file(second) != rootfs_sha256:
                 raise BuildError("the root file system is not reproducible: two builds differ")
         shutil.copyfile(kernel, out_dir / KERNEL_FILE)
+        # The gVisor backend builds its root file system from this copy (ADR-0079 d).
+        (out_dir / AGENT_NAME).unlink(missing_ok=True)
+        (out_dir / AGENT_NAME).write_bytes(agent_bytes)
+        (out_dir / AGENT_NAME).chmod(0o555)
         manifest = assemble_manifest(
             pins,
             pins_sha256,
@@ -1505,7 +1616,27 @@ def verify_image(pins, pins_sha256, image_dir):
             raise BuildError(f"{expected_name} does not match its recorded SHA-256")
         if expected is not None and actual != expected:
             raise BuildError(f"{expected_name} does not match the pinned SHA-256")
+    verify_agent_copy(image_dir, manifest)
     return manifest
+
+
+def verify_agent_copy(image_dir, manifest):
+    """Check the agent copy for the gVisor backend against the manifest, when the folder has one.
+
+    Images built before the copy existed have none; they still boot on Firecracker, and the gVisor
+    backend asks for a rebuild.
+    """
+    copy = Path(image_dir) / AGENT_NAME
+    if not copy.exists():
+        return
+    agent = manifest.get("agent")
+    expected = agent.get("sha256") if isinstance(agent, dict) else None
+    try:
+        actual = sha256_file(copy)
+    except OSError as error:
+        raise BuildError(f"cannot read {AGENT_NAME}: {error}") from error
+    if actual != expected:
+        raise BuildError(f"{AGENT_NAME} does not match the agent SHA-256 in the manifest")
 
 
 def command_fetch(arguments):
@@ -1514,6 +1645,16 @@ def command_fetch(arguments):
     tools = fetch_firecracker(pins, arguments.arch, arguments.dest)
     for tool, path in tools.items():
         print(f"{tool}: {path} (sha256 {sha256_file(path)})")
+    return 0
+
+
+def command_fetch_gvisor(arguments):
+    """fetch-gvisor command."""
+    pins = load_gvisor_pins(GVISOR_PINS_PATH)
+    files = fetch_gvisor(pins, arguments.arch, arguments.dest)
+    for name, path in files.items():
+        print(f"{name}: {path} (sha256 {sha256_file(path)})")
+    print(f"pinned version: {pins['gvisor']['version_line']}")
     return 0
 
 
@@ -1588,6 +1729,10 @@ def make_parser():
     fetch.add_argument("--arch", required=True, choices=ARCHES)
     fetch.add_argument("--dest", required=True)
     fetch.set_defaults(handler=command_fetch)
+    gvisor = commands.add_parser("fetch-gvisor", help="download the pinned runsc and its helpers")
+    gvisor.add_argument("--arch", required=True, choices=ARCHES)
+    gvisor.add_argument("--dest", required=True)
+    gvisor.set_defaults(handler=command_fetch_gvisor)
     model = commands.add_parser("fetch-model", help="download and verify the pinned model weights")
     model.add_argument("--cache", help="cache folder (default ${LUIGI_SANDBOX_ROOT}/cache/models)")
     model.set_defaults(handler=command_fetch_model)
