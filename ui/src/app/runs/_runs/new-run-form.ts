@@ -1,3 +1,4 @@
+import { defaultModel, type RunModel } from "@/components/runs/run-model";
 import type { ApiSchema } from "@/data/api-client/api-client";
 
 /** What the person typed in New run. Numbers stay text until they are checked. */
@@ -10,6 +11,8 @@ export interface NewRunFields {
   trials: string;
   parallel: string;
   seed: string;
+  /** The model behind the fixtures (ADR-0069 e, ADR-0078); Mock by default. */
+  model: RunModel;
 }
 
 /** The problems of the fields, by field; empty when the run can be planned. */
@@ -63,8 +66,7 @@ export function buildRunRequest(fields: NewRunFields): {
       trials: trials ?? null,
       parallel: parallel ?? null,
       seed: seed === "" || errors.seed !== undefined ? null : seed,
-      // The web UI starts mock-model runs only; a model option waits for its design.
-      model: null,
+      model: fields.model,
     },
     errors,
     valid: Object.keys(errors).length === 0,
@@ -83,6 +85,9 @@ export function cliCommand(request: ApiSchema<"RunRequest">): string {
   }
   if (request.parallel !== null) {
     parts.push(`--parallel ${String(request.parallel)}`);
+  }
+  if (request.model !== null && request.model !== defaultModel) {
+    parts.push(`--model ${request.model}`);
   }
   return parts.join(" ");
 }

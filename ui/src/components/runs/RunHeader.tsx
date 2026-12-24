@@ -4,6 +4,7 @@ import type { ApiSchema } from "@/data/api-client/api-client";
 import { Chip } from "@/design-system/chip/Chip";
 
 import { ModeBadge, RunStatusChip } from "./RunStatusChip";
+import { modelLabel, modelOfProfile } from "./run-model";
 import { backendLabel, type SandboxBackend } from "./sandbox-backend";
 
 /** Props of {@link RunHeader}. */
@@ -32,7 +33,7 @@ export function isolationLabel(profile: string): string {
 
 /**
  * The header of a run (design brief 4.9 and 4.10): the full run ID as the title, status, mode and
- * backend chips, the job sentence with the run's facts, and the actions.
+ * backend chips, the model of a sandbox run (as its profile records it), the job sentence with the run's facts, and the actions.
  */
 export function RunHeader({
   runId,
@@ -57,6 +58,9 @@ export function RunHeader({
           <Chip tone="neutral" title={profile}>
             {sandboxBackend === null ? isolationLabel(profile) : backendLabel(sandboxBackend)}
           </Chip>
+          {sandboxBackend !== null && (
+            <Chip tone="neutral">Model: {modelLabel(modelOfProfile(profile))}</Chip>
+          )}
         </div>
         <p className="text-body-md tabular-nums text-on-surface-variant">
           {job}
