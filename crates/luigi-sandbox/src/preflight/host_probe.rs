@@ -240,7 +240,11 @@ impl HostProbe for SystemHostProbe {
     }
 
     fn user_namespace_facts(&self) -> UserNamespaceFacts {
-        read_user_namespace_facts(Path::new("/proc"), Path::new("/sys/kernel/security"))
+        read_user_namespace_facts(
+            Path::new("/proc"),
+            Path::new("/sys/kernel/security"),
+            Path::new("/etc/apparmor.d"),
+        )
     }
 }
 

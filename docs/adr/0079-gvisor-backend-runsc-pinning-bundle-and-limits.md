@@ -103,8 +103,11 @@ are weaker than Firecracker's, as ADR-0070 requires.
   capability needs a non-root user, `runsc`, user namespaces, the guest image and the AI guest image.
 - `user-namespaces` reads `user.max_user_namespaces`, `kernel.unprivileged_userns_clone` and
   `kernel.apparmor_restrict_unprivileged_userns`. When AppArmor restricts user namespaces, it also checks that the
-  `luigi-gvisor` profile is loaded. The profile is `sandbox-images/host/luigi-gvisor.apparmor`: it grants `userns`
-  to the install folder only, and the fix never turns the host-wide restriction off.
+  `luigi-gvisor` profile is loaded. Only root can read the list of loaded profiles, and Luigi never runs as root,
+  so a normal user checks that `/etc/apparmor.d/luigi-gvisor` defines the profile instead. If the profile is
+  installed but not loaded, runsc cannot create its user namespace and refuses to start, so this fallback fails
+  closed. The profile is `sandbox-images/host/luigi-gvisor.apparmor`: it grants `userns` to the install folder
+  only, and the fix never turns the host-wide restriction off.
 - `luigi run` with `LUIGI_SANDBOX_BACKEND=auto` takes Firecracker when `sandbox-runs` is ready, then gVisor when
   `gvisor-runs` is ready, then loopback. A named backend is never replaced (ADR-0070 b).
 

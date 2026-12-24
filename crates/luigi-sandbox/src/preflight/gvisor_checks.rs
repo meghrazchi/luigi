@@ -173,8 +173,12 @@ pub struct UserNamespaceFacts {
     pub unprivileged_clone: Option<bool>,
     /// `kernel.apparmor_restrict_unprivileged_userns` (Ubuntu 23.10 and newer).
     pub apparmor_restricts: Option<bool>,
-    /// Whether the `luigi-gvisor` `AppArmor` profile is loaded.
+    /// Whether the `luigi-gvisor` `AppArmor` profile is loaded. Only root can read the list
+    /// of loaded profiles, so a normal Luigi user sees `None` here.
     pub profile_loaded: Option<bool>,
+    /// Whether `/etc/apparmor.d/luigi-gvisor` defines the `luigi-gvisor` profile. Anyone can
+    /// read it, so it stands in for `profile_loaded` when that cannot be read.
+    pub profile_installed: Option<bool>,
 }
 
 /// Reads a sysctl file as a number.
@@ -199,8 +203,27 @@ pub fn lists_profile(profiles: &str, profile: &str) -> bool {
         .any(|line| line.split_whitespace().next() == Some(profile))
 }
 
-/// Reads the user-namespace settings of the real host below `proc_root` and `security_root`
-/// (`/proc` and `/sys/kernel/security` on a real host). Never writes anything.
+/// Whether an `AppArmor` profile file defines `profile` (a line `profile <name> ...`).
+///
+/// # Examples
+///
+/// ```
+/// use luigi_sandbox::preflight::gvisor_checks::defines_profile;
+///
+/// assert!(defines_profile("profile luigi-gvisor /usr/local/lib/luigi-gvisor/** {\n", "luigi-gvisor"));
+/// assert!(!defines_profile("# profile luigi-gvisor\n", "luigi-gvisor"));
+/// ```
+#[must_use]
+pub fn defines_profile(content: &str, profile: &str) -> bool {
+    content.lines().any(|line| {
+        let mut words = line.split_whitespace();
+        words.next() == Some("profile") && words.next() == Some(profile)
+    })
+}
+
+/// Reads the user-namespace settings of the real host below `proc_root`, `security_root` and
+/// `apparmor_dir` (`/proc`, `/sys/kernel/security` and `/etc/apparmor.d` on a real host).
+/// Never writes anything.
 ///
 /// # Examples
 ///
@@ -208,11 +231,15 @@ pub fn lists_profile(profiles: &str, profile: &str) -> bool {
 /// use std::path::Path;
 /// use luigi_sandbox::preflight::gvisor_checks::read_user_namespace_facts;
 ///
-/// let facts = read_user_namespace_facts(Path::new("/nowhere"), Path::new("/nowhere"));
+/// let facts = read_user_namespace_facts(Path::new("/nowhere"), Path::new("/nowhere"), Path::new("/nowhere"));
 /// assert_eq!(facts.max_user_namespaces, None);
 /// ```
 #[must_use]
-pub fn read_user_namespace_facts(proc_root: &Path, security_root: &Path) -> UserNamespaceFacts {
+pub fn read_user_namespace_facts(
+    proc_root: &Path,
+    security_root: &Path,
+    apparmor_dir: &Path,
+) -> UserNamespaceFacts {
     let flag = |relative: &str| read_number(&proc_root.join(relative)).map(|value| value != 0);
     UserNamespaceFacts {
         max_user_namespaces: read_number(&proc_root.join("sys/user/max_user_namespaces")),
@@ -221,6 +248,9 @@ pub fn read_user_namespace_facts(proc_root: &Path, security_root: &Path) -> User
         profile_loaded: std::fs::read_to_string(security_root.join("apparmor/profiles"))
             .ok()
             .map(|profiles| lists_profile(&profiles, APPARMOR_PROFILE_NAME)),
+        profile_installed: std::fs::read_to_string(apparmor_dir.join(APPARMOR_PROFILE_NAME))
+            .ok()
+            .map(|content| defines_profile(&content, APPARMOR_PROFILE_NAME)),
     }
 }
 
@@ -261,21 +291,33 @@ pub fn evaluate_user_namespaces(facts: &UserNamespaceFacts, host_os: &str) -> Pr
              Debian), or use Firecracker on a host with KVM.",
         );
     }
-    match (facts.apparmor_restricts, facts.profile_loaded) {
-        (Some(true), Some(true)) => {
+    // Only root can read the loaded profiles. A normal user falls back to the installed file:
+    // if it is installed but not loaded, runsc cannot create its user namespace and refuses to
+    // start, so the fallback never lets a sandbox run with less isolation.
+    match (
+        facts.apparmor_restricts,
+        facts.profile_loaded,
+        facts.profile_installed,
+    ) {
+        (Some(true), Some(true), _) => {
             PreflightCheck::pass(id, "allowed for runsc by the luigi-gvisor AppArmor profile")
         }
-        (Some(true), Some(false)) => PreflightCheck::problem(
+        (Some(true), Some(false), _) => PreflightCheck::problem(
             id,
             CheckStatus::Fail,
             "AppArmor restricts user namespaces and the luigi-gvisor profile is not loaded",
             requirement,
             profile_fix,
         ),
-        (Some(true), None) => PreflightCheck::problem(
+        (Some(true), None, Some(true)) => PreflightCheck::pass(
             id,
-            CheckStatus::Warn,
-            "AppArmor restricts user namespaces and the loaded profiles cannot be read",
+            "allowed for runsc by the installed luigi-gvisor AppArmor profile (only root can \
+             see whether it is loaded; runsc refuses to start if it is not)",
+        ),
+        (Some(true), None, _) => PreflightCheck::problem(
+            id,
+            CheckStatus::Fail,
+            "AppArmor restricts user namespaces and the luigi-gvisor profile is not installed",
             requirement,
             profile_fix,
         ),
@@ -413,6 +455,11 @@ mod tests {
             unprivileged_clone: clone,
             apparmor_restricts: restricts,
             profile_loaded: loaded,
+            profile_installed: None,
+        };
+        let installed = |file| UserNamespaceFacts {
+            profile_installed: file,
+            ..with(Some(10), None, Some(true), None)
         };
         let cases = [
             (with(Some(0), None, None, None), CheckStatus::Fail),
@@ -425,7 +472,9 @@ mod tests {
                 with(Some(10), None, Some(true), Some(false)),
                 CheckStatus::Fail,
             ),
-            (with(Some(10), None, Some(true), None), CheckStatus::Warn),
+            (with(Some(10), None, Some(true), None), CheckStatus::Fail),
+            (installed(Some(true)), CheckStatus::Pass),
+            (installed(Some(false)), CheckStatus::Fail),
             (with(Some(10), None, Some(false), None), CheckStatus::Pass),
             (with(None, None, None, None), CheckStatus::Pass),
         ];
@@ -460,6 +509,13 @@ mod tests {
         std::fs::create_dir_all(proc_root.join("sys/user")).unwrap();
         std::fs::create_dir_all(proc_root.join("sys/kernel")).unwrap();
         std::fs::create_dir_all(security.join("apparmor")).unwrap();
+        let apparmor_dir = folder.path().join("apparmor.d");
+        std::fs::create_dir_all(&apparmor_dir).unwrap();
+        std::fs::write(
+            apparmor_dir.join("luigi-gvisor"),
+            include_str!("../../../../sandbox-images/host/luigi-gvisor.apparmor"),
+        )
+        .unwrap();
         std::fs::write(proc_root.join("sys/user/max_user_namespaces"), "63\n").unwrap();
         std::fs::write(
             proc_root.join("sys/kernel/apparmor_restrict_unprivileged_userns"),
@@ -477,7 +533,7 @@ mod tests {
         )
         .unwrap();
 
-        let found = read_user_namespace_facts(&proc_root, &security);
+        let found = read_user_namespace_facts(&proc_root, &security, &apparmor_dir);
 
         assert_eq!(
             found,
@@ -486,6 +542,7 @@ mod tests {
                 unprivileged_clone: Some(false),
                 apparmor_restricts: Some(true),
                 profile_loaded: Some(true),
+                profile_installed: Some(true),
             }
         );
     }
