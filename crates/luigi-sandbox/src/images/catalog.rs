@@ -50,6 +50,9 @@ pub struct BootImage {
     pub read_only_data_drive: Option<PathBuf>,
     /// The agent sessions the guest serves: 1, or N for the model guest.
     pub agent_sessions: u8,
+    /// The SHA-256 of the agent binary from the image manifest, for a verified probe or AI
+    /// guest image. The gVisor backend runs that binary from the image folder (ADR-0079 d).
+    pub agent_sha256: Option<Sha256Digest>,
 }
 
 impl BootImage {
@@ -66,6 +69,7 @@ impl BootImage {
             rootfs_path,
             read_only_data_drive: None,
             agent_sessions: 1,
+            agent_sha256: None,
         }
     }
 
@@ -84,7 +88,10 @@ impl BootImage {
     /// ```
     #[must_use]
     pub fn from_guest_image(image: GuestImage, verified: VerifiedImage) -> Self {
-        Self::new(image, verified.kernel_path, verified.rootfs_path)
+        Self {
+            agent_sha256: Some(verified.manifest.agent.sha256),
+            ..Self::new(image, verified.kernel_path, verified.rootfs_path)
+        }
     }
 
     /// The boot image of a verified model image: its weights drive and its N sessions.

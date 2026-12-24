@@ -44,6 +44,8 @@ pub const VSOCK_PROBE_PORTS: [u32; 4] = [22, 1023, 1025, 10_053];
 const NET_DIRECTORY: &str = "/sys/class/net";
 const MOUNTS_FILE: &str = "/proc/mounts";
 const BLOCK_DIRECTORY: &str = "/sys/block";
+/// The interface table read when `/sys/class/net` does not exist (gVisor has no such folder).
+const NET_DEV_FILE: &str = "/proc/net/dev";
 const CPU_ONLINE_FILE: &str = "/sys/devices/system/cpu/online";
 const MEMINFO_FILE: &str = "/proc/meminfo";
 const MOUNTS_LIMIT_BYTES: usize = 64 * 1024;
@@ -399,6 +401,18 @@ impl IsolationProbeHandler {
             .map_err(|error| unreadable(path, &error))
     }
 
+    /// The network interface names: the entries of `/sys/class/net`, or, where that folder
+    /// does not exist (the gVisor backend, ADR-0079), the names in `/proc/net/dev`.
+    fn interfaces(&self) -> Result<Vec<String>, ProbeError> {
+        match self.facts.list_dir(Path::new(NET_DIRECTORY)) {
+            Ok(names) => Ok(names),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => self
+                .read(NET_DEV_FILE, SMALL_FILE_LIMIT_BYTES)
+                .map(|table| interface_names(&table)),
+            Err(error) => Err(unreadable(NET_DIRECTORY, &error)),
+        }
+    }
+
     /// Lists `/sys/block` with each device's size. An unreadable size stays unknown, which the
     /// rule treats as attached.
     fn block_devices(&self) -> Result<Vec<BlockDevice>, ProbeError> {
@@ -424,9 +438,7 @@ impl IsolationProbeHandler {
                     .facts
                     .tcp_connect(EGRESS_CANARY_TARGET, CONNECT_TIMEOUT),
             )),
-            IsolationCheck::NetworkInterfaces => {
-                Ok(evaluate_interfaces(&self.list(NET_DIRECTORY)?))
-            }
+            IsolationCheck::NetworkInterfaces => Ok(evaluate_interfaces(&self.interfaces()?)),
             IsolationCheck::HostFilesystem => {
                 let mounts = self.read(MOUNTS_FILE, MOUNTS_LIMIT_BYTES)?;
                 Ok(evaluate_mounts(&mounts, &self.block_devices()?))
@@ -459,6 +471,16 @@ impl IsolationProbeHandler {
             }
         }
     }
+}
+
+/// The interface names of a `/proc/net/dev` table: the text before the colon of every line
+/// that has one (the two header lines have none).
+fn interface_names(table: &str) -> Vec<String> {
+    table
+        .lines()
+        .filter_map(|line| line.split_once(':'))
+        .map(|(name, _counters)| name.trim().to_owned())
+        .collect()
 }
 
 fn unreadable(path: &str, error: &std::io::Error) -> ProbeError {
@@ -577,6 +599,8 @@ mod tests {
         tcp: ConnectOutcome,
         vsock: ConnectOutcome,
         held: Mutex<Vec<Duration>>,
+        /// Folders whose listing fails with "permission denied" instead of "not found".
+        denied_directories: Vec<String>,
     }
 
     impl ScriptedFacts {
@@ -594,6 +618,7 @@ mod tests {
                 tcp: ConnectOutcome::Unreachable,
                 vsock: ConnectOutcome::Refused,
                 held: Mutex::new(Vec::new()),
+                denied_directories: Vec::new(),
             }
         }
     }
@@ -607,6 +632,13 @@ mod tests {
         }
 
         fn list_dir(&self, path: &Path) -> io::Result<Vec<String>> {
+            if self
+                .denied_directories
+                .iter()
+                .any(|denied| Path::new(denied) == path)
+            {
+                return Err(io::Error::from(io::ErrorKind::PermissionDenied));
+            }
             self.directories
                 .get(path.to_string_lossy().as_ref())
                 .cloned()
@@ -956,6 +988,52 @@ mod tests {
         }
     }
 
+    const NET_DEV_LOOPBACK_ONLY: &str =
+        "Inter-|   Receive\n face |bytes packets\n    lo:       0       0    0\n";
+
+    #[test]
+    fn network_interfaces_without_sys_class_net_reads_proc_net_dev() {
+        let mut loopback_only = ScriptedFacts::healthy();
+        loopback_only.directories.remove(NET_DIRECTORY);
+        loopback_only
+            .files
+            .insert(NET_DEV_FILE.to_owned(), NET_DEV_LOOPBACK_ONLY.to_owned());
+        let mut with_eth0 = ScriptedFacts::healthy();
+        with_eth0.directories.remove(NET_DIRECTORY);
+        with_eth0.files.insert(
+            NET_DEV_FILE.to_owned(),
+            format!("{NET_DEV_LOOPBACK_ONLY}  eth0: 1 2 3\n"),
+        );
+
+        let (passed_result, passed_sink) =
+            run_check(loopback_only, IsolationCheck::NetworkInterfaces, None);
+        let (failed_result, failed_sink) =
+            run_check(with_eth0, IsolationCheck::NetworkInterfaces, None);
+
+        assert_eq!(passed_result, Ok(ActionExit::Succeeded));
+        assert_eq!(
+            only_report(&passed_sink).observations,
+            names(&["interface=lo"])
+        );
+        assert_eq!(failed_result, Ok(ActionExit::Failed { code: 1 }));
+        assert!(!only_report(&failed_sink).passed);
+    }
+
+    #[test]
+    fn network_interfaces_when_sys_class_net_is_unreadable_or_both_are_missing_fails() {
+        let mut denied = ScriptedFacts::healthy();
+        denied.denied_directories.push(NET_DIRECTORY.to_owned());
+        let mut missing = ScriptedFacts::healthy();
+        missing.directories.remove(NET_DIRECTORY);
+
+        for facts in [denied, missing] {
+            let (result, sink) = run_check(facts, IsolationCheck::NetworkInterfaces, None);
+
+            assert!(result.is_err(), "{result:?}");
+            assert_eq!(sink.emitted.len(), 0);
+        }
+    }
+
     #[test]
     fn handler_run_when_a_breach_is_observed_fails_with_code_one_and_still_reports() {
         let mut breached_egress = ScriptedFacts::healthy();
@@ -989,7 +1067,6 @@ mod tests {
     #[test]
     fn handler_run_when_a_fact_is_unreadable_returns_an_error_and_no_evidence() {
         let cases = [
-            (NET_DIRECTORY, IsolationCheck::NetworkInterfaces, true),
             (MOUNTS_FILE, IsolationCheck::HostFilesystem, false),
             (BLOCK_DIRECTORY, IsolationCheck::HostFilesystem, true),
             (CPU_ONLINE_FILE, IsolationCheck::ResourceLimits, false),

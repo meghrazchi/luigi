@@ -5,6 +5,7 @@
 //! hybrid-vsock guest agent on the jail's vsock socket. The fakes that implement traits of this
 //! crate must live here: a dev-dependency cycle through `luigi-test-support` would duplicate the
 //! trait types.
+#![allow(clippy::redundant_pub_crate)] // the gVisor tests share these helpers on purpose
 
 use std::{
     collections::BTreeMap,
@@ -60,7 +61,7 @@ const LAUNCHER_PID: u32 = 4241;
 pub(super) const VMM_PID: u32 = 4242;
 
 /// Builds the dispatcher of each served session.
-pub(super) type DispatcherFactory = Arc<dyn Fn() -> ActionDispatcher + Send + Sync>;
+pub(crate) type DispatcherFactory = Arc<dyn Fn() -> ActionDispatcher + Send + Sync>;
 
 /// How the fake jailer behaves when it is launched.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -111,7 +112,7 @@ pub(super) fn isolated_dispatcher() -> DispatcherFactory {
 }
 
 /// A dispatcher over a fake guest where exactly `check` observes a breach.
-pub(super) fn breached_dispatcher(check: IsolationCheck) -> DispatcherFactory {
+pub(crate) fn breached_dispatcher(check: IsolationCheck) -> DispatcherFactory {
     Arc::new(move || {
         FakeHybridVsockAgent::standard_probe_dispatcher(FakeGuestFacts::with_breach(check))
     })
@@ -132,7 +133,7 @@ impl ActionHandler for SlowProbe {
 }
 
 /// A dispatcher whose isolation probe takes 400 ms.
-pub(super) fn slow_dispatcher() -> DispatcherFactory {
+pub(crate) fn slow_dispatcher() -> DispatcherFactory {
     Arc::new(|| {
         let mut dispatcher = ActionDispatcher::new(ActionAllowlist::standard());
         let action = ActionName::new("probe_sandbox_isolation").unwrap();
@@ -155,7 +156,7 @@ pub(super) fn test_jailer_settings(base: &Path) -> JailerSettings {
 }
 
 /// The probe image manifest of a test sandbox: a dummy kernel and root file system.
-pub(super) fn test_manifest() -> GuestImageManifest {
+pub(crate) fn test_manifest() -> GuestImageManifest {
     let pins = ArtifactPins::bundled().unwrap();
     GuestImageManifest {
         format_version: 1,
@@ -181,7 +182,7 @@ pub(super) fn test_manifest() -> GuestImageManifest {
 /// Settings for a test sandbox rooted at `base`, with dummy images: the probe image in
 /// `images/`, the AI guest in `ai-images/` and the model image (with its weights drive) in
 /// `model-images/`.
-pub(super) fn test_settings(base: &Path) -> FirecrackerSettings {
+pub(crate) fn test_settings(base: &Path) -> FirecrackerSettings {
     let boot_image = |image: GuestImage, folder: &str| {
         let image_dir = base.join(folder);
         fs::create_dir_all(&image_dir).unwrap();

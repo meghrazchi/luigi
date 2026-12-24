@@ -16,4 +16,4 @@ pub mod snapshot_store;
 pub mod vm_config;
 
 #[cfg(test)]
-mod testing;
+pub(crate) mod testing;
