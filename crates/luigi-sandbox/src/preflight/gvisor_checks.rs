@@ -502,7 +502,7 @@ mod tests {
     }
 
     #[test]
-    fn read_user_namespace_facts_reads_the_sysctls_and_the_profile_list() {
+    fn read_user_namespace_facts_reads_the_sysctls_and_the_profile_list_or_nothing() {
         let folder = tempfile::tempdir().unwrap();
         let proc_root = folder.path().join("proc");
         let security = folder.path().join("security");
@@ -534,6 +534,8 @@ mod tests {
         .unwrap();
 
         let found = read_user_namespace_facts(&proc_root, &security, &apparmor_dir);
+        let empty = folder.path().join("empty");
+        let nothing = read_user_namespace_facts(&empty, &empty, &empty);
 
         assert_eq!(
             found,
@@ -545,6 +547,7 @@ mod tests {
                 profile_installed: Some(true),
             }
         );
+        assert_eq!(nothing, UserNamespaceFacts::default());
     }
 
     #[test]
