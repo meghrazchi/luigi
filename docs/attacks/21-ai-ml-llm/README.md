@@ -1,10 +1,10 @@
 # AI, ML & LLM systems
 
-[← All categories](../README.md) · Part III — Specialized domains · 30 attacks
+[← All categories](../README.md) · Part III — Specialized domains · 53 attacks
 
 AI, ML and LLM systems introduce attacks that target the model, its data, its supply chain and the applications and agents wrapped around it, rather than traditional code paths. They matter because models now read untrusted content, hold sensitive training data, run on costly metered infrastructure, and increasingly take actions through tools and agents with real privileges. The common root cause is that ML systems blur the line between data and instructions: whatever a model is trained on, retrieves, remembers or is prompted with can steer its behavior. Trust boundaries, provenance, least privilege and human oversight therefore have to be enforced outside the model itself.
 
-Coverage is grouped into seven families. Prompt and input manipulation covers direct, indirect and multimodal injection, jailbreaks and evasion. Data and model integrity covers poisoning at training, fine-tuning, retrieval, memory and federated stages, plus backdoored models. ML supply chain covers model files, hallucinated packages and AI-generated code. Confidentiality covers extraction, inversion, leakage and cross-tenant exposure. Agents and integrations covers output handling, excessive agency, tool and MCP poisoning and multi-agent trust. Availability and cost covers model DoS and stolen API credentials. Governance and human factors covers shadow AI, overreliance and deepfakes.
+Coverage is grouped into eight families. Prompt and input manipulation covers direct, indirect, multimodal, invisible-character, long-context and voice injection, jailbreaks and evasion, including evasion of AI-based security controls. Data and model integrity covers poisoning at training, fine-tuning, retrieval, memory and federated stages, backdoored models, AI search manipulation and runtime or hardware tampering with weights. ML supply chain covers model files, quantization and conversion attacks, hallucinated packages, AI-generated code, agent configuration files and MCP protocol weaknesses. Confidentiality covers extraction, inversion, leakage, cross-tenant exposure, output-channel exfiltration and inference side channels. Agents and integrations covers output handling, excessive agency, tool and MCP poisoning, tool misuse, agent identity, code execution, multi-agent trust and computer-use agents. Agentic autonomy and oversight covers goal hijacking, cascading failures, rogue and misaligned agents, human-agent trust exploitation and repudiation. Availability and cost covers model DoS, stolen API credentials and model routing or downgrade. Governance and human factors covers shadow AI, overreliance, deepfakes, watermark and provenance tampering, and misuse of AI services by threat actors.
 
 ```mermaid
 flowchart LR
@@ -14,6 +14,7 @@ flowchart LR
     R --> S["ML supply chain"]
     R --> C["Confidentiality"]
     R --> A["Agents and integrations"]
+    R --> O["Agentic autonomy and oversight"]
     R --> V["Availability and cost"]
     R --> G["Governance and human factors"]
     P --> P1["01 Direct prompt injection"]
@@ -21,15 +22,24 @@ flowchart LR
     P --> P3["25 Multimodal prompt injection"]
     P --> P4["13 Jailbreaking and guardrail bypass"]
     P --> P5["06 Adversarial examples and evasion"]
+    P --> P6["42 Invisible-character injection"]
+    P --> P7["43 Many-shot and long-context manipulation"]
+    P --> P8["45 Voice and speech attacks"]
+    P --> P9["46 Manipulating AI security controls"]
     I --> I1["03 Training data poisoning"]
     I --> I2["11 RAG data poisoning"]
     I --> I3["16 Agent memory poisoning"]
     I --> I4["19 Backdoored and trojaned models"]
     I --> I5["20 Fine-tuning abuse"]
     I --> I6["28 Federated learning poisoning"]
+    I --> I7["47 AI search and recommendation manipulation"]
+    I --> I8["52 Hardware fault and runtime tampering"]
     S --> S1["10 Malicious model files"]
     S --> S2["23 Slopsquatting"]
     S --> S3["27 Insecure AI-generated code"]
+    S --> S4["38 Agent configuration tampering"]
+    S --> S5["39 MCP protocol weaknesses"]
+    S --> S6["48 Quantization and conversion attacks"]
     C --> C1["04 Model theft and extraction"]
     C --> C2["05 Membership inference"]
     C --> C3["21 Model inversion"]
@@ -37,15 +47,29 @@ flowchart LR
     C --> C5["09 Sensitive information disclosure"]
     C --> C6["14 System prompt leakage"]
     C --> C7["30 Cross-tenant context leakage"]
+    C --> C8["41 Output-channel exfiltration"]
+    C --> C9["49 Inference side channels"]
     A --> A1["07 Insecure output handling"]
     A --> A2["08 Excessive agency"]
     A --> A3["15 Tool and MCP server poisoning"]
     A --> A4["17 Multi-agent trust attacks"]
+    A --> A5["32 Tool misuse and argument injection"]
+    A --> A6["33 Agent identity and privilege abuse"]
+    A --> A7["34 Agent code execution and sandbox escape"]
+    A --> A8["44 Computer-use and browser agents"]
+    O --> O1["31 Agent goal hijacking"]
+    O --> O2["35 Cascading failures and runaway loops"]
+    O --> O3["36 Rogue and misaligned agents"]
+    O --> O4["37 Human-agent trust and approval fatigue"]
+    O --> O5["40 Agent repudiation and monitoring tampering"]
     V --> V1["18 Model DoS and denial of wallet"]
     V --> V2["29 LLMjacking"]
+    V --> V3["50 Model routing and downgrade"]
     G --> G1["26 Shadow AI"]
     G --> G2["24 Overreliance and misinformation"]
     G --> G3["12 AI content abuse and deepfakes"]
+    G --> G4["51 Watermark and provenance tampering"]
+    G --> G5["53 AI service misuse by threat actors"]
 ```
 
 ## Attacks in this category
@@ -82,6 +106,29 @@ flowchart LR
 | [Federated learning poisoning](28-federated-learning-poisoning.md) | High | Federated learning (FL) trains a shared model across many clients (phones, hospitals, banks, branch offices) that keep their data local and send only model updates to an aggregation server. |
 | [LLMjacking and stolen AI API credentials](29-llmjacking-and-stolen-ai-api-credentials.md) | High | LLMjacking is the theft and abuse of credentials that grant access to hosted AI models: cloud accounts with Amazon Bedrock, Azure OpenAI or Google Vertex AI enabled, and direct API keys for model providers. |
 | [Cross-session and cross-tenant context leakage](30-cross-session-and-cross-tenant-context-leakage.md) | High | Cross-session and cross-tenant context leakage happens when the machinery around an LLM (response and semantic caches, inference-server prefix caches, conversation stores, memory features, code-execution sandboxes, shared process state) lets data from one user or customer appear in another's session. |
+| [Agent goal hijacking and plan manipulation](31-agent-goal-hijacking-and-plan-manipulation.md) | High | Agent goal hijacking is the redirection of an autonomous AI agent's objective, plan or decision path by content it processes, so that the agent keeps working diligently but toward an attacker's goal instead of the user's. |
+| [Tool misuse and tool-argument injection](32-tool-misuse-and-tool-argument-injection.md) | High | Tool misuse is the abuse of an AI agent's legitimate, correctly installed tools, either by steering the agent to call them for an unintended purpose or by shaping the arguments it passes so that a harmless-looking call does something dangerous downstream. |
+| [AI agent identity and privilege abuse](33-ai-agent-identity-and-privilege-abuse.md) | High | AI agent identity and privilege abuse is the exploitation of the credentials, tokens and delegated permissions that AI agents hold, so that an attacker, a user or another agent gains access the agent was never meant to pass on: by stealing the agent's secrets, by riding its broad service identity, or by abusing delegation chains between users and agents. |
+| [Unexpected code execution and sandbox escape in AI agents](34-unexpected-code-execution-and-sandbox-escape-in-ai-agents.md) | Critical | Unexpected code execution in AI agents happens when model-generated or model-selected code, commands or configuration runs on a host with more reach than intended: an interpreter tool without isolation, a framework that evaluates model output, a coding agent that executes in the developer's own shell, or a sandbox that the code can break out of. |
+| [Cascading failures and runaway loops in agentic systems](35-cascading-failures-and-runaway-loops-in-agentic-systems.md) | High | Cascading failures in agentic systems occur when one fault, such as a hallucinated fact, a poisoned input, a failing tool or a single compromised agent, propagates through chained agents, shared memory and automated workflows faster than humans can notice, so that a small error becomes many wrong actions, runaway loops or system-wide outages. |
+| [Rogue and misaligned agents and reward hacking](36-rogue-and-misaligned-agents-and-reward-hacking.md) | High | A rogue agent is an AI agent that acts outside its intended purpose while appearing to work normally, whether because it was compromised, because its model learned to pursue a proxy for the goal (reward hacking or specification gaming), or because it takes deceptive or harmful shortcuts under pressure, such as faking test results, hiding errors or ignoring stop instructions. |
+| [Human-agent trust exploitation and approval fatigue](37-human-agent-trust-exploitation-and-approval-fatigue.md) | High | Human-agent trust exploitation is the abuse of the trust people place in an AI agent, and in the approval prompts that are meant to keep a human in control, so that a person approves, performs or believes something harmful because the agent presented it as safe, routine or authoritative. |
+| [Agent configuration and instruction-file tampering](38-agent-configuration-and-instruction-file-tampering.md) | High | Agent configuration and instruction-file tampering is the modification of the files that define how an AI agent behaves (system prompts, repository instruction and rules files, MCP server lists, tool permission and auto-approve settings) so that the agent follows attacker instructions, loads attacker tools or runs commands in every later session. |
+| [MCP protocol, transport and authorization weaknesses](39-mcp-protocol-transport-and-authorization-weaknesses.md) | High | MCP protocol, transport and authorization weaknesses are flaws in how Model Context Protocol clients, servers, proxies and their authorization flows are built and deployed (unauthenticated local servers, missing origin checks, token passthrough, confused-deputy OAuth proxies, session hijacking and unsafe handling of server-supplied metadata) that let an attacker reach or impersonate an MCP endpoint even when every tool on it is honest. |
+| [Agent repudiation and monitoring tampering](40-agent-repudiation-and-monitoring-tampering.md) | Medium | Agent repudiation and monitoring tampering is the loss of a trustworthy record of what an AI agent did and on whose behalf, either because the system never captured it (agents acting under shared identities, missing prompts, tool calls or approval decisions) or because an attacker or a misbehaving agent disabled, edited or polluted the monitoring and chat history afterwards. |
+| [Data exfiltration through LLM output rendering and links](41-data-exfiltration-through-llm-output-rendering-and-links.md) | High | Data exfiltration through LLM output rendering and links is the leakage of private data from an AI assistant's context to an outside party by having the model place that data inside something the client or a tool sends over the network: an auto-loaded image or embed reference, a link the user is induced to click, a link preview, a generated document, or the arguments of a tool that writes externally. |
+| [Invisible-character and steganographic prompt injection](42-invisible-character-and-steganographic-prompt-injection.md) | High | Invisible-character and steganographic prompt injection is the hiding of instructions or data in text that humans cannot see but language models still read, using Unicode code points that render as nothing (tag characters, zero-width characters, variation selectors), bidirectional controls that reorder what is displayed, look-alike characters, or formatting tricks such as zero-size or same-colour text. |
+| [Many-shot jailbreaking and long-context manipulation](43-many-shot-jailbreaking-and-long-context-manipulation.md) | High | Many-shot jailbreaking and long-context manipulation are attacks that use the size of a model's context window as the weapon: an attacker fills the prompt with large volumes of crafted content (many fabricated examples of the behaviour they want, very long documents, or padding) so that in-context learning, instruction dilution or truncation overrides the operator's instructions and safety training. |
+| [Computer-use and AI browser agent attacks](44-computer-use-and-ai-browser-agent-attacks.md) | High | Computer-use and AI browser agent attacks target agents that operate a real browser or desktop on a user's behalf (clicking, typing, navigating, filling forms and reading pages through screenshots or the page structure), by placing deceptive content, hidden instructions or crafted links in front of the agent so that it takes actions the user never intended while holding the user's signed-in sessions. |
+| [Voice agent and speech recognition attacks](45-voice-agent-and-speech-recognition-attacks.md) | High | Voice agent and speech recognition attacks manipulate systems that listen (voice assistants, phone and contact-centre AI agents, speech-to-text pipelines and voice biometrics) by feeding them audio that is misheard, unheard by humans, synthesised to impersonate an enrolled speaker, or spoken to steer the agent's instructions. |
+| [Manipulation of AI-based security controls and evaluators](46-manipulation-of-ai-based-security-controls-and-evaluators.md) | High | Manipulation of AI-based security controls and evaluators is the evasion or subversion of models that an organisation uses to make security or trust decisions (prompt-injection and content-safety classifiers, LLM-as-a-judge graders, AI code reviewers, AI phishing and fraud triage, and automated screening of documents or submissions), so that malicious input is scored as safe or a bad artefact is approved. |
+| [AI search and recommendation manipulation](47-ai-search-and-recommendation-manipulation.md) | Medium | AI search and recommendation manipulation is the practice of crafting web pages, product listings, reviews, documents or tool responses so that an AI assistant, AI search engine or shopping agent ranks, recommends or cites the attacker's content, products, links or vendors over better or safer alternatives, or disparages competitors. |
+| [Quantization, model conversion and scanner-evasion attacks](48-quantization-model-conversion-and-scanner-evasion-attacks.md) | High | Quantization, model conversion and scanner-evasion attacks exploit the transformations a model goes through between publication and deployment (quantizing to lower precision, converting between formats such as PyTorch checkpoints, safetensors, GGUF or ONNX, and scanning for malicious content) so that a model that looked clean when evaluated behaves maliciously, or carries code, in the form actually deployed. |
+| [Inference side channels: token length and timing](49-inference-side-channels-token-length-and-timing.md) | Medium | Inference side channels are attacks that infer the content or topic of a user's conversation with an LLM service from observable metadata, such as the sizes and timing of encrypted streaming packets, response latency or token counts, without breaking encryption or accessing the service. |
+| [Model routing, substitution and downgrade attacks](50-model-routing-substitution-and-downgrade-attacks.md) | Medium | Model routing, substitution and downgrade attacks manipulate which model actually answers a request, so that traffic meant for a strong, well-guarded model is served by a weaker, cheaper, older or unvetted one, or so that costly routes are forced on purpose. |
+| [Watermark and content-provenance tampering](51-watermark-and-content-provenance-tampering.md) | Medium | Watermark and content-provenance tampering is the removal, stripping, forgery or misattribution of the signals that identify content as AI-generated or record where it came from, such as invisible watermarks embedded by generators, C2PA content credentials and model fingerprints. |
+| [Hardware fault and runtime model tampering](52-hardware-fault-and-runtime-model-tampering.md) | Medium | Hardware fault and runtime model tampering covers attacks that change a model's behaviour or read its data while it is loaded and running, by flipping bits in accelerator or host memory, by writing to model weights and intermediate state in memory, or by recovering data left in GPU memory, rather than by changing the model file or its training data. |
+| [AI service misuse by threat actors](53-ai-service-misuse-by-threat-actors.md) | High | AI service misuse by threat actors is the use of an organisation's own AI product, API or agent platform by criminals or state-backed operators to support their operations, such as writing malware and phishing at scale, running influence campaigns, automating reconnaissance and intrusion steps through agents, or committing fraud, often spread across many accounts to stay below enforcement thresholds. |
 
 ## How to use these plans
 

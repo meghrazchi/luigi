@@ -1,6 +1,6 @@
 # Multimodal prompt injection
 
-> **Category:** AI, ML & LLM systems · **Part:** Part III — Specialized domains · **Severity:** High · **Related:** [Indirect prompt injection](../21-ai-ml-llm/02-indirect-prompt-injection.md), [Direct prompt injection](../21-ai-ml-llm/01-direct-prompt-injection.md), [Adversarial examples and model evasion](../21-ai-ml-llm/06-adversarial-examples-and-model-evasion.md), [Excessive agency in AI agents](../21-ai-ml-llm/08-excessive-agency-in-ai-agents.md), [Unrestricted file upload](../08-web-application/26-unrestricted-file-upload.md)
+> **Category:** AI, ML & LLM systems · **Part:** Part III — Specialized domains · **Severity:** High · **Related:** [Indirect prompt injection](../21-ai-ml-llm/02-indirect-prompt-injection.md), [Direct prompt injection](../21-ai-ml-llm/01-direct-prompt-injection.md), [Adversarial examples and model evasion](../21-ai-ml-llm/06-adversarial-examples-and-model-evasion.md), [Excessive agency in AI agents](../21-ai-ml-llm/08-excessive-agency-in-ai-agents.md), [Unrestricted file upload](../08-web-application/26-unrestricted-file-upload.md), [Computer-use and AI browser agent attacks](../21-ai-ml-llm/44-computer-use-and-ai-browser-agent-attacks.md), [Voice agent and speech recognition attacks](../21-ai-ml-llm/45-voice-agent-and-speech-recognition-attacks.md)
 > **Standards:** CWE-1427 / MITRE ATLAS AML.T0051 LLM Prompt Injection / OWASP Top 10 for LLM Applications 2025 LLM01 Prompt Injection
 
 ## 1. Summary

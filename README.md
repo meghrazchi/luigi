@@ -22,7 +22,7 @@
 ---
 
 > [!IMPORTANT]
-> **Project status.** The **knowledge base** (458 defensive implementation plans) is complete and usable today.
+> **Project status.** The **knowledge base** (481 defensive implementation plans) is complete and usable today.
 > The **Luigi engine** `v0.7.0` is the MVP, **AI and LLM penetration testing**: the 12 AI plans run in Firecracker
 > sandbox VMs against Luigi's own fixture apps, with a mock model or a pinned local model, in parallel, logged in
 > PostgreSQL, with stats that show n and confidence intervals. It also tests your real LLM apps in opt-in live mode,
@@ -55,7 +55,7 @@ update, prompt change or config change. Penetration tests happen once or twice a
 
 Luigi closes that gap:
 
-- **From plan to proof.** Each of the 458 defensive plans says how to verify its controls. Luigi turns that verification into automated tests.
+- **From plan to proof.** Each of the 481 defensive plans says how to verify its controls. Luigi turns that verification into automated tests.
 - **Built for AI apps first.** Prompt injection, jailbreaks, system prompt leakage, RAG poisoning, tool and MCP poisoning, data leakage. These are the risks teams shipping LLM features face right now.
 - **Numbers you can trust.** Every attempt is logged. Rates come with sample sizes and confidence intervals, so a result is never a lucky single run.
 - **Safe enough to run anywhere.** Tests run in a disposable sandbox by default. Testing real systems is opt-in, scoped, approved and reversible.
@@ -70,14 +70,14 @@ Luigi closes that gap:
 | 🗄️ | **Everything logged** | Every prompt, response, token count, latency, tool call and verdict is stored in PostgreSQL, so you can audit and replay any result. |
 | 📊 | **Meaningful statistics** | Attack success rate by technique, defense effectiveness (on vs off), false refusals, run-to-run comparison with significance tests, cost and latency. |
 | 🤖 | **CLI, MCP and desktop UI** | Same features everywhere: a scriptable CLI for servers and CI, MCP tools so AI agents such as Claude can run and explain tests, and a visual dashboard. |
-| 📚 | **458 defensive plans** | Each attack plan includes diagrams, exact configuration, detection rules and an incident-response playbook. |
+| 📚 | **481 defensive plans** | Each attack plan includes diagrams, exact configuration, detection rules and an incident-response playbook. |
 | 🧑‍⚖️ | **AI judge (planned)** | Optional model-based judging for open-ended results, always checked against deterministic rules and human overrides. |
 
 ## How it works
 
 ```mermaid
 flowchart LR
-  KB[Knowledge base<br/>458 defensive plans] --> SC[Test scenarios<br/>probes, variants, trials]
+  KB[Knowledge base<br/>481 defensive plans] --> SC[Test scenarios<br/>probes, variants, trials]
   SC --> MX[Attempt matrix<br/>shuffled and seeded]
   MX --> SCH{Parallel scheduler<br/>limits per target}
   SCH --> SB[Sandbox<br/>fixture apps + local models]
@@ -278,8 +278,8 @@ shell profile. Full setup, the local quality gate and the git flow are in [CONTR
 
 ## The knowledge base
 
-The engine is built on a complete defensive knowledge base: **458 standalone implementation plans** in **32 attack
-categories** (Critical 92, High 293, Medium 71, Low 2). Each plan explains how an attack works, conceptually and without
+The engine is built on a complete defensive knowledge base: **481 standalone implementation plans** in **32 attack
+categories** (Critical 93, High 309, Medium 77, Low 2). Each plan explains how an attack works, conceptually and without
 payloads, and gives a step-by-step plan to prevent, detect and respond to it.
 
 | If you want to… | Start here |
@@ -318,7 +318,7 @@ playbook, checklist, and references (CWE, MITRE ATT&CK, CAPEC, OWASP).
 | 18 | [Active Directory & identity infrastructure](docs/attacks/18-active-directory-identity/README.md) | 14 |
 | 19 | [API security](docs/attacks/19-api-security/README.md) | 10 |
 | 20 | [Mobile applications](docs/attacks/20-mobile/README.md) | 10 |
-| 21 | [AI, ML & LLM systems](docs/attacks/21-ai-ml-llm/README.md) | 30 |
+| 21 | [AI, ML & LLM systems](docs/attacks/21-ai-ml-llm/README.md) | 53 |
 | 22 | [OT, ICS & SCADA](docs/attacks/22-ot-ics-scada/README.md) | 9 |
 | 23 | [Software supply chain & CI/CD](docs/attacks/23-supply-chain-cicd/README.md) | 10 |
 | 24 | [Browser & client-side](docs/attacks/24-browser-client-side/README.md) | 8 |
@@ -362,7 +362,7 @@ system sits behind a trait with a test fake, which is how the code base keeps 10
 | Crate | Responsibility |
 | --- | --- |
 | `luigi-core` | Domain model, safety policy, attempt matrix, outcomes |
-| `luigi-catalog` | Parses the 458 plans and the scenario manifests |
+| `luigi-catalog` | Parses the 481 plans and the scenario manifests |
 | `luigi-sandbox` | Execution targets: Firecracker adapter, guest sessions with the model broker, guest image catalog and host checks (gVisor later) |
 | `luigi-ai-targets` | Mock LLM and fixture apps with defense switches, in Firecracker guests or on loopback |
 | `luigi-live` | Live adapter for real LLM apps: the allowlisted egress client, connectors, credentials, seeding and rollback, evidence encryption |
@@ -408,7 +408,7 @@ Full plan with exit criteria: [roadmap](docs/engineering/roadmap.md).
 | [Engineering standards](docs/engineering/engineering-standards.md) | Naming, testing, security, performance rules |
 | [Architecture decision records](docs/adr/README.md) | Why each decision was made |
 | [Cloud provider testing rules](docs/engineering/cloud-provider-testing-rules.md) | What may be tested on AWS, Azure, GCP and AI providers |
-| [Attack plan catalog](docs/attacks/README.md) | The 458 defensive plans |
+| [Attack plan catalog](docs/attacks/README.md) | The 481 defensive plans |
 
 ## Contributing
 
