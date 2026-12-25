@@ -4,7 +4,7 @@
 
 | Section | What it contains |
 | --- | --- |
-| [attacks/](attacks/README.md) | **Attack plan catalog.** 458 standalone defensive implementation plans in 32 category folders. Each folder has its own `README.md` index. |
+| [attacks/](attacks/README.md) | **Attack plan catalog.** 481 standalone defensive implementation plans in 32 category folders. Each folder has its own `README.md` index. |
 | [guides/](guides/defensive-principles.md) | **Cross-cutting guidance.** Defensive principles, a layer-to-threat quick map, the defender's checklist with an implementation quick-start, and the core defensive themes. Also [testing your real LLM apps with Luigi](guides/testing-real-llm-apps.md) and [system requirements and `luigi doctor`](guides/system-requirements.md). |
 | [program/](program/implementation-and-defense-plan.md) | **Security program.** Phased implementation roadmap (baseline → quick wins → harden → detect and respond → assure), ownership, metrics, and the standing defense plan. |
 | [reference/](reference/cli.md) | **Luigi reference.** The [CLI reference](reference/cli.md): every command with its options, output, exit codes and required role. The [MCP reference](reference/mcp.md): every MCP tool with its role, inputs, outputs and transports. The [HTTP API reference](reference/api.md): every route of `luigi serve` with its role, the token, run events and problems. |

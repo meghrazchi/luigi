@@ -11,7 +11,7 @@
 > what exists; the [CLI reference](../reference/cli.md), the [MCP reference](../reference/mcp.md) and the
 > [API reference](../reference/api.md) describe it exactly.
 
-This plan describes how to build the **Luigi engine**. The engine turns the 458 defensive plans in
+This plan describes how to build the **Luigi engine**. The engine turns the 481 defensive plans in
 [docs/attacks/](../attacks/README.md) into checks that run in a sandbox and can be repeated. It records
 every attempt, failure and finding, and shows the results in the CLI, the MCP server and a web UI.
 Every decision in this plan has an ADR in [docs/adr/](../adr/README.md).
@@ -603,7 +603,7 @@ flowchart LR
 | Database is unavailable or misconfigured | Runs cannot be recorded | `luigi doctor` checks; runs refuse to start without a reachable, migrated database; `compose.yaml` for local setup; documented backups and PITR |
 | KVM is not available (macOS, CI runners) | Can't run microVMs | gVisor fallback; Lima VM on macOS; CI uses KVM-enabled Linux runners; a fake sandbox for unit tests |
 | 100% coverage pushes low-value tests | Slower delivery | Keep I/O in thin adapters, test them through contract tests; mutation score shows if tests are meaningful |
-| Scenario authoring does not scale to 458 plans | Low coverage | Prioritize Critical/High; reusable action library; `add-scenario` skill; coverage stat shown in UI |
+| Scenario authoring does not scale to 481 plans | Low coverage | Prioritize Critical/High; reusable action library; `add-scenario` skill; coverage stat shown in UI |
 | Scenario misuse as an attack tool | Harm, reputational | Fixed action allowlist, no payloads, safety policy, ADR-0003 |
 | Live mode hits the wrong system or degrades production | Outage, legal exposure | Scope file with authorization reference and expiry, live-safe scenarios only, plan-hash confirmation, per-target rate limits, rollback, kill switch (ADR-0004) |
 | Local model inference is slow on CPU | Long MVP runs | Mock LLM for CI and bulk tests; per-model concurrency; small models; GPU profile after the MVP |
