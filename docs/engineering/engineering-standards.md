@@ -191,7 +191,7 @@ fuzz, canary, E2E and benchmark jobs.
 - PostgreSQL: a sized connection pool, prepared statements, batched inserts (`COPY` or multi-row `INSERT`) for events, monthly partitions with BRIN time indexes, an index for every stats filter, materialized views for dashboards, and `statement_timeout` per role. Check every new query with `EXPLAIN ANALYZE` on seeded data.
 - Keep a warm pool of snapshot-restored microVMs. Run attempts in parallel up to `min(cores, configured)`.
 - Release profile: `lto = "fat"`, `codegen-units = 1`, `panic = "abort"` (binaries), `strip = true`.
-- UI: route-level code splitting, virtualized tables for 458+ rows, a bundle budget of 200 KB gzip for the initial route.
+- UI: route-level code splitting, virtualized tables for 481+ rows, a bundle budget of 200 KB gzip for the initial route.
 
 ## 7. UI/UX ([ADR-0015](../adr/0015-ux-principles.md))
 

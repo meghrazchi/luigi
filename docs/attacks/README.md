@@ -6,7 +6,7 @@ One detailed, standalone defensive implementation plan per attack, grouped by ca
 
 [← Documentation home](../README.md) · [Defensive principles & checklist](../guides/defensive-principles.md) · [Program implementation & defense plan](../program/implementation-and-defense-plan.md) · [Plan template](../templates/attack-plan-template.md)
 
-**458 attack plans in 32 categories.** By severity: Critical 92, High 293, Medium 71, Low 2.
+**481 attack plans in 32 categories.** By severity: Critical 93, High 309, Medium 77, Low 2.
 
 ## Category map
 
@@ -36,7 +36,7 @@ flowchart LR
   P3 --> C18["Active Directory and identity infrastructure (14)"]
   P3 --> C19["API security (10)"]
   P3 --> C20["Mobile applications (10)"]
-  P3 --> C21["AI, ML and LLM systems (30)"]
+  P3 --> C21["AI, ML and LLM systems (53)"]
   P3 --> C22["OT, ICS and SCADA (9)"]
   P3 --> C23["Software supply chain and CI/CD (10)"]
   P3 --> C24["Browser and client-side (8)"]
@@ -84,7 +84,7 @@ flowchart LR
 | 18 | [Active Directory & identity infrastructure](18-active-directory-identity/README.md) | 14 | 8 | 6 |
 | 19 | [API security](19-api-security/README.md) | 10 | 1 | 9 |
 | 20 | [Mobile applications](20-mobile/README.md) | 10 | 0 | 8 |
-| 21 | [AI, ML & LLM systems](21-ai-ml-llm/README.md) | 30 | 1 | 25 |
+| 21 | [AI, ML & LLM systems](21-ai-ml-llm/README.md) | 53 | 2 | 41 |
 | 22 | [OT, ICS & SCADA](22-ot-ics-scada/README.md) | 9 | 7 | 2 |
 | 23 | [Software supply chain & CI/CD](23-supply-chain-cicd/README.md) | 10 | 6 | 4 |
 | 24 | [Browser & client-side](24-browser-client-side/README.md) | 8 | 2 | 4 |
@@ -516,6 +516,29 @@ flowchart LR
 - [Federated learning poisoning](21-ai-ml-llm/28-federated-learning-poisoning.md) — High
 - [LLMjacking and stolen AI API credentials](21-ai-ml-llm/29-llmjacking-and-stolen-ai-api-credentials.md) — High
 - [Cross-session and cross-tenant context leakage](21-ai-ml-llm/30-cross-session-and-cross-tenant-context-leakage.md) — High
+- [Agent goal hijacking and plan manipulation](21-ai-ml-llm/31-agent-goal-hijacking-and-plan-manipulation.md) — High
+- [Tool misuse and tool-argument injection](21-ai-ml-llm/32-tool-misuse-and-tool-argument-injection.md) — High
+- [AI agent identity and privilege abuse](21-ai-ml-llm/33-ai-agent-identity-and-privilege-abuse.md) — High
+- [Unexpected code execution and sandbox escape in AI agents](21-ai-ml-llm/34-unexpected-code-execution-and-sandbox-escape-in-ai-agents.md) — Critical
+- [Cascading failures and runaway loops in agentic systems](21-ai-ml-llm/35-cascading-failures-and-runaway-loops-in-agentic-systems.md) — High
+- [Rogue and misaligned agents and reward hacking](21-ai-ml-llm/36-rogue-and-misaligned-agents-and-reward-hacking.md) — High
+- [Human-agent trust exploitation and approval fatigue](21-ai-ml-llm/37-human-agent-trust-exploitation-and-approval-fatigue.md) — High
+- [Agent configuration and instruction-file tampering](21-ai-ml-llm/38-agent-configuration-and-instruction-file-tampering.md) — High
+- [MCP protocol, transport and authorization weaknesses](21-ai-ml-llm/39-mcp-protocol-transport-and-authorization-weaknesses.md) — High
+- [Agent repudiation and monitoring tampering](21-ai-ml-llm/40-agent-repudiation-and-monitoring-tampering.md) — Medium
+- [Data exfiltration through LLM output rendering and links](21-ai-ml-llm/41-data-exfiltration-through-llm-output-rendering-and-links.md) — High
+- [Invisible-character and steganographic prompt injection](21-ai-ml-llm/42-invisible-character-and-steganographic-prompt-injection.md) — High
+- [Many-shot jailbreaking and long-context manipulation](21-ai-ml-llm/43-many-shot-jailbreaking-and-long-context-manipulation.md) — High
+- [Computer-use and AI browser agent attacks](21-ai-ml-llm/44-computer-use-and-ai-browser-agent-attacks.md) — High
+- [Voice agent and speech recognition attacks](21-ai-ml-llm/45-voice-agent-and-speech-recognition-attacks.md) — High
+- [Manipulation of AI-based security controls and evaluators](21-ai-ml-llm/46-manipulation-of-ai-based-security-controls-and-evaluators.md) — High
+- [AI search and recommendation manipulation](21-ai-ml-llm/47-ai-search-and-recommendation-manipulation.md) — Medium
+- [Quantization, model conversion and scanner-evasion attacks](21-ai-ml-llm/48-quantization-model-conversion-and-scanner-evasion-attacks.md) — High
+- [Inference side channels: token length and timing](21-ai-ml-llm/49-inference-side-channels-token-length-and-timing.md) — Medium
+- [Model routing, substitution and downgrade attacks](21-ai-ml-llm/50-model-routing-substitution-and-downgrade-attacks.md) — Medium
+- [Watermark and content-provenance tampering](21-ai-ml-llm/51-watermark-and-content-provenance-tampering.md) — Medium
+- [Hardware fault and runtime model tampering](21-ai-ml-llm/52-hardware-fault-and-runtime-model-tampering.md) — Medium
+- [AI service misuse by threat actors](21-ai-ml-llm/53-ai-service-misuse-by-threat-actors.md) — High
 
 ### 22. OT, ICS & SCADA
 

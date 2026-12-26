@@ -28,7 +28,7 @@ fn parse_plan_sources_whole_catalog_stays_within_the_budget() {
             let started = Instant::now();
             let catalog = parse_plan_sources(&sources).unwrap();
             let elapsed = started.elapsed();
-            assert_eq!(catalog.len(), 458);
+            assert_eq!(catalog.len(), 481);
             elapsed
         })
         .min()
