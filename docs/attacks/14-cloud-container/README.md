@@ -1,6 +1,6 @@
 # Cloud & container
 
-[← All categories](../README.md) · Part II — Common attacks · 38 attacks
+[← All categories](../README.md) · Part II — Common attacks · 42 attacks
 
 Cloud attacks exploit misconfiguration, excessive permissions, and exposed secrets more
 often than software bugs. A typical path turns one exposed entry point into stolen
@@ -44,6 +44,7 @@ flowchart LR
   I --> I8["35 App and service principal credentials"]
   I --> I9["09 Cross-tenant confused deputy"]
   I --> I10["03 Exposed secrets and keys"]
+  I --> I11["41 Unauthenticated identity pools"]
   D --> D1["01 Exposed storage bucket"]
   D --> D2["24 Public managed databases"]
   D --> D3["11 Public snapshots and images"]
@@ -51,6 +52,8 @@ flowchart LR
   D --> D5["29 Message queue exposure"]
   D --> D6["26 KMS key policy misconfiguration"]
   D --> D7["16 Exposed IaC state"]
+  D --> D8["39 Shadow resources and bucket name squatting"]
+  D --> D9["42 Cloud data warehouse account compromise"]
   N --> N1["25 Permissive security groups"]
   N --> N2["28 Unauthenticated API gateways"]
   N --> N3["37 Peering and private endpoint exposure"]
@@ -64,6 +67,7 @@ flowchart LR
   C --> C1["04 SSRF to cloud metadata"]
   C --> C2["07 Serverless injection"]
   C --> C3["15 Cloud resource hijacking"]
+  C --> C4["40 Cloud administration command abuse"]
   P --> P1["10 Cloud logging tampering"]
   P --> P2["34 Disabled security services"]
   P --> P3["23 Cloud persistence mechanisms"]
@@ -118,6 +122,10 @@ More Kubernetes-specific attacks (privileged pods, admission webhooks, etcd, ing
 | [Malicious community machine images and marketplace templates](36-malicious-community-machine-images-and-marketplace-templates.md) | High | Cloud providers host large catalogs of community machine images (AMIs, Azure Marketplace/Compute Gallery images, GCP public images) and marketplace deployment templates (CloudFormation, ARM/Bicep, Terraform modules, Deployment Manager). |
 | [VPC peering and private endpoint over-exposure](37-vpc-peering-and-private-endpoint-over-exposure.md) | High | VPC peering, transit gateways, VNet peering and private-connectivity services (AWS PrivateLink, Azure Private Endpoint/Private Link, GCP Private Service Connect) extend a private network to other networks and accounts without touching the internet. |
 | [Cloud organization guardrail gaps (SCP and org policy)](38-cloud-organization-guardrail-gaps-scp-and-org-policy.md) | High | Organization-level guardrails — AWS Service Control Policies (SCPs) and resource control policies, Azure Policy and management-group structure, and Google Cloud Organization Policy constraints — are the preventive backstop that stops even an account admin from doing dangerous things (disabling logging, leaving approved regions, making data public, deleting detection services). |
+| [Shadow resources and predictable bucket name squatting](39-shadow-resources-and-predictable-bucket-name-squatting.md) | High | Object storage bucket names are global, so anyone can create a bucket with any free name. |
+| [Cloud administration command and run command abuse](40-cloud-administration-command-and-run-command-abuse.md) | High | Cloud providers ship agents and APIs that let administrators run commands on virtual machines without network access: AWS Systems Manager Run Command and Session Manager, Azure Run Command and VM extensions, and Google Cloud OS Login, serial console and guest startup scripts. |
+| [Unauthenticated identity pools and client credential vending](41-unauthenticated-identity-pools-and-client-credential-vending.md) | High | Mobile and web applications often obtain cloud credentials directly from a credential-vending service: Amazon Cognito identity pools, Firebase Authentication with Firestore, Realtime Database and Storage rules, or similar token brokers. |
+| [Cloud data warehouse account compromise](42-cloud-data-warehouse-account-compromise.md) | High | Cloud data warehouses and analytics platforms (Snowflake, Google BigQuery, Amazon Redshift, Azure Synapse, Databricks) concentrate an organization's most valuable data behind an internet-reachable login. |
 
 ## How to use these plans
 

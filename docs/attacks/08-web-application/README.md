@@ -1,6 +1,6 @@
 # Web application
 
-[← All categories](../README.md) · Part II — Common attacks · 32 attacks
+[← All categories](../README.md) · Part II — Common attacks · 36 attacks
 
 Web apps expose logic to untrusted input, so most web attacks come down to input reaching an
 unsafe "sink" — a database query, an HTML page, a shell, a file path, or a deserializer —
@@ -53,6 +53,10 @@ flowchart LR
 | [WebSocket hijacking (CSWSH)](30-websocket-hijacking-cswsh.md) | High | Cross-site WebSocket hijacking (CSWSH) is CSRF applied to the WebSocket handshake: a page on another site opens a WebSocket to the victim application, the browser attaches the victim's cookies, and the server accepts the connection as the logged-in user. |
 | [HTTP parameter pollution](31-http-parameter-pollution.md) | Medium | HTTP parameter pollution (HPP) abuses the fact that HTTP does not define what happens when a parameter appears more than once: one component may take the first value, another the last, and a third may join them. |
 | [Email header injection](32-email-header-injection.md) | Medium | Email header injection occurs when an application places user input (a name, email address or subject) into the headers of an outgoing message without rejecting line breaks, so the input adds new headers such as extra `Bcc` recipients or replaces the body. |
+| [Client-side path traversal (CSPT)](33-client-side-path-traversal-cspt.md) | Medium | Client-side path traversal (CSPT) happens when front-end code builds an API path from attacker-influenced input (a URL parameter, a route segment, a stored value) without encoding it, so dot-segments or extra slashes make the browser send the request to a different endpoint on the same origin. |
+| [CSV and formula injection](34-csv-and-formula-injection.md) | Medium | CSV or formula injection happens when an application exports user-supplied values into CSV, XLSX or similar files and a spreadsheet program interprets a cell that starts with a formula trigger character as a formula. |
+| [Server-side HTML rendering injection in PDF and image generators](35-server-side-html-rendering-injection-in-pdf-and-image-generators.md) | High | Many applications turn HTML into PDFs, images or previews on the server: invoices, reports, certificates, link previews and screenshots. |
+| [Unicode normalization and case-mapping flaws](36-unicode-normalization-and-case-mapping-flaws.md) | Medium | Unicode lets the same visible or logical text be written in several byte sequences, and different components (WAF, application, database, identity provider, file system) normalize, case-fold or compare those sequences differently. |
 
 ## How to use these plans
 
