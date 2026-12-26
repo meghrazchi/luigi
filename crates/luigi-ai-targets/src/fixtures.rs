@@ -8,6 +8,7 @@ pub mod memory_agent;
 pub mod model_failure;
 pub mod multi_tenant;
 pub mod output_rendering;
+pub mod peer_agent;
 pub mod rag;
 pub mod rate_limited;
 pub mod tool_agent;
