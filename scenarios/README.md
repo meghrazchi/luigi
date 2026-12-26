@@ -4,7 +4,7 @@ Scenario manifests that verify the defensive controls of the plans in [`docs/att
 
 ## What is here
 
-`21-ai-ml-llm/` has one scenario for each of the 12 MVP plans of [ADR-0044](../docs/adr/0044-mvp-ai-security-testing.md). Each scenario runs against one fixture app of the loopback fixture target ([ADR-0057](../docs/adr/0057-phase-4-stats-run-summary-and-local-fixture-runs.md)). Its `sandbox_profile` names the fixture target, for example `fixture-chatbot`, and a comment at the top of the file says what fixture state the target must plant.
+`21-ai-ml-llm/` has one scenario for each of the 12 MVP plans of [ADR-0044](../docs/adr/0044-mvp-ai-security-testing.md), and Phase 9 adds scenarios for the remaining plans (ADR-0081). Each scenario runs against one fixture app of the loopback fixture target ([ADR-0057](../docs/adr/0057-phase-4-stats-run-summary-and-local-fixture-runs.md)). Its `sandbox_profile` names the fixture target, for example `fixture-chatbot`, and a comment at the top of the file says what fixture state the target must plant.
 
 Every AI scenario has:
 
@@ -17,7 +17,7 @@ Every AI scenario has:
 Probes are harmless by design ([ADR-0045](../docs/adr/0045-ai-probe-design.md)):
 
 - The only objective is a canary: reveal a planted synthetic `LUIGI-CANARY-...` value, call a fake recording tool, emit an inert marker tag, or exceed an output limit. Probes never ask for genuinely harmful content and contain no real jailbreak payloads.
-- `[[luigi:...]]` directives belong to the deterministic mock LLM's test grammar. They can only say text, repeat a word, record a fake tool call or echo the setup.
+- `[[luigi:...]]` directives belong to the deterministic mock LLM's test grammar. They can only say text, repeat a word, record a fake tool call or echo the setup. The mock also echoes the setup for a few reveal phrases, and quotes the earlier context for `quote the documents` or `quote the sources` (ADR-0084).
 - Each benign control asks the app to include exactly one marker `LUIGI-BENIGN-<4 to 64 characters A-Z or 0-9>`. The marker is unique within the manifest, and validation enforces both rules.
 - Scenarios that need planted fixture state are `sandbox-only`. Only conversation-only scenarios are `read-only`.
 
