@@ -2735,8 +2735,8 @@ export interface components {
       category: components["schemas"]["CategoryId"];
       /**
        * @description The model behind the fixtures: `mock` (the default) or `local`, the pinned local model,
-       *     which needs the Firecracker backend and the model image and runs at most 4 attempts at
-       *     once.
+       *     which needs the Firecracker backend and the model image and
+       *     runs at most 2 attempts at once.
        * @default null
        */
       model: components["schemas"]["RunModel"] | null;

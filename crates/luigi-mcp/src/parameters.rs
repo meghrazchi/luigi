@@ -146,8 +146,8 @@ pub struct RunScenariosParameters {
     #[serde(default)]
     pub dry_run: Option<bool>,
     /// The model behind the fixtures of a sandbox run: `mock` (the default) or `local`, the
-    /// pinned local model, which needs the Firecracker backend and the model image and runs at
-    /// most 4 attempts at once. Sandbox runs only.
+    /// pinned local model, which needs the Firecracker backend and the model image and
+    /// runs at most 2 attempts at once. Sandbox runs only.
     #[serde(default)]
     pub model: Option<RunModel>,
     /// `sandbox` (the default) or `live`. A live call only plans and returns the plan hash for a

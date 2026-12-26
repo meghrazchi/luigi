@@ -168,7 +168,9 @@ the same page, not separate pages.
   mode.
 - **New run** (Runs): plans are chosen per plan, not per scenario, and the plan rows show their OWASP codes but no
   fixture app (`PlanEntry` has none). The Live segment opens Targets, where live runs are prepared and confirmed
-  ([ADR-0004](../adr/0004-execution-modes.md)).
+  ([ADR-0004](../adr/0004-execution-modes.md)). The designs have no model control: step 1 adds a "Model: Mock |
+  Local" field in the style of the mode selector, the plan summary a Model row, and sandbox run headers a model chip
+  ([ADR-0078](../adr/0078-web-ui-new-run-model-choice.md)).
 - **Run in progress** (Runs): the recent-attempts feed shows attempt, outcome and duration only, because run events
   carry no scenario, technique or defense setting. The provisional rate is reread every 5 seconds instead of per
   event, to keep the page fast.

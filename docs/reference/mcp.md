@@ -83,7 +83,7 @@ fields are those of the CLI's `--format json` output of the same use case. An er
 
 - The `run_scenarios` dry run returns the plan: `category`, `execution_mode` (`sandbox`; the live plan is under [Live inputs](#live-inputs)), `profile`,
   `sandbox_backend` (the backend `LUIGI_SANDBOX_BACKEND` selects, [ADR-0068](../adr/0068-phase-2c-split-and-ai-targets-in-guests.md) f), `model`
-  (`mock` or `local`), the `scenarios` with their attempt counts, `attempt_count`, `parallel_attempts` (at most 4 for
+  (`mock` or `local`), the `scenarios` with their attempt counts, `attempt_count`, `parallel_attempts` (at most 2 for
   the local model) and `plan_hash`. It has no duration
   estimate yet ([ADR-0060](../adr/0060-phase-5-mcp-server.md) h).
 - The `resume_run` dry run runs every check of a resume and returns `run_id`, `execution_mode`, `status`, `profile`,

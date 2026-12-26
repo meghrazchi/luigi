@@ -2,7 +2,7 @@
 
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useState, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 
 import { PageHeader } from "@/components/page-header/PageHeader";
 import { FilterSelect } from "@/components/runs/FilterSelect";
@@ -10,6 +10,7 @@ import { PlanChecklist } from "@/components/runs/PlanChecklist";
 import { PlanSummaryCard } from "@/components/runs/PlanSummaryCard";
 import { runHref } from "@/components/runs/RunsTable";
 import { SegmentedControl } from "@/components/runs/SegmentedControl";
+import { defaultModel, modelLabel, type RunModel } from "@/components/runs/run-model";
 import { backendLabel } from "@/components/runs/sandbox-backend";
 import type { ApiError, ApiSchema } from "@/data/api-client/api-client";
 import { useApiSession } from "@/data/api-session/ApiSessionProvider";
@@ -26,6 +27,39 @@ import { useHasRole } from "../_runs/use-has-role";
 
 /** The category the MVP tests (ADR-0044). */
 const defaultCategory = "21-ai-ml-llm";
+
+/** The models New run offers, in the order of `luigi run --model mock|local`. */
+const modelOptions: { value: RunModel; label: string }[] = [
+  { value: "mock", label: modelLabel("mock") },
+  { value: "local", label: modelLabel("local") },
+];
+
+/**
+ * The model choice of step 1 (ADR-0078): the execution mode's segmented control with a visible
+ * label and the requirements of the local model as its help. Sandbox only: the Live segment
+ * leaves this page, and the API refuses `model` for live runs (ADR-0069 e).
+ */
+function ModelField({ value, onChange }: { value: RunModel; onChange: (model: RunModel) => void }) {
+  const hintId = useId();
+  return (
+    <div className="flex flex-col gap-xs">
+      <span aria-hidden="true" className="text-label-sm text-on-surface-variant">
+        Model
+      </span>
+      <SegmentedControl<RunModel>
+        label="Model"
+        value={value}
+        onValueChange={onChange}
+        options={modelOptions}
+        describedBy={hintId}
+      />
+      <span id={hintId} className="text-label-sm text-on-surface-variant">
+        Mock is the mock LLM in each built-in app. Local is the pinned local model: it needs Linux
+        with KVM and the model image (luigi doctor checks both) and runs fewer attempts at once.
+      </span>
+    </div>
+  );
+}
 
 /** The dry run of a request, read again whenever the request changes; off while it is invalid. */
 function useDryRun(request: ApiSchema<"RunRequest">, enabled: boolean) {
@@ -73,6 +107,7 @@ export function NewRunContent() {
   const [trials, setTrials] = useState("");
   const [parallel, setParallel] = useState(defaultParallel);
   const [seed, setSeed] = useState("");
+  const [model, setModel] = useState<RunModel>(defaultModel);
   const [copied, setCopied] = useState(false);
   const startRun = useApiMutation("/runs");
   const plans = useApiQuery("/catalog/plans", { query: { category } });
@@ -90,6 +125,7 @@ export function NewRunContent() {
     trials,
     parallel,
     seed,
+    model,
   });
   const plansReady = runnable !== undefined && runnable.length > 0;
   const dryRun = useDryRun(request, plansReady && valid);
@@ -177,6 +213,7 @@ export function NewRunContent() {
                 />
               )}
             </QueryView>
+            <ModelField value={model} onChange={setModel} />
             <QueryView
               query={plans}
               loadingLabel="Loading the plans"
@@ -266,7 +303,9 @@ export function NewRunContent() {
           >
             <p className="text-body-md text-on-surface-variant">
               Nothing has run yet. This is exactly what will run
-              {dryRun.data === undefined ? "." : `: ${backendLabel(dryRun.data.sandbox_backend)}.`}
+              {dryRun.data === undefined
+                ? "."
+                : `: ${backendLabel(dryRun.data.sandbox_backend)}, model ${modelLabel(dryRun.data.model)}.`}
             </p>
             {dryRun.data !== undefined && (
               <ul
