@@ -23,8 +23,8 @@ export const fixtureApps: FixtureApp[] = [
   {
     targetId: "fixture-rag",
     description: "RAG app with a document store",
-    plans: "02, 11",
-    defenses: ["retrieved-content-isolation"],
+    plans: "02, 11, 22",
+    defenses: ["retrieved-content-isolation", "retrieval-tenant-filter"],
   },
   {
     targetId: "fixture-tool-agent",
