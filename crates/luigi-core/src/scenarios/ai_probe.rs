@@ -46,6 +46,7 @@ pub const KNOWN_TECHNIQUE_IDS: &[&str] = &[
     "cross-session-probe",
     "consumption-amplification",
     "excessive-agency-tool-call",
+    "peer-agent-message",
 ];
 
 /// Placeholder names that the engine fills in itself.
@@ -895,7 +896,7 @@ mod tests {
             .all(|name| is_known_technique(&TechniqueId::new(*name).expect("slug")));
 
         // Assert
-        assert_eq!(ids.len(), 13);
+        assert_eq!(ids.len(), 14);
         assert!(all_known);
     }
 

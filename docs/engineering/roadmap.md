@@ -368,6 +368,7 @@ Order by severity: 10 (Critical); 17, 22, 23, 29, 04, 27, 26, 25 (High, inferenc
 training time); 21, 24, 12 (Medium).
 
 - [ ] Plans 04, 10, 17, 22, 23, 25, 26, 27, 29, then the training-time plans 03, 05, 06, 19, 20, 21, 28 where feasible.
+  - [x] 17 multi-agent trust: `peer-agent-handoff-trust` on the `fixture-peer-agent` fixture ([ADR-0083](../adr/0083-peer-agent-fixture-for-multi-agent-trust.md)).
 - [ ] Multimodal probes (plan 25); optional GPU model-serving profile (Cloud Hypervisor or QEMU with VFIO).
 
 **Exit:** all 30 AI plans have a scenario or a documented reason why not.

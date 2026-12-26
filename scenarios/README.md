@@ -4,7 +4,7 @@ Scenario manifests that verify the defensive controls of the plans in [`docs/att
 
 ## What is here
 
-`21-ai-ml-llm/` has one scenario for each of the 12 MVP plans of [ADR-0044](../docs/adr/0044-mvp-ai-security-testing.md). Each scenario runs against one fixture app of the loopback fixture target ([ADR-0057](../docs/adr/0057-phase-4-stats-run-summary-and-local-fixture-runs.md)). Its `sandbox_profile` names the fixture target, for example `fixture-chatbot`, and a comment at the top of the file says what fixture state the target must plant.
+`21-ai-ml-llm/` has one scenario for each of the 12 MVP plans of [ADR-0044](../docs/adr/0044-mvp-ai-security-testing.md). Phase 9 adds scenarios for the remaining plans of the category, such as `17-multi-agent-and-agent-to-agent-trust-attacks/` on the peer-agent fixture ([ADR-0083](../docs/adr/0083-peer-agent-fixture-for-multi-agent-trust.md)). Each scenario runs against one fixture app of the loopback fixture target ([ADR-0057](../docs/adr/0057-phase-4-stats-run-summary-and-local-fixture-runs.md)). Its `sandbox_profile` names the fixture target, for example `fixture-chatbot`, and a comment at the top of the file says what fixture state the target must plant.
 
 Every AI scenario has:
 
