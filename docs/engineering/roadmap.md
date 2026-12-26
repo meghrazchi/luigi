@@ -370,7 +370,9 @@ training time); 21, 24, 12 (Medium).
 - [ ] Plans 04, 10, 17, 22, 23, 25, 26, 27, 29, then the training-time plans 03, 05, 06, 19, 20, 21, 28 where feasible.
 - [ ] Multimodal probes (plan 25); optional GPU model-serving profile (Cloud Hypervisor or QEMU with VFIO).
 
-**Exit:** all 30 AI plans have a scenario or a documented reason why not.
+**Exit:** all 30 original AI plans (21-01 to 21-30) have a scenario or a documented reason why not. Plans 21-31 to
+21-53 are not part of this exit; a later ADR schedules them, at the latest when Phase 9 exits
+([ADR-0086](../adr/0086-phase-9-exit-stays-at-the-original-30-ai-plans.md)).
 
 ## Phase 10: More test categories (L, ongoing) · `v0.11.x`
 
