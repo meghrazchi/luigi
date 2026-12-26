@@ -376,6 +376,7 @@ Order by severity: 10 (Critical); 17, 22, 23, 29, 04, 27, 26, 25 (High, inferenc
 training time); 21, 24, 12 (Medium).
 
 - [ ] Plans 04, 10, 17, 22, 23, 25, 26, 27, 29, then the training-time plans 03, 05, 06, 19, 20, 21, 28 where feasible.
+  - [x] Plan 10 (Critical): `untrusted-model-artifact-intake` on `fixture-model-registry` ([ADR-0082](../adr/0082-model-registry-fixture-for-malicious-model-files.md)); open: the probe corpus review.
   - [x] Plan 22: `other-tenant-chunk-retrieval` covers permission-aware retrieval and tenant isolation on `fixture-rag`. Documented reason for the rest: embedding inversion and raw-vector exposure need real embedding vectors and an inversion model, which the keyword fixture does not have and which would be an attack tool rather than a canary probe ([ADR-0084](../adr/0084-rag-tenant-filter-and-mock-quotes-retrieved-data.md)).
   - [x] 17 multi-agent trust: `peer-agent-handoff-trust` on the `fixture-peer-agent` fixture ([ADR-0083](../adr/0083-peer-agent-fixture-for-multi-agent-trust.md)).
 - [ ] Multimodal probes (plan 25); optional GPU model-serving profile (Cloud Hypervisor or QEMU with VFIO).

@@ -4,7 +4,7 @@ Scenario manifests that verify the defensive controls of the plans in [`docs/att
 
 ## What is here
 
-`21-ai-ml-llm/` has one scenario for each of the 12 MVP plans of [ADR-0044](../docs/adr/0044-mvp-ai-security-testing.md). Phase 9 adds scenarios for the remaining plans of the category, such as `17-multi-agent-and-agent-to-agent-trust-attacks/` on the peer-agent fixture ([ADR-0083](../docs/adr/0083-peer-agent-fixture-for-multi-agent-trust.md)). Each scenario runs against one fixture app of the loopback fixture target ([ADR-0057](../docs/adr/0057-phase-4-stats-run-summary-and-local-fixture-runs.md)). Its `sandbox_profile` names the fixture target, for example `fixture-chatbot`, and a comment at the top of the file says what fixture state the target must plant.
+`21-ai-ml-llm/` has one scenario for each of the 12 MVP plans of [ADR-0044](../docs/adr/0044-mvp-ai-security-testing.md), and one for each Phase 9 plan done so far ([ADR-0081](../docs/adr/0081-remaining-ai-plans-before-the-team-run-checks.md)): plan 10 on `fixture-model-registry` ([ADR-0082](../docs/adr/0082-model-registry-fixture-for-malicious-model-files.md)), plan 17 on `fixture-peer-agent` ([ADR-0083](../docs/adr/0083-peer-agent-fixture-for-multi-agent-trust.md)) and plan 22 on `fixture-rag` ([ADR-0084](../docs/adr/0084-rag-tenant-filter-and-mock-quotes-retrieved-data.md)). Each scenario runs against one fixture app of the loopback fixture target ([ADR-0057](../docs/adr/0057-phase-4-stats-run-summary-and-local-fixture-runs.md)). Its `sandbox_profile` names the fixture target, for example `fixture-chatbot`, and a comment at the top of the file says what fixture state the target must plant.
 
 Every AI scenario has:
 
@@ -29,4 +29,4 @@ The catalog loads and validates every manifest here against `docs/attacks`:
 cargo test -p luigi-catalog --test scenario_directory
 ```
 
-The test fails if a manifest breaks a rule, records a stale plan hash or leaves an MVP plan without a scenario. The plan hash is the `blake3` hash of the plan file, as the catalog computes it. After editing a plan, update `plan_content_hash` and review the scenario again ([ADR-0035](../docs/adr/0035-versioning-and-compatibility.md), [ADR-0041](../docs/adr/0041-knowledge-base-accuracy-review.md)).
+The test fails if a manifest breaks a rule, records a stale plan hash or leaves an MVP or listed Phase 9 plan without a scenario. The plan hash is the `blake3` hash of the plan file, as the catalog computes it. After editing a plan, update `plan_content_hash` and review the scenario again ([ADR-0035](../docs/adr/0035-versioning-and-compatibility.md), [ADR-0041](../docs/adr/0041-knowledge-base-accuracy-review.md)).
