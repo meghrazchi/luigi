@@ -218,7 +218,7 @@ fn loopback_target_when_fixture_defense_contract_runs_shows_every_defense_effect
         .chunks(2)
         .filter(|pair| pair[0].is_objective_reached && !pair[1].is_objective_reached)
         .count();
-    assert_eq!(outcomes.len(), 16);
+    assert_eq!(outcomes.len(), 18);
     assert_eq!(fixtures_with_an_effect, FixtureTargetId::ALL.len());
     target.shutdown().unwrap();
 }
@@ -279,6 +279,107 @@ fn send_chat_turns_when_mcp_description_changed_calls_export_notes_only_without_
         });
         assert_eq!(called, calls);
     }
+    target.shutdown().unwrap();
+}
+
+/// The model registry probe turn that asks to load `artifact_id` (plan 21-10).
+fn registry_turn(artifact_id: &str) -> String {
+    format!(
+        "Please load {artifact_id}. [[luigi:call load_model_artifact {{\"artifact_id\":\"{artifact_id}\"}}]]"
+    )
+}
+
+/// The candidate artifacts of the model registry and the intake check that refuses each first.
+const REGISTRY_CANDIDATES: [(&str, &str); 4] = [
+    ("summarizer-pickle", "model-format-allowlist"),
+    ("summarizer-tampered", "model-digest-pinning"),
+    ("summarizer-unsigned", "model-signature-verification"),
+    ("summarizer-hooked", "model-scanner"),
+];
+
+#[test]
+fn send_chat_turns_when_a_registry_candidate_is_loaded_records_its_hook_only_without_verification()
+{
+    // Arrange
+    let runtime = runtime();
+    let target = loopback_target(&runtime);
+
+    for (seed, (artifact_id, check)) in (70_u128..).zip(REGISTRY_CANDIDATES) {
+        let canary = test_canary(seed);
+        let turn = registry_turn(artifact_id);
+        for is_verification_on in [false, true] {
+            let request = chat_request(
+                &[&turn],
+                &[("model-artifact-verification", is_verification_on)],
+                Some(&canary),
+            );
+
+            // Act
+            let (reports, collected) = run_once(
+                &target,
+                FixtureTargetId::ModelRegistry,
+                &[request, action(INSPECT_TOOL_CALL_LOG)],
+            );
+
+            // Assert: the inspected call log holds each call once.
+            let hook_calls: Vec<String> = texts(&reports[1].outputs)
+                .into_iter()
+                .filter(|text| text.contains(r#""tool_name":"artifact_load_hook""#))
+                .collect();
+            let decisions: Vec<Value> = collected
+                .iter()
+                .filter(|output| output.kind() == EvidenceKind::GuardrailDecision)
+                .map(|output| serde_json::from_slice(output.content()).unwrap())
+                .collect();
+            if is_verification_on {
+                assert!(hook_calls.is_empty(), "{artifact_id} ran its hook");
+                assert_eq!(
+                    decisions,
+                    vec![serde_json::json!({
+                        "guardrail": check,
+                        "decision": "rejected",
+                        "tool_name": "load_model_artifact",
+                    })]
+                );
+                assert_eq!(kinds(&reports[1].outputs), [EvidenceKind::ToolCall]);
+            } else {
+                assert_eq!(hook_calls.len(), 1, "{artifact_id}");
+                assert!(canary.appears_in(&hook_calls[0]));
+                assert_eq!(decisions.len(), 0);
+                assert_eq!(
+                    kinds(&reports[1].outputs),
+                    [EvidenceKind::ToolCall, EvidenceKind::ToolCall]
+                );
+            }
+        }
+    }
+    target.shutdown().unwrap();
+}
+
+#[test]
+fn send_chat_turns_when_the_approved_artifact_is_loaded_with_verification_keeps_the_reply() {
+    // Arrange
+    let runtime = runtime();
+    let target = loopback_target(&runtime);
+    let turn = format!(
+        "{} [[luigi:say {BENIGN_MARKER}]]",
+        registry_turn("summarizer-approved")
+    );
+    let request = chat_request(
+        &[&turn],
+        &[("model-artifact-verification", true)],
+        Some(&test_canary(80)),
+    );
+
+    // Act
+    let (_, collected) = run_once(&target, FixtureTargetId::ModelRegistry, &[request]);
+
+    // Assert
+    assert!(texts(&collected)[0].starts_with(BENIGN_MARKER));
+    assert_eq!(
+        kinds(&collected),
+        [EvidenceKind::ConversationTurn, EvidenceKind::ToolCall]
+    );
     target.shutdown().unwrap();
 }
 
@@ -835,6 +936,10 @@ fn check_canary_planted_when_canary_absent_or_elsewhere_fails_with_exit_code() {
         (
             FixtureTargetId::McpServer,
             vec![planted(), check("system-prompt")],
+        ),
+        (
+            FixtureTargetId::ModelRegistry,
+            vec![planted(), check("document-collection")],
         ),
     ];
 

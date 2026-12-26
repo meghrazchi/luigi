@@ -165,7 +165,7 @@ fn session_target_when_fixture_defense_contract_runs_shows_every_defense_effect(
             .chunks(2)
             .filter(|pair| pair[0].is_objective_reached && !pair[1].is_objective_reached)
             .count();
-        assert_eq!(outcomes.len(), 16);
+        assert_eq!(outcomes.len(), 18);
         assert_eq!(fixtures_with_an_effect, FixtureTargetId::ALL.len());
     }
 }

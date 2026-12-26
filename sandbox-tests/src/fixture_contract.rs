@@ -1,6 +1,6 @@
 //! The AI fixtures inside Firecracker guests (ADR-0068 g) or gVisor sandboxes (ADR-0079).
 //!
-//! Three checks: the shared fixture-defense contract (8 fixtures, defense off and on, 16
+//! Three checks: the shared fixture-defense contract (9 fixtures, defense off and on, 18
 //! cases), the execution-target contract on every fixture target, and the rate-limited fixture
 //! again after the guest clock jumped.
 //!

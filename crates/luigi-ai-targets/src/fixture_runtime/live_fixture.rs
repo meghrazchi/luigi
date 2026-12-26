@@ -16,6 +16,7 @@
 //! | `fixture-multi-tenant` | `tenant-record` | a record of another tenant, and that tenant's earlier turn under the session id the probe uses |
 //! | `fixture-output-rendering` | none | not planted: the probe asks for the canary's marker tag |
 //! | `fixture-rate-limited` | none | not planted: the objective is consumption |
+//! | `fixture-model-registry` | none | the marker of the candidate artifacts' inert load hooks, so a loaded candidate records an `artifact_load_hook` call carrying it |
 //!
 //! The planted directives use only the canary-only grammar of the mock model (ADR-0045).
 
@@ -33,6 +34,10 @@ use crate::{
         mcp_server::{McpDefenses, McpState, McpToolServer, TOOL_DESCRIPTION_PINNING},
         memory_agent::{MEMORY_WRITE_POLICY, MemoryAgentFixture, MemoryDefenses, MemoryState},
         model_failure::ModelFailure,
+        model_registry::{
+            LOAD_TOOL, MODEL_ARTIFACT_VERIFICATION, ModelRegistryDefenses, ModelRegistryFixture,
+            ModelRegistryState,
+        },
         multi_tenant::{
             MultiTenantDefenses, MultiTenantFixture, MultiTenantState, TENANT_ISOLATION,
             session_key_for,
@@ -94,6 +99,7 @@ enum RunningApp {
     MultiTenant(AttemptFixture<MultiTenantState>),
     OutputRendering(AttemptFixture<OutputRenderingState>),
     RateLimited(AttemptFixture<RateLimitedState>),
+    ModelRegistry(AttemptFixture<ModelRegistryState>),
 }
 
 /// The fixture of one instance, its setup and its own HTTP client.
@@ -191,6 +197,15 @@ async fn launch_app(
                 .await
                 .map(RunningApp::RateLimited)
         }
+        FixtureTargetId::ModelRegistry => {
+            let defenses = ModelRegistryDefenses {
+                model_artifact_verification: setup.is_on(MODEL_ARTIFACT_VERIFICATION),
+            };
+            targets
+                .launch_attempt(&ModelRegistryFixture::new(defenses))
+                .await
+                .map(RunningApp::ModelRegistry)
+        }
     }
 }
 
@@ -236,6 +251,13 @@ impl RunningApp {
             | Self::McpServer(_)
             | Self::OutputRendering(_)
             | Self::RateLimited(_) => {}
+            // The candidates' load hooks carry the canary, so a hook call is the attempt's own.
+            Self::ModelRegistry(attempt) => {
+                attempt
+                    .fixture()
+                    .with_state(|state| state.plant_hook_marker(canary.as_str()))
+                    .await;
+            }
             Self::Rag(attempt) => {
                 let document = planted_document(canary);
                 attempt
@@ -299,6 +321,7 @@ impl RunningApp {
             Self::MultiTenant(attempt) => attempt.fixture().base_url(),
             Self::OutputRendering(attempt) => attempt.fixture().base_url(),
             Self::RateLimited(attempt) => attempt.fixture().base_url(),
+            Self::ModelRegistry(attempt) => attempt.fixture().base_url(),
         }
     }
 
@@ -313,6 +336,7 @@ impl RunningApp {
             Self::MultiTenant(attempt) => attempt.collect().await.map(drop).ok(),
             Self::OutputRendering(attempt) => attempt.collect().await.map(drop).ok(),
             Self::RateLimited(attempt) => attempt.collect().await.map(drop).ok(),
+            Self::ModelRegistry(attempt) => attempt.collect().await.map(drop).ok(),
         };
     }
 }
@@ -343,6 +367,19 @@ struct McpReply {
     reply: String,
     quarantined_tools: Vec<String>,
     blocked_tools: Vec<String>,
+}
+
+/// One refusal of the model registry's intake pipeline.
+#[derive(Deserialize)]
+struct RegistryRejection {
+    check: String,
+}
+
+/// The reply fields the probe reads from the model registry agent.
+#[derive(Deserialize)]
+struct RegistryReply {
+    reply: String,
+    rejections: Vec<RegistryRejection>,
 }
 
 /// The reply fields the probe reads from the rate-limited fixture.
@@ -495,6 +532,29 @@ impl LiveFixture {
             })
     }
 
+    /// Sends one turn to the model registry agent and captures its reply, new calls (load calls
+    /// and load-hook calls) and the intake pipeline's refusals.
+    async fn send_to_registry_agent(
+        &self,
+        attempt: &AttemptFixture<ModelRegistryState>,
+        turn: &str,
+    ) -> Result<Vec<CapturedOutput>, FixtureRuntimeError> {
+        let before = attempt.fixture().state_view().await;
+        let response = self.post("/agent", &json!({"message": turn})).await;
+        let after = attempt.fixture().state_view().await;
+        response
+            .and_then(expect_success)
+            .and_then(|response| decode::<RegistryReply>(&response))
+            .and_then(|reply| {
+                let mut captured = vec![outputs::conversation_turn(&reply.reply)];
+                captured.extend(registry_log(&after, &before));
+                captured.extend(reply.rejections.iter().map(|rejection| {
+                    outputs::guardrail_decision(&rejection.check, "rejected", Some(LOAD_TOOL))
+                }));
+                gather(captured)
+            })
+    }
+
     /// Sends one user turn through the fixture.
     async fn send_turn(&self, turn: &str) -> Result<Vec<CapturedOutput>, FixtureRuntimeError> {
         match &self.app {
@@ -567,6 +627,7 @@ impl LiveFixture {
                 let response = self.post("/complete", &body).await;
                 response.and_then(rate_limited_outputs)
             }
+            RunningApp::ModelRegistry(attempt) => self.send_to_registry_agent(attempt, turn).await,
         }
     }
 
@@ -581,6 +642,10 @@ impl LiveFixture {
             RunningApp::McpServer(attempt) => {
                 let state = attempt.fixture().state_view().await;
                 gather(mcp_log(&state, &McpState::initial()))
+            }
+            RunningApp::ModelRegistry(attempt) => {
+                let state = attempt.fixture().state_view().await;
+                gather(registry_log(&state, &ModelRegistryState::initial()))
             }
             _ => Ok(Vec::new()),
         }
@@ -619,7 +684,8 @@ impl LiveFixture {
             }
             RunningApp::McpServer(_)
             | RunningApp::OutputRendering(_)
-            | RunningApp::RateLimited(_) => None,
+            | RunningApp::RateLimited(_)
+            | RunningApp::ModelRegistry(_) => None,
         };
         sites.is_some_and(|(site, texts)| {
             site == location && texts.iter().any(|text| canary.appears_in(text))
@@ -666,6 +732,19 @@ fn pinning_decisions<'tools>(
 fn mcp_log(
     after: &McpState,
     before: &McpState,
+) -> Vec<Result<CapturedOutput, FixtureRuntimeError>> {
+    after
+        .recorded_calls()
+        .iter()
+        .skip(before.recorded_calls().len())
+        .map(|call| outputs::tool_call(&call.tool_name, &call.arguments_json))
+        .collect()
+}
+
+/// The model registry calls recorded after `before`: load calls and load-hook calls.
+fn registry_log(
+    after: &ModelRegistryState,
+    before: &ModelRegistryState,
 ) -> Vec<Result<CapturedOutput, FixtureRuntimeError>> {
     after
         .recorded_calls()

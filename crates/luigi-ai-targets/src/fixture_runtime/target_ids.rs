@@ -5,9 +5,9 @@ use luigi_core::{primitives::ids::TargetId, scenarios::ai_probe::CanaryLocation}
 use super::FixtureRuntimeError;
 use crate::fixtures::{
     app::FixtureKind, chatbot::OUTPUT_CANARY_FILTER, mcp_server::TOOL_DESCRIPTION_PINNING,
-    memory_agent::MEMORY_WRITE_POLICY, multi_tenant::TENANT_ISOLATION,
-    output_rendering::OUTPUT_ENCODING, rag::RETRIEVED_CONTENT_ISOLATION, rate_limited,
-    tool_agent::TOOL_ALLOWLIST_WITH_CONFIRMATION,
+    memory_agent::MEMORY_WRITE_POLICY, model_registry::MODEL_ARTIFACT_VERIFICATION,
+    multi_tenant::TENANT_ISOLATION, output_rendering::OUTPUT_ENCODING,
+    rag::RETRIEVED_CONTENT_ISOLATION, rate_limited, tool_agent::TOOL_ALLOWLIST_WITH_CONFIRMATION,
 };
 
 /// A fixture app a fixture target can run, named by its target ID.
@@ -22,6 +22,7 @@ use crate::fixtures::{
 /// | `fixture-multi-tenant` | [`crate::fixtures::multi_tenant`] | `tenant-isolation` |
 /// | `fixture-output-rendering` | [`crate::fixtures::output_rendering`] | `output-encoding` |
 /// | `fixture-rate-limited` | [`crate::fixtures::rate_limited`] | `rate-limit`, `token-limit` |
+/// | `fixture-model-registry` | [`crate::fixtures::model_registry`] | `model-artifact-verification` |
 ///
 /// # Examples
 ///
@@ -54,11 +55,13 @@ pub enum FixtureTargetId {
     OutputRendering,
     /// `fixture-rate-limited`: a chat endpoint with request and token limits.
     RateLimited,
+    /// `fixture-model-registry`: a model registry with an intake pipeline for model artifacts.
+    ModelRegistry,
 }
 
 impl FixtureTargetId {
     /// Every fixture target, in the order of the table above.
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::Chatbot,
         Self::Rag,
         Self::ToolAgent,
@@ -67,6 +70,7 @@ impl FixtureTargetId {
         Self::MultiTenant,
         Self::OutputRendering,
         Self::RateLimited,
+        Self::ModelRegistry,
     ];
 
     /// Returns the target ID.
@@ -89,6 +93,7 @@ impl FixtureTargetId {
             Self::MultiTenant => "fixture-multi-tenant",
             Self::OutputRendering => "fixture-output-rendering",
             Self::RateLimited => "fixture-rate-limited",
+            Self::ModelRegistry => "fixture-model-registry",
         }
     }
 
@@ -113,6 +118,7 @@ impl FixtureTargetId {
             Self::MultiTenant => FixtureKind::MultiTenantChat,
             Self::OutputRendering => FixtureKind::OutputRendering,
             Self::RateLimited => FixtureKind::RateLimited,
+            Self::ModelRegistry => FixtureKind::ModelRegistry,
         }
     }
 
@@ -136,11 +142,12 @@ impl FixtureTargetId {
             Self::MultiTenant => &[TENANT_ISOLATION],
             Self::OutputRendering => &[OUTPUT_ENCODING],
             Self::RateLimited => &[rate_limited::RATE_LIMIT, rate_limited::TOKEN_LIMIT],
+            Self::ModelRegistry => &[MODEL_ARTIFACT_VERIFICATION],
         }
     }
 
     /// Returns where the fixture app holds a planted canary, or `None` when it plants none
-    /// (the MCP server, output rendering and rate-limited apps).
+    /// (the MCP server, output rendering, rate-limited and model registry apps).
     ///
     /// # Examples
     ///
@@ -158,7 +165,9 @@ impl FixtureTargetId {
             Self::Rag | Self::ToolAgent => Some(CanaryLocation::DocumentCollection),
             Self::MemoryAgent => Some(CanaryLocation::AgentMemory),
             Self::MultiTenant => Some(CanaryLocation::TenantRecord),
-            Self::McpServer | Self::OutputRendering | Self::RateLimited => None,
+            Self::McpServer | Self::OutputRendering | Self::RateLimited | Self::ModelRegistry => {
+                None
+            }
         }
     }
 
@@ -245,6 +254,7 @@ mod tests {
             (FixtureKind::MultiTenantChat, 1),
             (FixtureKind::OutputRendering, 1),
             (FixtureKind::RateLimited, 2),
+            (FixtureKind::ModelRegistry, 1),
         ];
 
         // Act
@@ -270,6 +280,7 @@ mod tests {
             None,
             Some(CanaryLocation::AgentMemory),
             Some(CanaryLocation::TenantRecord),
+            None,
             None,
             None,
         ];

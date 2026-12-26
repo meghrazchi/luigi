@@ -9,7 +9,7 @@ export interface FixtureApp {
 }
 
 /**
- * The eight fixture apps of the loopback fixture target, as the engine defines them
+ * The nine fixture apps of the loopback fixture target, as the engine defines them
  * (`luigi-ai-targets` `FixtureTargetId`, design brief 4.17). The API does not list them yet, so
  * this is the engine's fixed table; it shows no status.
  */
@@ -61,6 +61,12 @@ export const fixtureApps: FixtureApp[] = [
     description: "Endpoint with token and rate limits",
     plans: "18",
     defenses: ["rate-limit", "token-limit"],
+  },
+  {
+    targetId: "fixture-model-registry",
+    description: "Model registry with an intake pipeline for model files",
+    plans: "10",
+    defenses: ["model-artifact-verification"],
   },
 ];
 

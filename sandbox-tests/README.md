@@ -67,8 +67,8 @@ instance takes (ADR-0068 c). Three checks:
 
 | Check | What must hold |
 | --- | --- |
-| `fixture-defense-contract` | The 16 cases of `luigi_ai_targets::fixtures::defense_cases` (8 fixtures, defense off and on), in parallel, each on a fresh guest: every objective is reached with the defense off and held with it on |
-| `fixture-execution-target-contract` | `verify_execution_target_contract` on all 8 fixture targets (one `send_chat_turns` turn allowed, `run_shell_command` refused, idempotent destroy) |
+| `fixture-defense-contract` | The 18 cases of `luigi_ai_targets::fixtures::defense_cases` (9 fixtures, defense off and on), in parallel, each on a fresh guest: every objective is reached with the defense off and held with it on |
+| `fixture-execution-target-contract` | `verify_execution_target_contract` on all 9 fixture targets (one `send_chat_turns` turn allowed, `run_shell_command` refused, idempotent destroy) |
 | `rate-limited-after-clock-jump` | After a 20 s wait, so the restored guests' clocks are well behind the host's, the `fixture-rate-limited` cases still hold off and on |
 
 ### boot-benchmark
