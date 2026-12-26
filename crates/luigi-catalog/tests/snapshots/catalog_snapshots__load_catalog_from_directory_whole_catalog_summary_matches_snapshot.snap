@@ -616,6 +616,30 @@ expression: summary
     "related_count": 5
   },
   {
+    "plan_id": "08-web-application/33-client-side-path-traversal-cspt",
+    "severity": "Medium",
+    "control_count": 8,
+    "related_count": 6
+  },
+  {
+    "plan_id": "08-web-application/34-csv-and-formula-injection",
+    "severity": "Medium",
+    "control_count": 8,
+    "related_count": 5
+  },
+  {
+    "plan_id": "08-web-application/35-server-side-html-rendering-injection-in-pdf-and-image-generators",
+    "severity": "High",
+    "control_count": 8,
+    "related_count": 6
+  },
+  {
+    "plan_id": "08-web-application/36-unicode-normalization-and-case-mapping-flaws",
+    "severity": "Medium",
+    "control_count": 8,
+    "related_count": 6
+  },
+  {
     "plan_id": "09-authentication-session/01-credential-stuffing",
     "severity": "High",
     "control_count": 8,
@@ -733,6 +757,30 @@ expression: summary
     "plan_id": "09-authentication-session/20-single-sign-on-misconfiguration",
     "severity": "Critical",
     "control_count": 10,
+    "related_count": 6
+  },
+  {
+    "plan_id": "09-authentication-session/21-oauth-device-code-phishing",
+    "severity": "High",
+    "control_count": 9,
+    "related_count": 6
+  },
+  {
+    "plan_id": "09-authentication-session/22-passkey-and-webauthn-implementation-flaws",
+    "severity": "Medium",
+    "control_count": 9,
+    "related_count": 6
+  },
+  {
+    "plan_id": "09-authentication-session/23-identity-claim-confusion-and-unsafe-account-linking",
+    "severity": "High",
+    "control_count": 9,
+    "related_count": 6
+  },
+  {
+    "plan_id": "09-authentication-session/24-insufficient-session-expiration-and-revocation",
+    "severity": "Medium",
+    "control_count": 9,
     "related_count": 6
   },
   {
@@ -1528,6 +1576,30 @@ expression: summary
     "related_count": 5
   },
   {
+    "plan_id": "14-cloud-container/39-shadow-resources-and-predictable-bucket-name-squatting",
+    "severity": "High",
+    "control_count": 8,
+    "related_count": 6
+  },
+  {
+    "plan_id": "14-cloud-container/40-cloud-administration-command-and-run-command-abuse",
+    "severity": "High",
+    "control_count": 8,
+    "related_count": 6
+  },
+  {
+    "plan_id": "14-cloud-container/41-unauthenticated-identity-pools-and-client-credential-vending",
+    "severity": "High",
+    "control_count": 8,
+    "related_count": 6
+  },
+  {
+    "plan_id": "14-cloud-container/42-cloud-data-warehouse-account-compromise",
+    "severity": "High",
+    "control_count": 8,
+    "related_count": 6
+  },
+  {
     "plan_id": "15-cryptography-data/01-weak-cipher-crypto",
     "severity": "High",
     "control_count": 8,
@@ -1892,6 +1964,48 @@ expression: summary
     "severity": "High",
     "control_count": 9,
     "related_count": 5
+  },
+  {
+    "plan_id": "19-api-security/11-grpc-and-protobuf-api-exposure",
+    "severity": "High",
+    "control_count": 10,
+    "related_count": 6
+  },
+  {
+    "plan_id": "19-api-security/12-broken-service-to-service-authentication-and-gateway-bypass",
+    "severity": "Critical",
+    "control_count": 9,
+    "related_count": 7
+  },
+  {
+    "plan_id": "19-api-security/13-server-side-parameter-pollution-and-internal-api-path-traversal",
+    "severity": "High",
+    "control_count": 8,
+    "related_count": 6
+  },
+  {
+    "plan_id": "19-api-security/14-orm-filter-injection-and-query-parameter-data-leaks",
+    "severity": "High",
+    "control_count": 8,
+    "related_count": 6
+  },
+  {
+    "plan_id": "19-api-security/15-json-parser-differentials-and-schema-validation-gaps",
+    "severity": "Medium",
+    "control_count": 8,
+    "related_count": 6
+  },
+  {
+    "plan_id": "19-api-security/16-http-method-override-and-verb-tampering",
+    "severity": "Medium",
+    "control_count": 7,
+    "related_count": 5
+  },
+  {
+    "plan_id": "19-api-security/17-realtime-and-subscription-api-authorization-gaps",
+    "severity": "High",
+    "control_count": 8,
+    "related_count": 6
   },
   {
     "plan_id": "20-mobile/01-insecure-local-data-storage",
@@ -2384,6 +2498,48 @@ expression: summary
     "severity": "Critical",
     "control_count": 9,
     "related_count": 4
+  },
+  {
+    "plan_id": "23-supply-chain-cicd/11-ci-workflow-injection-via-untrusted-event-data",
+    "severity": "High",
+    "control_count": 9,
+    "related_count": 5
+  },
+  {
+    "plan_id": "23-supply-chain-cicd/12-third-party-ci-action-and-plugin-compromise",
+    "severity": "Critical",
+    "control_count": 9,
+    "related_count": 6
+  },
+  {
+    "plan_id": "23-supply-chain-cicd/13-self-hosted-ci-runner-compromise",
+    "severity": "High",
+    "control_count": 9,
+    "related_count": 6
+  },
+  {
+    "plan_id": "23-supply-chain-cicd/14-ci-cache-and-cross-workflow-artifact-poisoning",
+    "severity": "High",
+    "control_count": 8,
+    "related_count": 5
+  },
+  {
+    "plan_id": "23-supply-chain-cicd/15-lockfile-and-manifest-integrity-gaps",
+    "severity": "Medium",
+    "control_count": 8,
+    "related_count": 5
+  },
+  {
+    "plan_id": "23-supply-chain-cicd/16-package-publish-token-abuse-and-missing-trusted-publishing",
+    "severity": "High",
+    "control_count": 9,
+    "related_count": 6
+  },
+  {
+    "plan_id": "23-supply-chain-cicd/17-source-control-flow-control-and-branch-protection-bypass",
+    "severity": "High",
+    "control_count": 10,
+    "related_count": 6
   },
   {
     "plan_id": "24-browser-client-side/01-web-skimming-magecart",
@@ -2887,6 +3043,30 @@ expression: summary
     "plan_id": "32-kubernetes/23-outdated-clusters-and-unpatched-kubernetes-components",
     "severity": "High",
     "control_count": 8,
+    "related_count": 6
+  },
+  {
+    "plan_id": "32-kubernetes/24-kubeconfig-and-cluster-credential-sprawl",
+    "severity": "High",
+    "control_count": 10,
+    "related_count": 6
+  },
+  {
+    "plan_id": "32-kubernetes/25-impersonation-and-authenticating-proxy-header-abuse",
+    "severity": "High",
+    "control_count": 9,
+    "related_count": 6
+  },
+  {
+    "plan_id": "32-kubernetes/26-volume-subpath-and-symlink-escapes-to-the-node",
+    "severity": "High",
+    "control_count": 8,
+    "related_count": 6
+  },
+  {
+    "plan_id": "32-kubernetes/27-api-aggregation-and-extension-api-server-abuse",
+    "severity": "Medium",
+    "control_count": 9,
     "related_count": 6
   }
 ]

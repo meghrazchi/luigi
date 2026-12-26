@@ -29,7 +29,7 @@ fn full_catalog_has_expected_plan_and_category_counts() {
     let ai_count = catalog.plans_in_category(&ai_category).count();
 
     // Assert
-    assert_eq!(plan_count, 481);
+    assert_eq!(plan_count, 511);
     assert_eq!(category_count, 32);
     assert_eq!(ai_count, 53);
 }
