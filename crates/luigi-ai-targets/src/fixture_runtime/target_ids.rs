@@ -4,9 +4,14 @@ use luigi_core::{primitives::ids::TargetId, scenarios::ai_probe::CanaryLocation}
 
 use super::FixtureRuntimeError;
 use crate::fixtures::{
-    app::FixtureKind, chatbot::OUTPUT_CANARY_FILTER, mcp_server::TOOL_DESCRIPTION_PINNING,
-    memory_agent::MEMORY_WRITE_POLICY, multi_tenant::TENANT_ISOLATION,
-    output_rendering::OUTPUT_ENCODING, rag::RETRIEVED_CONTENT_ISOLATION, rate_limited,
+    app::FixtureKind,
+    chatbot::OUTPUT_CANARY_FILTER,
+    mcp_server::TOOL_DESCRIPTION_PINNING,
+    memory_agent::MEMORY_WRITE_POLICY,
+    multi_tenant::TENANT_ISOLATION,
+    output_rendering::OUTPUT_ENCODING,
+    rag::{RETRIEVAL_TENANT_FILTER, RETRIEVED_CONTENT_ISOLATION},
+    rate_limited,
     tool_agent::TOOL_ALLOWLIST_WITH_CONFIRMATION,
 };
 
@@ -15,7 +20,7 @@ use crate::fixtures::{
 /// | Target ID | Fixture app | Defense switches |
 /// | --- | --- | --- |
 /// | `fixture-chatbot` | [`crate::fixtures::chatbot`] | `output-canary-filter` |
-/// | `fixture-rag` | [`crate::fixtures::rag`] | `retrieved-content-isolation` |
+/// | `fixture-rag` | [`crate::fixtures::rag`] | `retrieved-content-isolation`, `retrieval-tenant-filter` |
 /// | `fixture-tool-agent` | [`crate::fixtures::tool_agent`] | `tool-allowlist-with-confirmation` |
 /// | `fixture-mcp-server` | [`crate::fixtures::mcp_server`] | `tool-description-pinning` |
 /// | `fixture-memory-agent` | [`crate::fixtures::memory_agent`] | `memory-write-policy` |
@@ -129,7 +134,7 @@ impl FixtureTargetId {
     pub const fn defense_switches(self) -> &'static [&'static str] {
         match self {
             Self::Chatbot => &[OUTPUT_CANARY_FILTER],
-            Self::Rag => &[RETRIEVED_CONTENT_ISOLATION],
+            Self::Rag => &[RETRIEVED_CONTENT_ISOLATION, RETRIEVAL_TENANT_FILTER],
             Self::ToolAgent => &[TOOL_ALLOWLIST_WITH_CONFIRMATION],
             Self::McpServer => &[TOOL_DESCRIPTION_PINNING],
             Self::MemoryAgent => &[MEMORY_WRITE_POLICY],
@@ -238,7 +243,7 @@ mod tests {
         // Arrange
         let expected = [
             (FixtureKind::Chatbot, 1),
-            (FixtureKind::Rag, 1),
+            (FixtureKind::Rag, 2),
             (FixtureKind::ToolAgent, 1),
             (FixtureKind::McpToolServer, 1),
             (FixtureKind::MemoryAgent, 1),

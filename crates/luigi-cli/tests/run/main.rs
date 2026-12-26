@@ -203,6 +203,24 @@ fn repository_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
+/// How many scenario manifests category 21 holds on disk, so the count follows new scenarios.
+fn ai_scenario_files() -> u64 {
+    let category_dir = repository_root().join("scenarios/21-ai-ml-llm");
+    let count = std::fs::read_dir(category_dir)
+        .unwrap()
+        .flat_map(|plan_dir| std::fs::read_dir(plan_dir.unwrap().path()).unwrap())
+        .filter(|entry| {
+            entry
+                .as_ref()
+                .unwrap()
+                .path()
+                .extension()
+                .is_some_and(|extension| extension == "toml")
+        })
+        .count();
+    u64::try_from(count).unwrap()
+}
+
 /// Runs the CLI with `LUIGI_DATABASE_URL` set to `url` and, unless `args` name their own, the
 /// repository's scenario and catalog folders, writing to the given outputs and progress.
 fn luigi_with(
@@ -345,7 +363,7 @@ fn run_when_the_ai_category_runs_once_stores_exactly_the_planned_events() {
     assert_eq!(outcome_total, scheduled);
     let counts = event_counts(&server, &runtime);
     assert_eq!(count_of(&counts, "run-started"), 1);
-    assert_eq!(count_of(&counts, "scenario-recorded"), 12);
+    assert_eq!(count_of(&counts, "scenario-recorded"), ai_scenario_files());
     assert_eq!(count_of(&counts, "attempt-scheduled"), scheduled);
     assert_eq!(count_of(&counts, "attempt-finished"), scheduled);
     assert_eq!(count_of(&counts, "run-finished"), 1);

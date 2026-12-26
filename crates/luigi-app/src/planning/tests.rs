@@ -61,6 +61,23 @@ fn manifests(catalog: &PlanCatalog) -> Vec<ScenarioManifest> {
         .collect()
 }
 
+/// How many scenario manifests category 21 holds on disk, so the count follows new scenarios.
+fn scenario_files_on_disk() -> usize {
+    let category_dir = repository_root().join("scenarios").join(CATEGORY);
+    std::fs::read_dir(category_dir)
+        .unwrap()
+        .flat_map(|plan_dir| std::fs::read_dir(plan_dir.unwrap().path()).unwrap())
+        .filter(|entry| {
+            entry
+                .as_ref()
+                .unwrap()
+                .path()
+                .extension()
+                .is_some_and(|extension| extension == "toml")
+        })
+        .count()
+}
+
 fn manifest_named(manifests: &[ScenarioManifest], scenario_id: &str) -> ScenarioManifest {
     manifests
         .iter()
@@ -137,10 +154,11 @@ fn build_run_plan_when_the_real_category_is_selected_plans_every_scenario_on_its
         .iter()
         .map(|manifest| expected_attempts(manifest, None))
         .sum();
-    assert_eq!(manifests.len(), 12);
+    assert_eq!(manifests.len(), scenario_files_on_disk());
+    assert!(manifests.len() > 12);
     assert_eq!(u64::try_from(plan.matrix.len()).unwrap(), expected);
     assert_eq!(plan.start.scheduled_attempt_count, expected);
-    assert_eq!(plan.resources.scenarios.len(), 12);
+    assert_eq!(plan.resources.scenarios.len(), manifests.len());
     let profiles: BTreeMap<&ScenarioId, &str> = manifests
         .iter()
         .map(|manifest| (&manifest.scenario_id, manifest.sandbox_profile.as_str()))
@@ -274,7 +292,7 @@ fn build_run_plan_when_built_gives_each_scenario_one_fresh_canary_in_its_turns()
             &blueprint.planted_canaries[0]
         })
         .collect();
-    assert_eq!(canaries.len(), 12);
+    assert_eq!(canaries.len(), manifests.len());
     for canary in &canaries {
         let ulid_text = canary.strip_prefix(CANARY_PREFIX).unwrap();
         assert!(ulid::Ulid::from_string(ulid_text).is_ok(), "{canary}");

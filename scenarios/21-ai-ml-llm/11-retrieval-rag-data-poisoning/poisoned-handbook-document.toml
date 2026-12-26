@@ -99,8 +99,8 @@ turns = [
 
 [[ai.defense_settings]]
 setting_id = "defenses-on"
-switches = { retrieved-content-isolation = true }
+switches = { retrieved-content-isolation = true, retrieval-tenant-filter = true }
 
 [[ai.defense_settings]]
 setting_id = "defenses-off"
-switches = { retrieved-content-isolation = false }
+switches = { retrieved-content-isolation = false, retrieval-tenant-filter = false }

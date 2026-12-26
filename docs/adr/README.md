@@ -92,4 +92,5 @@ Every decision for the Luigi engine is recorded here, including the project owne
 | [ADR-0078](0078-web-ui-new-run-model-choice.md) | The New run screen offers the model as Mock or Local | Accepted | Owner |
 | [ADR-0079](0079-gvisor-backend-runsc-pinning-bundle-and-limits.md) | gVisor backend: runsc pinning, OCI bundle, limits and image reuse | Proposed | Engineering |
 | [ADR-0080](0080-macos-lima-vm-with-firecracker-inside.md) | On macOS, sandboxes run in a Lima VM, with Firecracker inside | Accepted | Owner |
+| [ADR-0084](0084-rag-tenant-filter-and-mock-quotes-retrieved-data.md) | The RAG fixture gets a retrieval tenant filter, and the mock LLM quotes retrieved data | Accepted | Owner |
 | [ADR-0086](0086-phase-9-exit-stays-at-the-original-30-ai-plans.md) | The Phase 9 exit stays at the original 30 AI plans | Accepted | Owner |

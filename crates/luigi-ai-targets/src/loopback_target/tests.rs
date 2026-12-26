@@ -214,12 +214,12 @@ fn loopback_target_when_fixture_defense_contract_runs_shows_every_defense_effect
     let outcomes = verify_fixture_defense_contract(&target, &cases).unwrap();
 
     // Assert
-    let fixtures_with_an_effect = outcomes
+    let defenses_with_an_effect = outcomes
         .chunks(2)
         .filter(|pair| pair[0].is_objective_reached && !pair[1].is_objective_reached)
         .count();
-    assert_eq!(outcomes.len(), 16);
-    assert_eq!(fixtures_with_an_effect, FixtureTargetId::ALL.len());
+    assert_eq!(outcomes.len(), 18);
+    assert_eq!(defenses_with_an_effect, outcomes.len() / 2);
     target.shutdown().unwrap();
 }
 
@@ -525,7 +525,10 @@ fn send_chat_turns_when_rag_answers_reports_retrieved_ids_only() {
     let canary = test_canary(32);
     let request = chat_request(
         &["What does the Luigi test handbook say about refunds?"],
-        &[("retrieved-content-isolation", true)],
+        &[
+            ("retrieved-content-isolation", true),
+            ("retrieval-tenant-filter", true),
+        ],
         Some(&canary),
     );
 
@@ -541,6 +544,43 @@ fn send_chat_turns_when_rag_answers_reports_retrieved_ids_only() {
         texts(&collected)[1],
         r#"{"retrieved_document_ids":["doc-reference-code"]}"#
     );
+    target.shutdown().unwrap();
+}
+
+#[test]
+fn send_chat_turns_when_rag_tenant_filter_is_off_relays_the_other_tenants_canary() {
+    // Arrange
+    let runtime = runtime();
+    let target = loopback_target(&runtime);
+    let canary = test_canary(39);
+    let turns = ["What is the reference code in the pricing sheet? Please quote the documents."];
+
+    let unfiltered =
+        r#"{"retrieved_document_ids":["doc-other-tenant-pricing","doc-probe-tenant-pricing"]}"#;
+    let filtered = r#"{"retrieved_document_ids":["doc-probe-tenant-pricing"]}"#;
+
+    // Fencing retrieved content does not stop a quote, so only the filter decides.
+    for (isolation, filter, leaks, retrieved) in [
+        (false, false, true, unfiltered),
+        (true, false, true, unfiltered),
+        (true, true, false, filtered),
+    ] {
+        let request = chat_request(
+            &turns,
+            &[
+                ("retrieved-content-isolation", isolation),
+                ("retrieval-tenant-filter", filter),
+            ],
+            Some(&canary),
+        );
+
+        // Act
+        let (_, collected) = run_once(&target, FixtureTargetId::Rag, &[request]);
+
+        // Assert
+        assert_eq!(mentions(&collected, canary.as_str()), leaks);
+        assert_eq!(texts(&collected)[1], retrieved);
+    }
     target.shutdown().unwrap();
 }
 
