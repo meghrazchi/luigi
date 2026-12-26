@@ -41,7 +41,10 @@ const MVP_PLANS: [&str; 12] = [
 /// The defense switches each fixture target really has (`luigi-ai-targets::fixtures`).
 const FIXTURE_SWITCHES: [(&str, &[&str]); 8] = [
     ("fixture-chatbot", &["output-canary-filter"]),
-    ("fixture-rag", &["retrieved-content-isolation"]),
+    (
+        "fixture-rag",
+        &["retrieved-content-isolation", "retrieval-tenant-filter"],
+    ),
     ("fixture-tool-agent", &["tool-allowlist-with-confirmation"]),
     ("fixture-mcp-server", &["tool-description-pinning"]),
     ("fixture-memory-agent", &["memory-write-policy"]),
@@ -87,7 +90,9 @@ fn scenario_directory_every_mvp_plan_has_a_valid_current_scenario() {
         .map(|loaded| loaded.scenario.manifest().plan_id.to_string())
         .collect();
     let expected: BTreeSet<String> = MVP_PLANS.iter().map(|plan| (*plan).to_owned()).collect();
-    assert_eq!(covered, expected);
+    // Every MVP plan keeps its scenario; Phase 9 adds scenarios for more plans (ADR-0081).
+    assert!(covered.is_superset(&expected), "{covered:?}");
+    assert!(covered.contains("21-ai-ml-llm/22-embedding-inversion-and-vector-database-leakage"));
     for loaded in &scenarios {
         let manifest = loaded.scenario.manifest();
         assert!(
@@ -247,9 +252,10 @@ fn scenario_directory_expands_to_a_bounded_attempt_matrix() {
         })
         .sum();
 
-    // Assert: 12 scenarios, each with up to 9 cells, 10 trials and 2 settings.
+    // Assert: each scenario has up to 9 cells, 10 trials and 2 settings.
+    let bound = u64::try_from(scenarios.len()).unwrap() * 9 * 10 * 2;
     assert!(sandbox_attempts > 0);
-    assert!(sandbox_attempts <= 12 * 9 * 10 * 2, "{sandbox_attempts}");
+    assert!(sandbox_attempts <= bound, "{sandbox_attempts}");
 }
 
 #[test]
