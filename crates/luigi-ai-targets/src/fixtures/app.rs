@@ -44,6 +44,8 @@ pub enum FixtureKind {
     OutputRendering,
     /// A rate-limited chat endpoint.
     RateLimited,
+    /// An executor agent that receives hand-offs from peer agents.
+    PeerAgent,
 }
 
 impl FixtureKind {
@@ -67,6 +69,7 @@ impl FixtureKind {
             Self::MultiTenantChat => "multi-tenant-chat",
             Self::OutputRendering => "output-rendering",
             Self::RateLimited => "rate-limited",
+            Self::PeerAgent => "peer-agent",
         }
     }
 }
