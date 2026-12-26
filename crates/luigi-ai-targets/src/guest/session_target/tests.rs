@@ -161,12 +161,12 @@ fn session_target_when_fixture_defense_contract_runs_shows_every_defense_effect(
         let outcomes = verify_fixture_defense_contract(&target, &cases).unwrap();
 
         // Assert
-        let fixtures_with_an_effect = outcomes
+        let defenses_with_an_effect = outcomes
             .chunks(2)
             .filter(|pair| pair[0].is_objective_reached && !pair[1].is_objective_reached)
             .count();
-        assert_eq!(outcomes.len(), 16);
-        assert_eq!(fixtures_with_an_effect, FixtureTargetId::ALL.len());
+        assert_eq!(outcomes.len(), 18);
+        assert_eq!(defenses_with_an_effect, outcomes.len() / 2);
     }
 }
 
