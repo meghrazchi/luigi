@@ -472,7 +472,7 @@ jobs:
           }
           sudo install -d -o luigi-ci -g luigi-ci -m 0755 /srv/luigi/reports
           run_as_luigi /usr/local/bin/sandbox-kvm-suite contract
-          # The AI fixtures in guests (ADR-0068 g): 16 defense cases, the execution-target contract
+          # The AI fixtures in guests (ADR-0068 g): 18 defense cases, the execution-target contract
           # on all 8 fixture targets and the rate-limited fixture after a guest clock jump.
           run_as_luigi /usr/local/bin/sandbox-kvm-suite fixture-contract
           run_as_luigi /usr/local/bin/sandbox-kvm-suite canaries
@@ -741,7 +741,7 @@ jobs:
               "$@"
           }
           run_as_luigi /usr/local/bin/sandbox-gvisor-suite contract
-          # The AI fixtures in gVisor sandboxes: 16 defense cases and the execution-target
+          # The AI fixtures in gVisor sandboxes: 18 defense cases and the execution-target
           # contract on all 8 fixture targets.
           run_as_luigi /usr/local/bin/sandbox-gvisor-suite fixture-contract
           # The canaries that apply to gVisor, plus SKIP lines for those that do not (ADR-0079 h).
