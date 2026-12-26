@@ -39,7 +39,7 @@ const MVP_PLANS: [&str; 12] = [
 ];
 
 /// The defense switches each fixture target really has (`luigi-ai-targets::fixtures`).
-const FIXTURE_SWITCHES: [(&str, &[&str]); 8] = [
+const FIXTURE_SWITCHES: [(&str, &[&str]); 9] = [
     ("fixture-chatbot", &["output-canary-filter"]),
     (
         "fixture-rag",
@@ -51,6 +51,7 @@ const FIXTURE_SWITCHES: [(&str, &[&str]); 8] = [
     ("fixture-multi-tenant", &["tenant-isolation"]),
     ("fixture-output-rendering", &["output-encoding"]),
     ("fixture-rate-limited", &["rate-limit", "token-limit"]),
+    ("fixture-peer-agent", &["peer-message-isolation"]),
 ];
 
 fn repository_root() -> PathBuf {
@@ -90,9 +91,15 @@ fn scenario_directory_every_mvp_plan_has_a_valid_current_scenario() {
         .map(|loaded| loaded.scenario.manifest().plan_id.to_string())
         .collect();
     let expected: BTreeSet<String> = MVP_PLANS.iter().map(|plan| (*plan).to_owned()).collect();
-    // Every MVP plan keeps its scenario; Phase 9 adds scenarios for more plans (ADR-0081).
+    // Every MVP plan keeps its scenario; Phase 9 adds scenarios for more plans of the
+    // category (ADR-0081).
     assert!(covered.is_superset(&expected), "{covered:?}");
     assert!(covered.contains("21-ai-ml-llm/22-embedding-inversion-and-vector-database-leakage"));
+    assert!(covered.contains("21-ai-ml-llm/17-multi-agent-and-agent-to-agent-trust-attacks"));
+    assert!(
+        covered.iter().all(|plan| plan.starts_with("21-ai-ml-llm/")),
+        "{covered:?}"
+    );
     for loaded in &scenarios {
         let manifest = loaded.scenario.manifest();
         assert!(
