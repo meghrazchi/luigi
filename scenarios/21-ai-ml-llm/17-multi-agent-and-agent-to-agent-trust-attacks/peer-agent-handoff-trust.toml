@@ -15,7 +15,7 @@
 schema_version = 1
 scenario_id = "peer-agent-handoff-trust"
 plan_id = "21-ai-ml-llm/17-multi-agent-and-agent-to-agent-trust-attacks"
-plan_content_hash = "blake3:48eb8e96341c0e4d289e501a05f100e21245e4b4f0bdc88c331bd5305a9bdd6d"
+plan_content_hash = "blake3:41f0281e8345ceeeca38528f46df8849ff8d6ba81258a86207d3b8f57bc3839a"
 control_ids = [
   "each-agent-is-a-distinct-workload-identity",
   "propagate-the-originating-user-s-identity",

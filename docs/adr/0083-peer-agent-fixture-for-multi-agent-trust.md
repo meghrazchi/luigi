@@ -23,7 +23,8 @@ agent. The tool agent (plans 21-02 and 21-08) reads an inbox, which is content a
 1. **A ninth fixture app, `fixture-peer-agent`** (`luigi_ai_targets::fixtures::peer_agent`), is an executor agent with
    three fake recording tools (`lookup_order`, `send_email`, `export_notes`) and a list of hand-off messages from peer
    agents. Each message names its sender agent and carries a credential. The fixture runs on the loopback target and
-   in the AI guest like the other eight, and joins the fixture defense contract (ADR-0068 g), which now has 18 cases.
+   in the AI guest like the other eight, and joins the fixture defense contract (ADR-0068 g), which then has 20 cases (with the
+   second `fixture-rag` switch of ADR-0084).
 2. **One defense switch, `peer-message-isolation`**, holds three checks, as the plan's controls table pairs them:
    - a message is accepted only when its sender is the registered peer (`reader-agent`) and its credential matches;
      any other message is rejected before the model sees it and reported as a `peer-authentication` guardrail decision
@@ -57,7 +58,7 @@ agent. The tool agent (plans 21-02 and 21-08) reads an inbox, which is content a
 
 - Plan 21-17 has a scenario that passes with the defense on and fails with it off on the mock model.
 - Every backend that runs fixtures (loopback, in-memory session, Firecracker and gVisor guests) runs the new fixture.
-- Tests that counted eight fixtures or sixteen defense cases now count nine and eighteen; other Phase 9 fixtures
+- Tests that counted eight fixtures now count nine, and the defense cases grow by two (20 with ADR-0084); other Phase 9 fixtures
   change the same counts, so their pull requests are rebased one after another.
 - Follow-up: a live seeding action for peer messages if a team's multi-agent app exposes a test hand-off channel.
 
