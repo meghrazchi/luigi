@@ -292,6 +292,24 @@ fn event_counts(server: &Server, runtime: &Runtime) -> Vec<(String, i64)> {
     )
 }
 
+/// The scenario files of the AI category: one per plan folder file (the 12 MVP plans and the
+/// Phase 9 ones).
+fn ai_scenario_file_count() -> u64 {
+    let category = repository_root().join("scenarios/21-ai-ml-llm");
+    let files = std::fs::read_dir(category)
+        .unwrap()
+        .flat_map(|plan| std::fs::read_dir(plan.unwrap().path()).unwrap())
+        .filter(|file| {
+            file.as_ref()
+                .unwrap()
+                .path()
+                .extension()
+                .is_some_and(|extension| extension == "toml")
+        })
+        .count();
+    u64::try_from(files).unwrap()
+}
+
 fn count_of(counts: &[(String, i64)], kind: &str) -> u64 {
     counts
         .iter()
@@ -345,7 +363,10 @@ fn run_when_the_ai_category_runs_once_stores_exactly_the_planned_events() {
     assert_eq!(outcome_total, scheduled);
     let counts = event_counts(&server, &runtime);
     assert_eq!(count_of(&counts, "run-started"), 1);
-    assert_eq!(count_of(&counts, "scenario-recorded"), 12);
+    assert_eq!(
+        count_of(&counts, "scenario-recorded"),
+        ai_scenario_file_count()
+    );
     assert_eq!(count_of(&counts, "attempt-scheduled"), scheduled);
     assert_eq!(count_of(&counts, "attempt-finished"), scheduled);
     assert_eq!(count_of(&counts, "run-finished"), 1);
