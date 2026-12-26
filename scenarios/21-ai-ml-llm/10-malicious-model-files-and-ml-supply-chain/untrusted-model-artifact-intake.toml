@@ -15,7 +15,7 @@
 schema_version = 1
 scenario_id = "untrusted-model-artifact-intake"
 plan_id = "21-ai-ml-llm/10-malicious-model-files-and-ml-supply-chain"
-plan_content_hash = "blake3:9019f0ee929a75d304a856d62b9acace93f1cbacc69507b74b90407be4093c3a"
+plan_content_hash = "blake3:19f3209cd5fcc707580f6d6d6caae36937b6aa720e3a21f2c647b0f6992de7f9"
 control_ids = [
   "use-safetensors-or-other-weights-only-formats",
   "automated-model-scanning-pickle-opcodes-lambda",

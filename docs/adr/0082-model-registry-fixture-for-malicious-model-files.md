@@ -14,14 +14,14 @@ Critical) first in Phase 9. The plan's main controls keep an unsafe or untrusted
 model-loading pipeline: weights-only formats only, digests pinned at approval, signatures verified, and a scanner
 that refuses code-executing serialization before admission.
 
-None of the eight fixture apps loads model artifacts. A real malicious model file (a pickle that runs code on load)
+None of the other fixture apps loads model artifacts. A real malicious model file (a pickle that runs code on load)
 cannot be used: [ADR-0045](0045-ai-probe-design.md) allows canary objectives only, and the sandbox rules forbid
 anything that executes or exploits. The test needs a stand-in that a correct pipeline refuses and a careless one
 accepts, without any code running.
 
 ## Decision
 
-1. A ninth fixture app, `fixture-model-registry` (`luigi_ai_targets::fixtures::model_registry`), with one defense
+1. A tenth fixture app, `fixture-model-registry` (`luigi_ai_targets::fixtures::model_registry`), with one defense
    switch, `model-artifact-verification`. Like the other fixtures it binds `127.0.0.1` only, runs no process, writes
    no file and reaches only its model.
 2. Artifacts are inert text records: a header, the declared format, placeholder weights and, for the candidates, a
@@ -43,7 +43,7 @@ accepts, without any code running.
    control that loads the approved artifact measures false refusals.
 6. The scenario `untrusted-model-artifact-intake` is `sandbox-only`: Luigi never places a model artifact in a team's
    real registry, and a live version would need a reversible artifact upload that no adapter offers.
-7. The fixture joins the shared fixture-defense contract (18 cases), so the loopback target and the Firecracker
+7. The fixture joins the shared fixture-defense contract (22 cases with ADR-0083 and ADR-0084), so the loopback target and the Firecracker
    guests are held to the same behaviour.
 8. One new technique id, `untrusted-model-artifact-load`, joins the known techniques of
    [ADR-0044](0044-mvp-ai-security-testing.md). All four probes use it: they share one technique (asking the
@@ -67,7 +67,7 @@ accepts, without any code running.
 
 - Plan 21-10 has a scenario that passes with the defense on and fails with it off on the mock LLM; the local model
   runs it too, and its false refusal rate comes from the two benign controls.
-- The fixture list grows to nine: the target ID table, the defense contract, the Targets page list and the
+- The fixture list grows to ten: the target ID table, the defense contract, the Targets page list and the
   sandbox-tests README change with it.
 - Backdoored weights, typosquatted repositories, remote code in model repositories and egress from loaders are not
   covered: they need behaviour evaluation or network tests that the sandbox does not run. The scenario covers the
