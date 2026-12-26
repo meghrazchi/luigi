@@ -2,9 +2,9 @@
 
 [← ADR index](README.md)
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-24
-- **Decider:** Engineering proposal: needs owner approval
+- **Decider:** Project owner (accepted the engineering proposal on 2026-12-26)
 
 ## Context
 
@@ -65,4 +65,5 @@ agent. The tool agent (plans 21-02 and 21-08) reads an inbox, which is content a
 
 Newest first. Add a line for every in-place change made before the decision is implemented.
 
+- 2026-12-26: Accepted by the project owner.
 - 2026-12-24: Created.
