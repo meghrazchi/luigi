@@ -368,6 +368,7 @@ Order by severity: 10 (Critical); 17, 22, 23, 29, 04, 27, 26, 25 (High, inferenc
 training time); 21, 24, 12 (Medium).
 
 - [ ] Plans 04, 10, 17, 22, 23, 25, 26, 27, 29, then the training-time plans 03, 05, 06, 19, 20, 21, 28 where feasible.
+  - [x] Plan 10 (Critical): `untrusted-model-artifact-intake` on `fixture-model-registry` ([ADR-0082](../adr/0082-model-registry-fixture-for-malicious-model-files.md)); open: the probe corpus review.
 - [ ] Multimodal probes (plan 25); optional GPU model-serving profile (Cloud Hypervisor or QEMU with VFIO).
 
 **Exit:** all 30 AI plans have a scenario or a documented reason why not.

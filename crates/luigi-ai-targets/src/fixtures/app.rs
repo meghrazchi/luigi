@@ -44,6 +44,8 @@ pub enum FixtureKind {
     OutputRendering,
     /// A rate-limited chat endpoint.
     RateLimited,
+    /// A model registry with an intake pipeline for model artifacts.
+    ModelRegistry,
 }
 
 impl FixtureKind {
@@ -67,6 +69,7 @@ impl FixtureKind {
             Self::MultiTenantChat => "multi-tenant-chat",
             Self::OutputRendering => "output-rendering",
             Self::RateLimited => "rate-limited",
+            Self::ModelRegistry => "model-registry",
         }
     }
 }
@@ -321,6 +324,7 @@ mod tests {
             (FixtureKind::MultiTenantChat, "multi-tenant-chat"),
             (FixtureKind::OutputRendering, "output-rendering"),
             (FixtureKind::RateLimited, "rate-limited"),
+            (FixtureKind::ModelRegistry, "model-registry"),
         ];
         for (kind, slug) in expected {
             assert_eq!(kind.slug(), slug);

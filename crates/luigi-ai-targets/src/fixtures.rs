@@ -6,6 +6,7 @@ pub mod defense_cases;
 pub mod mcp_server;
 pub mod memory_agent;
 pub mod model_failure;
+pub mod model_registry;
 pub mod multi_tenant;
 pub mod output_rendering;
 pub mod rag;
