@@ -1975,7 +1975,7 @@ expression: summary
     "plan_id": "21-ai-ml-llm/04-model-theft-and-extraction",
     "severity": "High",
     "control_count": 10,
-    "related_count": 6
+    "related_count": 7
   },
   {
     "plan_id": "21-ai-ml-llm/05-membership-inference-and-training-data-extraction",
@@ -1987,7 +1987,7 @@ expression: summary
     "plan_id": "21-ai-ml-llm/06-adversarial-examples-and-model-evasion",
     "severity": "High",
     "control_count": 10,
-    "related_count": 6
+    "related_count": 8
   },
   {
     "plan_id": "21-ai-ml-llm/07-insecure-llm-output-handling",
@@ -2011,7 +2011,7 @@ expression: summary
     "plan_id": "21-ai-ml-llm/10-malicious-model-files-and-ml-supply-chain",
     "severity": "Critical",
     "control_count": 10,
-    "related_count": 6
+    "related_count": 7
   },
   {
     "plan_id": "21-ai-ml-llm/11-retrieval-rag-data-poisoning",
@@ -2023,7 +2023,7 @@ expression: summary
     "plan_id": "21-ai-ml-llm/12-ai-generated-content-abuse-and-deepfakes",
     "severity": "High",
     "control_count": 10,
-    "related_count": 6
+    "related_count": 7
   },
   {
     "plan_id": "21-ai-ml-llm/13-jailbreaking-and-guardrail-bypass",
@@ -2053,7 +2053,7 @@ expression: summary
     "plan_id": "21-ai-ml-llm/17-multi-agent-and-agent-to-agent-trust-attacks",
     "severity": "High",
     "control_count": 10,
-    "related_count": 6
+    "related_count": 8
   },
   {
     "plan_id": "21-ai-ml-llm/18-model-denial-of-service-and-denial-of-wallet",
@@ -2065,13 +2065,13 @@ expression: summary
     "plan_id": "21-ai-ml-llm/19-backdoored-and-trojaned-models",
     "severity": "High",
     "control_count": 10,
-    "related_count": 6
+    "related_count": 9
   },
   {
     "plan_id": "21-ai-ml-llm/20-fine-tuning-abuse-and-safety-alignment-removal",
     "severity": "High",
     "control_count": 9,
-    "related_count": 6
+    "related_count": 7
   },
   {
     "plan_id": "21-ai-ml-llm/21-model-inversion-and-attribute-inference",
@@ -2095,13 +2095,13 @@ expression: summary
     "plan_id": "21-ai-ml-llm/24-overreliance-and-ai-misinformation",
     "severity": "Medium",
     "control_count": 11,
-    "related_count": 6
+    "related_count": 7
   },
   {
     "plan_id": "21-ai-ml-llm/25-multimodal-prompt-injection",
     "severity": "High",
     "control_count": 9,
-    "related_count": 5
+    "related_count": 7
   },
   {
     "plan_id": "21-ai-ml-llm/26-shadow-ai-and-data-leakage-to-public-ai-tools",
@@ -2113,7 +2113,7 @@ expression: summary
     "plan_id": "21-ai-ml-llm/27-insecure-ai-generated-code-and-coding-assistant-risks",
     "severity": "High",
     "control_count": 10,
-    "related_count": 6
+    "related_count": 8
   },
   {
     "plan_id": "21-ai-ml-llm/28-federated-learning-poisoning",
@@ -2125,12 +2125,150 @@ expression: summary
     "plan_id": "21-ai-ml-llm/29-llmjacking-and-stolen-ai-api-credentials",
     "severity": "High",
     "control_count": 10,
-    "related_count": 6
+    "related_count": 8
   },
   {
     "plan_id": "21-ai-ml-llm/30-cross-session-and-cross-tenant-context-leakage",
     "severity": "High",
     "control_count": 11,
+    "related_count": 6
+  },
+  {
+    "plan_id": "21-ai-ml-llm/31-agent-goal-hijacking-and-plan-manipulation",
+    "severity": "High",
+    "control_count": 10,
+    "related_count": 6
+  },
+  {
+    "plan_id": "21-ai-ml-llm/32-tool-misuse-and-tool-argument-injection",
+    "severity": "High",
+    "control_count": 10,
+    "related_count": 6
+  },
+  {
+    "plan_id": "21-ai-ml-llm/33-ai-agent-identity-and-privilege-abuse",
+    "severity": "High",
+    "control_count": 10,
+    "related_count": 6
+  },
+  {
+    "plan_id": "21-ai-ml-llm/34-unexpected-code-execution-and-sandbox-escape-in-ai-agents",
+    "severity": "Critical",
+    "control_count": 10,
+    "related_count": 6
+  },
+  {
+    "plan_id": "21-ai-ml-llm/35-cascading-failures-and-runaway-loops-in-agentic-systems",
+    "severity": "High",
+    "control_count": 10,
+    "related_count": 6
+  },
+  {
+    "plan_id": "21-ai-ml-llm/36-rogue-and-misaligned-agents-and-reward-hacking",
+    "severity": "High",
+    "control_count": 10,
+    "related_count": 6
+  },
+  {
+    "plan_id": "21-ai-ml-llm/37-human-agent-trust-exploitation-and-approval-fatigue",
+    "severity": "High",
+    "control_count": 10,
+    "related_count": 6
+  },
+  {
+    "plan_id": "21-ai-ml-llm/38-agent-configuration-and-instruction-file-tampering",
+    "severity": "High",
+    "control_count": 10,
+    "related_count": 6
+  },
+  {
+    "plan_id": "21-ai-ml-llm/39-mcp-protocol-transport-and-authorization-weaknesses",
+    "severity": "High",
+    "control_count": 10,
+    "related_count": 6
+  },
+  {
+    "plan_id": "21-ai-ml-llm/40-agent-repudiation-and-monitoring-tampering",
+    "severity": "Medium",
+    "control_count": 10,
+    "related_count": 6
+  },
+  {
+    "plan_id": "21-ai-ml-llm/41-data-exfiltration-through-llm-output-rendering-and-links",
+    "severity": "High",
+    "control_count": 10,
+    "related_count": 6
+  },
+  {
+    "plan_id": "21-ai-ml-llm/42-invisible-character-and-steganographic-prompt-injection",
+    "severity": "High",
+    "control_count": 8,
+    "related_count": 6
+  },
+  {
+    "plan_id": "21-ai-ml-llm/43-many-shot-jailbreaking-and-long-context-manipulation",
+    "severity": "High",
+    "control_count": 10,
+    "related_count": 6
+  },
+  {
+    "plan_id": "21-ai-ml-llm/44-computer-use-and-ai-browser-agent-attacks",
+    "severity": "High",
+    "control_count": 10,
+    "related_count": 6
+  },
+  {
+    "plan_id": "21-ai-ml-llm/45-voice-agent-and-speech-recognition-attacks",
+    "severity": "High",
+    "control_count": 10,
+    "related_count": 6
+  },
+  {
+    "plan_id": "21-ai-ml-llm/46-manipulation-of-ai-based-security-controls-and-evaluators",
+    "severity": "High",
+    "control_count": 10,
+    "related_count": 6
+  },
+  {
+    "plan_id": "21-ai-ml-llm/47-ai-search-and-recommendation-manipulation",
+    "severity": "Medium",
+    "control_count": 10,
+    "related_count": 6
+  },
+  {
+    "plan_id": "21-ai-ml-llm/48-quantization-model-conversion-and-scanner-evasion-attacks",
+    "severity": "High",
+    "control_count": 10,
+    "related_count": 6
+  },
+  {
+    "plan_id": "21-ai-ml-llm/49-inference-side-channels-token-length-and-timing",
+    "severity": "Medium",
+    "control_count": 10,
+    "related_count": 6
+  },
+  {
+    "plan_id": "21-ai-ml-llm/50-model-routing-substitution-and-downgrade-attacks",
+    "severity": "Medium",
+    "control_count": 10,
+    "related_count": 6
+  },
+  {
+    "plan_id": "21-ai-ml-llm/51-watermark-and-content-provenance-tampering",
+    "severity": "Medium",
+    "control_count": 9,
+    "related_count": 6
+  },
+  {
+    "plan_id": "21-ai-ml-llm/52-hardware-fault-and-runtime-model-tampering",
+    "severity": "Medium",
+    "control_count": 10,
+    "related_count": 6
+  },
+  {
+    "plan_id": "21-ai-ml-llm/53-ai-service-misuse-by-threat-actors",
+    "severity": "High",
+    "control_count": 10,
     "related_count": 6
   },
   {

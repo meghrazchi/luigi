@@ -70,7 +70,7 @@ Teams write down security controls ("our chatbot never reveals its system prompt
 without confirmation"), but rarely prove those controls still work after the latest model update, prompt change or
 config change. Luigi proves it, repeatedly and safely:
 
-1. It has a **knowledge base of 458 defensive plans** in 32 categories. Each plan describes one kind of attack, how to
+1. It has a **knowledge base of 481 defensive plans** in 32 categories. Each plan describes one kind of attack, how to
    defend against it, and how to verify the defense.
 2. For a plan, Luigi runs **scenarios**: safe, automated tests. For AI apps, a scenario sends **probes** (prompts or
    documents that try to make the app break its own rules) to the app.
@@ -101,7 +101,7 @@ Design for the product as it will be, but know what exists:
 
 | Piece | State | What it means for design |
 | --- | --- | --- |
-| Knowledge base (458 plans) | Done | Catalog content is final; design for real content lengths. |
+| Knowledge base (481 plans) | Done | Catalog content is final; design for real content lengths. |
 | Engine, sandbox, parallel runs, PostgreSQL logging, rule judge | Done (`v0.6.0`) | Runs, attempts, outcomes and evidence exist. |
 | Stats engine and run summary | Done | Every MVP number in section 5 is already computed. |
 | CLI and MCP | Done | The UI copies their names and behaviour. |
