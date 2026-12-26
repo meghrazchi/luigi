@@ -90,4 +90,4 @@ Every decision for the Luigi engine is recorded here, including the project owne
 | [ADR-0076](0076-guest-io-threads-under-a-seccomp-filter.md) | Guest frames are read on confined threads under a thread-scoped seccomp filter | Accepted | Owner |
 | [ADR-0077](0077-real-like-app-tests-for-live-runs.md) | Live runs are tested against a real-like app on loopback | Accepted | Owner |
 | [ADR-0079](0079-gvisor-backend-runsc-pinning-bundle-and-limits.md) | gVisor backend: runsc pinning, OCI bundle, limits and image reuse | Proposed | Engineering |
-| [ADR-0083](0083-peer-agent-fixture-for-multi-agent-trust.md) | A peer-agent fixture verifies multi-agent trust (plan 21-17) | Proposed | Engineering |
+| [ADR-0083](0083-peer-agent-fixture-for-multi-agent-trust.md) | A peer-agent fixture verifies multi-agent trust (plan 21-17) | Accepted | Owner |
