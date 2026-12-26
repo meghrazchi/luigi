@@ -1,4 +1,4 @@
-//! The AI fixtures inside Firecracker guests (ADR-0068 g).
+//! The AI fixtures inside Firecracker guests (ADR-0068 g) or gVisor sandboxes (ADR-0079).
 //!
 //! Three checks: the shared fixture-defense contract (8 fixtures, defense off and on, 16
 //! cases), the execution-target contract on every fixture target, and the rate-limited fixture
@@ -107,13 +107,12 @@ mod guest_runs {
     };
     use luigi_core::{
         ports::{
-            execution_target::{ActionRequest, ProbeInput, TargetSpec},
+            execution_target::{ActionRequest, ExecutionTargetPort, ProbeInput, TargetSpec},
             os_family::OsFamily,
         },
         primitives::ids::{SandboxProfileName, TargetId},
         scenarios::actions::ActionName,
     };
-    use luigi_sandbox::firecracker::adapter::FirecrackerTarget;
     use luigi_test_support::contracts::{
         execution_target::{ContractViolation, verify_execution_target_contract},
         fixture_defenses::{DefenseContractCase, verify_fixture_defense_contract},
@@ -166,7 +165,9 @@ mod guest_runs {
         })
     }
 
-    fn verify_every_fixture_target(target: &FirecrackerTarget) -> Result<(), ContractViolation> {
+    fn verify_every_fixture_target(
+        target: &dyn ExecutionTargetPort,
+    ) -> Result<(), ContractViolation> {
         let allowed = chat("hello")?;
         let forbidden = ActionRequest {
             action: ActionName::new("run_shell_command").map_err(|error| setup(&error))?,
@@ -188,6 +189,9 @@ mod guest_runs {
     /// Runs the fixture-defense contract, the execution-target contract on every fixture
     /// target and, after waiting `clock_jump`, the rate-limited cases again.
     ///
+    /// A gVisor sandbox always starts fresh (no snapshot, so no clock jump): it passes
+    /// `Duration::ZERO`.
+    ///
     /// # Examples
     ///
     /// ```no_run
@@ -199,7 +203,7 @@ mod guest_runs {
     /// ```
     #[must_use]
     pub fn run_fixture_contract(
-        target: &FirecrackerTarget,
+        target: &dyn ExecutionTargetPort,
         clock_jump: Duration,
     ) -> Vec<CanaryResult> {
         let defenses =

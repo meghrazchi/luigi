@@ -12,7 +12,7 @@ nothing on the host and sends no network traffic, except one read-only session t
 | Host | Demo targets (mock LLM and practice apps) | Sandbox runs |
 | --- | --- | --- |
 | Linux, x86_64 or aarch64, with KVM | Yes | Yes, after setup (see [Set up sandbox runs on Linux](#set-up-sandbox-runs-on-linux)): `luigi run` then runs every attempt in a Firecracker guest |
-| Linux without KVM (VM, cloud instance, container) | Yes | After enabling KVM (see below), then the same setup |
+| Linux without KVM (VM, cloud instance, container) | Yes | In gVisor sandboxes after the gVisor setup (see [Set up gVisor sandboxes](#set-up-gvisor-sandboxes-linux-without-kvm)), with weaker limits; or enable KVM, then the Firecracker setup |
 | macOS, Apple silicon or Intel | Yes | No: use a Linux host or VM |
 | Windows | Not yet: use WSL2 or a Linux host | Not yet |
 | Other systems or CPUs | No | No |
@@ -98,10 +98,48 @@ All are optional environment variables. A path must be absolute. An empty value 
 | `LUIGI_FIRECRACKER_BIN` | `/usr/local/bin/firecracker` | Firecracker binary |
 | `LUIGI_JAILER_BIN` | `/usr/local/bin/jailer` | Jailer binary |
 | `LUIGI_SUDO_BIN` | `/usr/bin/sudo` | `sudo` used to start the jailer |
+| `LUIGI_RUNSC_BIN` | `/usr/local/lib/luigi-gvisor/runsc` | The pinned gVisor `runsc`; its `gvisor-bin/` helpers must be next to it |
 | `LUIGI_GUEST_IMAGE_DIR` | `<sandbox root>/images/luigi-guest-agent` | Folder with the guest image |
 | `LUIGI_AI_GUEST_IMAGE_DIR` | `<sandbox root>/images/luigi-ai-guest` | Folder with the AI guest image (fixture apps); checked when it exists |
 | `LUIGI_MODEL_IMAGE_DIR` | `<sandbox root>/images/luigi-model-server` | Folder with the local model image; checked when it exists |
 | `LUIGI_JAILER_CGROUP_PARENT` | `luigi` | Parent cgroup name: 1 to 32 characters from `a-z`, `0-9`, `-` and `_` |
+
+## Set up gVisor sandboxes (Linux without KVM)
+
+Without KVM, `luigi run` can still isolate every attempt: in a rootless gVisor sandbox (`runsc`), with no network
+and a read-only root ([ADR-0070](../adr/0070-gvisor-fallback-policy.md),
+[ADR-0079](../adr/0079-gvisor-backend-runsc-pinning-bundle-and-limits.md)). `runsc` never runs as root and needs
+no sudo rule. Its limits are weaker than Firecracker's: memory, processes, open files and CPU time are capped per
+process, but the CPU count and total memory are not. Runs that count for the MVP gate still need Firecracker. The
+local model (`--model local`) needs Firecracker too.
+
+1. **The pinned `runsc`.** Download the pinned gVisor release (the script checks the archive and every file against
+   `sandbox-images/gvisor-pins.toml`), then install `runsc` and its `gvisor-bin/` helpers into a folder only root
+   can write:
+
+   ```sh
+   python3 -I sandbox-images/build-guest-image.py fetch-gvisor --arch x86_64 --dest /tmp/luigi-gvisor
+   sudo install -d -o root -g root -m 0755 /usr/local/lib/luigi-gvisor /usr/local/lib/luigi-gvisor/gvisor-bin
+   sudo install -o root -g root -m 0755 /tmp/luigi-gvisor/runsc /usr/local/lib/luigi-gvisor/runsc
+   sudo install -o root -g root -m 0755 /tmp/luigi-gvisor/gvisor-bin/* /usr/local/lib/luigi-gvisor/gvisor-bin/
+   ```
+
+   Use `--arch aarch64` on an Arm host.
+2. **User namespaces for `runsc` only.** Ubuntu 23.10 and newer restrict unprivileged user namespaces. Do not turn
+   the restriction off; load the shipped AppArmor profile, which allows them for the install folder only:
+
+   ```sh
+   sudo install -o root -g root -m 0644 sandbox-images/host/luigi-gvisor.apparmor /etc/apparmor.d/luigi-gvisor
+   sudo apparmor_parser -r /etc/apparmor.d/luigi-gvisor
+   ```
+
+3. **The guest images and the sandbox folder.** The same two images as for Firecracker (step 3 above), built with
+   this version of the build script: gVisor runs the agent copy it keeps next to `guest-image.json`. Create
+   `/srv/luigi` (or the folder in `LUIGI_SANDBOX_ROOT`) and give it to your user.
+4. **Check it.** `luigi doctor` should show PASS for `runsc`, `user-namespaces`, `guest-image` and `ai-guest-image`,
+   a WARN for `gvisor-limits`, and `gVisor sandbox runs` as `yes`. From now on `luigi run` uses gVisor when
+   Firecracker is not ready (`LUIGI_SANDBOX_BACKEND=auto`); set `LUIGI_SANDBOX_BACKEND=gvisor` to make a problem an
+   error instead of a run on loopback. Every output shows the backend.
 
 ## Reading the output
 
@@ -116,7 +154,10 @@ up. The exit code is `0` when nothing fails, `1` when something needs fixing, an
 `luigi doctor --format json` in scripts.
 
 On Linux, `doctor` also checks the pinned `firecracker` and `jailer`, the `guest-image`, `ai-guest-image` and
-`model-image`, and `sudo`, and reports `egress-deny`. On other systems these checks print `not checked`. `Sandbox runs`
+`model-image`, `sudo`, the pinned `runsc`, `user-namespaces` and `gvisor-limits`, and reports `egress-deny`.
+`gVisor sandbox runs` is `yes` when `runsc`, `user-namespaces`, `guest-image` and `ai-guest-image` pass; `luigi run`
+uses gVisor when sandbox runs (Firecracker) are not ready. `gvisor-limits` warns when KVM is not usable, because the
+gVisor limits are weaker. On other systems these checks print `not checked`. `Sandbox runs`
 is `yes` when all of them pass, except `model-image` (only `--model local` needs it) and `egress-deny`, which only
 must not fail; `luigi run` then uses Firecracker. By default `doctor` changes nothing and starts no sandbox, so `egress-deny`
 is `not checked` on Linux too. Add `--boot-canary` to start one short-lived sandbox, check that it cannot reach the
@@ -139,6 +180,11 @@ migration level, the three Luigi roles and whether the session uses TLS. It chan
 | `only … free` | Less than 2 GiB free where Luigi runs | Free space, or run Luigi from a disk with more room |
 | `… is not supported yet` (Windows) | Windows targets need a license and come later ([ADR-0028](../adr/0028-target-platform-coverage.md)) | Use WSL2 or a Linux host |
 | `not checked: sandbox runs need Linux` (`firecracker`, `jailer`, `guest-image`, `ai-guest-image`, `model-image`, `sudo`, `egress-deny`) | This host is not Linux, so nothing is run or read | Nothing to do for demo targets. Use a Linux host for sandbox runs |
+| `runsc not found at …` | gVisor is not installed, or `LUIGI_RUNSC_BIN` points elsewhere | Install the pinned release (see [Set up gVisor sandboxes](#set-up-gvisor-sandboxes-linux-without-kvm)), or set the variable |
+| `runsc reports …, but the pinned release is required` / `runsc at … does not match the pins` | Another gVisor release, or a changed file | Install the pinned release with `fetch-gvisor` |
+| `AppArmor restricts user namespaces and the luigi-gvisor profile is not loaded` | Ubuntu restricts user namespaces for programs without a profile | Load `sandbox-images/host/luigi-gvisor.apparmor` (see above); do not turn the restriction off |
+| `AppArmor restricts user namespaces and the luigi-gvisor profile is not installed` | `/etc/apparmor.d/luigi-gvisor` is missing (a normal user cannot read the loaded profiles, so the doctor checks the file) | Install and load `sandbox-images/host/luigi-gvisor.apparmor` (see above) |
+| `unprivileged user namespaces are turned off on this host` | A sysctl turns user namespaces off for every user | Allow them (`user.max_user_namespaces` above 0), or use a host with KVM |
 | `Firecracker not found at …` / `jailer not found at …` | The binary is not at the default path or the path in `LUIGI_FIRECRACKER_BIN` / `LUIGI_JAILER_BIN` | Install the pinned release (see above), or set the variable |
 | `Firecracker … found, but … is required` / `jailer … found, but … is required` | The installed version is not the pinned one | Install the pinned release (see above) |
 | `Firecracker at … could not be run` / `jailer at … could not be run` | The file is not executable, is built for another CPU, or did not print its version | Check that the file is executable and built for this CPU |

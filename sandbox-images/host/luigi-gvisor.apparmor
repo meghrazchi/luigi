@@ -1,0 +1,25 @@
+# luigi-gvisor.apparmor
+#
+# Purpose: lets the pinned gVisor runsc and its gvisor-bin/ helpers create user namespaces on hosts
+# that restrict unprivileged user namespaces (Ubuntu 23.10 and newer set
+# kernel.apparmor_restrict_unprivileged_userns=1). Rootless runsc needs a user namespace to start
+# its sandbox without root (ADR-0070, ADR-0079). The profile adds that one permission and nothing
+# else; it does not turn the host-wide restriction off for other programs.
+#
+# The path must match the install folder of `build-guest-image.py fetch-gvisor` (default
+# /usr/local/lib/luigi-gvisor, owned by root and not writable by the Luigi user). Edit the path if
+# you install runsc elsewhere, and keep that folder root-owned: any program in it may create user
+# namespaces.
+#
+# Install (as root), then check with `luigi doctor` (check `user-namespaces`):
+#   install -m 0644 luigi-gvisor.apparmor /etc/apparmor.d/luigi-gvisor
+#   apparmor_parser -r /etc/apparmor.d/luigi-gvisor
+
+abi <abi/4.0>,
+include <tunables/global>
+
+profile luigi-gvisor /usr/local/lib/luigi-gvisor/** flags=(unconfined) {
+  userns,
+
+  include if exists <local/luigi-gvisor>
+}

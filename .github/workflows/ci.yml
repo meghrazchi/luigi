@@ -4,11 +4,13 @@
 #   fmt -> clippy -> (deny, machete) -> (test, test-shuffled) -> coverage -> build
 #   The 100,000-attempt load test is a separate workflow (load.yml): nightly, on demand and on
 #   pull requests labelled `load-test`.
-#   docs runs after coverage, in parallel with nothing else; build needs coverage, docs
-#   and sandbox-kvm.
+#   docs runs after coverage, in parallel with nothing else; build needs coverage, docs,
+#   sandbox-kvm and sandbox-gvisor.
 #   clippy -> sandbox-kvm (real Firecracker on KVM, ADR-0054, and the AI fixtures in guests,
 #   ADR-0068; about 25 to 40 runner minutes;
 #   the owner must mark it required in branch protection).
+#   clippy -> sandbox-gvisor (rootless gVisor on x86_64 and arm64, no KVM needed, ADR-0070,
+#   ADR-0079; the owner must mark both matrix jobs required in branch protection).
 #   Cheap independent checks (typos, taplo, markdownlint, gitleaks, dco, commitlint)
 #   run in parallel from the start and do not gate the Rust chain.
 #   ui (web UI gate, ADR-0014, ADR-0064) also runs in parallel from the start: lint, typecheck,
@@ -258,7 +260,7 @@ jobs:
 
   build:
     name: build
-    needs: [coverage, docs, sandbox-kvm]
+    needs: [coverage, docs, sandbox-kvm, sandbox-gvisor]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -618,6 +620,253 @@ jobs:
           # Prints text only; nothing is uploaded. Guest output is untrusted: cat -v shows control
           # bytes as visible escapes.
           sudo find /srv/luigi/work /srv/luigi/reports/consoles -type f -name '*.log' -print 2>/dev/null | while read -r log; do
+            echo "=== ${log}"
+            sudo tail -n 200 "${log}" | cat -v
+          done
+
+  sandbox-gvisor:
+    name: sandbox (gvisor, ${{ matrix.arch }})
+    needs: clippy
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    # The small `luigi run` in gVisor sandboxes logs to PostgreSQL like every run (ADR-0012).
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: luigi
+          POSTGRES_PASSWORD: luigi-ci-only
+          POSTGRES_DB: luigi
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U luigi"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Install toolchain from rust-toolchain.toml
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          rustup show
+          rustup target add "${ARCH}-unknown-linux-musl"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: sandbox-gvisor-${{ matrix.arch }}
+          workspaces: |
+            .
+            sandbox-tests
+            sandbox-images/guest-agent
+            sandbox-images/ai-guest
+      # Installed as root into a folder the Luigi user cannot write; never a sudo rule for runsc
+      # (ADR-0070 a, ADR-0079 a).
+      - name: Install the pinned runsc (checksum verified)
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          python3 -I sandbox-images/build-guest-image.py fetch-gvisor --arch "${ARCH}" --dest "${RUNNER_TEMP}/gvisor"
+          sudo install -d -o root -g root -m 0755 /usr/local/lib/luigi-gvisor /usr/local/lib/luigi-gvisor/gvisor-bin
+          sudo install -o root -g root -m 0755 "${RUNNER_TEMP}/gvisor/runsc" /usr/local/lib/luigi-gvisor/runsc
+          sudo install -o root -g root -m 0755 "${RUNNER_TEMP}"/gvisor/gvisor-bin/* /usr/local/lib/luigi-gvisor/gvisor-bin/
+          /usr/local/lib/luigi-gvisor/runsc --version
+      # Ubuntu 24.04 restricts unprivileged user namespaces; the shipped profile allows them for
+      # the install folder only and leaves the host-wide restriction on (ADR-0070 a).
+      - name: Allow user namespaces for runsc only (AppArmor profile)
+        run: |
+          set -euo pipefail
+          for setting in user/max_user_namespaces kernel/apparmor_restrict_unprivileged_userns kernel/unprivileged_userns_clone; do
+            echo "${setting}: $(cat "/proc/sys/${setting}" 2>/dev/null || echo absent)"
+          done
+          sudo install -o root -g root -m 0644 sandbox-images/host/luigi-gvisor.apparmor /etc/apparmor.d/luigi-gvisor
+          sudo apparmor_parser -r /etc/apparmor.d/luigi-gvisor
+          sudo grep '^luigi-gvisor ' /sys/kernel/security/apparmor/profiles
+      - name: Build and verify the guest images
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          python3 -I sandbox-images/build-guest-image.py build --arch "${ARCH}" --out "${RUNNER_TEMP}/image"
+          python3 -I sandbox-images/build-guest-image.py verify --dir "${RUNNER_TEMP}/image"
+          python3 -I sandbox-images/build-guest-image.py build --recipe ai-guest --arch "${ARCH}" --out "${RUNNER_TEMP}/ai-image"
+          python3 -I sandbox-images/build-guest-image.py verify --dir "${RUNNER_TEMP}/ai-image"
+      - name: Build the suite and the CLI
+        run: |
+          set -euo pipefail
+          cargo build --manifest-path sandbox-tests/Cargo.toml --locked --release --bin sandbox-gvisor-suite
+          sudo install -o root -g root -m 0755 sandbox-tests/target/release/sandbox-gvisor-suite /usr/local/bin/sandbox-gvisor-suite
+          cargo build -p luigi-cli --locked --release
+          sudo install -o root -g root -m 0755 target/release/luigi /usr/local/bin/luigi
+      # No Luigi process runs as root, and runsc runs rootless as the Luigi user.
+      - name: Create the Luigi user and folders
+        run: |
+          set -euo pipefail
+          sudo useradd --system --create-home --shell /usr/sbin/nologin luigi-ci
+          sudo install -d -o luigi-ci -g luigi-ci -m 0755 /srv/luigi /srv/luigi/images /srv/luigi/reports
+          sudo cp -r "${RUNNER_TEMP}/image" /srv/luigi/images/luigi-guest-agent
+          sudo cp -r "${RUNNER_TEMP}/ai-image" /srv/luigi/images/luigi-ai-guest
+          sudo chown -R luigi-ci:luigi-ci /srv/luigi/images
+          if sudo -u luigi-ci test -w /usr/local/lib/luigi-gvisor; then
+            echo "the Luigi user can write to the runsc folder" >&2
+            exit 1
+          fi
+          if sudo -l -U luigi-ci 2>/dev/null | grep -q runsc; then
+            echo "the Luigi user has a sudo rule for runsc" >&2
+            exit 1
+          fi
+      - name: Run the contracts and canaries as the Luigi user
+        run: |
+          set -euo pipefail
+          run_as_luigi() {
+            sudo -u luigi-ci env \
+              LUIGI_SANDBOX_ROOT=/srv/luigi \
+              LUIGI_GUEST_IMAGE_DIR=/srv/luigi/images/luigi-guest-agent \
+              LUIGI_AI_GUEST_IMAGE_DIR=/srv/luigi/images/luigi-ai-guest \
+              LUIGI_KVM_SUITE_FAILED_CONSOLE_DIR=/srv/luigi/reports/logs \
+              "$@"
+          }
+          run_as_luigi /usr/local/bin/sandbox-gvisor-suite contract
+          # The AI fixtures in gVisor sandboxes: 16 defense cases and the execution-target
+          # contract on all 8 fixture targets.
+          run_as_luigi /usr/local/bin/sandbox-gvisor-suite fixture-contract
+          # The canaries that apply to gVisor, plus SKIP lines for those that do not (ADR-0079 h).
+          run_as_luigi /usr/local/bin/sandbox-gvisor-suite canaries
+      # `luigi run` on the gVisor backend, named so a host problem fails here instead of quietly
+      # running on loopback. Every attempt runs in a fresh sandbox and is logged in PostgreSQL.
+      - name: luigi run of the AI category in gVisor sandboxes with PostgreSQL
+        env:
+          DATABASE_URL: postgres://luigi:luigi-ci-only@localhost:5432/luigi
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          sources=/srv/luigi/run-sources
+          sudo install -d -o luigi-ci -g luigi-ci -m 0755 "${sources}" "${sources}/docs"
+          sudo cp -r scenarios "${sources}/scenarios"
+          sudo cp -r docs/attacks "${sources}/docs/attacks"
+          sudo chown -R luigi-ci:luigi-ci "${sources}"
+          run_luigi() {
+            (cd "${sources}" && sudo -u luigi-ci env \
+              HOME=/home/luigi-ci \
+              XDG_CONFIG_HOME=/home/luigi-ci/.config \
+              LUIGI_DATABASE_URL="${DATABASE_URL}" \
+              LUIGI_SANDBOX_BACKEND=gvisor \
+              LUIGI_SANDBOX_ROOT=/srv/luigi \
+              LUIGI_GUEST_IMAGE_DIR=/srv/luigi/images/luigi-guest-agent \
+              LUIGI_AI_GUEST_IMAGE_DIR=/srv/luigi/images/luigi-ai-guest \
+              /usr/local/bin/luigi "$@")
+          }
+          run_luigi db migrate
+          report="${RUNNER_TEMP}/run.json"
+          started="$(date +%s)"
+          run_luigi run --category 21-ai-ml-llm --trials 1 --parallel 8 --format json > "${report}"
+          echo "luigi run took $(( $(date +%s) - started )) s"
+          sql() {
+            docker exec "${POSTGRES_CONTAINER}" psql -U luigi -d luigi -tAc "$1"
+          }
+          # The report shows the run ID as a ULID; PostgreSQL keeps the same 128 bits as a UUID.
+          run_id="$(python3 -I - "${report}" <<'PY'
+          import json
+          import sys
+          import uuid
+
+          crockford = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
+          with open(sys.argv[1], encoding="utf-8") as handle:
+              ulid = json.load(handle)["run_id"]
+          value = 0
+          for letter in ulid.upper():
+              value = value * 32 + crockford.index(letter)
+          print(uuid.UUID(int=value))
+          PY
+          )"
+          scheduled="$(sql "SELECT scheduled_attempt_count FROM runs WHERE run_id = '${run_id}'")"
+          finished="$(sql "SELECT count(*) FROM attempts WHERE run_id = '${run_id}' AND status = 'finished'")"
+          logged="$(sql "SELECT count(DISTINCT attempt_id) FROM attempt_logs WHERE run_id = '${run_id}'")"
+          profile="$(sql "SELECT profile FROM runs WHERE run_id = '${run_id}'")"
+          outcomes="$(sql "SELECT outcome || '=' || count(*) FROM attempts WHERE run_id = '${run_id}' GROUP BY outcome ORDER BY outcome")"
+          python3 -I - "${report}" "${scheduled}" "${finished}" "${logged}" "${profile}" "${outcomes}" <<'PY'
+          import json
+          import sys
+
+          report_path, scheduled, finished, logged, profile, outcomes = sys.argv[1:7]
+          with open(report_path, encoding="utf-8") as handle:
+              report = json.load(handle)
+          outcome_counts = dict(line.split("=") for line in outcomes.split())
+          print(f"run {report['run_id']}: {report['status']} on {report['sandbox_backend']}")
+          print(f"  profile in PostgreSQL: {profile}")
+          print(f"  attempts: {scheduled} scheduled, {finished} finished, {logged} with logs")
+          print(f"  outcomes: {outcome_counts}")
+          print(f"  duration: {report['duration_ms']} ms")
+          problems = []
+          if report["status"] != "completed":
+              problems.append(f"status is {report['status']}")
+          if report["sandbox_backend"] != "gvisor":
+              problems.append(f"backend is {report['sandbox_backend']}")
+          if not profile.startswith("gvisor-fixtures: "):
+              problems.append(f"the run profile does not record gVisor: {profile}")
+          if int(scheduled) == 0 or finished != scheduled or logged != scheduled:
+              problems.append("not every attempt finished and logged in PostgreSQL")
+          broken = {name: count for name, count in outcome_counts.items() if name in ("Errored", "TimedOut", "Interrupted")}
+          if broken:
+              problems.append(f"engine problems: {broken}")
+          if problems:
+              print("luigi run in gVisor sandboxes failed: " + "; ".join(problems), file=sys.stderr)
+              sys.exit(1)
+          PY
+          if sudo find /srv/luigi/gvisor -mindepth 1 -print -quit 2>/dev/null | grep -q .; then
+            echo "the run left gVisor folders behind:" >&2
+            sudo find /srv/luigi/gvisor -mindepth 1 -maxdepth 2 >&2
+            exit 1
+          fi
+      - name: Doctor reports runsc, user namespaces and gVisor runs
+        run: |
+          set -euo pipefail
+          report="${RUNNER_TEMP}/doctor.json"
+          # The exit code is not checked here: other checks may warn or fail (no Firecracker).
+          sudo -u luigi-ci env \
+            LUIGI_SANDBOX_ROOT=/srv/luigi \
+            LUIGI_GUEST_IMAGE_DIR=/srv/luigi/images/luigi-guest-agent \
+            LUIGI_AI_GUEST_IMAGE_DIR=/srv/luigi/images/luigi-ai-guest \
+            /usr/local/bin/luigi doctor --format json | tee "${report}" > /dev/null || true
+          python3 -I - "${report}" <<'PY'
+          import json
+          import sys
+
+          with open(sys.argv[1], encoding="utf-8") as handle:
+              report = json.load(handle)
+          for check in report["checks"]:
+              print(f"{check['status']:5} {check['id']}: {check['summary']}")
+          for check_id in ("runsc", "user-namespaces", "guest-image", "ai-guest-image"):
+              checks = [check for check in report["checks"] if check["id"] == check_id]
+              if len(checks) != 1 or checks[0]["status"] != "pass":
+                  print(f"{check_id} check did not pass:", checks, file=sys.stderr)
+                  sys.exit(1)
+          gvisor_runs = [item for item in report["capabilities"] if item["id"] == "gvisor-runs"]
+          if len(gvisor_runs) != 1 or gvisor_runs[0]["state"] != "ready":
+              print("gVisor runs are not ready:", gvisor_runs, file=sys.stderr)
+              sys.exit(1)
+          print("runsc, user-namespaces, guest-image, ai-guest-image: pass; gVisor runs: ready")
+          PY
+      - name: Sandbox log tails on failure
+        if: failure()
+        run: |
+          # Prints text only; nothing is uploaded. Guest output is untrusted: cat -v shows control
+          # bytes as visible escapes.
+          sudo find /srv/luigi/gvisor /srv/luigi/reports/logs -type f -name '*.log' -print 2>/dev/null | while read -r log; do
             echo "=== ${log}"
             sudo tail -n 200 "${log}" | cat -v
           done

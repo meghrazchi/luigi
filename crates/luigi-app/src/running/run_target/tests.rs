@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 
 use luigi_core::{
+    execution::sandbox_backend::BackendAvailability,
     ports::os_family::OsFamily,
     primitives::ids::{SandboxProfileName, TargetId},
     scenarios::actions::{ActionAllowlist, ActionName},
@@ -102,9 +103,9 @@ fn start_run_target_when_loopback_starts_the_fixtures_with_the_loopback_backend(
 }
 
 #[test]
-fn start_run_target_when_gvisor_is_asked_for_refuses_as_not_wired() {
+fn start_run_target_when_gvisor_cannot_start_refuses_as_unavailable() {
     block_on(async {
-        // Act
+        // Act: the test host has no pinned runsc (or no Linux).
         let error = start_run_target(TargetChoice::mock(SandboxBackend::Gvisor), ids())
             .await
             .err()
@@ -114,9 +115,33 @@ fn start_run_target_when_gvisor_is_asked_for_refuses_as_not_wired() {
         assert!(
             matches!(
                 &error,
-                RunError::Backend(BackendSelectionError::NotWired {
-                    backend: SandboxBackend::Gvisor
+                RunError::Backend(BackendSelectionError::Unavailable {
+                    backend: SandboxBackend::Gvisor,
+                    ..
                 })
+            ),
+            "{error}"
+        );
+    });
+}
+
+#[test]
+fn start_run_target_with_the_local_model_on_gvisor_refuses_with_a_hint() {
+    block_on(async {
+        // Act
+        let choice = TargetChoice {
+            backend: SandboxBackend::Gvisor,
+            model: RunModel::Local,
+        };
+        let error = start_run_target(choice, ids()).await.err().unwrap();
+
+        // Assert
+        assert!(
+            matches!(
+                &error,
+                RunError::LocalModelNeedsFirecracker {
+                    selected: SandboxBackend::Gvisor
+                }
             ),
             "{error}"
         );
@@ -230,7 +255,7 @@ fn sandbox_target_when_the_target_cannot_be_built_names_the_reason() {
 fn kvm_host() -> BackendProbes {
     BackendProbes {
         firecracker: BackendAvailability::Available,
-        ..BackendProbes::not_wired()
+        gvisor: BackendAvailability::Available,
     }
 }
 
@@ -239,7 +264,16 @@ fn host_without_kvm() -> BackendProbes {
         firecracker: BackendAvailability::Unavailable {
             reason: "kvm: KVM is not available".to_owned(),
         },
-        ..BackendProbes::not_wired()
+        gvisor: BackendAvailability::Unavailable {
+            reason: "runsc: runsc is not installed".to_owned(),
+        },
+    }
+}
+
+fn host_with_only_gvisor() -> BackendProbes {
+    BackendProbes {
+        gvisor: BackendAvailability::Available,
+        ..host_without_kvm()
     }
 }
 
@@ -260,7 +294,23 @@ fn select_backend_with_when_unset_or_auto_takes_firecracker_on_a_kvm_host() {
 }
 
 #[test]
-fn select_backend_with_when_unset_or_auto_without_kvm_takes_loopback() {
+fn select_backend_with_when_unset_or_auto_without_kvm_but_with_runsc_takes_gvisor() {
+    // Arrange
+    let unset = |_: &str| None;
+
+    // Act
+    let selected = [
+        select_backend_with(&unset, &host_with_only_gvisor).unwrap(),
+        select_backend_with(&environment_with("auto"), &host_with_only_gvisor).unwrap(),
+        select_backend_with(&environment_with("gvisor"), &host_with_only_gvisor).unwrap(),
+    ];
+
+    // Assert
+    assert_eq!(selected, [SandboxBackend::Gvisor; 3]);
+}
+
+#[test]
+fn select_backend_with_when_unset_or_auto_without_kvm_or_runsc_takes_loopback() {
     // Arrange
     let unset = |_: &str| None;
 
@@ -303,7 +353,7 @@ fn select_backend_with_when_a_named_backend_is_unavailable_refuses_with_a_hint()
     let firecracker = select_backend_with(&environment_with("firecracker"), &host_without_kvm)
         .unwrap_err()
         .to_string();
-    let gvisor = select_backend_with(&environment_with("gvisor"), &kvm_host)
+    let gvisor = select_backend_with(&environment_with("gvisor"), &host_without_kvm)
         .unwrap_err()
         .to_string();
 
@@ -316,17 +366,17 @@ fn select_backend_with_when_a_named_backend_is_unavailable_refuses_with_a_hint()
         firecracker.contains("never replaces a backend you named"),
         "{firecracker}"
     );
-    assert!(gvisor.contains("not wired into runs yet"), "{gvisor}");
+    assert!(gvisor.contains("runsc is not installed"), "{gvisor}");
     assert!(gvisor.contains("LUIGI_SANDBOX_BACKEND=auto"), "{gvisor}");
 }
 
 #[test]
-fn backend_probes_when_called_never_offers_gvisor_yet() {
+fn backend_probes_when_called_asks_the_preflight_about_gvisor() {
     // Act
     let probes = backend_probes();
 
     // Assert
-    assert_eq!(probes.gvisor, BackendAvailability::NotWired);
+    assert_ne!(probes.gvisor, BackendAvailability::NotWired);
 }
 
 #[test]

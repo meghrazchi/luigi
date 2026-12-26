@@ -59,6 +59,12 @@ pub enum CheckId {
     ModelImage,
     /// The sudo that starts the jailer can load the narrow jailer rule.
     Sudo,
+    /// The pinned gVisor `runsc` and its helpers are installed (ADR-0079 a).
+    Runsc,
+    /// Unprivileged user namespaces are allowed for rootless `runsc` (ADR-0070 a).
+    UserNamespaces,
+    /// How the gVisor limits compare with Firecracker's (ADR-0070, ADR-0079 c).
+    GvisorLimits,
     /// Sandbox egress is denied.
     EgressDeny,
     /// The PostgreSQL database is reachable, new enough, migrated and has the Luigi roles. The
@@ -89,6 +95,9 @@ impl CheckId {
             Self::AiGuestImage => "ai-guest-image",
             Self::ModelImage => "model-image",
             Self::Sudo => "sudo",
+            Self::Runsc => "runsc",
+            Self::UserNamespaces => "user-namespaces",
+            Self::GvisorLimits => "gvisor-limits",
             Self::EgressDeny => "egress-deny",
             Self::Database => "database",
         }
@@ -176,6 +185,8 @@ pub enum CapabilityId {
     DemoTargets,
     /// Scenario attempts inside microVM sandboxes.
     SandboxRuns,
+    /// Scenario attempts inside rootless gVisor sandboxes, the fallback without KVM (ADR-0070).
+    GvisorRuns,
 }
 
 impl CapabilityId {
@@ -192,6 +203,7 @@ impl CapabilityId {
         match self {
             Self::DemoTargets => "Demo targets (mock LLM and practice apps)",
             Self::SandboxRuns => "Sandbox runs",
+            Self::GvisorRuns => "gVisor sandbox runs (fallback without KVM)",
         }
     }
 }
@@ -342,6 +354,9 @@ mod tests {
         assert_eq!(CheckId::Sudo.slug(), "sudo");
         assert_eq!(CheckId::EgressDeny.slug(), "egress-deny");
         assert_eq!(CheckId::Database.slug(), "database");
+        assert_eq!(CheckId::Runsc.slug(), "runsc");
+        assert_eq!(CheckId::UserNamespaces.slug(), "user-namespaces");
+        assert_eq!(CheckId::GvisorLimits.slug(), "gvisor-limits");
     }
 
     #[test]
@@ -352,6 +367,7 @@ mod tests {
                 .starts_with("Demo targets")
         );
         assert_eq!(CapabilityId::SandboxRuns.label(), "Sandbox runs");
+        assert!(CapabilityId::GvisorRuns.label().starts_with("gVisor"));
         assert_eq!(CapabilityState::Ready.label(), "ready");
         assert!(
             CapabilityState::NotInThisVersion

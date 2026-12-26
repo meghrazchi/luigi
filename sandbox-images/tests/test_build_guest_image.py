@@ -8,12 +8,14 @@ import struct
 import tarfile
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 SCRIPT = HERE.parent / "build-guest-image.py"
 PINS_FILE = HERE.parent / "pins.toml"
 ROOTFS_FILE = HERE.parent / "guest-agent-rootfs.toml"
+GVISOR_PINS_FILE = HERE.parent / "gvisor-pins.toml"
 
 spec = importlib.util.spec_from_file_location("build_guest_image", SCRIPT)
 tool = importlib.util.module_from_spec(spec)
@@ -425,6 +427,155 @@ class ManifestTests(unittest.TestCase):
                 tool.verify_image(pins, digest, image)
             with self.assertRaisesRegex(tool.BuildError, "other pins"):
                 tool.verify_image(pins, "e" * 64, image)
+
+
+class GvisorTests(unittest.TestCase):
+    """fetch-gvisor: the pins, the archive extraction and the agent copy (ADR-0079)."""
+
+    def pins(self):
+        return tool.load_gvisor_pins(GVISOR_PINS_FILE)
+
+    def test_bundled_pins_pin_runsc_and_its_helpers_for_both_arches(self):
+        pins = self.pins()
+        release = pins["gvisor"]["release"]
+        self.assertEqual(pins["gvisor"]["version_line"], f"runsc version release-{release}")
+        for arch in tool.ARCHES:
+            files = pins["gvisor"][arch]["files"]
+            self.assertIn("runsc", files)
+            self.assertIn("gvisor-bin/gvisor_sentry", files)
+            self.assertIn(f"/{release}/", pins["gvisor"][arch]["url"])
+
+    def raw_pins(self):
+        return tool.tomllib.loads(Path(GVISOR_PINS_FILE).read_text(encoding="utf-8"))
+
+    def test_validate_accepts_the_bundled_file_with_hashes_on_their_own_lines(self):
+        tool.validate_gvisor_pins(self.raw_pins())
+        for line in Path(GVISOR_PINS_FILE).read_text(encoding="utf-8").splitlines():
+            if "sentry" in line:
+                self.assertNotRegex(line, "[0-9a-f]{64}")
+
+    def test_validate_refuses_each_broken_field(self):
+        def broken(change):
+            pins = self.raw_pins()
+            change(pins)
+            with self.assertRaises(tool.BuildError):
+                tool.validate_gvisor_pins(pins)
+
+        def files(pins):
+            return pins["gvisor"]["x86_64"]["files"]
+
+        broken(lambda pins: pins.update(schema_version=2))
+        broken(lambda pins: pins.pop("gvisor"))
+        broken(lambda pins: pins["gvisor"].update(release="latest"))
+        broken(lambda pins: pins["gvisor"].update(version_line="runsc version release-1"))
+        broken(lambda pins: pins["gvisor"].pop("aarch64"))
+        broken(lambda pins: pins["gvisor"]["x86_64"].update(url="http://example.test/a"))
+        broken(lambda pins: pins["gvisor"]["x86_64"].update(archive_sha256="0" * 64))
+        broken(lambda pins: files(pins).pop(0))
+        broken(lambda pins: files(pins).append({"sha256": "a" * 64, "path": "../runsc"}))
+        broken(lambda pins: files(pins).append({"sha256": "bad", "path": "gvisor-bin/x"}))
+        broken(lambda pins: files(pins).append(dict(files(pins)[0])))
+        broken(lambda pins: files(pins).append({"path": "gvisor-bin/x"}))
+        broken(lambda pins: pins["gvisor"]["x86_64"].update(files={"runsc": "a" * 64}))
+
+    def test_load_refuses_an_unreadable_file(self):
+        with self.assertRaisesRegex(tool.BuildError, "gvisor-pins.toml"):
+            tool.load_gvisor_pins("/nonexistent/gvisor-pins.toml")
+
+    def build_archive(self, folder, members):
+        archive = Path(folder) / "gvisor.tar.bz2"
+        with tarfile.open(archive, "w:bz2") as tar:
+            for name, data in members.items():
+                info = tarfile.TarInfo(name)
+                info.size = len(data)
+                tar.addfile(info, io.BytesIO(data))
+        return archive
+
+    @staticmethod
+    def digest(data):
+        return hashlib.sha256(data).hexdigest()
+
+    def test_extract_writes_only_the_pinned_files_and_checks_each_hash(self):
+        files = {"runsc": self.digest(b"runsc"), "gvisor-bin/gvisor_sentry": self.digest(b"sentry")}
+        with tempfile.TemporaryDirectory() as folder:
+            archive = self.build_archive(
+                folder,
+                {"runsc": b"runsc", "gvisor-bin/gvisor_sentry": b"sentry", "containerd-shim-runsc-v1": b"x"},
+            )
+            dest = Path(folder) / "out"
+            extracted = tool.extract_gvisor(archive, files, dest)
+            self.assertEqual(sorted(path.name for path in dest.iterdir()), ["gvisor-bin", "runsc"])
+            self.assertEqual(extracted["gvisor-bin/gvisor_sentry"].read_bytes(), b"sentry")
+            self.assertEqual(os.stat(dest / "runsc").st_mode & 0o777, 0o755)
+
+    def test_extract_deletes_a_file_that_does_not_match_its_pin(self):
+        with tempfile.TemporaryDirectory() as folder:
+            archive = self.build_archive(folder, {"runsc": b"changed"})
+            dest = Path(folder) / "out"
+            with self.assertRaisesRegex(tool.BuildError, "runsc does not match"):
+                tool.extract_gvisor(archive, {"runsc": self.digest(b"runsc")}, dest)
+            self.assertFalse((dest / "runsc").exists())
+
+    def test_extract_refuses_missing_members_links_and_non_archives(self):
+        with tempfile.TemporaryDirectory() as folder:
+            archive = self.build_archive(folder, {"other": b"x"})
+            with self.assertRaisesRegex(tool.BuildError, "does not contain"):
+                tool.extract_gvisor(archive, {"runsc": "a" * 64}, Path(folder) / "out")
+            linked = Path(folder) / "linked.tar.bz2"
+            with tarfile.open(linked, "w:bz2") as tar:
+                info = tarfile.TarInfo("runsc")
+                info.type = tarfile.SYMTYPE
+                info.linkname = "/etc/passwd"
+                tar.addfile(info)
+            with self.assertRaisesRegex(tool.BuildError, "regular file"):
+                tool.extract_gvisor(linked, {"runsc": "a" * 64}, Path(folder) / "out")
+            bad = Path(folder) / "bad.tar.bz2"
+            bad.write_bytes(b"not a tar")
+            with self.assertRaisesRegex(tool.BuildError, "cannot extract"):
+                tool.extract_gvisor(bad, {"runsc": "a" * 64}, Path(folder) / "out")
+
+    def test_fetch_downloads_verifies_and_extracts_the_pinned_archive(self):
+        with tempfile.TemporaryDirectory() as folder:
+            archive = self.build_archive(folder, {"runsc": b"runsc"})
+            payload = archive.read_bytes()
+            pins = {
+                "gvisor": {
+                    "x86_64": {
+                        "url": "https://example.test/gvisor.tar.bz2",
+                        "archive_sha256": self.digest(payload),
+                        "files": {"runsc": self.digest(b"runsc")},
+                    }
+                }
+            }
+            opener = DownloadTests.FakeOpener(payload)
+            extracted = tool.fetch_gvisor(pins, "x86_64", Path(folder) / "out", opener)
+            self.assertEqual(extracted["runsc"].read_bytes(), b"runsc")
+
+    def test_command_fetch_gvisor_prints_every_file_and_the_pinned_version(self):
+        arguments = tool.make_parser().parse_args(["fetch-gvisor", "--arch", "aarch64", "--dest", "/d"])
+        with tempfile.TemporaryDirectory() as folder:
+            runsc = Path(folder) / "runsc"
+            runsc.write_bytes(b"runsc")
+            with unittest.mock.patch.object(tool, "fetch_gvisor", return_value={"runsc": runsc}) as fetch, \
+                    unittest.mock.patch.object(tool.sys, "stdout", io.StringIO()) as output:
+                self.assertEqual(tool.command_fetch_gvisor(arguments), 0)
+        self.assertEqual(fetch.call_args.args[1:], ("aarch64", "/d"))
+        self.assertIn(self.digest(b"runsc"), output.getvalue())
+        self.assertIn("runsc version release-", output.getvalue())
+
+    def test_verify_agent_copy_accepts_a_match_or_no_copy_and_refuses_a_mismatch(self):
+        manifest = {"agent": {"sha256": self.digest(b"agent")}}
+        with tempfile.TemporaryDirectory() as folder:
+            image = Path(folder)
+            tool.verify_agent_copy(image, manifest)
+            (image / "luigi-guest-agent").write_bytes(b"agent")
+            tool.verify_agent_copy(image, manifest)
+            with self.assertRaisesRegex(tool.BuildError, "does not match"):
+                tool.verify_agent_copy(image, {"agent": None})
+            (image / "luigi-guest-agent").unlink()
+            (image / "luigi-guest-agent").mkdir()
+            with self.assertRaisesRegex(tool.BuildError, "cannot read"):
+                tool.verify_agent_copy(image, manifest)
 
 
 class CliTests(unittest.TestCase):

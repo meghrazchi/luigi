@@ -133,7 +133,7 @@ Split in four ([ADR-0068](../adr/0068-phase-2c-split-and-ai-targets-in-guests.md
 ### 2c-1: fixture apps and the mock LLM in Firecracker guests (MVP)
 
 - [x] Shared fixture-defense contract (8 fixtures, defense on and off) for every backend; one fixture core shared by the loopback target and the guest handlers.
-  The loopback and in-memory targets pass the contract on macOS; Firecracker guests pass it in the `sandbox (kvm)` job, together with the execution-target contract and the rate-limited fixture after a snapshot restore. gVisor joins in 2c-3.
+  The loopback and in-memory targets pass the contract on macOS; Firecracker guests pass it in the `sandbox (kvm)` job, together with the execution-target contract and the rate-limited fixture after a snapshot restore. gVisor sandboxes pass both contracts in the `sandbox (gvisor)` job.
 - [x] Guest agent protocol v2 (model upcalls), with a fuzz target.
 - [x] AI guest image (`sandbox-images/ai-guest/`), target routing and limits profiles, backend-neutral guest session code in `luigi-sandbox`.
   Target routing, the `ai-fixture`, `ai-fixture-local` and `model-server` limits profiles, the image catalog, the read-only data drive, the backend-neutral guest session and the AI guest image (`build --recipe ai-guest`, boot arguments `--role ai-fixture --fixture <target-id>`) are done.
@@ -150,7 +150,8 @@ Split in four ([ADR-0068](../adr/0068-phase-2c-split-and-ai-targets-in-guests.md
 
 ### 2c-3: gVisor fallback and Lima on macOS
 
-- [ ] gVisor adapter, rootless, automatic and labelled ([ADR-0070](../adr/0070-gvisor-fallback-policy.md)); `sandbox (gvisor)` CI job.
+- [x] gVisor adapter, rootless, automatic and labelled ([ADR-0070](../adr/0070-gvisor-fallback-policy.md)); `sandbox (gvisor)` CI job.
+  Done ([ADR-0079](../adr/0079-gvisor-backend-runsc-pinning-bundle-and-limits.md)): the pinned rootless `runsc` backend, `auto` selection, the doctor checks, `sandbox-gvisor-suite` (contracts and 13 adapted canaries) and the `sandbox (gvisor)` job. Verified on x86_64 and arm64 in [CI run 51647663106](https://github.com/meghrazchi/luigi/actions/runs/51647663106) (PR #51): both contracts, 13 of 13 canaries, and a `luigi run` of category 21 with 144 of 144 attempts finished and logged on `gvisor`.
 - [ ] Lima path on macOS (decision recorded when the work starts).
 
 ### 2c-4: supervisor seccomp
@@ -416,7 +417,7 @@ Starts only after Windows licensing for guest images is in place ([ADR-0028](../
 | P1 Core, catalog, AI probe model | 0.2.0 | Done, released 2026-12-12 |
 | P2a Execution port, mock LLM, fixtures | 0.3.0 | Done, released in 0.6.0 |
 | P2b Firecracker sandbox | 0.3.x | Done, released in 0.6.0: first green `sandbox (kvm)` run on 2026-12-15 (owner: make it a required check) |
-| P2c gVisor, Lima, model image, targets in guests | 0.3.x | 2c-1 (targets in guests) and 2c-2 (local model) done, released in 0.7.0; 2c-3 (gVisor, Lima) not started; 2c-4 (seccomp) done, verified in `sandbox (kvm)` |
+| P2c gVisor, Lima, model image, targets in guests | 0.3.x | 2c-1 (targets in guests) and 2c-2 (local model) done, released in 0.7.0; 2c-3 gVisor done, verified in `sandbox (gvisor)`; Lima not started; 2c-4 (seccomp) done, verified in `sandbox (kvm)` |
 | P3 Parallel engine, DB logging, rule judge | 0.4.0 | Done, released in 0.6.0 (built before P2c, [ADR-0055](../adr/0055-phase-3-engine-store-and-judge-seams.md)); open: the `load` CI job on an 8-core Linux runner |
 | P4 Stats engine + CLI | 0.5.0 | Released in 0.6.0, including `run resume` (built before P2c, [ADR-0057](../adr/0057-phase-4-stats-run-summary-and-local-fixture-runs.md)); open: the three-user run-summary test |
 | P4b Real LLM app testing (live) | 0.5.x | Waves 1 and 2 released in 0.7.0; open: the "real-like" app tests and the staging run (a team-run check) |

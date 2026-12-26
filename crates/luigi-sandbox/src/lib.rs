@@ -1,11 +1,14 @@
-//! Sandbox adapters (Firecracker with jailer and vsock on Linux), the backend-neutral guest
-//! session, guest image pins, host configuration and host preflight checks (ADR-0054).
+//! Sandbox adapters (Firecracker with jailer and vsock, and rootless gVisor, on Linux), the
+//! backend-neutral guest session, guest image pins, host configuration and host preflight checks
+//! (ADR-0054, ADR-0070).
 #![forbid(unsafe_code)]
 
 #[cfg(target_os = "linux")]
 pub mod firecracker;
 #[cfg(unix)]
 pub mod guest_session;
+#[cfg(target_os = "linux")]
+pub mod gvisor;
 pub mod host;
 pub mod images;
 pub mod preflight;

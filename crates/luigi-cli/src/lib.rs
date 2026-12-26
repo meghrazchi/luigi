@@ -215,12 +215,14 @@ mod tests {
         host::sandbox_config::{SandboxConfig, SandboxConfigError},
         images::{
             catalog::OptionalImages,
+            gvisor_pins::GvisorPins,
             manifest::{ImageError, VerifiedImage},
             pins::ArtifactPins,
         },
         preflight::{
             egress::{EgressProbe, EgressProbeResult},
             firecracker_tools::ToolVersion,
+            gvisor_checks::{RunscFacts, RunscVersion, UserNamespaceFacts},
             kvm::KvmStatus,
             resources::RECOMMENDED_FREE_BYTES,
             sudo_support::SudoVersion,
@@ -300,6 +302,15 @@ mod tests {
                     image: "model-server",
                 }),
             }
+        }
+        fn runsc_facts(&self, _config: &SandboxConfig, _pins: &GvisorPins) -> RunscFacts {
+            RunscFacts {
+                version: RunscVersion::Missing,
+                install: Ok(()),
+            }
+        }
+        fn user_namespace_facts(&self) -> UserNamespaceFacts {
+            UserNamespaceFacts::default()
         }
     }
 

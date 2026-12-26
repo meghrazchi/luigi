@@ -11,6 +11,10 @@ use super::{
     egress::{EgressProbe, SkippedEgressProbe, check_egress_denied},
     firecracker_tools::{ToolVersion, evaluate_tool, probe_tool_version},
     guest_image::evaluate_guest_image,
+    gvisor_checks::{
+        RunscFacts, RunscVersion, UserNamespaceFacts, evaluate_gvisor_limits, evaluate_runsc,
+        evaluate_user_namespaces, probe_runsc, read_user_namespace_facts,
+    },
     kvm::{KVM_DEVICE_PATH, KvmContext, KvmStatus, evaluate_kvm, probe_kvm_device},
     optional_images::{evaluate_ai_guest_image, evaluate_model_image},
     platform::{classify_platform, evaluate_platform},
@@ -25,6 +29,7 @@ use crate::{
     },
     images::{
         catalog::{CatalogExpectations, ImageDirs, OptionalImages},
+        gvisor_pins::{GvisorPins, GvisorPinsError},
         manifest::{ImageError, VerifiedImage, verify_guest_image},
         pins::{ArtifactPins, PinsError, bundled_pins_sha256},
     },
@@ -76,6 +81,11 @@ pub trait HostProbe {
     /// Verifies the AI guest and model images named by `config`, as the image catalog does.
     /// Only called on Linux hosts.
     fn optional_images(&self, config: &SandboxConfig, pins: &ArtifactPins) -> OptionalImages;
+    /// What the `runsc` named by `config` reports and whether it matches `pins`. Only called on
+    /// Linux hosts.
+    fn runsc_facts(&self, config: &SandboxConfig, pins: &GvisorPins) -> RunscFacts;
+    /// The host's user-namespace settings. Only called on Linux hosts.
+    fn user_namespace_facts(&self) -> UserNamespaceFacts;
 }
 
 /// The egress probe of the real host.
@@ -224,19 +234,33 @@ impl HostProbe for SystemHostProbe {
             &CatalogExpectations::bundled(pins, PROTOCOL_VERSION),
         )
     }
+
+    fn runsc_facts(&self, config: &SandboxConfig, pins: &GvisorPins) -> RunscFacts {
+        probe_runsc(&config.runsc_binary, pins, std::env::consts::ARCH)
+    }
+
+    fn user_namespace_facts(&self) -> UserNamespaceFacts {
+        read_user_namespace_facts(
+            Path::new("/proc"),
+            Path::new("/sys/kernel/security"),
+            Path::new("/etc/apparmor.d"),
+        )
+    }
 }
 
-/// Runs all checks in order (platform, kvm, non-root, disk-space, cpu-cores, firecracker,
-/// jailer, guest-image, ai-guest-image, model-image, sudo, egress-deny) and derives what the
-/// host can run.
+/// Runs all checks in order and derives what the host can run.
+///
+/// The order is platform, kvm, non-root, disk-space, cpu-cores, firecracker, jailer,
+/// guest-image, ai-guest-image, model-image, sudo, runsc, user-namespaces, gvisor-limits and
+/// egress-deny.
 ///
 /// # Examples
 ///
 /// ```
 /// use luigi_sandbox::preflight::host_probe::{run_preflight, SystemHostProbe};
 /// let report = run_preflight(&SystemHostProbe::new(".".into()));
-/// assert_eq!(report.checks().len(), 12);
-/// assert_eq!(report.capabilities().len(), 2);
+/// assert_eq!(report.checks().len(), 15);
+/// assert_eq!(report.capabilities().len(), 3);
 /// ```
 #[must_use]
 pub fn run_preflight(probe: &dyn HostProbe) -> PreflightReport {
@@ -253,6 +277,15 @@ pub fn run_preflight(probe: &dyn HostProbe) -> PreflightReport {
         evaluate_cpu_cores(probe.available_cores()),
     ];
     checks.extend(sandbox_checks(probe, os, ArtifactPins::bundled()));
+    let is_kvm_usable = checks
+        .iter()
+        .any(|check| check.id == CheckId::Kvm && check.status == CheckStatus::Pass);
+    checks.extend(gvisor_checks(
+        probe,
+        os,
+        is_kvm_usable,
+        GvisorPins::bundled(),
+    ));
     checks.push(check_egress_denied(probe.egress_probe()));
     let capabilities = derive_capabilities(classify_platform(os, arch), &checks);
     let host = HostSummary {
@@ -335,6 +368,55 @@ fn sandbox_checks(
         ai_guest_image,
         model_image,
         sudo,
+    ]
+}
+
+/// The runsc, user-namespaces and gvisor-limits checks (ADR-0070, ADR-0079). Other hosts than
+/// Linux never run `runsc` or read a setting.
+fn gvisor_checks(
+    probe: &dyn HostProbe,
+    os: &str,
+    is_kvm_usable: bool,
+    pins: Result<GvisorPins, GvisorPinsError>,
+) -> [PreflightCheck; 3] {
+    let limits = evaluate_gvisor_limits(is_kvm_usable, os);
+    if os != "linux" {
+        let missing = RunscFacts {
+            version: RunscVersion::Missing,
+            install: Ok(()),
+        };
+        return [
+            evaluate_runsc(&missing, Path::new(""), "", os),
+            evaluate_user_namespaces(&UserNamespaceFacts::default(), os),
+            limits,
+        ];
+    }
+    let runsc = match (probe.sandbox_config(), pins) {
+        (Ok(config), Ok(pins)) => evaluate_runsc(
+            &probe.runsc_facts(&config, &pins),
+            &config.runsc_binary,
+            &pins.version_line,
+            os,
+        ),
+        (Err(error), _) => PreflightCheck::problem(
+            CheckId::Runsc,
+            CheckStatus::Fail,
+            error.to_string(),
+            "Valid sandbox settings.",
+            "Correct the setting it names.",
+        ),
+        (Ok(_), Err(error)) => PreflightCheck::problem(
+            CheckId::Runsc,
+            CheckStatus::Fail,
+            format!("the built-in gVisor pins cannot be read: {error}"),
+            "A working Luigi build.",
+            "This is a bug in this build of Luigi. Please report it.",
+        ),
+    };
+    [
+        runsc,
+        evaluate_user_namespaces(&probe.user_namespace_facts(), os),
+        limits,
     ]
 }
 
@@ -465,6 +547,9 @@ mod tests {
         image: Result<VerifiedImage, ImageError>,
         optional: OptionalImages,
         sudo: SudoVersion,
+        runsc: RunscFacts,
+        namespaces: UserNamespaceFacts,
+        kvm: KvmStatus,
         sandbox_reads: AtomicUsize,
     }
 
@@ -480,6 +565,12 @@ mod tests {
                 sudo: SudoVersion::Classic {
                     version: "1.9.15p5".to_owned(),
                 },
+                runsc: RunscFacts {
+                    version: RunscVersion::Printed(GvisorPins::bundled().unwrap().version_line),
+                    install: Ok(()),
+                },
+                namespaces: UserNamespaceFacts::default(),
+                kvm: KvmStatus::Available,
                 sandbox_reads: AtomicUsize::new(0),
             }
         }
@@ -507,7 +598,7 @@ mod tests {
             false
         }
         fn kvm_status(&self) -> KvmStatus {
-            KvmStatus::Available
+            self.kvm.clone()
         }
         fn effective_uid(&self) -> u32 {
             1000
@@ -552,6 +643,14 @@ mod tests {
             self.sandbox_reads.fetch_add(1, Ordering::SeqCst);
             self.optional.clone()
         }
+        fn runsc_facts(&self, _config: &SandboxConfig, _pins: &GvisorPins) -> RunscFacts {
+            self.sandbox_reads.fetch_add(1, Ordering::SeqCst);
+            self.runsc.clone()
+        }
+        fn user_namespace_facts(&self) -> UserNamespaceFacts {
+            self.sandbox_reads.fetch_add(1, Ordering::SeqCst);
+            self.namespaces
+        }
     }
 
     fn statuses(report: &PreflightReport) -> Vec<(CheckId, CheckStatus)> {
@@ -563,7 +662,7 @@ mod tests {
     }
 
     #[test]
-    fn run_preflight_when_host_is_ready_returns_twelve_ordered_passes() {
+    fn run_preflight_when_host_is_ready_returns_fifteen_ordered_passes() {
         let report = run_preflight(&FakeHost::ready());
         let ids: Vec<CheckId> = report.checks().iter().map(|check| check.id).collect();
         assert_eq!(
@@ -580,6 +679,9 @@ mod tests {
                 CheckId::AiGuestImage,
                 CheckId::ModelImage,
                 CheckId::Sudo,
+                CheckId::Runsc,
+                CheckId::UserNamespaces,
+                CheckId::GvisorLimits,
                 CheckId::EgressDeny
             ]
         );
@@ -591,6 +693,54 @@ mod tests {
         );
         assert_eq!(report.host().arch, "x86_64");
         assert_eq!(report.capabilities()[1].state, CapabilityState::Ready);
+        assert_eq!(report.capabilities()[2].state, CapabilityState::Ready);
+    }
+
+    #[test]
+    fn run_preflight_without_kvm_warns_about_gvisor_limits_and_offers_gvisor_runs() {
+        let host = FakeHost {
+            kvm: KvmStatus::Missing,
+            ..FakeHost::ready()
+        };
+
+        let report = run_preflight(&host);
+
+        assert_eq!(
+            statuses(&report)[13],
+            (CheckId::GvisorLimits, CheckStatus::Warn)
+        );
+        assert_eq!(report.capabilities()[1].state, CapabilityState::NeedsFix);
+        assert_eq!(report.capabilities()[2].state, CapabilityState::Ready);
+    }
+
+    #[test]
+    fn gvisor_checks_report_bad_settings_bad_pins_and_a_mismatching_runsc() {
+        let bad_settings = FakeHost {
+            config: Err(SandboxConfigError::RootIdentity),
+            ..FakeHost::ready()
+        };
+        let mismatching = FakeHost {
+            runsc: RunscFacts {
+                version: RunscVersion::Printed("runsc version release-1".to_owned()),
+                install: Ok(()),
+            },
+            ..FakeHost::ready()
+        };
+        let pins_error = Err(GvisorPinsError::Malformed {
+            message: "broken".to_owned(),
+        });
+
+        let settings = gvisor_checks(&bad_settings, "linux", true, GvisorPins::bundled());
+        let pins = gvisor_checks(&FakeHost::ready(), "linux", true, pins_error);
+        let version = gvisor_checks(&mismatching, "linux", true, GvisorPins::bundled());
+
+        assert_eq!(
+            settings[0].summary,
+            SandboxConfigError::RootIdentity.to_string()
+        );
+        assert!(pins[0].fix.as_deref().unwrap().contains("report"));
+        assert_eq!(version[0].status, CheckStatus::Fail);
+        assert_eq!(version[1].status, CheckStatus::Pass);
     }
 
     #[test]
@@ -598,11 +748,11 @@ mod tests {
         let host = FakeHost::on_os("macos");
         let report = run_preflight(&host);
         assert_eq!(host.sandbox_reads.load(Ordering::SeqCst), 0);
-        let sandbox: Vec<CheckStatus> = report.checks()[5..11]
+        let sandbox: Vec<CheckStatus> = report.checks()[5..14]
             .iter()
             .map(|check| check.status)
             .collect();
-        assert_eq!(sandbox, [CheckStatus::Warn; 6]);
+        assert_eq!(sandbox, [CheckStatus::Warn; 9]);
         assert_eq!(
             report.checks()[5].summary,
             "not checked: sandbox runs need Linux"
@@ -718,7 +868,7 @@ mod tests {
                 .all(|check| check.status == CheckStatus::Warn)
         );
         assert_eq!(
-            statuses(&report)[11],
+            statuses(&report)[14],
             (CheckId::EgressDeny, CheckStatus::Pass)
         );
     }
@@ -739,10 +889,10 @@ mod tests {
     }
 
     #[test]
-    fn run_preflight_when_real_host_has_twelve_checks_and_non_root_passes() {
+    fn run_preflight_when_real_host_has_fifteen_checks_and_non_root_passes() {
         let probe = SystemHostProbe::new(PathBuf::from("."));
         let report = run_preflight(&probe);
-        assert_eq!(report.checks().len(), 12);
+        assert_eq!(report.checks().len(), 15);
         assert_eq!(report.host().os, std::env::consts::OS);
         let non_root = report
             .checks()
@@ -811,5 +961,14 @@ mod tests {
             SudoVersion::Missing
         );
         let _config = probe.sandbox_config();
+        let missing_runsc = SandboxConfig::from_lookup(
+            &|name| (name == "LUIGI_RUNSC_BIN").then(|| "/definitely/not/runsc".to_owned()),
+            1000,
+            1000,
+        )
+        .unwrap();
+        let runsc = probe.runsc_facts(&missing_runsc, &GvisorPins::bundled().unwrap());
+        assert_eq!(runsc.version, RunscVersion::Missing);
+        let _namespaces = probe.user_namespace_facts();
     }
 }

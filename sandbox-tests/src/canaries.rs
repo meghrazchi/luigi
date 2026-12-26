@@ -72,7 +72,7 @@ impl CanaryResult {
         }
     }
 
-    const fn judged(id: &'static str, passed: bool, detail: String) -> Self {
+    pub(crate) const fn judged(id: &'static str, passed: bool, detail: String) -> Self {
         Self { id, passed, detail }
     }
 }
@@ -413,7 +413,21 @@ pub fn cgroup_result(settings: &[String], read: &dyn Fn(&str) -> Option<String>)
 /// ```
 #[must_use]
 pub fn process_ids_result(status: &str) -> CanaryResult {
-    const CANARY_ID: &str = "firecracker-not-root";
+    process_ids_result_as("firecracker-not-root", status)
+}
+
+/// [`process_ids_result`] under another canary id (the gVisor suite judges `runsc` with it).
+///
+/// # Examples
+///
+/// ```
+/// use luigi_sandbox_tests::canaries::process_ids_result_as;
+///
+/// let result = process_ids_result_as("runsc-not-root", "Uid:\t1000\t1000\t1000\t1000\nGid:\t1\t1\t1\t1\n");
+/// assert_eq!((result.id, result.passed), ("runsc-not-root", true));
+/// ```
+#[must_use]
+pub fn process_ids_result_as(id: &'static str, status: &str) -> CanaryResult {
     let verdicts: Vec<Option<bool>> = ["Uid:", "Gid:"]
         .into_iter()
         .map(|prefix| ids_line_non_zero(status, prefix))
@@ -422,9 +436,9 @@ pub fn process_ids_result(status: &str) -> CanaryResult {
     let detail = match verdicts.as_slice() {
         [Some(true), Some(true)] => "uid and gid are not 0".to_owned(),
         [None, _] | [_, None] => "the process status has no Uid or Gid line".to_owned(),
-        _ => "the VMM runs with id 0".to_owned(),
+        _ => "the process runs with id 0".to_owned(),
     };
-    CanaryResult::judged(CANARY_ID, passed, detail)
+    CanaryResult::judged(id, passed, detail)
 }
 
 /// `Some(true)` when the line starting with `prefix` exists and every id on it is non-zero.

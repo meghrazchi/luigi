@@ -96,7 +96,8 @@ second person. Confirm the plan in the CLI with `luigi run --mode live --confirm
 The server selects the backend of each sandbox run from `LUIGI_SANDBOX_BACKEND` (`auto` by default, `firecracker`,
 `gvisor` or `loopback`; [ADR-0068](../adr/0068-phase-2c-split-and-ai-targets-in-guests.md) f). `auto` takes
 Firecracker when `luigi doctor` finds sandbox runs ready on the server's host (Linux with KVM and the verified guest
-images), else loopback; gVisor is not wired into runs yet. A named backend that is not available is a 503 problem that
+images), else gVisor when it finds gVisor runs ready (Linux, the pinned rootless `runsc`, user namespaces and the
+same images, [ADR-0079](../adr/0079-gvisor-backend-runsc-pinning-bundle-and-limits.md)), else loopback. A named backend that is not available is a 503 problem that
 says why, never a silent switch, and a resume on another backend than the run recorded is a 409. The backend is recorded in the
 run's profile and returned as `sandbox_backend` (`firecracker`, `gvisor` or `loopback`, `null` for a live run) by
 `POST /runs`, `POST /runs/plan`, `POST /runs/{run_id}/resume`, `POST /runs/{run_id}/resume/plan`, `GET /runs` and

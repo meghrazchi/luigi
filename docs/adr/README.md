@@ -89,3 +89,4 @@ Every decision for the Luigi engine is recorded here, including the project owne
 | [ADR-0075](0075-ai-attempt-records-and-model-failures.md) | AI attempts record their model and guardrail decisions, and model failures are retried | Accepted | Engineering |
 | [ADR-0076](0076-guest-io-threads-under-a-seccomp-filter.md) | Guest frames are read on confined threads under a thread-scoped seccomp filter | Accepted | Owner |
 | [ADR-0077](0077-real-like-app-tests-for-live-runs.md) | Live runs are tested against a real-like app on loopback | Accepted | Owner |
+| [ADR-0079](0079-gvisor-backend-runsc-pinning-bundle-and-limits.md) | gVisor backend: runsc pinning, OCI bundle, limits and image reuse | Proposed | Engineering |

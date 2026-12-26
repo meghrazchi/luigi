@@ -4,6 +4,7 @@
 //! when its `guest-image.json` manifest and file hashes match those pins.
 
 pub mod catalog;
+pub mod gvisor_pins;
 pub mod manifest;
 pub mod model_manifest;
 pub mod model_pins;

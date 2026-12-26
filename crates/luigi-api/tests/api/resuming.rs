@@ -170,7 +170,8 @@ async fn start_and_resume_when_the_database_is_closed_answer_how_the_run_ended()
     );
 }
 
-/// An environment that names the gVisor backend, which is not wired into runs yet.
+/// An environment that names the gVisor backend, which the test host cannot run (no pinned
+/// `runsc`, or no Linux).
 fn gvisor_backend() -> SharedEnvironment {
     Arc::new(|name: &str| match name {
         "LUIGI_SANDBOX_BACKEND" => Some("gvisor".to_owned()),
@@ -180,7 +181,8 @@ fn gvisor_backend() -> SharedEnvironment {
 }
 
 #[tokio::test]
-async fn plans_starts_and_resumes_when_an_unwired_backend_is_named_are_refused_without_fallback() {
+async fn plans_starts_and_resumes_when_an_unavailable_backend_is_named_are_refused_without_fallback()
+ {
     // Arrange
     let (run_id, repository) = stopped_run().await;
     let state = luigi_api::state::ApiState::new(
@@ -216,7 +218,7 @@ async fn plans_starts_and_resumes_when_an_unwired_backend_is_named_are_refused_w
             answer.json()["detail"]
                 .as_str()
                 .unwrap()
-                .contains("gVisor sandbox backend is not wired into runs yet"),
+                .contains("gVisor sandbox backend is not available on this host"),
             "{}",
             answer.text()
         );

@@ -4,10 +4,11 @@
 //! [`RunTarget`]: the loopback fixtures, or any [`ExecutionTargetPort`] of an isolating backend.
 //! [`select_backend`] reads `LUIGI_SANDBOX_BACKEND` and asks what the host offers: Firecracker
 //! when the host preflight's `sandbox-runs` capability is ready (Linux with KVM, the pinned
-//! `firecracker` and `jailer`, the verified probe and AI guest images and sudo), so `auto`
-//! takes Firecracker there and loopback, which every output labels "no VM isolation",
-//! elsewhere. gVisor is not wired into runs yet (ADR-0070), and a named backend that is not
-//! available is refused, never replaced.
+//! `firecracker` and `jailer`, the verified probe and AI guest images and sudo), and gVisor
+//! when its `gvisor-runs` capability is ready (Linux, the pinned rootless `runsc`, user
+//! namespaces and the same images; ADR-0070, ADR-0079). So `auto` takes Firecracker, then
+//! gVisor, then loopback, which every output labels "no VM isolation". A named backend that is
+//! not available is refused, never replaced.
 
 use std::{future::Future, pin::Pin, sync::Arc};
 
@@ -17,8 +18,8 @@ use luigi_core::{
         mode::ExecutionMode,
         run_model::RunModel,
         sandbox_backend::{
-            BackendAvailability, BackendProbes, BackendRequest, BackendSelectionError,
-            SANDBOX_BACKEND_VARIABLE, SandboxBackend, select_sandbox_backend,
+            BackendProbes, BackendRequest, BackendSelectionError, SANDBOX_BACKEND_VARIABLE,
+            SandboxBackend, select_sandbox_backend,
         },
     },
     ports::{
@@ -33,7 +34,7 @@ use luigi_core::{
     primitives::ids::{IdSourcePort, TargetInstanceId},
 };
 use luigi_sandbox::preflight::{
-    capabilities::firecracker_availability,
+    capabilities::{firecracker_availability, gvisor_availability},
     host_probe::{SystemHostProbe, run_preflight},
 };
 
@@ -212,31 +213,30 @@ impl TargetChoice {
 /// one.
 pub type TargetStarter = dyn Fn(TargetChoice, Arc<dyn IdSourcePort>) -> TargetStart + Sync;
 
-/// What the host offers: Firecracker when `luigi doctor` finds sandbox runs ready.
+/// What the host offers: Firecracker when `luigi doctor` finds sandbox runs ready, and gVisor
+/// when it finds gVisor runs ready.
 ///
-/// That is the host preflight's `sandbox-runs` capability; free space is measured in the
-/// current folder, as there. gVisor is not wired into runs yet (ADR-0070).
+/// Those are the host preflight's `sandbox-runs` and `gvisor-runs` capabilities, from one
+/// preflight; free space is measured in the current folder, as there.
 ///
 /// # Examples
 ///
 /// ```
 /// use luigi_app::running::run_target::backend_probes;
-/// use luigi_core::execution::sandbox_backend::BackendAvailability;
 ///
 /// let probes = backend_probes();
-/// assert_eq!(probes.gvisor, BackendAvailability::NotWired);
 /// if cfg!(not(target_os = "linux")) {
 ///     assert!(!probes.firecracker.is_available());
+///     assert!(!probes.gvisor.is_available());
 /// }
 /// ```
 #[must_use]
 pub fn backend_probes() -> BackendProbes {
     let data_directory = std::env::current_dir().unwrap_or_default();
+    let report = run_preflight(&SystemHostProbe::new(data_directory));
     BackendProbes {
-        firecracker: firecracker_availability(&run_preflight(&SystemHostProbe::new(
-            data_directory,
-        ))),
-        gvisor: BackendAvailability::NotWired,
+        firecracker: firecracker_availability(&report),
+        gvisor: gvisor_availability(&report),
     }
 }
 
@@ -255,7 +255,9 @@ pub fn backend_probes() -> BackendProbes {
 /// use luigi_core::execution::sandbox_backend::SandboxBackend;
 ///
 /// assert_eq!(select_backend(&|_| Some("loopback".to_owned()))?, SandboxBackend::Loopback);
-/// assert!(select_backend(&|_| Some("gvisor".to_owned())).is_err());
+/// if cfg!(not(target_os = "linux")) {
+///     assert!(select_backend(&|_| Some("gvisor".to_owned())).is_err());
+/// }
 /// # Ok::<(), luigi_app::running::RunError>(())
 /// ```
 pub fn select_backend(environment: Environment<'_>) -> Result<SandboxBackend, RunError> {
@@ -347,24 +349,42 @@ fn start_firecracker(
     ))
 }
 
+/// Starts the gVisor target: each attempt in a fresh rootless `runsc` sandbox (ADR-0079).
+/// Checking `runsc` and the images reads and hashes files, so it runs on a blocking thread.
+#[cfg(target_os = "linux")]
+async fn start_gvisor() -> Result<RunTarget, RunError> {
+    use luigi_sandbox::gvisor::adapter::GvisorTarget;
+
+    tokio::task::spawn_blocking(GvisorTarget::from_environment)
+        .await
+        .map_err(RunError::TargetThread)
+        .and_then(|built| sandbox_target(SandboxBackend::Gvisor, built))
+}
+
+/// gVisor sandboxes need Linux, so they never start on this host.
+#[cfg(not(target_os = "linux"))]
+fn start_gvisor() -> std::future::Ready<Result<RunTarget, RunError>> {
+    std::future::ready(sandbox_target::<RunTarget>(
+        SandboxBackend::Gvisor,
+        Err(ExecutionTargetError::Unavailable {
+            reason: "gVisor sandboxes need Linux".to_owned(),
+        }),
+    ))
+}
+
 /// The production [`TargetStarter`]: starts the fixtures of the chosen backend and model. The
 /// loopback fixtures start on a blocking thread, as they require. Call it inside the runtime.
 ///
 /// A backend that cannot start fails with [`RunError::Backend`] and is never replaced by
-/// another; gVisor is not wired yet, which [`select_backend`] already refuses, so that arm
-/// only guards a caller that skipped it. The local model runs on Firecracker only
+/// another. The local model runs on Firecracker only
 /// ([`RunError::LocalModelNeedsFirecracker`]), which planning already checks.
 pub fn start_run_target(choice: TargetChoice, ids: Arc<dyn IdSourcePort>) -> TargetStart {
     let handle = tokio::runtime::Handle::current();
     Box::pin(async move {
         match (choice.backend, choice.model) {
             (SandboxBackend::Firecracker, model) => start_firecracker(model, ids).await,
-            (SandboxBackend::Gvisor, _) => {
-                Err(RunError::Backend(BackendSelectionError::NotWired {
-                    backend: choice.backend,
-                }))
-            }
             (selected, RunModel::Local) => Err(RunError::LocalModelNeedsFirecracker { selected }),
+            (SandboxBackend::Gvisor, RunModel::Mock) => start_gvisor().await,
             (SandboxBackend::Loopback, RunModel::Mock) => {
                 tokio::task::spawn_blocking(move || LoopbackFixtureTarget::start(&handle, ids))
                     .await

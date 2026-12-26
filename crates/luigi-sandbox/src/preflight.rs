@@ -5,6 +5,7 @@ pub mod capabilities;
 pub mod egress;
 pub mod firecracker_tools;
 pub mod guest_image;
+pub mod gvisor_checks;
 pub mod host_probe;
 pub mod kvm;
 pub mod optional_images;
