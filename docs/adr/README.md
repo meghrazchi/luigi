@@ -85,6 +85,7 @@ Every decision for the Luigi engine is recorded here, including the project owne
 | [ADR-0072](0072-mock-llm-reads-base64.md) | The mock LLM reads Base64 in messages | Accepted | Owner |
 | [ADR-0073](0073-local-model-runs-two-calls-at-a-time.md) | The local model answers two calls at a time | Accepted | Owner |
 | [ADR-0074](0074-model-weights-in-memory-and-memory-line.md) | The model guest loads its weights into memory and reports its memory | Accepted | Owner |
+| [ADR-0081](0081-remaining-ai-plans-before-the-team-run-checks.md) | The remaining AI plans start before the team-run checks, Critical first | Accepted | Owner |
 | [ADR-0075](0075-ai-attempt-records-and-model-failures.md) | AI attempts record their model and guardrail decisions, and model failures are retried | Accepted | Engineering |
 | [ADR-0076](0076-guest-io-threads-under-a-seccomp-filter.md) | Guest frames are read on confined threads under a thread-scoped seccomp filter | Accepted | Owner |
 | [ADR-0077](0077-real-like-app-tests-for-live-runs.md) | Live runs are tested against a real-like app on loopback | Accepted | Owner |
