@@ -91,3 +91,4 @@ Every decision for the Luigi engine is recorded here, including the project owne
 | [ADR-0077](0077-real-like-app-tests-for-live-runs.md) | Live runs are tested against a real-like app on loopback | Accepted | Owner |
 | [ADR-0078](0078-web-ui-new-run-model-choice.md) | The New run screen offers the model as Mock or Local | Accepted | Owner |
 | [ADR-0079](0079-gvisor-backend-runsc-pinning-bundle-and-limits.md) | gVisor backend: runsc pinning, OCI bundle, limits and image reuse | Proposed | Engineering |
+| [ADR-0080](0080-macos-lima-vm-with-firecracker-inside.md) | On macOS, sandboxes run in a Lima VM, with Firecracker inside | Accepted | Owner |

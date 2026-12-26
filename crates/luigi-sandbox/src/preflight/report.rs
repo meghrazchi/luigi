@@ -70,6 +70,9 @@ pub enum CheckId {
     /// The PostgreSQL database is reachable, new enough, migrated and has the Luigi roles. The
     /// CLI adds this check; host preflight never produces it.
     Database,
+    /// The Lima VM that runs sandboxes on macOS is installed and running (ADR-0080). The CLI
+    /// adds this check on macOS; host preflight never produces it.
+    Lima,
 }
 
 impl CheckId {
@@ -100,6 +103,7 @@ impl CheckId {
             Self::GvisorLimits => "gvisor-limits",
             Self::EgressDeny => "egress-deny",
             Self::Database => "database",
+            Self::Lima => "lima",
         }
     }
 }
@@ -357,6 +361,7 @@ mod tests {
         assert_eq!(CheckId::Runsc.slug(), "runsc");
         assert_eq!(CheckId::UserNamespaces.slug(), "user-namespaces");
         assert_eq!(CheckId::GvisorLimits.slug(), "gvisor-limits");
+        assert_eq!(CheckId::Lima.slug(), "lima");
     }
 
     #[test]

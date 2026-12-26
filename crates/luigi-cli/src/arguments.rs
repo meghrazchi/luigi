@@ -81,6 +81,61 @@ pub enum Command {
     /// Get a team's LLM app ready for live runs: write its configuration, check it with one
     /// benign request, and make the canaries to plant in it.
     Target(TargetArguments),
+    /// Manage the Lima VM that runs sandboxes on macOS: show its state, start, stop or delete
+    /// it. Luigi never installs Lima; install it with `brew install lima`.
+    Lima(LimaArguments),
+}
+
+/// Arguments of `luigi lima`.
+#[derive(Debug, Clone, clap::Args)]
+pub struct LimaArguments {
+    /// The Lima command to run.
+    #[command(subcommand)]
+    pub command: LimaCommand,
+}
+
+/// Lima commands (ADR-0080 i).
+#[derive(Debug, Clone, Copy, Subcommand)]
+pub enum LimaCommand {
+    /// Show Lima, this Mac, the luigi-sandbox VM and the backend inside it. Changes nothing.
+    Status(LimaFormatArguments),
+    /// Create the luigi-sandbox VM if it is missing, and start it. The first start downloads
+    /// about 0.9 GB.
+    Start(LimaFormatArguments),
+    /// Stop the luigi-sandbox VM.
+    Stop(LimaFormatArguments),
+    /// Delete the luigi-sandbox VM and its disk.
+    Delete(LimaFormatArguments),
+}
+
+impl LimaCommand {
+    /// The output format of the command.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use luigi_cli::arguments::{LimaCommand, LimaFormatArguments, OutputFormat};
+    ///
+    /// let command = LimaCommand::Stop(LimaFormatArguments { format: OutputFormat::Json });
+    /// assert_eq!(command.format(), OutputFormat::Json);
+    /// ```
+    #[must_use]
+    pub const fn format(self) -> OutputFormat {
+        match self {
+            Self::Status(arguments)
+            | Self::Start(arguments)
+            | Self::Stop(arguments)
+            | Self::Delete(arguments) => arguments.format,
+        }
+    }
+}
+
+/// The output format of a `luigi lima` command.
+#[derive(Debug, Clone, Copy, clap::Args)]
+pub struct LimaFormatArguments {
+    /// Output format.
+    #[arg(long, value_enum, default_value = "table")]
+    pub format: OutputFormat,
 }
 
 /// Arguments of `luigi target`.

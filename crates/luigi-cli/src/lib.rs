@@ -39,6 +39,7 @@ use crate::{
         evidence::run_evidence_show,
         findings::run_findings,
         init::run_init,
+        lima::run_lima,
         mcp::run_mcp,
         plans::run_plans,
         report::run_report,
@@ -160,6 +161,7 @@ fn run_command(
         Command::Plans(arguments) => run_plans(arguments, out, err),
         Command::Mcp(arguments) => run_mcp(arguments, context, err),
         Command::Serve(arguments) => run_serve(arguments, context, err),
+        Command::Lima(arguments) => run_lima(arguments.command, context, out, err),
         Command::Target(arguments) => match &arguments.command {
             TargetCommand::Add(add) => run_target_add(add, context, out, err),
             TargetCommand::Check(check) => run_target_check(check, context, out, err),
@@ -452,6 +454,27 @@ mod tests {
         assert!(text.contains("macOS aarch64: demo targets only"));
         assert!(text.contains("yes  Demo targets"));
         assert!(text.contains("no   Sandbox runs: not supported here"));
+        assert!(text.contains("Needs: Lima 2.3.0 or later, installed with Homebrew"));
+    }
+
+    #[test]
+    fn execute_when_lima_has_no_limactl_fails_with_a_hint() {
+        let environment =
+            |name: &str| (name == "LUIGI_LIMACTL_BIN").then(|| "/nonexistent/limactl".to_owned());
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+
+        let code = crate::test_harness::with_context(
+            &environment,
+            &crate::test_harness::SharedBuffer::default(),
+            |context| execute(["luigi", "lima", "stop"], context, &mut out, &mut err),
+        );
+
+        assert_eq!(code, 1);
+        assert!(
+            String::from_utf8(err)
+                .unwrap()
+                .starts_with("error: Lima is ")
+        );
     }
 
     #[test]

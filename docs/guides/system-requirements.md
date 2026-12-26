@@ -13,7 +13,7 @@ nothing on the host and sends no network traffic, except one read-only session t
 | --- | --- | --- |
 | Linux, x86_64 or aarch64, with KVM | Yes | Yes, after setup (see [Set up sandbox runs on Linux](#set-up-sandbox-runs-on-linux)): `luigi run` then runs every attempt in a Firecracker guest |
 | Linux without KVM (VM, cloud instance, container) | Yes | In gVisor sandboxes after the gVisor setup (see [Set up gVisor sandboxes](#set-up-gvisor-sandboxes-linux-without-kvm)), with weaker limits; or enable KVM, then the Firecracker setup |
-| macOS, Apple silicon or Intel | Yes | No: use a Linux host or VM |
+| macOS, Apple silicon or Intel | Yes | Not in this version: `luigi lima` already manages the Lima VM that sandbox runs will use (see [Sandboxes on macOS with Lima](macos-lima.md)); until then use a Linux host or VM |
 | Windows | Not yet: use WSL2 or a Linux host | Not yet |
 | Other systems or CPUs | No | No |
 
@@ -168,6 +168,11 @@ Last, the `database` check connects to the database in `LUIGI_DATABASE_URL` and 
 migration level, the three Luigi roles and whether the session uses TLS. It changes nothing. Without
 `LUIGI_DATABASE_URL` it is a warning (`no database configured`), so a host without a database still exits `0`.
 
+On macOS, the `lima` check comes last. It reads `limactl --version`, the macOS version, the chip and, when Lima is
+ready, the `luigi-sandbox` VM ([ADR-0080](../adr/0080-macos-lima-vm-with-firecracker-inside.md)). It changes nothing.
+It passes when the VM runs with a backend inside, fails when Lima reports the VM broken, and warns otherwise. The
+details are in [Sandboxes on macOS with Lima](macos-lima.md).
+
 ## Common problems
 
 | Message | Cause | Fix |
@@ -210,4 +215,9 @@ migration level, the three Luigi roles and whether the session uses TLS. It chan
 | `the database settings are invalid` (`database`) | The URL cannot be parsed, or a host that is not local has no `sslmode=verify-full` | Follow the Fix line: correct the URL or add `sslmode=verify-full` |
 | `cannot connect to PostgreSQL at …` (`database`) | The server is not running, or the user name, password or TLS settings are wrong | Start the server and check `LUIGI_DATABASE_URL` and `LUIGI_DATABASE_PASSWORD` |
 | `cannot read the database state at …` (`database`) | The user may log in but not read the schema | Use one of the Luigi roles (`luigi_app`, `luigi_readonly`) or the database owner |
+| `` Lima not installed (`…` not found) `` (`lima`) | Lima is missing on this Mac | `brew install lima`, then `luigi lima start` |
+| `Lima limactl … is older than 2.3.0` (`lima`) | An old Lima | `brew upgrade lima`, then `luigi lima start` |
+| `luigi-sandbox not created (Lima home …)` / `luigi-sandbox stopped (…)` (`lima`) | The VM is not running | `luigi lima start` (the first start downloads about 0.9 GB) |
+| `luigi-sandbox is broken: …` (`lima`) | Lima reports the VM broken | `luigi lima delete`, then `luigi lima start` |
+| `… the gVisor backend is not available in this build` (`lima`) | A Mac without nested virtualization (older than Apple M3 or macOS 15), and a Luigi without the gVisor backend | Update Luigi when a version with gVisor is out, or use an Apple M3 or later Mac on macOS 15 or later |
 | `PostgreSQL … is not ready for Luigi` (`database`) | The server is older than 17, the schema is behind or ahead of this Luigi, or the roles are missing | Follow the Fix line: upgrade PostgreSQL, run `luigi db migrate` as the database owner, or upgrade Luigi |

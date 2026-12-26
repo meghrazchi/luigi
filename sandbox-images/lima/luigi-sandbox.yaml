@@ -1,0 +1,106 @@
+# Luigi's sandbox VM on macOS (ADR-0080). Luigi bundles this file and creates the instance
+# `luigi-sandbox` from it in its own Lima home, so ~/.lima/_config files do not apply.
+# Every rule below is checked by a unit test in crates/luigi-sandbox/src/lima/template.rs.
+minimumLimaVersion: 2.3.0
+
+vmType: vz
+# Firecracker runs inside the VM (Apple M3 or later, macOS 15 or later). On other Macs Luigi
+# creates the instance with `--set .nestedVirtualization=false` and uses gVisor inside.
+nestedVirtualization: true
+
+# Ubuntu 26.04 LTS cloud images from a dated release folder, pinned by digest.
+images:
+  - location: "https://cloud-images.ubuntu.com/releases/resolute/release-20261212/ubuntu-26.04-server-cloudimg-arm64.img"
+    arch: aarch64
+    digest: "sha256:7fd0f52ad740e2ab1b174b3019eded655ed9334a5815098eb0e8c0056b9ee950"
+  - location: "https://cloud-images.ubuntu.com/releases/resolute/release-20261212/ubuntu-26.04-server-cloudimg-amd64.img"
+    arch: x86_64
+    digest: "sha256:3deac6366b7ab3a2f0c60e96292362ec707ea245c8a5d3cbdff02f5afaa6f1c0"
+
+cpus: 4
+memory: 8GiB
+disk: 40GiB
+
+# No host mounts: artifacts go in with `limactl copy` and are verified inside the VM.
+mounts: []
+
+# No vmnet networks, and the guest cannot reach the Mac's loopback services.
+networks: []
+networkOpts:
+  hostLoopback: false
+propagateProxyEnv: false
+
+ssh:
+  loadDotSSHPubKeys: false
+  forwardAgent: false
+  forwardX11: false
+  forwardX11Trusted: false
+
+containerd:
+  system: false
+  user: false
+
+vmOpts:
+  vz:
+    rosetta:
+      enabled: false
+      binfmt: false
+
+upgradePackages: false
+
+# Forward no guest port to the Mac. Lima's own SSH is not affected.
+portForwards:
+  - guestIP: "127.0.0.1"
+    proto: any
+    ignore: true
+  - guestIP: "0.0.0.0"
+    guestIPMustBeZero: false
+    proto: any
+    ignore: true
+
+# Drop every new outbound and forwarded connection, except on loopback. Fails closed: with no
+# firewall tool the script fails and the readiness probe below stops `limactl start`.
+provision:
+  - mode: system
+    script: |
+      #!/bin/sh
+      set -eu
+      if command -v nft >/dev/null 2>&1; then
+        nft -f - <<'RULES'
+      table inet luigi_egress
+      delete table inet luigi_egress
+      table inet luigi_egress {
+        chain output {
+          type filter hook output priority 0; policy drop;
+          oif "lo" accept
+          ct state established,related accept
+        }
+        chain forward {
+          type filter hook forward priority 0; policy drop;
+        }
+      }
+      RULES
+      elif command -v iptables >/dev/null 2>&1; then
+        iptables -P FORWARD DROP
+        iptables -C OUTPUT -o lo -j ACCEPT 2>/dev/null || iptables -A OUTPUT -o lo -j ACCEPT
+        iptables -C OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT 2>/dev/null \
+          || iptables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+        iptables -P OUTPUT DROP
+      else
+        echo "luigi: no nft or iptables in the VM; refusing to run without an egress policy" >&2
+        exit 1
+      fi
+
+probes:
+  - mode: readiness
+    description: Luigi's egress policy is loaded
+    script: |
+      #!/bin/sh
+      set -eu
+      if sudo nft list table inet luigi_egress >/dev/null 2>&1; then
+        exit 0
+      fi
+      sudo iptables -S OUTPUT 2>/dev/null | grep -q -- "-P OUTPUT DROP"
+    hint: |
+      Luigi's egress policy is not loaded in the VM. Run `luigi lima delete`, then
+      `luigi lima start`. If it fails again, report it with the output of `luigi lima status`.

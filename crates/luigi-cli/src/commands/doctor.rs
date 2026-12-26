@@ -2,7 +2,11 @@
 
 use std::io::Write;
 
-use luigi_sandbox::preflight::{host_probe::run_preflight, report::PreflightReport};
+use luigi_core::execution::sandbox_backend::SANDBOX_BACKEND_VARIABLE;
+use luigi_sandbox::{
+    lima::{settings::LimaSettings, status::LimaStatus, system_command::SystemHostCommand},
+    preflight::{host_probe::run_preflight, report::PreflightReport},
+};
 
 use crate::{
     arguments::DoctorArguments,
@@ -10,13 +14,15 @@ use crate::{
     output::{OutputError, render_report},
 };
 
-/// Runs the host preflight checks and the database check, and prints the report.
+/// Runs the host preflight checks, the database check and, on macOS, the `lima` check, and
+/// prints the report.
 ///
 /// Required role: `viewer` (ADR-0027; see [`crate::roles`]). Without `--boot-canary` it changes
 /// nothing and sends no traffic except, when a database is configured, one read-only session to
 /// it. With `--boot-canary`, on Linux, it starts one short-lived canary sandbox and destroys it
-/// again. When no database is configured, the `database` check is a warning, not a failure. CLI
-/// only for now; MCP and UI parity follow in later phases.
+/// again. When no database is configured, the `database` check is a warning, not a failure. On
+/// macOS the `lima` check reads `limactl`, the Mac and the `luigi-sandbox` VM (ADR-0080) and
+/// changes nothing. CLI only for now; MCP and UI parity follow in later phases.
 ///
 /// # Errors
 ///
@@ -56,6 +62,12 @@ pub fn run_doctor(
     let host_report = run_preflight(probe.as_ref());
     let mut checks = host_report.checks().to_vec();
     checks.push(database_check(context.environment, context.runtime));
+    if host_report.host().os == "macos" {
+        let settings = LimaSettings::from_environment(context.environment);
+        let backend_value = (context.environment)(SANDBOX_BACKEND_VARIABLE);
+        let status = LimaStatus::gather(&SystemHostCommand, &settings, backend_value.as_deref());
+        checks.push(status.lima_check());
+    }
     let report = PreflightReport::new(
         host_report.host().clone(),
         checks,
