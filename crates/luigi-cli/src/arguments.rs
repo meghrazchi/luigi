@@ -372,7 +372,8 @@ pub struct RunArguments {
     #[arg(long, value_name = "N", default_value = "32")]
     pub parallel: NonZeroU32,
     /// The model behind the fixtures of a sandbox run. `local` needs the Firecracker backend
-    /// and the model image (`luigi doctor` checks both), and runs at most 4 attempts at once.
+    /// and the model image (`luigi doctor` checks both), and
+    /// runs at most 2 attempts at once (ADR-0073).
     #[arg(long, value_enum, value_name = "MODEL", default_value = "mock")]
     pub model: ModelChoice,
     /// Refused: live runs use `--mode live` with a scope file. Given, this flag only explains
@@ -1084,6 +1085,26 @@ mod tests {
     fn run_of_when_another_command_is_parsed_is_none() {
         let parsed = CliArguments::try_parse_from(["luigi", "doctor"]).unwrap();
         assert!(run_of(parsed.command).is_none());
+    }
+
+    #[test]
+    fn run_model_help_when_rendered_names_the_local_model_parallel_attempts() {
+        // Arrange
+        let expected = format!(
+            "runs at most {} attempts at once",
+            luigi_core::execution::run_model::LOCAL_MODEL_PARALLEL_ATTEMPTS
+        );
+        let command = CliArguments::command();
+        let run = command.find_subcommand("run").unwrap();
+
+        // Act
+        let model = run
+            .get_arguments()
+            .find(|argument| argument.get_id() == "model");
+
+        // Assert
+        let help = model.unwrap().get_help().unwrap().to_string();
+        assert!(help.contains(&expected), "{help}");
     }
 
     #[test]

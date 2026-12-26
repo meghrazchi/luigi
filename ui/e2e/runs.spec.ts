@@ -67,6 +67,35 @@ test.describe("runs pages with a mocked API", () => {
     await expectNoAxeViolations(page);
   });
 
+  test("new_run_plans_and_shows_the_local_model", async ({ page }) => {
+    const plannedModels: unknown[] = [];
+    await page.route("**/api/v1/runs/plan", async (route) => {
+      const body = route.request().postDataJSON() as { model: "mock" | "local" };
+      plannedModels.push(body.model);
+      await route.fulfill({
+        json: {
+          ...plannedRun,
+          model: body.model,
+          ...(body.model === "local"
+            ? { parallel_attempts: 2, sandbox_backend: "firecracker" }
+            : {}),
+        },
+      });
+    });
+    await page.goto("/runs/new/");
+    const model = page.getByRole("group", { name: "Model" });
+    await expect(model.getByRole("button", { name: "Mock" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await expect(page.getByText(/model Mock\./)).toBeVisible();
+    await model.getByRole("button", { name: "Local" }).click();
+    await expect(page.getByText(/Firecracker — microVM isolation, model Local\./)).toBeVisible();
+    await expect(page.getByRole("complementary", { name: "Plan summary" })).toContainText("Local");
+    expect(plannedModels).toContain("local");
+    await expectNoAxeViolations(page);
+  });
+
   test("run_summary_shows_the_rates_with_sample_size", async ({ page }) => {
     await page.goto(`/runs/run/?id=${runIds.completed}`);
     await expect(page.getByText("52.2%").first()).toBeVisible();

@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { pendingAnswer, renderWithApi, withStatus } from "@/test-support/api-harness";
@@ -71,8 +71,15 @@ describe("New run", () => {
       trials: null,
       parallel: 32,
       seed: null,
-      model: null,
+      model: "mock",
     });
+    expect(screen.getByRole("group", { name: "Model" })).toHaveAccessibleDescription(
+      /Local is the pinned local model: it needs Linux with KVM and the model image/,
+    );
+    expect(screen.getByRole("button", { name: "Mock" })).toHaveAttribute("aria-pressed", "true");
+    expect(
+      screen.getByText(/Backend: Loopback — no VM isolation, model Mock\./),
+    ).toBeInTheDocument();
     expect(screen.queryByRole("option", { name: "Network (01-network)" })).toBeNull();
     await expectNoAxeViolations(container);
 
@@ -83,6 +90,58 @@ describe("New run", () => {
     await userEvent.click(screen.getByRole("button", { name: "Start sandbox run" }));
     await waitFor(() => {
       expect(navigation.push).toHaveBeenCalledWith(`/runs/run/?id=${runIds.running}`);
+    });
+  });
+
+  it("local_model_is_planned_copied_and_started_and_its_refusal_shown_early", async () => {
+    const writeText = vi.fn(() => Promise.resolve());
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    const unavailable = withStatus(503, {
+      type: "urn:luigi:problem:unavailable",
+      title: "Unavailable",
+      status: 503,
+      detail: "--model local needs the Firecracker sandbox backend, but this run selected Loopback",
+      hint: "run on Linux with KVM and the model image, or use --model mock",
+    });
+    const { calls } = renderWithApi(
+      <NewRunContent />,
+      routes({
+        // A host without Firecracker refuses the local model; parallel 2 stands for one with it.
+        "POST /runs/plan": (call: { body: { model: string; parallel: number } }) =>
+          call.body.model !== "local"
+            ? plannedRun
+            : call.body.parallel === 2
+              ? {
+                  ...plannedRun,
+                  model: "local",
+                  parallel_attempts: 2,
+                  sandbox_backend: "firecracker",
+                }
+              : unavailable,
+      }),
+    );
+    await screen.findByText("1,440");
+    await userEvent.click(screen.getByRole("button", { name: "Local" }));
+    expect(screen.getByRole("button", { name: "Local" })).toHaveAttribute("aria-pressed", "true");
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      /needs the Firecracker sandbox backend.*run on Linux with KVM/,
+    );
+    expect(screen.getByRole("button", { name: "Start sandbox run" })).toBeDisabled();
+
+    await userEvent.clear(screen.getByLabelText("Attempts in parallel (Advanced)"));
+    await userEvent.type(screen.getByLabelText("Attempts in parallel (Advanced)"), "2");
+    expect(
+      await screen.findByText(/Backend: Firecracker — microVM isolation, model Local\./),
+    ).toBeInTheDocument();
+    const summary = screen.getByRole("complementary", { name: "Plan summary" });
+    expect(within(summary).getByText("Local")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Copy as CLI command" }));
+    expect(writeText).toHaveBeenCalledWith(
+      "luigi run --category 21-ai-ml-llm --parallel 2 --model local",
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Start sandbox run" }));
+    await waitFor(() => {
+      expect(calls.find((call) => call.path === "/runs")?.body).toMatchObject({ model: "local" });
     });
   });
 

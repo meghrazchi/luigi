@@ -106,3 +106,18 @@ proptest! {
         }
     }
 }
+
+#[test]
+fn run_request_schema_when_generated_names_the_local_model_parallel_attempts() {
+    // Arrange
+    let expected = format!(
+        "runs at most {} attempts at once",
+        luigi_core::execution::run_model::LOCAL_MODEL_PARALLEL_ATTEMPTS
+    );
+
+    // Act
+    let schema = serde_json::to_string(&schemars::schema_for!(RunRequest)).unwrap();
+
+    // Assert
+    assert!(schema.contains(&expected), "{schema}");
+}

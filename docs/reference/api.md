@@ -106,7 +106,9 @@ run's profile and returned as `sandbox_backend` (`firecracker`, `gvisor` or `loo
 The body of `POST /runs` and `POST /runs/plan` takes an optional `model`: `mock` (the default) or `local`, as `luigi run
 --model` ([ADR-0069](../adr/0069-local-model-qwen2-5-and-llama-cpp.md) e). `local` needs the Firecracker backend and the
 model image; on another backend it is a 503 problem with a hint. The plan returns `model`, and a local-model run records
-its own profile with the model ID and hash. Resuming a local-model run is a 409.
+its own profile with the model ID and hash. Resuming a local-model run is a 409. The web UI's New run screen sends
+`model` from its Mock | Local choice and shows the plan's 503 problem as soon as Local is chosen on a host that cannot
+run it ([ADR-0078](../adr/0078-web-ui-new-run-model-choice.md)).
 
 ## Run events
 

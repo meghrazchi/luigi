@@ -8,6 +8,7 @@ import { Skeleton } from "@/design-system/skeleton/Skeleton";
 
 import { scenarioCount } from "./PlanChecklist";
 import { shortHash } from "./run-format";
+import { modelLabel } from "./run-model";
 
 /** Props of {@link PlanSummaryCard}. */
 export interface PlanSummaryCardProps {
@@ -53,6 +54,7 @@ export function PlanSummaryCard({
         <SummaryRow term="Category">
           <span className="font-mono text-mono-sm">{plan.category}</span>
         </SummaryRow>
+        <SummaryRow term="Model">{modelLabel(plan.model)}</SummaryRow>
         <SummaryRow term="Scenarios">{scenarioCount(plan.scenarios.length)}</SummaryRow>
         <SummaryRow term="Attempts">
           <span className="font-headline text-title-md">{formatCount(plan.attempt_count)}</span>

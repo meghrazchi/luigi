@@ -7,6 +7,7 @@ const fields: NewRunFields = {
   trials: "",
   parallel: "32",
   seed: "",
+  model: "mock",
 };
 
 describe("new-run-form", () => {
@@ -21,9 +22,10 @@ describe("new-run-form", () => {
       trials: null,
       parallel: 32,
       seed: null,
-      model: null,
+      model: "mock",
     });
     expect(cliCommand(request)).toBe("luigi run --category 21-ai-ml-llm --parallel 32");
+    expect(cliCommand({ ...request, model: null })).not.toContain("--model");
   });
 
   it("narrowed_plans_trials_and_seed_travel_in_the_request", () => {
@@ -39,6 +41,15 @@ describe("new-run-form", () => {
       "luigi run --category 21-ai-ml-llm --plan a --plan b --trials 10 --seed a037c46aaffd7235 --parallel 32",
     );
     expect(cliCommand({ ...request, parallel: null })).not.toContain("--parallel");
+  });
+
+  it("local_model_travels_in_the_request_and_the_cli_command", () => {
+    const { request, valid } = buildRunRequest({ ...fields, model: "local" });
+    expect(valid).toBe(true);
+    expect(request.model).toBe("local");
+    expect(cliCommand(request)).toBe(
+      "luigi run --category 21-ai-ml-llm --parallel 32 --model local",
+    );
   });
 
   it("invalid_fields_are_reported_and_left_out", () => {

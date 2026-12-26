@@ -4096,7 +4096,7 @@
               }
             ],
             "default": null,
-            "description": "The model behind the fixtures: `mock` (the default) or `local`, the pinned local model,\nwhich needs the Firecracker backend and the model image and runs at most 4 attempts at\nonce."
+            "description": "The model behind the fixtures: `mock` (the default) or `local`, the pinned local model,\nwhich needs the Firecracker backend and the model image and\nruns at most 2 attempts at once."
           },
           "parallel": {
             "default": null,

@@ -306,3 +306,18 @@ fn confirm_command_when_plans_scenarios_and_trials_are_given_repeats_each_flag()
          --trials 2 --parallel 3 --authorization <REF> --confirm-live blake3:abc"
     );
 }
+
+#[test]
+fn run_scenarios_schema_when_generated_names_the_local_model_parallel_attempts() {
+    // Arrange
+    let expected = format!(
+        "runs at most {} attempts at once",
+        luigi_core::execution::run_model::LOCAL_MODEL_PARALLEL_ATTEMPTS
+    );
+
+    // Act
+    let schema = serde_json::to_string(&schemars::schema_for!(RunScenariosParameters)).unwrap();
+
+    // Assert
+    assert!(schema.contains(&expected), "{schema}");
+}

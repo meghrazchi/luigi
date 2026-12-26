@@ -13,22 +13,26 @@ export interface SegmentedControlProps<Value extends string> {
   options: SegmentOption<Value>[];
   value: Value;
   onValueChange: (value: Value) => void;
+  /** The ID of the help text under the group, read after the group's name. */
+  describedBy?: string;
 }
 
 /**
  * The pill-shaped toggle group of the designs (`role="group"`, `aria-pressed` buttons), used for
- * the mode filter and the probe kind.
+ * the execution mode, the model of New run, the mode filter and the probe kind.
  */
 export function SegmentedControl<Value extends string>({
   label,
   options,
   value,
   onValueChange,
+  describedBy,
 }: SegmentedControlProps<Value>) {
   return (
     <div
       role="group"
       aria-label={label}
+      aria-describedby={describedBy}
       className="inline-flex items-center gap-xs self-start rounded-full border border-outline bg-surface-container p-xs"
     >
       {options.map((option) => {

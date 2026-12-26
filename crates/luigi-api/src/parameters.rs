@@ -586,8 +586,8 @@ pub struct RunRequest {
     #[serde(default)]
     pub parallel: Option<NonZeroU32>,
     /// The model behind the fixtures: `mock` (the default) or `local`, the pinned local model,
-    /// which needs the Firecracker backend and the model image and runs at most 4 attempts at
-    /// once.
+    /// which needs the Firecracker backend and the model image and
+    /// runs at most 2 attempts at once.
     #[serde(default)]
     pub model: Option<RunModel>,
 }

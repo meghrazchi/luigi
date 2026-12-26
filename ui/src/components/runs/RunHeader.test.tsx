@@ -26,6 +26,7 @@ describe("RunHeader", () => {
     );
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(`Run ${runIds.completed}`);
     expect(screen.getByText("Backend: Loopback — no VM isolation")).toBeInTheDocument();
+    expect(screen.getByText("Model: Mock")).toBeInTheDocument();
     expect(screen.getByText(/What happened in this run\?/)).toHaveTextContent(
       "· 2 m 13 s · Trigger ui",
     );
@@ -43,6 +44,19 @@ describe("RunHeader", () => {
       />,
     );
     expect(screen.getByText("Custom")).toBeInTheDocument();
+    expect(screen.queryByText(/^Model:/)).toBeNull();
+    rerender(
+      <RunHeader
+        runId={runIds.completed}
+        status="running"
+        mode="sandbox"
+        profile="firecracker-local-model: fixture targets in Firecracker guests, microVM isolation"
+        sandboxBackend="firecracker"
+        job="Watch."
+        facts={[]}
+      />,
+    );
+    expect(screen.getByText("Model: Local")).toBeInTheDocument();
     expect(isolationLabel("x: y")).toBe("Y");
   });
 });
