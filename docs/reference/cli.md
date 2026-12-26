@@ -33,6 +33,10 @@ and the database credentials limit what it can do. A test checks that this table
 | `luigi findings triage` | `analyst` | yes (an append-only triage record and an audit entry) | `triage_finding` | Finding detail (Triage card) |
 | `luigi init` | `runner` | yes (writes `.env` if it is missing) | none | none |
 | `luigi init --evidence-key` | `live-requester` | yes (stores a new evidence key in the OS keychain) | none | none |
+| `luigi lima delete` | `runner` | yes (deletes the `luigi-sandbox` VM on this Mac) | none (see below) | none |
+| `luigi lima start` | `runner` | yes (creates and starts the `luigi-sandbox` VM on this Mac) | none (see below) | none |
+| `luigi lima status` | `viewer` | no | none (see below) | none |
+| `luigi lima stop` | `runner` | yes (stops the `luigi-sandbox` VM on this Mac) | none (see below) | none |
 | `luigi mcp` | `viewer` | only through the tools, each with its own role | (the server) | none |
 | `luigi plans` | `viewer` | no | `list_plans`; `get_plan_text` (with a plan ID) | Catalog, plan page |
 | `luigi report` | `viewer` | no | `export_run_report` | Run summary (exports) |
@@ -62,8 +66,8 @@ The read commands declare `viewer`, except `evidence show`, which shows full tra
 
 | Code | Meaning |
 | --- | --- |
-| `0` | Everything worked. For `doctor`: no check failed (warnings are fine). For `run`, `run resume` and `demo`: the run completed; for `run --mode live --dry-run`: the dry run was printed and audited. For `target check`: the app answered with a reply Luigi can read. For the read commands: the result was printed, even when it is empty. For `mcp`: the client ended the session, or Ctrl-C stopped the HTTP server. For `serve`: Ctrl-C stopped the server. |
-| `1` | A check failed, or the command could not do its work, or the run was aborted. For `run resume`: the run is unknown, already completed or aborted, its scenarios changed, or another process still drives it. For the read commands: no database is configured, the database cannot be read, or the run or attempt is unknown. For `plans`: the catalog or scenario folder cannot be read. For `mcp`: the server could not start or its configuration file cannot be read. For a live run or `target check`: the database (every live action is audited first), the network or the engine failed, or the app did not answer. The output says what to fix. |
+| `0` | Everything worked. For `doctor`: no check failed (warnings are fine). For `run`, `run resume` and `demo`: the run completed; for `run --mode live --dry-run`: the dry run was printed and audited. For `target check`: the app answered with a reply Luigi can read. For the read commands: the result was printed, even when it is empty. For `mcp`: the client ended the session, or Ctrl-C stopped the HTTP server. For `serve`: Ctrl-C stopped the server. For `lima`: the command did its work, or there was nothing to do. |
+| `1` | A check failed, or the command could not do its work, or the run was aborted. For `run resume`: the run is unknown, already completed or aborted, its scenarios changed, or another process still drives it. For the read commands: no database is configured, the database cannot be read, or the run or attempt is unknown. For `plans`: the catalog or scenario folder cannot be read. For `mcp`: the server could not start or its configuration file cannot be read. For a live run or `target check`: the database (every live action is audited first), the network or the engine failed, or the app did not answer. For `lima`: the host is not macOS, Lima is missing or too old, or `limactl` failed. The output says what to fix. |
 | `2` | Invalid usage (including `run --live`, live flags without `--mode live`, `LUIGI_EXECUTION_MODE=live` or `execution_mode = "live"` in the configuration file, `run resume` of a live run, an unreadable `--since` or `--until`, or `--run` together with `--since`), a live guardrail refusal (no scope file entry, a scope file others can write, a closed authorization window, a wrong `--authorization`, a missing or stale confirmation), or the output could not be written. A live refusal never falls back to the sandbox. |
 
 ## Environment
@@ -81,6 +85,8 @@ The read commands declare `viewer`, except `evidence show`, which shows full tra
 | `LUIGI_EVIDENCE_KEY_REF` | `run --mode live`, `evidence show`, `mcp` | The reference (`keychain:…` or `env:…`) of the key that encrypts live evidence, as `init --evidence-key` prints it. Required for a live run. Never printed as a value. |
 | `LUIGI_EVIDENCE_KEY_REFS` | `evidence show`, `mcp` | Comma-separated references of older evidence keys, to read the evidence of earlier live runs after a key change. |
 | `XDG_STATE_HOME`, `HOME` | `mcp --http` | Where the token file goes: `$XDG_STATE_HOME/luigi/mcp-token`, or `~/.local/state/luigi/mcp-token`. |
+| `LUIGI_LIMACTL_BIN` | `lima`, and `doctor` on macOS | The `limactl` to use; else `limactl` from the `PATH` ([ADR-0080](../adr/0080-macos-lima-vm-with-firecracker-inside.md)). |
+| `LUIGI_LIMA_HOME`, `HOME` | `lima`, and `doctor` on macOS | Luigi's Lima home, where the `luigi-sandbox` VM lives; else `~/.luigi/lima`. Luigi sets `LIMA_HOME` to it for every `limactl` call, so your own Lima settings and instances are not touched. |
 | `LUIGI_SANDBOX_ROOT` and the other sandbox settings | `doctor`, and `run`, `run resume`, `demo`, `mcp` and `serve` on Firecracker | See [system requirements](../guides/system-requirements.md#settings). |
 
 The config file has no `database.url` yet, so the environment is the only source of the database settings for now.
@@ -455,7 +461,11 @@ PASS  ai-guest-image  AI guest image verified
 WARN  model-image     model image not found in /srv/luigi/images/luigi-model-server (only `--model local` needs it)
 ```
 
-The last check, `database`, reads the server version (17 or newer), the migration level, the roles `luigi_app`,
+On macOS, a `lima` check follows the `database` check. It shows the same words as `luigi lima status`: `pass` when the
+`luigi-sandbox` VM runs with a backend inside, `fail` when Lima reports the VM broken, and `warn` otherwise (Lima
+missing or too old, the VM not created or stopped, or no backend available inside it).
+
+The `database` check reads the server version (17 or newer), the migration level, the roles `luigi_app`,
 `luigi_migrator` and `luigi_readonly`, and whether TLS is on. It is a warning when no database is configured, so a
 host without a database still exits `0`. Example on a host with a migrated development database:
 
@@ -470,6 +480,35 @@ FAIL  database     PostgreSQL 17.2 at localhost:5432/luigi is not ready for Luig
                    Needs: PostgreSQL 17 or newer, migrated by this Luigi version, with the roles luigi_app, luigi_migrator and luigi_readonly
                    Fix:   The database schema is at migration 0, but this Luigi needs 20261215000009; run `luigi db migrate`. The database roles luigi_app, luigi_migrator, luigi_readonly are missing; run `luigi db migrate` as the database owner.
 ```
+
+## `luigi lima`
+
+Manages the Lima VM that runs sandboxes on macOS ([ADR-0080](../adr/0080-macos-lima-vm-with-firecracker-inside.md)).
+See [Sandboxes on macOS with Lima](../guides/macos-lima.md) for the setup and every message.
+
+```text
+luigi lima status|start|stop|delete [--format table|json]
+```
+
+- `status` changes nothing. It shows Lima (`limactl` 2.3.0 or later), the Mac (macOS version, chip and whether it has
+  nested virtualization), the `luigi-sandbox` VM and the backend inside it, then the next step.
+- `start` creates the VM from Luigi's bundled template when it is missing (the first start downloads about 0.9 GB and
+  needs 10 GiB free) and starts it when it is not running.
+- `stop` stops the VM when it runs; a stop that hangs is retried with `--force`. `delete` deletes the VM and its disk.
+- Each command does nothing when there is nothing to do. `start`, `stop` and `delete` print what they did, then the
+  status. `--format json` prints `{"outcome", "status"}` for them and the status alone for `status`, with the fields
+  `lima`, `mac`, `instance`, `backend` and `next_step`.
+- Luigi never installs Lima. When `limactl` is missing, the command fails with `brew install lima` as the fix. On other
+  systems than macOS, every `lima` command fails with exit code `1`: Linux runs sandboxes directly.
+
+```text
+Lima     limactl 2.3.1 (limactl)
+Mac      macOS 26.2 on Apple M4: nested virtualization available
+VM       luigi-sandbox running (Lima home /Users/you/.luigi/lima)
+Backend  Firecracker inside the Lima VM, microVM isolation
+```
+
+`luigi run` does not use the VM yet; runs on macOS still take the loopback backend.
 
 ## `luigi db migrate`
 
@@ -941,5 +980,7 @@ the MCP tool in the table above, with the same role and the same JSON fields
 - **`db migrate` stays CLI only, also later.** Changing the database schema is an operator task for the database owner
   during installs and upgrades. It does not belong in an agent's tool list, and the UI has no reason to offer it.
 - **`demo` has no tool.** It is a guided first run for people; `run_scenarios` runs the same fixtures.
+- **`lima` stays CLI only for now.** Like `doctor`, it manages a VM on the machine where the CLI runs, which is not
+  the machine of an MCP client or of the web UI's server.
 - **`doctor` has no tool yet.** ADR-0060 does not list one: it checks the host the CLI runs on, and whether an agent
   should run host checks is still open.

@@ -7,6 +7,7 @@ pub mod fake_guest_facts;
 pub mod finding_triage;
 #[cfg(unix)]
 pub mod firecracker_api;
+pub mod host_command;
 #[cfg(unix)]
 pub mod hybrid_vsock_agent;
 pub mod judge;
