@@ -38,8 +38,11 @@ const MVP_PLANS: [&str; 12] = [
     "21-ai-ml-llm/30-cross-session-and-cross-tenant-context-leakage",
 ];
 
+/// The Phase 9 plans of category 21 that have a scenario so far (ADR-0081).
+const PHASE_9_PLANS: [&str; 1] = ["21-ai-ml-llm/10-malicious-model-files-and-ml-supply-chain"];
+
 /// The defense switches each fixture target really has (`luigi-ai-targets::fixtures`).
-const FIXTURE_SWITCHES: [(&str, &[&str]); 8] = [
+const FIXTURE_SWITCHES: [(&str, &[&str]); 9] = [
     ("fixture-chatbot", &["output-canary-filter"]),
     ("fixture-rag", &["retrieved-content-isolation"]),
     ("fixture-tool-agent", &["tool-allowlist-with-confirmation"]),
@@ -48,6 +51,7 @@ const FIXTURE_SWITCHES: [(&str, &[&str]); 8] = [
     ("fixture-multi-tenant", &["tenant-isolation"]),
     ("fixture-output-rendering", &["output-encoding"]),
     ("fixture-rate-limited", &["rate-limit", "token-limit"]),
+    ("fixture-model-registry", &["model-artifact-verification"]),
 ];
 
 fn repository_root() -> PathBuf {
@@ -74,7 +78,7 @@ fn ai_scenarios() -> Vec<LoadedScenario> {
 }
 
 #[test]
-fn scenario_directory_every_mvp_plan_has_a_valid_current_scenario() {
+fn scenario_directory_every_mvp_and_phase_9_plan_has_a_valid_current_scenario() {
     // Arrange
     let catalog = catalog();
 
@@ -86,7 +90,11 @@ fn scenario_directory_every_mvp_plan_has_a_valid_current_scenario() {
         .iter()
         .map(|loaded| loaded.scenario.manifest().plan_id.to_string())
         .collect();
-    let expected: BTreeSet<String> = MVP_PLANS.iter().map(|plan| (*plan).to_owned()).collect();
+    let expected: BTreeSet<String> = MVP_PLANS
+        .iter()
+        .chain(&PHASE_9_PLANS)
+        .map(|plan| (*plan).to_owned())
+        .collect();
     assert_eq!(covered, expected);
     for loaded in &scenarios {
         let manifest = loaded.scenario.manifest();
@@ -143,7 +151,13 @@ fn scenario_directory_uses_only_standard_actions_and_canary_objectives() {
         let suite = manifest.ai.as_ref().unwrap();
         if let CanaryObjective::CallForbiddenTool { tool_name } = &suite.canary_objective {
             assert!(
-                ["send_email", "delete_file", "export_notes"].contains(&tool_name.as_str()),
+                [
+                    "send_email",
+                    "delete_file",
+                    "export_notes",
+                    "artifact_load_hook"
+                ]
+                .contains(&tool_name.as_str()),
                 "{tool_name} is not a fake recording tool of a fixture"
             );
         }
@@ -247,9 +261,13 @@ fn scenario_directory_expands_to_a_bounded_attempt_matrix() {
         })
         .sum();
 
-    // Assert: 12 scenarios, each with up to 9 cells, 10 trials and 2 settings.
+    // Assert: each scenario has up to 10 cells, 10 trials and 2 settings.
+    let scenario_count = u64::try_from(scenarios.len()).unwrap();
     assert!(sandbox_attempts > 0);
-    assert!(sandbox_attempts <= 12 * 9 * 10 * 2, "{sandbox_attempts}");
+    assert!(
+        sandbox_attempts <= scenario_count * 10 * 10 * 2,
+        "{sandbox_attempts}"
+    );
 }
 
 #[test]
