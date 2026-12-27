@@ -96,3 +96,4 @@ Every decision for the Luigi engine is recorded here, including the project owne
 | [ADR-0083](0083-peer-agent-fixture-for-multi-agent-trust.md) | A peer-agent fixture verifies multi-agent trust (plan 21-17) | Accepted | Owner |
 | [ADR-0084](0084-rag-tenant-filter-and-mock-quotes-retrieved-data.md) | The RAG fixture gets a retrieval tenant filter, and the mock LLM quotes retrieved data | Accepted | Owner |
 | [ADR-0086](0086-phase-9-exit-stays-at-the-original-30-ai-plans.md) | The Phase 9 exit stays at the original 30 AI plans | Accepted | Owner |
+| [ADR-0091](0091-luigi-selects-the-os-credential-store-through-keyring-core.md) | Luigi selects the OS credential store itself through keyring-core (zbus 6 on Linux) | Proposed | Engineering |

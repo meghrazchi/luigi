@@ -1,6 +1,6 @@
 //! The keychain port: reading and storing credentials in the OS credential store.
 //!
-//! [`OsKeychain`](super::OsKeychain) is the real store (`keyring`: macOS Keychain, Linux Secret
+//! [`OsKeychain`](super::OsKeychain) is the real store (`keyring-core`: macOS Keychain, Linux Secret
 //! Service); tests use a fake. Calls block, so async callers run them with
 //! `tokio::task::spawn_blocking`.
 
@@ -92,16 +92,16 @@ pub trait KeychainStore: Send + Sync {
     ) -> Result<(), KeychainError>;
 }
 
-/// Maps a `keyring` error to a [`KeychainError`] without the stored bytes some variants carry.
-pub(super) fn keychain_error_from(error: &keyring::Error) -> KeychainError {
+/// Maps a `keyring-core` error to a [`KeychainError`] without the stored bytes some variants carry.
+pub(super) fn keychain_error_from(error: &keyring_core::Error) -> KeychainError {
     match error {
-        keyring::Error::NoEntry => KeychainError::NotFound,
-        keyring::Error::PlatformFailure(_)
-        | keyring::Error::NoStorageAccess(_)
-        | keyring::Error::NoDefaultStore => KeychainError::Unavailable {
+        keyring_core::Error::NoEntry => KeychainError::NotFound,
+        keyring_core::Error::PlatformFailure(_)
+        | keyring_core::Error::NoStorageAccess(_)
+        | keyring_core::Error::NoDefaultStore => KeychainError::Unavailable {
             reason: error.to_string(),
         },
-        keyring::Error::BadEncoding(_) | keyring::Error::BadDataFormat(..) => {
+        keyring_core::Error::BadEncoding(_) | keyring_core::Error::BadDataFormat(..) => {
             KeychainError::Unusable {
                 reason: "the stored value is not UTF-8 text".to_owned(),
             }
@@ -122,21 +122,21 @@ mod tests {
             Box::new(std::io::Error::other("locked"))
         };
         let cases = [
-            (keyring::Error::NoEntry, KeychainError::NotFound),
+            (keyring_core::Error::NoEntry, KeychainError::NotFound),
             (
-                keyring::Error::NoDefaultStore,
+                keyring_core::Error::NoDefaultStore,
                 KeychainError::Unavailable {
-                    reason: keyring::Error::NoDefaultStore.to_string(),
+                    reason: keyring_core::Error::NoDefaultStore.to_string(),
                 },
             ),
             (
-                keyring::Error::BadEncoding(b"hidden-secret".to_vec()),
+                keyring_core::Error::BadEncoding(b"hidden-secret".to_vec()),
                 KeychainError::Unusable {
                     reason: "the stored value is not UTF-8 text".to_owned(),
                 },
             ),
             (
-                keyring::Error::BadDataFormat(b"hidden-secret".to_vec(), platform()),
+                keyring_core::Error::BadDataFormat(b"hidden-secret".to_vec(), platform()),
                 KeychainError::Unusable {
                     reason: "the stored value is not UTF-8 text".to_owned(),
                 },
@@ -146,14 +146,14 @@ mod tests {
             assert_eq!(keychain_error_from(&error), expected);
         }
         assert!(matches!(
-            keychain_error_from(&keyring::Error::PlatformFailure(platform())),
+            keychain_error_from(&keyring_core::Error::PlatformFailure(platform())),
             KeychainError::Unavailable { .. }
         ));
         assert!(matches!(
-            keychain_error_from(&keyring::Error::NoStorageAccess(platform())),
+            keychain_error_from(&keyring_core::Error::NoStorageAccess(platform())),
             KeychainError::Unavailable { .. }
         ));
-        let too_long = keychain_error_from(&keyring::Error::TooLong("account".to_owned(), 8));
+        let too_long = keychain_error_from(&keyring_core::Error::TooLong("account".to_owned(), 8));
         assert!(matches!(too_long, KeychainError::Unusable { .. }));
         assert!(!too_long.to_string().contains("hidden-secret"));
     }

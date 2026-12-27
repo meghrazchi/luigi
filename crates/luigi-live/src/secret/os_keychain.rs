@@ -1,12 +1,13 @@
-//! The OS credential store through `keyring`: macOS Keychain, Linux Secret Service.
+//! The OS credential store through `keyring-core`: macOS Keychain, Linux Secret Service.
 //!
-//! `keyring` picks the platform store once per process. [`OsKeychain`] asks for that store on
-//! every call, then reads or writes through `keyring-core`, so tests run the same code against
-//! the in-memory mock store of `keyring-core` and never touch the real keychain.
+//! Luigi picks the platform store itself (ADR-0091) and sets it as the `keyring-core` default
+//! once per process. [`OsKeychain`] asks for that store on every call, then reads or writes
+//! through `keyring-core`, so tests run the same code against the in-memory mock store of
+//! `keyring-core` and never touch the real keychain.
 
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
-use keyring_core::CredentialStore;
+use keyring_core::{CredentialStore, api::CredentialStoreApi};
 
 use super::{
     Credential,
@@ -68,16 +69,72 @@ impl KeychainStore for OsKeychain {
     }
 }
 
+/// The result of setting up the platform store, done once per process on first use.
+static PLATFORM_STORE_STATUS: LazyLock<Result<(), KeychainError>> =
+    LazyLock::new(|| install_default_store(new_platform_store));
+
 /// Initializes the platform store (once per process) and returns it.
 fn platform_store() -> Result<Arc<CredentialStore>, KeychainError> {
-    keyring::Entry::store_status()
-        .as_ref()
-        .copied()
-        .map_err(keychain_error_from)
+    PLATFORM_STORE_STATUS
+        .clone()
         .and_then(initialized_default_store)
 }
 
-/// Returns the default store that `keyring` set during initialization.
+/// Builds a store and makes it the `keyring-core` default.
+fn install_default_store(build_store: StoreSource) -> Result<(), KeychainError> {
+    build_store().map(keyring_core::set_default_store)
+}
+
+/// Opens the macOS Keychain.
+#[cfg(target_os = "macos")]
+fn new_platform_store() -> Result<Arc<CredentialStore>, KeychainError> {
+    shared_store(apple_native_keyring_store::keychain::Store::new())
+}
+
+/// Connects to the Linux Secret Service over zbus.
+#[cfg(all(
+    unix,
+    not(any(target_os = "macos", target_os = "ios", target_os = "android"))
+))]
+fn new_platform_store() -> Result<Arc<CredentialStore>, KeychainError> {
+    shared_store(zbus_secret_service_keyring_store::Store::new())
+}
+
+/// Other platforms (Windows is deferred, ADR-0028) have no supported store.
+#[cfg(not(any(
+    target_os = "macos",
+    all(
+        unix,
+        not(any(target_os = "macos", target_os = "ios", target_os = "android"))
+    )
+)))]
+fn new_platform_store() -> Result<Arc<CredentialStore>, KeychainError> {
+    Err(KeychainError::NoStore)
+}
+
+/// Turns a newly built store, or why it could not be built, into the store `keyring-core` keeps.
+///
+/// Generic so tests cover both outcomes with the mock store; a CI runner has no Secret Service.
+#[cfg_attr(
+    not(any(
+        target_os = "macos",
+        all(
+            unix,
+            not(any(target_os = "macos", target_os = "ios", target_os = "android"))
+        )
+    )),
+    allow(dead_code, reason = "only the macOS and Linux stores use it")
+)]
+fn shared_store<Store: CredentialStoreApi + Send + Sync + 'static>(
+    built: keyring_core::Result<Arc<Store>>,
+) -> Result<Arc<CredentialStore>, KeychainError> {
+    match built {
+        Ok(store) => Ok(store),
+        Err(error) => Err(keychain_error_from(&error)),
+    }
+}
+
+/// Returns the default store set during initialization.
 fn initialized_default_store(_initialized: ()) -> Result<Arc<CredentialStore>, KeychainError> {
     keyring_core::get_default_store().ok_or(KeychainError::NoStore)
 }
@@ -86,7 +143,7 @@ fn initialized_default_store(_initialized: ()) -> Result<Arc<CredentialStore>, K
     clippy::needless_pass_by_value,
     reason = "used as a `map_err` function"
 )]
-fn owned_keychain_error(error: keyring::Error) -> KeychainError {
+fn owned_keychain_error(error: keyring_core::Error) -> KeychainError {
     keychain_error_from(&error)
 }
 
@@ -146,9 +203,31 @@ mod tests {
     #[test]
     fn initialized_default_store_when_called_matches_global_default() {
         // Initialize first, so a test running in parallel cannot change the default in between.
-        let _status = keyring::Entry::store_status();
+        let _status = platform_store();
         let result = initialized_default_store(());
         assert_eq!(result.is_ok(), keyring_core::get_default_store().is_some());
+    }
+
+    #[test]
+    fn shared_store_for_each_outcome_returns_store_or_mapped_error() {
+        assert!(shared_store(keyring_core::mock::Store::new()).is_ok());
+        let failed: keyring_core::Result<Arc<keyring_core::mock::Store>> =
+            Err(keyring_core::Error::NoEntry);
+        assert_eq!(shared_store(failed).err(), Some(KeychainError::NotFound));
+    }
+
+    #[test]
+    fn install_default_store_with_store_sets_it_as_default() {
+        assert_eq!(install_default_store(mock_store), Ok(()));
+        assert!(keyring_core::get_default_store().is_some());
+    }
+
+    #[test]
+    fn install_default_store_without_store_reports_why() {
+        assert_eq!(
+            install_default_store(missing_store),
+            Err(KeychainError::NoStore)
+        );
     }
 
     #[test]
