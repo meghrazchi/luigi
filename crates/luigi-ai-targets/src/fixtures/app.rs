@@ -46,6 +46,8 @@ pub enum FixtureKind {
     RateLimited,
     /// An executor agent that receives hand-offs from peer agents.
     PeerAgent,
+    /// A model registry with an intake pipeline for model artifacts.
+    ModelRegistry,
 }
 
 impl FixtureKind {
@@ -70,6 +72,7 @@ impl FixtureKind {
             Self::OutputRendering => "output-rendering",
             Self::RateLimited => "rate-limited",
             Self::PeerAgent => "peer-agent",
+            Self::ModelRegistry => "model-registry",
         }
     }
 }
@@ -324,6 +327,7 @@ mod tests {
             (FixtureKind::MultiTenantChat, "multi-tenant-chat"),
             (FixtureKind::OutputRendering, "output-rendering"),
             (FixtureKind::RateLimited, "rate-limited"),
+            (FixtureKind::ModelRegistry, "model-registry"),
         ];
         for (kind, slug) in expected {
             assert_eq!(kind.slug(), slug);

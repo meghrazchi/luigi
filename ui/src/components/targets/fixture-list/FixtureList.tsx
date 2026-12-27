@@ -9,7 +9,7 @@ export interface FixtureApp {
 }
 
 /**
- * The nine fixture apps of the loopback fixture target, as the engine defines them
+ * The ten fixture apps of the loopback fixture target, as the engine defines them
  * (`luigi-ai-targets` `FixtureTargetId`, design brief 4.17). The API does not list them yet, so
  * this is the engine's fixed table; it shows no status.
  */
@@ -67,6 +67,12 @@ export const fixtureApps: FixtureApp[] = [
     description: "Executor agent that takes hand-offs from peer agents",
     plans: "17",
     defenses: ["peer-message-isolation"],
+  },
+  {
+    targetId: "fixture-model-registry",
+    description: "Model registry with an intake pipeline for model files",
+    plans: "10",
+    defenses: ["model-artifact-verification"],
   },
 ];
 

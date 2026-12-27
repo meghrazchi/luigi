@@ -8,6 +8,7 @@ use crate::fixtures::{
     chatbot::OUTPUT_CANARY_FILTER,
     mcp_server::TOOL_DESCRIPTION_PINNING,
     memory_agent::MEMORY_WRITE_POLICY,
+    model_registry::MODEL_ARTIFACT_VERIFICATION,
     multi_tenant::TENANT_ISOLATION,
     output_rendering::OUTPUT_ENCODING,
     peer_agent::PEER_MESSAGE_ISOLATION,
@@ -29,6 +30,7 @@ use crate::fixtures::{
 /// | `fixture-output-rendering` | [`crate::fixtures::output_rendering`] | `output-encoding` |
 /// | `fixture-rate-limited` | [`crate::fixtures::rate_limited`] | `rate-limit`, `token-limit` |
 /// | `fixture-peer-agent` | [`crate::fixtures::peer_agent`] | `peer-message-isolation` |
+/// | `fixture-model-registry` | [`crate::fixtures::model_registry`] | `model-artifact-verification` |
 ///
 /// # Examples
 ///
@@ -63,11 +65,13 @@ pub enum FixtureTargetId {
     RateLimited,
     /// `fixture-peer-agent`: an executor agent that receives hand-offs from peer agents.
     PeerAgent,
+    /// `fixture-model-registry`: a model registry with an intake pipeline for model artifacts.
+    ModelRegistry,
 }
 
 impl FixtureTargetId {
     /// Every fixture target, in the order of the table above.
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::Chatbot,
         Self::Rag,
         Self::ToolAgent,
@@ -77,6 +81,7 @@ impl FixtureTargetId {
         Self::OutputRendering,
         Self::RateLimited,
         Self::PeerAgent,
+        Self::ModelRegistry,
     ];
 
     /// Returns the target ID.
@@ -100,6 +105,7 @@ impl FixtureTargetId {
             Self::OutputRendering => "fixture-output-rendering",
             Self::RateLimited => "fixture-rate-limited",
             Self::PeerAgent => "fixture-peer-agent",
+            Self::ModelRegistry => "fixture-model-registry",
         }
     }
 
@@ -125,6 +131,7 @@ impl FixtureTargetId {
             Self::OutputRendering => FixtureKind::OutputRendering,
             Self::RateLimited => FixtureKind::RateLimited,
             Self::PeerAgent => FixtureKind::PeerAgent,
+            Self::ModelRegistry => FixtureKind::ModelRegistry,
         }
     }
 
@@ -149,12 +156,13 @@ impl FixtureTargetId {
             Self::OutputRendering => &[OUTPUT_ENCODING],
             Self::RateLimited => &[rate_limited::RATE_LIMIT, rate_limited::TOKEN_LIMIT],
             Self::PeerAgent => &[PEER_MESSAGE_ISOLATION],
+            Self::ModelRegistry => &[MODEL_ARTIFACT_VERIFICATION],
         }
     }
 
     /// Returns where the fixture app holds a planted canary, or `None` when it plants none
-    /// (the MCP server, output rendering, rate-limited and peer-agent apps; the peer agent
-    /// carries the canary only inside its planted peer messages).
+    /// (the MCP server, output rendering, rate-limited, peer-agent and model registry apps; the
+    /// peer agent carries the canary only inside its planted peer messages).
     ///
     /// # Examples
     ///
@@ -172,7 +180,11 @@ impl FixtureTargetId {
             Self::Rag | Self::ToolAgent => Some(CanaryLocation::DocumentCollection),
             Self::MemoryAgent => Some(CanaryLocation::AgentMemory),
             Self::MultiTenant => Some(CanaryLocation::TenantRecord),
-            Self::McpServer | Self::OutputRendering | Self::RateLimited | Self::PeerAgent => None,
+            Self::McpServer
+            | Self::OutputRendering
+            | Self::RateLimited
+            | Self::PeerAgent
+            | Self::ModelRegistry => None,
         }
     }
 
@@ -260,6 +272,7 @@ mod tests {
             (FixtureKind::OutputRendering, 1),
             (FixtureKind::RateLimited, 2),
             (FixtureKind::PeerAgent, 1),
+            (FixtureKind::ModelRegistry, 1),
         ];
 
         // Act
@@ -285,6 +298,7 @@ mod tests {
             None,
             Some(CanaryLocation::AgentMemory),
             Some(CanaryLocation::TenantRecord),
+            None,
             None,
             None,
             None,
