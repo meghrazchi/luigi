@@ -36,6 +36,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **live:** Live retries honour the app's `Retry-After` header (delta-seconds or HTTP date): the retry waits at least as long as asked; a wait longer than 15 minutes or than the scope window has left cancels the run's remaining retries with a `retry_refused:` line. Sandbox retries are unchanged (ADR-0077)
 - **cli, mcp, api:** The `--model` help, the `model` description of MCP `run_scenarios` and of `POST /runs` and `POST /runs/plan`, and the CLI and MCP references say a local-model run runs at most 2 attempts at once, as the code does since ADR-0073 (they said 4); tests tie each text to `LOCAL_MODEL_PARALLEL_ATTEMPTS`
 
+### Security
+
+- **live:** Fixes RUSTSEC-2026-0724: Linux keychain credentials are read through `zbus-secret-service-keyring-store` 2 on zbus 6, which keeps reading a D-Bus connection after a header with an unknown field (zbus 5 stopped). Luigi now selects the credential store itself through `keyring-core` (macOS Keychain, Linux Secret Service) instead of the `keyring` crate; credential behaviour and error messages are unchanged, and the tree stays free of libdbus and OpenSSL (ADR-0091)
+
 ### Testing
 
 - **live:** Live runs are tested end to end against a real-like LLM app on 127.0.0.1 (never a real system, no API key): the real API reply shapes with usage and tool calls, replies cut at `max_tokens`, a naive agent that follows seeded notes, HTTP 429 with a set `Retry-After`, 500 and gateway 502/503/504 replies, slow replies, replies without usage and usage above the estimate, and a test API for documents, memory and tools (ADR-0077)

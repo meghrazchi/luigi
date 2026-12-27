@@ -99,12 +99,17 @@ subtle = { version = "2", default-features = false }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
 rustls-platform-verifier = "0.7"
-# Live credentials (ADR-0061 f): macOS Keychain, and the Linux Secret Service over zbus (pure Rust,
-# no libdbus), through the crate's default `v1` store selection.
-keyring = "4"
-# The store API under `keyring` (same project): reads and writes go through it, so tests use its
-# in-memory mock store instead of the real keychain.
+# Live credentials (ADR-0061 f, ADR-0091): the store API of the keyring project. Luigi picks the
+# platform store itself; reads and writes go through it, so tests use its in-memory mock store.
 keyring-core = "1"
+# macOS Keychain store (ADR-0091).
+apple-native-keyring-store = { version = "1", default-features = false, features = ["keychain"] }
+# Linux Secret Service store over zbus 6 (ADR-0091): pure Rust, no libdbus and no OpenSSL. Version 2
+# fixes RUSTSEC-2026-0724 (zbus 5 stops reading a connection on an unknown header field).
+zbus-secret-service-keyring-store = { version = "2", default-features = false, features = [
+  "rt-default",
+  "crypto-rust",
+] }
 zeroize = "1"
 # Live evidence at rest (ADR-0061 j): XChaCha20-Poly1305. Nonces come from `getrandom` above.
 chacha20poly1305 = { version = "0.11", default-features = false, features = ["alloc", "zeroize"] }
