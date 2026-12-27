@@ -6,7 +6,7 @@ One detailed, standalone defensive implementation plan per attack, grouped by ca
 
 [← Documentation home](../README.md) · [Defensive principles & checklist](../guides/defensive-principles.md) · [Program implementation & defense plan](../program/implementation-and-defense-plan.md) · [Plan template](../templates/attack-plan-template.md)
 
-**481 attack plans in 32 categories.** By severity: Critical 93, High 309, Medium 77, Low 2.
+**511 attack plans in 32 categories.** By severity: Critical 95, High 328, Medium 86, Low 2.
 
 ## Category map
 
@@ -23,22 +23,22 @@ flowchart LR
   P1 --> C05["Operating system / kernel (14)"]
   P1 --> C06["Protocol / link layer (9)"]
   P1 --> C07["Embedded / IoT / radio (8)"]
-  P2 --> C08["Web application (32)"]
-  P2 --> C09["Authentication and session (20)"]
+  P2 --> C08["Web application (36)"]
+  P2 --> C09["Authentication and session (24)"]
   P2 --> C10["Network (46)"]
   P2 --> C11["Malware and endpoint (20)"]
   P2 --> C12["Social engineering (16)"]
   P2 --> C13["Wireless (12)"]
-  P2 --> C14["Cloud and container (38)"]
+  P2 --> C14["Cloud and container (42)"]
   P2 --> C15["Cryptography and data (14)"]
   P2 --> C16["Denial of service and abuse (12)"]
   P2 --> C17["Other common (11)"]
   P3 --> C18["Active Directory and identity infrastructure (14)"]
-  P3 --> C19["API security (10)"]
+  P3 --> C19["API security (17)"]
   P3 --> C20["Mobile applications (10)"]
   P3 --> C21["AI, ML and LLM systems (53)"]
   P3 --> C22["OT, ICS and SCADA (9)"]
-  P3 --> C23["Software supply chain and CI/CD (10)"]
+  P3 --> C23["Software supply chain and CI/CD (17)"]
   P3 --> C24["Browser and client-side (8)"]
   P3 --> C25["DNS, domains and certificates (8)"]
   P3 --> C26["Virtualization and hypervisor (7)"]
@@ -47,7 +47,7 @@ flowchart LR
   P3 --> C29["Business logic and fraud (8)"]
   P3 --> C30["Privacy and data protection (7)"]
   P3 --> C31["Blockchain and Web3 (7)"]
-  P3 --> C32["Kubernetes and container orchestration (23)"]
+  P3 --> C32["Kubernetes and container orchestration (27)"]
 ```
 
 ## Part I — Low-level attacks
@@ -66,13 +66,13 @@ flowchart LR
 
 | # | Category | Attacks | Critical | High |
 | --- | --- | --- | --- | --- |
-| 08 | [Web application](08-web-application/README.md) | 32 | 8 | 19 |
-| 09 | [Authentication & session](09-authentication-session/README.md) | 20 | 7 | 11 |
+| 08 | [Web application](08-web-application/README.md) | 36 | 8 | 20 |
+| 09 | [Authentication & session](09-authentication-session/README.md) | 24 | 7 | 13 |
 | 10 | [Network](10-network/README.md) | 46 | 5 | 31 |
 | 11 | [Malware & endpoint](11-malware-endpoint/README.md) | 20 | 4 | 14 |
 | 12 | [Social engineering](12-social-engineering/README.md) | 16 | 2 | 9 |
 | 13 | [Wireless](13-wireless/README.md) | 12 | 0 | 8 |
-| 14 | [Cloud & container](14-cloud-container/README.md) | 38 | 9 | 29 |
+| 14 | [Cloud & container](14-cloud-container/README.md) | 42 | 9 | 33 |
 | 15 | [Cryptography & data](15-cryptography-data/README.md) | 14 | 2 | 10 |
 | 16 | [Denial of service & abuse](16-denial-of-service/README.md) | 12 | 0 | 4 |
 | 17 | [Other common](17-other/README.md) | 11 | 0 | 11 |
@@ -82,11 +82,11 @@ flowchart LR
 | # | Category | Attacks | Critical | High |
 | --- | --- | --- | --- | --- |
 | 18 | [Active Directory & identity infrastructure](18-active-directory-identity/README.md) | 14 | 8 | 6 |
-| 19 | [API security](19-api-security/README.md) | 10 | 1 | 9 |
+| 19 | [API security](19-api-security/README.md) | 17 | 2 | 13 |
 | 20 | [Mobile applications](20-mobile/README.md) | 10 | 0 | 8 |
 | 21 | [AI, ML & LLM systems](21-ai-ml-llm/README.md) | 53 | 2 | 41 |
 | 22 | [OT, ICS & SCADA](22-ot-ics-scada/README.md) | 9 | 7 | 2 |
-| 23 | [Software supply chain & CI/CD](23-supply-chain-cicd/README.md) | 10 | 6 | 4 |
+| 23 | [Software supply chain & CI/CD](23-supply-chain-cicd/README.md) | 17 | 7 | 9 |
 | 24 | [Browser & client-side](24-browser-client-side/README.md) | 8 | 2 | 4 |
 | 25 | [DNS, domains & certificates](25-dns-domain/README.md) | 8 | 1 | 6 |
 | 26 | [Virtualization & hypervisor](26-virtualization/README.md) | 7 | 3 | 3 |
@@ -95,7 +95,7 @@ flowchart LR
 | 29 | [Business logic & fraud](29-business-logic-fraud/README.md) | 8 | 0 | 5 |
 | 30 | [Privacy & data protection](30-privacy-data/README.md) | 7 | 1 | 3 |
 | 31 | [Blockchain & Web3](31-blockchain-web3/README.md) | 7 | 5 | 2 |
-| 32 | [Kubernetes & container orchestration](32-kubernetes/README.md) | 23 | 7 | 15 |
+| 32 | [Kubernetes & container orchestration](32-kubernetes/README.md) | 27 | 7 | 18 |
 
 ## All plans
 
@@ -224,6 +224,10 @@ flowchart LR
 - [WebSocket hijacking (CSWSH)](08-web-application/30-websocket-hijacking-cswsh.md) — High
 - [HTTP parameter pollution](08-web-application/31-http-parameter-pollution.md) — Medium
 - [Email header injection](08-web-application/32-email-header-injection.md) — Medium
+- [Client-side path traversal (CSPT)](08-web-application/33-client-side-path-traversal-cspt.md) — Medium
+- [CSV and formula injection](08-web-application/34-csv-and-formula-injection.md) — Medium
+- [Server-side HTML rendering injection in PDF and image generators](08-web-application/35-server-side-html-rendering-injection-in-pdf-and-image-generators.md) — High
+- [Unicode normalization and case-mapping flaws](08-web-application/36-unicode-normalization-and-case-mapping-flaws.md) — Medium
 
 ### 09. Authentication & session
 
@@ -247,6 +251,10 @@ flowchart LR
 - [Remember-me and persistent token weaknesses](09-authentication-session/18-remember-me-and-persistent-token-weaknesses.md) — High
 - [Weak password policy](09-authentication-session/19-weak-password-policy.md) — High
 - [Single sign-on misconfiguration](09-authentication-session/20-single-sign-on-misconfiguration.md) — Critical
+- [OAuth device code phishing](09-authentication-session/21-oauth-device-code-phishing.md) — High
+- [Passkey and WebAuthn implementation flaws](09-authentication-session/22-passkey-and-webauthn-implementation-flaws.md) — Medium
+- [Identity claim confusion and unsafe account linking](09-authentication-session/23-identity-claim-confusion-and-unsafe-account-linking.md) — High
+- [Insufficient session expiration and revocation](09-authentication-session/24-insufficient-session-expiration-and-revocation.md) — Medium
 
 ### 10. Network
 
@@ -394,6 +402,10 @@ flowchart LR
 - [Malicious community machine images and marketplace templates](14-cloud-container/36-malicious-community-machine-images-and-marketplace-templates.md) — High
 - [VPC peering and private endpoint over-exposure](14-cloud-container/37-vpc-peering-and-private-endpoint-over-exposure.md) — High
 - [Cloud organization guardrail gaps (SCP and org policy)](14-cloud-container/38-cloud-organization-guardrail-gaps-scp-and-org-policy.md) — High
+- [Shadow resources and predictable bucket name squatting](14-cloud-container/39-shadow-resources-and-predictable-bucket-name-squatting.md) — High
+- [Cloud administration command and run command abuse](14-cloud-container/40-cloud-administration-command-and-run-command-abuse.md) — High
+- [Unauthenticated identity pools and client credential vending](14-cloud-container/41-unauthenticated-identity-pools-and-client-credential-vending.md) — High
+- [Cloud data warehouse account compromise](14-cloud-container/42-cloud-data-warehouse-account-compromise.md) — High
 
 ### 15. Cryptography & data
 
@@ -470,6 +482,13 @@ flowchart LR
 - [Unsafe consumption of third-party APIs](19-api-security/08-unsafe-consumption-of-third-party-apis.md) — High
 - [Webhook spoofing and abuse](19-api-security/09-webhook-spoofing-and-abuse.md) — High
 - [API key leakage in clients](19-api-security/10-api-key-leakage-in-clients.md) — High
+- [gRPC and Protobuf API exposure](19-api-security/11-grpc-and-protobuf-api-exposure.md) — High
+- [Broken service-to-service authentication and gateway bypass](19-api-security/12-broken-service-to-service-authentication-and-gateway-bypass.md) — Critical
+- [Server-side parameter pollution and internal API path traversal](19-api-security/13-server-side-parameter-pollution-and-internal-api-path-traversal.md) — High
+- [ORM filter injection and query-parameter data leaks](19-api-security/14-orm-filter-injection-and-query-parameter-data-leaks.md) — High
+- [JSON parser differentials and schema validation gaps](19-api-security/15-json-parser-differentials-and-schema-validation-gaps.md) — Medium
+- [HTTP method override and verb tampering](19-api-security/16-http-method-override-and-verb-tampering.md) — Medium
+- [Real-time and subscription API authorization gaps](19-api-security/17-realtime-and-subscription-api-authorization-gaps.md) — High
 
 ### 20. Mobile applications
 
@@ -564,6 +583,13 @@ flowchart LR
 - [Repository and package takeover (repojacking)](23-supply-chain-cicd/08-repository-and-package-takeover-repojacking.md) — High
 - [Compromised build system or artifact tampering](23-supply-chain-cicd/09-compromised-build-system-or-artifact-tampering.md) — Critical
 - [Managed service provider (MSP) compromise](23-supply-chain-cicd/10-managed-service-provider-msp-compromise.md) — Critical
+- [CI workflow injection via untrusted event data](23-supply-chain-cicd/11-ci-workflow-injection-via-untrusted-event-data.md) — High
+- [Third-party CI action and plugin compromise](23-supply-chain-cicd/12-third-party-ci-action-and-plugin-compromise.md) — Critical
+- [Self-hosted CI runner compromise](23-supply-chain-cicd/13-self-hosted-ci-runner-compromise.md) — High
+- [CI cache and cross-workflow artifact poisoning](23-supply-chain-cicd/14-ci-cache-and-cross-workflow-artifact-poisoning.md) — High
+- [Lockfile and manifest integrity gaps](23-supply-chain-cicd/15-lockfile-and-manifest-integrity-gaps.md) — Medium
+- [Package publish token abuse and missing trusted publishing](23-supply-chain-cicd/16-package-publish-token-abuse-and-missing-trusted-publishing.md) — High
+- [Source control flow control and branch protection bypass](23-supply-chain-cicd/17-source-control-flow-control-and-branch-protection-bypass.md) — High
 
 ### 24. Browser & client-side
 
@@ -675,3 +701,7 @@ flowchart LR
 - [Ephemeral container, exec and debug abuse](32-kubernetes/21-ephemeral-container-exec-and-debug-abuse.md) — High
 - [Kubernetes audit logging gaps](32-kubernetes/22-kubernetes-audit-logging-gaps.md) — High
 - [Outdated clusters and unpatched Kubernetes components](32-kubernetes/23-outdated-clusters-and-unpatched-kubernetes-components.md) — High
+- [Kubeconfig and cluster credential sprawl](32-kubernetes/24-kubeconfig-and-cluster-credential-sprawl.md) — High
+- [Impersonation and authenticating proxy header abuse](32-kubernetes/25-impersonation-and-authenticating-proxy-header-abuse.md) — High
+- [Volume subPath and symlink escapes to the node](32-kubernetes/26-volume-subpath-and-symlink-escapes-to-the-node.md) — High
+- [API aggregation and extension API server abuse](32-kubernetes/27-api-aggregation-and-extension-api-server-abuse.md) — Medium

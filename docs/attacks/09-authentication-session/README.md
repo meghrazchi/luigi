@@ -1,6 +1,6 @@
 # Authentication & session
 
-[← All categories](../README.md) · Part II — Common attacks · 20 attacks
+[← All categories](../README.md) · Part II — Common attacks · 24 attacks
 
 Authentication attacks either obtain valid credentials, steal an existing session, or abuse
 weaknesses in the login/token flow. The common defensive thread is phishing-resistant MFA,
@@ -39,6 +39,10 @@ flowchart LR
 | [Remember-me and persistent token weaknesses](18-remember-me-and-persistent-token-weaknesses.md) | High | "Remember me" and other persistent login tokens let a user skip the password for days or months, so the token itself becomes a long-lived credential. |
 | [Weak password policy](19-weak-password-policy.md) | High | A weak password policy lets users and administrators choose passwords that are short, common, previously breached or trivially derived from the organization or season. |
 | [Single sign-on misconfiguration](20-single-sign-on-misconfiguration.md) | Critical | Single sign-on concentrates authentication in one identity provider (IdP) and lets many service providers (SPs) trust its assertions. |
+| [OAuth device code phishing](21-oauth-device-code-phishing.md) | High | The OAuth 2.0 device authorization grant (RFC 8628) lets input-constrained devices, such as TVs and command-line tools, sign in by showing a short user code that the user types on a second device. |
+| [Passkey and WebAuthn implementation flaws](22-passkey-and-webauthn-implementation-flaws.md) | Medium | Passkeys and other WebAuthn credentials are phishing resistant because the browser binds each signature to the relying party's origin and a server challenge. |
+| [Identity claim confusion and unsafe account linking](23-identity-claim-confusion-and-unsafe-account-linking.md) | High | Applications that accept sign-in from OpenID Connect or SAML identity providers must decide which local account a federated identity maps to. |
+| [Insufficient session expiration and revocation](24-insufficient-session-expiration-and-revocation.md) | Medium | A session or token that stays valid longer than intended turns every theft, shared computer and forgotten tab into a long-lived foothold. |
 
 ## How to use these plans
 

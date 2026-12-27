@@ -1,6 +1,6 @@
 # Kubernetes & container orchestration
 
-[← All categories](../README.md) · Part III — Specialized domains · 23 attacks
+[← All categories](../README.md) · Part III — Specialized domains · 27 attacks
 
 Kubernetes concentrates an organization's workloads, secrets and deployment automation behind one API, so a single weak link becomes a path to the whole cluster. A foothold can be an exposed endpoint, an over-privileged pod, a leaked token, a compromised controller or a poisoned chart. Nodes, the control plane and in-cluster automation all hold powerful credentials, and many dangerous capabilities are a single manifest field away. The common root cause is that defaults favour convenience over isolation. Security therefore depends on admission policy, least-privilege identities, segmentation, audit logging and timely upgrades applied together.
 
@@ -25,11 +25,15 @@ flowchart LR
     W --> W1["01 Privileged and hostPath pods"]
     W --> W2["02 Container runtime socket exposure"]
     W --> W3["04 Node compromise and kubelet credentials"]
+    W --> W4["26 Volume subPath and symlink escapes"]
     C --> C1["03 Service account token abuse"]
     C --> C2["05 Admission controller bypass"]
     C --> C3["06 Malicious admission webhooks"]
     C --> C4["07 etcd compromise and backups"]
     C --> C5["08 Certificate and CSR API abuse"]
+    C --> C6["24 Kubeconfig and credential sprawl"]
+    C --> C7["25 Impersonation and proxy header abuse"]
+    C --> C8["27 API aggregation and extension API servers"]
     N --> N1["09 Dashboard and UI exposure"]
     N --> N2["10 Ingress controller flaws"]
     N --> N3["11 NodePort, LoadBalancer, externalIPs"]
@@ -74,6 +78,10 @@ flowchart LR
 | [Ephemeral container, exec and debug abuse](21-ephemeral-container-exec-and-debug-abuse.md) | High | Kubernetes ships first-class remote-access features: `kubectl exec`, `attach`, `port-forward`, `cp`, ephemeral debug containers (`kubectl debug`) and node debugging (`kubectl debug node/...`). |
 | [Kubernetes audit logging gaps](22-kubernetes-audit-logging-gaps.md) | High | The Kubernetes API server audit log is the only authoritative record of who read Secrets, created workloads, changed RBAC or opened exec sessions, yet it is off by default on self-managed clusters and on EKS, often reduced to "admin-only" categories on AKS to save cost, and missing reads on GKE unless Data Access logging is enabled. |
 | [Outdated clusters and unpatched Kubernetes components](23-outdated-clusters-and-unpatched-kubernetes-components.md) | High | A Kubernetes cluster is a stack of separately versioned components: control plane, kubelet, node OS and kernel, container runtime (containerd, runc, CRI-O), CNI and CSI plugins, CoreDNS, kube-proxy, ingress controllers, and operators installed by Helm. |
+| [Kubeconfig and cluster credential sprawl](24-kubeconfig-and-cluster-credential-sprawl.md) | High | A kubeconfig file holds everything needed to reach a cluster's API server: the endpoint, the CA, and a credential such as a client certificate, a bearer token or an exec plugin. |
+| [Impersonation and authenticating proxy header abuse](25-impersonation-and-authenticating-proxy-header-abuse.md) | High | Kubernetes lets an authenticated client act as another user or group through impersonation headers, and lets a trusted front proxy assert the identity of a user through request headers. |
+| [Volume subPath and symlink escapes to the node](26-volume-subpath-and-symlink-escapes-to-the-node.md) | High | Pods mount volumes, and the kubelet resolves paths inside those volumes on the node before handing them to the container runtime. |
+| [API aggregation and extension API server abuse](27-api-aggregation-and-extension-api-server-abuse.md) | Medium | The Kubernetes aggregation layer lets an `APIService` object route a whole API group, such as `metrics.k8s.io`, to an extension API server running as a pod. |
 
 ## How to use these plans
 
